@@ -488,20 +488,46 @@ it('restores each worksheet range, distant window and scroll without leaking to 
     }),
     '75%'
   );
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
-    '0.75'
-  );
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.75');
   fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '显示比例' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '25%' }));
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
-    '0.25'
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.25');
+  const toggleGridlines = async (label: string) => {
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+  };
+  await toggleGridlines('隐藏网格线');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
+    'is-gridlines-hidden'
   );
   mounted.unmount();
   mounted = mount('sheets:b');
   await screen.findByRole('textbox', { name: '明细 A1' });
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe('');
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
+    'is-gridlines-hidden'
+  );
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1'
   );
@@ -512,8 +538,19 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   await waitFor(() =>
     expect(mounted.container.querySelector('.office-grid-scroll')?.scrollTop).toBe(360)
   );
-  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
-    '0.25'
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.25');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
+    'is-gridlines-hidden'
+  );
+  await toggleGridlines('显示网格线');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
+    'is-gridlines-hidden'
   );
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   // Three workbook mounts and worksheet switches share this flow budget.
@@ -843,7 +880,9 @@ it('renders the updated column width after applying the column-width command', a
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
     if (operation === 'transact') {
       const commands = (
-        input as { commands: Array<{ type: string; sheetId: string; column: string; width: number }> }
+        input as {
+          commands: Array<{ type: string; sheetId: string; column: string; width: number }>;
+        }
       ).commands;
       expect(commands).toEqual([{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 50 }]);
       view = {

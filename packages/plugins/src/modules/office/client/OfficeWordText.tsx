@@ -10,6 +10,7 @@ import {
   type ReactNode
 } from 'react';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
+import { layoutWordScale } from './OfficeWordScale';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
 import { wordTextStyle, applyWordFormatChange, type WordFormatChange } from './OfficeWordStyle';
 export { wordFontFamily, wordTextStyle } from './OfficeWordStyle';
@@ -91,7 +92,9 @@ const RUN_FORMAT_FIELDS = [
   'fontSizePt',
   'fontEa',
   'fontLatin',
-  'textColor'
+  'textColor',
+  'charSpacingPt',
+  'characterScale'
 ] as const;
 export type WordFormatToggle = 'bold' | 'italic' | 'underline';
 
@@ -405,7 +408,18 @@ function EditableOfficeWordText({
     ]);
     const formattingChanged = previousFormatting.current !== formatting;
     previousFormatting.current = formatting;
-    if (element.textContent === value && value !== block.text && !formattingChanged) return;
+    if (element.textContent === value && value !== block.text && !formattingChanged) {
+      // Native edits can split or remove scaled wrappers. Rebuild just those runs
+      // after input, retaining the live text, styling and scalar selection.
+      const selected = textRange(element);
+      const cleanups = [...element.querySelectorAll<HTMLElement>('[data-word-scale-run]')].map(
+        (run) => layoutWordScale(run, run.textContent ?? '', Number(run.dataset.wordScaleRun))
+      );
+      if (selected && cleanups.length) restoreWordRange(element, selected);
+      return () => {
+        for (const cleanup of cleanups) cleanup?.();
+      };
+    }
     const nativeRange = textRange(element);
     const selected =
       nativeRange && element.textContent !== value
@@ -415,6 +429,7 @@ function EditableOfficeWordText({
       value === block.text && block.runs?.length ? block.runs : [{ text: value, format: {} }];
     let offset = 0;
     const fragment = document.createDocumentFragment();
+    const scales: Array<{ element: HTMLElement; text: string; percent: number }> = [];
     for (const run of runs) {
       const characters = [...run.text];
       const cuts = new Set([0, characters.length]);
@@ -466,11 +481,25 @@ function EditableOfficeWordText({
               String(value)
             );
         fragment.append(span);
+        if (format.characterScale && format.characterScale !== 100) {
+          span.dataset.wordScaleRun = String(format.characterScale);
+          scales.push({
+            element: span,
+            text: span.textContent ?? '',
+            percent: format.characterScale
+          });
+        }
       }
       offset += characters.length;
     }
     element.replaceChildren(fragment);
+    const cleanups = scales.map(({ element, text, percent }) =>
+      layoutWordScale(element, text, percent)
+    );
     if (selected) restoreWordRange(element, selected);
+    return () => {
+      for (const cleanup of cleanups) cleanup?.();
+    };
   }, [signature, block.text, compositionRevision]);
   const insertText = (text: string) => {
     const element = ref.current;

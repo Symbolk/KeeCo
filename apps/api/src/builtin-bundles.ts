@@ -33,5 +33,6 @@ export {
   hostBundleRestoreFilter,
   isHostBundleInstallation,
   initializeHostBundle,
+  runtimeHostFamily,
   selectBundleOwner
 } from '@keeco/plugins/composition';

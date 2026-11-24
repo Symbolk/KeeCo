@@ -220,13 +220,17 @@ export function standardPluginCatalogEntry(
     ...(generatedBy ? { generatedBy } : {}),
     ...(contents ? { contents } : {}),
     ...(hostKey === 'feishu' ? { documentationFiles: bundledPluginDocumentation('feishu') } : {}),
-    ...(hostKey === 'klein'
+    ...(hostKey === 'klein' || hostKey === 'appweave'
       ? {
           documentationFiles: host!.supply.files
-            .filter((file) => file.path === 'skills/klein-compile/SKILL.md')
+            .filter(
+              (file) =>
+                file.path ===
+                (hostKey === 'klein' ? 'skills/klein-compile/SKILL.md' : 'skills/appweave/SKILL.md')
+            )
             .map((file) => ({
               path: file.path,
-              title: '编译和安装网站插件',
+              title: hostKey === 'klein' ? '编译和安装网站插件' : '织语使用指南',
               content: new TextDecoder().decode(file.content),
               digest: file.digest
             }))

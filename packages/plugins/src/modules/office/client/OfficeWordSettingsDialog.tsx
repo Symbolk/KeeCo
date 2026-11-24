@@ -44,7 +44,8 @@ export function OfficeWordSettingsDialog({
       left: '左对齐',
       center: '居中',
       right: '右对齐',
-      justify: '两端对齐'
+      justify: '两端对齐',
+      distribute: '分散对齐'
     }[format.align || 'left'],
     outline: '正文文本',
     special: format.firstLineChars ? '首行缩进' : '(无)',

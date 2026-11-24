@@ -24,7 +24,7 @@ function OfficeSheetWidthFixture() {
             name: 'Sheet1',
             rowCount: 50,
             columnCount: 20,
-            cells: [],
+            cells: [{ cell: 'B2', value: '', format: { border: 'thin' } }],
             columnWidths: { A: 8.54 },
             window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
           }

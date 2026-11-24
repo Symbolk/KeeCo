@@ -2,6 +2,7 @@ import { assertDocumentResources, documentByteBudget } from '@keeco/document/por
 import { packagePath as posix } from './package-path.js';
 import {
   OfficeError,
+  renderStoredChart,
   assertOfficeControlBudget,
   applyBytePatches,
   attr,
@@ -94,7 +95,10 @@ type CellEdit =
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
   | { type: 'setRangeStyle'; sheetId: string; range: string; style: XlsxStylePatch }
+  | { type: 'deleteChart'; sheetId: string; chartId: string }
+  | { type: 'moveChart'; sheetId: string; chartId: string; deltaX: number; deltaY: number }
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
+  | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
@@ -140,12 +144,15 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setCellStyle',
         'setRangeStyle',
         'setColumnWidth',
+        'setColumnHidden',
         'setRowHeight',
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
         'setTable',
         'insertChart',
+        'moveChart',
+        'deleteChart',
         'setRangeValues',
         'freezePanes',
         'addSheet',
@@ -221,6 +228,29 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet table is invalid.');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'moveChart' || command['type'] === 'deleteChart') {
+      if (
+        Object.keys(command).some(
+          (key) =>
+            !(
+              command['type'] === 'deleteChart'
+                ? ['type', 'sheetId', 'chartId']
+                : ['type', 'sheetId', 'chartId', 'deltaX', 'deltaY']
+            ).includes(key)
+        ) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        typeof command['chartId'] !== 'string' ||
+        !/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(command['chartId']) ||
+        (command['type'] === 'moveChart' &&
+          ![command['deltaX'], command['deltaY']].every(
+            (value) =>
+              typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000
+          ))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet chart position is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'insertChart') {
@@ -316,13 +346,25 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'column', 'width'].includes(key)) ||
         typeof command['column'] !== 'string' ||
-        !columnPosition(command['column']) ||
+        columnBounds(command['column']) === null ||
         typeof command['width'] !== 'number' ||
         !Number.isFinite(command['width']) ||
         command['width'] < 0 ||
         command['width'] > 255
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet column width is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setColumnHidden') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'column', 'hidden'].includes(key)
+        ) ||
+        typeof command['column'] !== 'string' ||
+        columnBounds(command['column']) === null ||
+        typeof command['hidden'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet column visibility is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowHeight') {
@@ -429,6 +471,16 @@ function columnPosition(value: string): number | null {
   let column = 0;
   for (const letter of value.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64;
   return column <= 16_384 ? column : null;
+}
+
+/** Column or contiguous `A:C` range; single letters stay 1:1 for row-heights and widths. */
+function columnBounds(value: string): { left: number; right: number } | null {
+  const parts = value.split(':');
+  if (parts.length > 2) return null;
+  const left = columnPosition(parts[0] ?? '');
+  const right = columnPosition(parts[1] ?? parts[0] ?? '');
+  if (left === null || right === null || right < left) return null;
+  return { left, right };
 }
 
 interface RangeBounds {
@@ -709,6 +761,12 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       const vertical = attr(alignment, 'vertical');
       if (horizontal) view['align'] = horizontal;
       if (vertical) view['vertical'] = vertical;
+      const rotation = attr(alignment, 'textRotation');
+      if (rotation !== undefined) {
+        const value = Number(rotation);
+        if (Number.isInteger(value) && ((value >= 0 && value <= 180) || value === 255))
+          view['textRotation'] = value;
+      }
       const wrap = attr(alignment, 'wrapText');
       if (wrap !== undefined) view['wrapText'] = !['0', 'false'].includes(wrap);
     }
@@ -1000,7 +1058,11 @@ function columnRanges(root: XmlElement): { container?: XmlElement; ranges: Colum
 function dimensionView(
   source: Uint8Array,
   window: ReturnType<typeof windowFor>
-): { columnWidths: Record<string, number>; rowHeights: Record<number, number> } {
+): {
+  columnWidths: Record<string, number>;
+  rowHeights: Record<number, number>;
+  hiddenColumns?: string[];
+} {
   const root = parseXml(source);
   const defaults = child(root, 'sheetFormatPr');
   const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
@@ -1010,6 +1072,7 @@ function dimensionView(
   const columns = columnRanges(root).ranges;
   const columnWidths: Record<string, number> = {};
   const rowHeights: Record<number, number> = {};
+  const hiddenColumns: string[] = [];
   for (
     let column = window.columnStart;
     column < window.columnStart + window.columnCount;
@@ -1019,7 +1082,10 @@ function dimensionView(
     const width = setting ? Number(attr(setting.element, 'width') ?? defaultColumn) : defaultColumn;
     if (!Number.isFinite(width) || width < 0 || width > 255)
       throw new OfficeError('packageInvalid', 'Worksheet column width is invalid.');
-    columnWidths[cellName(1, column).replace(/[0-9]+$/, '')] = width;
+    const key = cellName(1, column).replace(/[0-9]+$/, '');
+    columnWidths[key] = width;
+    if (setting && ['1', 'true'].includes(attr(setting.element, 'hidden') ?? ''))
+      hiddenColumns.push(key);
   }
   const data = child(root, 'sheetData');
   const heights = new Map<number, number>();
@@ -1037,10 +1103,21 @@ function dimensionView(
   }
   for (let row = window.rowStart; row < window.rowStart + window.rowCount; row += 1)
     rowHeights[row] = heights.get(row) ?? defaultRow;
-  return { columnWidths, rowHeights };
+  return { columnWidths, rowHeights, ...(hiddenColumns.length ? { hiddenColumns } : {}) };
 }
 
-function patchColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
+function patchColumnWidth(
+  source: Uint8Array,
+  columns: { left: number; right: number },
+  width: number
+): Uint8Array {
+  let patched = source;
+  for (let column = columns.left; column <= columns.right; column += 1)
+    patched = patchSingleColumnWidth(patched, column, width);
+  return patched;
+}
+
+function patchSingleColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
   if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
@@ -1094,6 +1171,81 @@ function patchColumnWidth(source: Uint8Array, column: number, width: number): Ui
   const next = ranges.find((range) => range.min > column);
   const offset = next?.element.start ?? container.closeStart;
   return applyBytePatches(source, [{ start: offset, end: offset, bytes: encode(markup) }]);
+}
+
+function patchColumnHidden(
+  source: Uint8Array,
+  columns: { left: number; right: number },
+  hidden: boolean
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const { container, ranges } = columnRanges(root);
+  const name = container?.prefix
+    ? `${container.prefix}:col`
+    : root.prefix
+      ? `${root.prefix}:col`
+      : 'col';
+  const hiddenCol = (min: number, max: number): string =>
+    `<${name} min="${min}" max="${max}" hidden="${hidden ? '1' : '0'}"/>`;
+  if (!container) {
+    const group = root.prefix ? `${root.prefix}:cols` : 'cols';
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.start,
+        bytes: encode(`<${group}>${hiddenCol(columns.left, columns.right)}</${group}>`)
+      }
+    ]);
+  }
+  let markup = '';
+  let column = columns.left;
+  for (const range of ranges) {
+    if (range.max < columns.left) {
+      markup += columnMarkup(range.element, {});
+      continue;
+    }
+    // Emit missing default columns before the next explicit column range.
+    if (column <= columns.right && range.min > column) {
+      const end = Math.min(columns.right, range.min - 1);
+      markup += hiddenCol(column, end);
+      column = end + 1;
+    }
+    if (range.min > columns.right) {
+      markup += columnMarkup(range.element, {});
+      continue;
+    }
+    const before = Math.max(range.min, columns.left);
+    const after = Math.min(range.max, columns.right);
+    if (before > range.min)
+      markup += columnMarkup(range.element, { min: String(range.min), max: String(before - 1) });
+    markup += columnMarkup(range.element, {
+      min: String(before),
+      max: String(after),
+      hidden: hidden ? '1' : '0'
+    });
+    if (after < range.max)
+      markup += columnMarkup(range.element, { min: String(after + 1), max: String(range.max) });
+    column = after + 1;
+  }
+  if (column <= columns.right) markup += hiddenCol(column, columns.right);
+  if (container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: encode(`${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(source, [
+    {
+      start: container.children[0]?.start ?? container.closeStart,
+      end: container.closeStart,
+      bytes: encode(markup)
+    }
+  ]);
 }
 
 function patchRowHeight(source: Uint8Array, rowNumber: number, height: number): Uint8Array {
@@ -2217,8 +2369,22 @@ function patchRangeValues(
       bounds.right >= current.left &&
       bounds.top <= current.bottom &&
       bounds.bottom >= current.top
-    )
-      throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+    ) {
+      // Clearing does not unmerge or introduce hidden values in covered cells.
+      // Reject writes into merged ranges, but permit nulls so Delete drafts save.
+      for (
+        let row = Math.max(bounds.top, current.top);
+        row <= Math.min(bounds.bottom, current.bottom);
+        row++
+      )
+        for (
+          let column = Math.max(bounds.left, current.left);
+          column <= Math.min(bounds.right, current.right);
+          column++
+        )
+          if (command.values[row - bounds.top]?.[column - bounds.left] !== null)
+            throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+    }
   }
   for (let row = bounds.top; row <= bounds.bottom; row += 1) {
     for (let column = bounds.left; column <= bounds.right; column += 1) {
@@ -2633,7 +2799,19 @@ function linkedSheetParts(
   entry: SheetEntry
 ): {
   tables: Array<{ name: string; ref: string; style: string }>;
-  charts: Array<{ name: string; style: string; title: string; values: string; part: string }>;
+  charts: Array<{
+    name: string;
+    style: string;
+    title: string;
+    values: string;
+    part: string;
+    chartId: string;
+    offsetX: number;
+    offsetY: number;
+    row: number;
+    column: number;
+    svg: string;
+  }>;
 } {
   const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
   if (!archive.has(relPart)) return { tables: [], charts: [] };
@@ -2662,12 +2840,26 @@ function linkedSheetParts(
       for (const match of drawingRelXml.matchAll(
         /Id="([^"]+)" Type="[^"]*\/chart" Target="([^"]+)"/g
       )) {
+        if (!drawingXml.includes(`r:id="${match[1]}"`)) continue;
         const part = resolve('xl/drawings', match[2] ?? '');
         if (!archive.has(part)) continue;
         const xml = new TextDecoder().decode(archive.part(part));
         const before = drawingXml.split(`r:id="${match[1] ?? ''}"`)[0] ?? '';
         const names = [...before.matchAll(/<xdr:cNvPr\b[^>]*\bname="([^"]+)"/g)];
+        const anchor = before.slice(
+          Math.max(
+            before.lastIndexOf('<xdr:twoCellAnchor'),
+            before.lastIndexOf('<xdr:oneCellAnchor')
+          )
+        );
+        const from = /<xdr:from>([\s\S]*?)<\/xdr:from>/.exec(anchor)?.[1] ?? '';
         charts.push({
+          chartId: match[1]!,
+          offsetX: Number(/<xdr:colOff>(\d+)<\/xdr:colOff>/.exec(from)?.[1] ?? 0) / 9525,
+          offsetY: Number(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/.exec(from)?.[1] ?? 0) / 9525,
+          row: Number(/<xdr:row>(\d+)<\/xdr:row>/.exec(from)?.[1] ?? 0) + 1,
+          column: Number(/<xdr:col>(\d+)<\/xdr:col>/.exec(from)?.[1] ?? 0) + 1,
+          svg: renderStoredChart(archive.part(part)),
           name: names.at(-1)?.[1] ?? '',
           style: /<c:style val="([^"]+)"/.exec(xml)?.[1] ?? '',
           title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',
@@ -2725,6 +2917,145 @@ function excelChartStyle(archive: OoxmlPackage): number | undefined {
   const xml = new TextDecoder().decode(archive.part('xl/theme/theme1.xml'));
   const name = /<a:theme\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1];
   return name ? officeChartStyle(name) : undefined;
+}
+
+/** Remove only this drawing instance; retain package parts that may be shared. */
+function deleteExcelChart(archive: OoxmlPackage, entry: SheetEntry, chartId: string): Uint8Array {
+  if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === chartId))
+    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+  const rels = new TextDecoder().decode(
+    archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
+  );
+  const target = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(rels)![1]!;
+  const part = target.startsWith('/')
+    ? target.slice(1)
+    : posix.normalize(posix.join('xl/worksheets', target));
+  let found = false;
+  const xml = new TextDecoder()
+    .decode(archive.part(part))
+    .replace(
+      /<xdr:(twoCellAnchor|oneCellAnchor|absoluteAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g,
+      (anchor) => {
+        if (!anchor.includes(`r:id="${chartId}"`)) return anchor;
+        found = true;
+        return '';
+      }
+    );
+  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be deleted.');
+  // Remove the relationship only when no remaining drawing object uses it.
+  const replacements: Record<string, Uint8Array> = { [part]: new TextEncoder().encode(xml) };
+  if (!xml.includes(`r:id="${chartId}"`)) {
+    const relPart = `xl/drawings/_rels/${posix.basename(part)}.rels`;
+    const relationships = new TextDecoder().decode(archive.part(relPart));
+    replacements[relPart] = new TextEncoder().encode(
+      relationships.replace(/<Relationship\b[^>]*\/>/g, (relationship) =>
+        relationship.includes(`Id="${chartId}"`) ? '' : relationship
+      )
+    );
+  }
+  return archive.replaceParts(replacements);
+}
+
+/** Move the drawing markers, preserving chart data, relationships and dimensions. */
+function moveExcelChart(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  command: Extract<CellEdit, { type: 'moveChart' }>
+): Uint8Array {
+  if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === command.chartId))
+    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+  const relationships = new TextDecoder().decode(
+    archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
+  );
+  const target = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(relationships)![1]!;
+  const drawingPart = target.startsWith('/')
+    ? target.slice(1)
+    : posix.normalize(posix.join('xl/worksheets', target));
+  const drawing = new TextDecoder().decode(archive.part(drawingPart));
+  const root = parseXml(archive.part(entry.part));
+  const defaults = child(root, 'sheetFormatPr');
+  const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
+  const defaultRow = Number(attr(defaults ?? root, 'defaultRowHeight') ?? 15);
+  const columns = columnRanges(root).ranges;
+  const heights = new Map<number, number>();
+  let implicitRow = 0;
+  for (const row of directChildren(child(root, 'sheetData') ?? root, SHEET, 'row')) {
+    implicitRow = Number(attr(row, 'r') ?? implicitRow + 1);
+    heights.set(implicitRow, Number(attr(row, 'ht') ?? defaultRow));
+  }
+  const size = (axis: 'col' | 'row', index: number) => {
+    const column =
+      axis === 'col'
+        ? columns.find((range) => index + 1 >= range.min && index + 1 <= range.max)
+        : undefined;
+    const pixels =
+      axis === 'col'
+        ? Math.max(
+            40,
+            Number(column ? (attr(column.element, 'width') ?? defaultColumn) : defaultColumn) * 7 +
+              5
+          )
+        : Math.max(1, ((heights.get(index + 1) ?? defaultRow) * 4) / 3);
+    if (!Number.isFinite(pixels) || pixels <= 0)
+      throw new OfficeError('packageInvalid', 'Worksheet dimensions are invalid.');
+    return Math.round(pixels * 9525);
+  };
+  const shift = (xml: string, axis: 'col' | 'row', delta: number) => {
+    let index = Number(new RegExp(`<xdr:${axis}>(\\d+)</xdr:${axis}>`).exec(xml)?.[1] ?? 0);
+    let offset =
+      Number(new RegExp(`<xdr:${axis}Off>(\\d+)</xdr:${axis}Off>`).exec(xml)?.[1] ?? 0) + delta;
+    const limit = axis === 'col' ? 16384 : 1048576;
+    if (
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      index >= limit ||
+      !Number.isSafeInteger(offset)
+    )
+      throw new OfficeError('packageInvalid', 'Chart anchor is invalid.');
+    while (offset < 0 && index > 0) offset += size(axis, --index);
+    if (offset < 0) {
+      delta -= offset;
+      offset = 0;
+    }
+    while (offset >= size(axis, index)) {
+      offset -= size(axis, index++);
+      if (index >= limit)
+        throw new OfficeError('operationInvalid', 'Chart exceeds the worksheet boundary.');
+    }
+    return {
+      delta,
+      xml: xml
+        .replace(
+          new RegExp(`<xdr:${axis}>\\d+</xdr:${axis}>`),
+          `<xdr:${axis}>${index}</xdr:${axis}>`
+        )
+        .replace(
+          new RegExp(`<xdr:${axis}Off>\\d+</xdr:${axis}Off>`),
+          `<xdr:${axis}Off>${offset}</xdr:${axis}Off>`
+        )
+    };
+  };
+  let found = false;
+  const updated = drawing.replace(
+    /<xdr:(twoCellAnchor|oneCellAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g,
+    (anchor) => {
+      if (!anchor.includes(`r:id="${command.chartId}"`)) return anchor;
+      found = true;
+      let dx = Math.sign(command.deltaX) * Math.round(Math.abs(command.deltaX) * 9525),
+        dy = Math.sign(command.deltaY) * Math.round(Math.abs(command.deltaY) * 9525);
+      return anchor.replace(/<xdr:(from|to)>[\s\S]*?<\/xdr:\1>/g, (marker, kind: string) => {
+        const horizontal = shift(marker, 'col', dx);
+        const vertical = shift(horizontal.xml, 'row', dy);
+        if (kind === 'from') {
+          dx = horizontal.delta;
+          dy = vertical.delta;
+        }
+        return vertical.xml;
+      });
+    }
+  );
+  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be moved.');
+  return archive.replace(drawingPart, new TextEncoder().encode(updated));
 }
 
 function placeExcelChart(
@@ -2932,6 +3263,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       fillColor: { type: 'string' },
       align: { type: 'string' },
       vertical: { type: 'string' },
+      textRotation: { type: 'number' },
       border: { type: 'string' },
       numberFormat: { type: 'string' }
     }
@@ -2963,6 +3295,32 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       parseFormulas: { type: 'boolean' }
     }
   },
+  setColumnWidth: {
+    type: 'object',
+    required: ['type', 'sheetId', 'column', 'width'],
+    additionalProperties: false,
+    description:
+      'Set the width of one column or a contiguous column range A:C. width is in Excel character units (0–255); 8.43 restores the default width.',
+    properties: {
+      type: { const: 'setColumnWidth' },
+      sheetId: { type: 'string' },
+      column: { type: 'string' },
+      width: { type: 'number' }
+    }
+  },
+  setColumnHidden: {
+    type: 'object',
+    required: ['type', 'sheetId', 'column', 'hidden'],
+    additionalProperties: false,
+    description:
+      'Hide or show one column or a contiguous column range A:C. hidden=false restores the columns without changing their width.',
+    properties: {
+      type: { const: 'setColumnHidden' },
+      sheetId: { type: 'string' },
+      column: { type: 'string' },
+      hidden: { type: 'boolean' }
+    }
+  },
   setTable: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -2976,6 +3334,32 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       name: { type: 'string' },
       styleName: { type: 'string' },
       totalsRow: { type: 'boolean' }
+    }
+  },
+  deleteChart: {
+    type: 'object',
+    required: ['type', 'sheetId', 'chartId'],
+    additionalProperties: false,
+    description:
+      'Delete the selected chart drawing from this worksheet. chartId comes from inspection.',
+    properties: {
+      type: { const: 'deleteChart' },
+      sheetId: { type: 'string' },
+      chartId: { type: 'string' }
+    }
+  },
+  moveChart: {
+    type: 'object',
+    required: ['type', 'sheetId', 'chartId', 'deltaX', 'deltaY'],
+    additionalProperties: false,
+    description:
+      'Move an existing chart by worksheet pixels. chartId comes from the inspected sheet. Negative movement is clamped at the worksheet origin.',
+    properties: {
+      type: { const: 'moveChart' },
+      sheetId: { type: 'string' },
+      chartId: { type: 'string' },
+      deltaX: { type: 'number', minimum: -1000000, maximum: 1000000 },
+      deltaY: { type: 'number', minimum: -1000000, maximum: 1000000 }
     }
   },
   insertChart: {
@@ -3007,12 +3391,15 @@ export class XlsxFormatEngine {
         'setRangeStyle',
         'setRangeValues',
         'setColumnWidth',
+        'setColumnHidden',
         'setRowHeight',
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
         'setTable',
         'insertChart',
+        'moveChart',
+        'deleteChart',
         'freezePanes',
         'addSheet',
         'renameSheet',
@@ -3484,8 +3871,12 @@ export class XlsxFormatEngine {
         command.type === 'setRangeValues' ||
         command.type === 'setCellStyle' ||
         command.type === 'setRangeStyle' ||
+        command.type === 'setColumnWidth' ||
+        command.type === 'setRowHeight' ||
         command.type === 'setTable' ||
-        command.type === 'insertChart';
+        command.type === 'insertChart' ||
+        command.type === 'moveChart' ||
+        command.type === 'deleteChart';
       if (
         safety.protected ||
         archive.has('xl/calcChain.xml') ||
@@ -3542,6 +3933,12 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setTable') {
         updated = placeExcelTable(archive, entry, parsed, command);
+        continue;
+      } else if (command.type === 'deleteChart') {
+        updated = deleteExcelChart(archive, entry, command.chartId);
+        continue;
+      } else if (command.type === 'moveChart') {
+        updated = moveExcelChart(archive, entry, command);
         continue;
       } else if (command.type === 'insertChart') {
         updated = placeExcelChart(archive, entry, parsed, command);
@@ -3601,8 +3998,14 @@ export class XlsxFormatEngine {
       } else if (command.type === 'setColumnWidth') {
         replacement = patchColumnWidth(
           archive.part(entry.part),
-          columnPosition(command.column)!,
+          columnBounds(command.column)!,
           command.width
+        );
+      } else if (command.type === 'setColumnHidden') {
+        replacement = patchColumnHidden(
+          archive.part(entry.part),
+          columnBounds(command.column)!,
+          command.hidden
         );
       } else if (command.type === 'setRowHeight') {
         if (

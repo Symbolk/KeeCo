@@ -271,6 +271,7 @@ export const personalLocalProfile = [
     name: '@keeco/plugins/knowledge-subscription',
     disabled: true
   },
+  { id: 'keeco-appweave', name: '@keeco/plugins/appweave', disabled: true },
   { id: 'keeco-klein', name: '@keeco/plugins/klein', disabled: true },
   { id: 'keeco-feishu', name: '@keeco/plugins/feishu', disabled: true }
 ] as const satisfies readonly CompositionEntry[];

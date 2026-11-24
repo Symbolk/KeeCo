@@ -74,19 +74,10 @@ class HostModel:
     def __init__(self, host: Host):
         self.host = host
 
-    def chat(self, messages, max_tokens, **options):
+    def chat(self, messages, max_tokens):
         progress(self.host, "analyze", "正在使用宿主模型筛选新闻并核对来源。")
         self.host.require("model.chat")
-        # Some OpenAI-compatible providers still emit a tool call when sent a
-        # tool catalog together with tool_choice="none". The last agent round
-        # must produce the cited report, so make tools unavailable at the
-        # adapter boundary instead of relying on provider-specific handling.
-        if options.get("tool_choice") == "none":
-            options = {
-                key: value for key, value in options.items()
-                if key not in {"tools", "tool_choice"}
-            }
-        return self.host.chat(messages, max_tokens, **options)
+        return self.host.chat(messages, max_tokens)
 
 
 class HostWeb(Web):
@@ -187,6 +178,18 @@ def progress(host, stage, message):
         callback(stage, message)
 
 
+def cited_extracts(articles, mode, slot):
+    selected = articles[:1] if mode == "rewrite" else articles
+    return {
+        "title": f"{slot}（自动摘录）",
+        "items": [{
+            "title": article["title"],
+            "text": " ".join(article["text"].split())[:420],
+            "sources": [article["id"]],
+        } for article in selected],
+    }
+
+
 def summarize_articles(host: Host, articles: list[dict], request: str, *,
                        mode: str, slot: str, now: datetime, days: int) -> tuple[dict, bool]:
     mode_instruction = {
@@ -226,16 +229,7 @@ def summarize_articles(host: Host, articles: list[dict], request: str, *,
         # A provider may occasionally wrap JSON, omit a source id or return an
         # empty list. The crawl is still valuable and fully cited, so preserve
         # it as a deterministic extract rather than failing the whole brief.
-        selected = articles[:1] if mode == "rewrite" else articles
-        report = {
-            "title": f"{slot}（自动摘录）",
-            "items": [{
-                "title": article["title"],
-                "text": " ".join(article["text"].split())[:420],
-                "sources": [article["id"]],
-            } for article in selected],
-        }
-        return report, True
+        return cited_extracts(articles, mode, slot), True
 
 
 def generate_brief(host: Host, sources: list[Source], request: str, *,
@@ -258,6 +252,12 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
     articles = relevant_articles(collected, request)
     if len(articles) < len(collected):
         web.warnings.append(f"已按主题排除 {len(collected) - len(articles)} 篇弱相关文章")
+    if getattr(host, "progress", None):
+        host.require("model.chat", "artifacts.write")
+        text_articles = [dict(article, images=[]) for article in articles]
+        checkpoint = render(cited_extracts(text_articles, mode, slot), text_articles)
+        host.put_artifact("brief.partial.md", "text/markdown",
+                          ("> 已采集的原文摘录；这是部分结果。\n\n" + checkpoint).encode())
     # Download source images before summarization so the model can be told only
     # whether a legal source image exists. It still cannot choose crawl targets.
     with TemporaryDirectory(prefix="keeco-brief-images-") as folder:
@@ -272,14 +272,6 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
         )
         if used_fallback:
             web.warnings.append("模型摘要格式无效，已使用带原文引用的确定性摘录")
-        # Keep a truthful checkpoint before final image publication. A later
-        # artifact failure must not discard already validated source text.
-        if getattr(host, "progress", None):
-            host.put_artifact(
-                "brief.partial.md", "text/markdown",
-                ("> 配图尚在发布；这是文字阶段的部分结果。\n\n" +
-                 render(report, articles)).encode(),
-            )
         published = {}
         for article in articles:
             for image in article["images"]:

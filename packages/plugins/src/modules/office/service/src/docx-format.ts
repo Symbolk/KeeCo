@@ -251,6 +251,19 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     if (attribute(fonts, 'ascii')) format['fontLatin'] = attribute(fonts, 'ascii');
     if (attribute(fonts, 'eastAsia')) format['fontEa'] = attribute(fonts, 'eastAsia');
   }
+  const charSpacing = child(props, 'spacing');
+  if (charSpacing) {
+    const twips = Number(attribute(charSpacing, 'val'));
+    if (Number.isFinite(twips) && attribute(charSpacing, 'val') !== '')
+      format['charSpacingPt'] = twips / 20;
+  }
+  // Character scale is stored in percent; 100 is the implicit default.
+  const scale = child(props, 'w');
+  if (scale) {
+    const percent = Number(attribute(scale, 'val'));
+    if (Number.isInteger(percent) && percent >= 1 && percent <= 600 && percent !== 100)
+      format['characterScale'] = percent;
+  }
   return format;
 }
 
@@ -284,6 +297,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const chars = Number(attribute(indent, 'firstLineChars'));
     if (Number.isFinite(chars) && attribute(indent, 'firstLineChars') !== '')
       format['firstLineChars'] = chars / 100;
+    const leftChars = Number(attribute(indent, 'leftChars'));
+    if (Number.isFinite(leftChars) && attribute(indent, 'leftChars') !== '')
+      format['leftChars'] = leftChars / 100;
   }
   const outline = child(properties, 'outlineLvl');
   const numbering = child(properties, 'numPr');
@@ -504,6 +520,9 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
       if (Number.isFinite(value) && attribute(margins, name) !== '') view[key] = value / 20;
     }
   }
+  const columnsNode = child(section, 'cols');
+  const columnCount = Number(attribute(columnsNode ?? section, 'num'));
+  view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
   return view;
 }
 
@@ -967,6 +986,8 @@ interface PageLayoutCommand {
     marginBottomPt?: number;
     marginLeftPt?: number;
     marginRightPt?: number;
+    /** Text columns across the section; 1 restores a single column. */
+    columns?: number;
   };
 }
 
@@ -982,17 +1003,22 @@ interface RunStyleFields {
   strike?: boolean;
   highlight?: string;
   verticalAlign?: 'baseline' | 'superscript' | 'subscript';
+  /** Expanded (positive) or condensed (negative) character spacing in points. */
+  charSpacingPt?: number;
+  characterScale?: number;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
   type: 'setParagraphStyle';
   blockId: string;
   style?: string;
-  align?: 'left' | 'center' | 'right' | 'justify';
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   lineSpacingPercent?: number;
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   firstLineChars?: number;
+  /** Left indent in characters; 0 clears it. */
+  leftChars?: number;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1052,11 +1078,13 @@ const RUN_STYLE_FIELDS = [
   'strike',
   'highlight',
   'verticalAlign',
-  'textColor'
+  'textColor',
+  'charSpacingPt',
+  'characterScale'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, fontSizePt, fontLatin, fontEa; or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1099,7 +1127,21 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
   )
     return false;
   const color = command['textColor'];
-  return color === undefined || (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color));
+  if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
+    return false;
+  const charSpacing = command['charSpacingPt'];
+  const validSpacing =
+    charSpacing === undefined ||
+    (typeof charSpacing === 'number' &&
+      Number.isFinite(charSpacing) &&
+      charSpacing >= -10 &&
+      charSpacing <= 100);
+  const scale = command['characterScale'];
+  return (
+    validSpacing &&
+    (scale === undefined ||
+      (typeof scale === 'number' && Number.isInteger(scale) && scale >= 1 && scale <= 600))
+  );
 }
 
 function textCommands(raw: unknown): WordCommand[] {
@@ -1297,7 +1339,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginTopPt',
               'marginBottomPt',
               'marginLeftPt',
-              'marginRightPt'
+              'marginRightPt',
+              'columns'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -1313,7 +1356,12 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(fields[key]) ||
               (fields[key] as number) < 0 ||
               (fields[key] as number) > 288)
-        )
+        ) ||
+        (fields['columns'] !== undefined &&
+          (typeof fields['columns'] !== 'number' ||
+            !Number.isInteger(fields['columns']) ||
+            (fields['columns'] as number) < 1 ||
+            (fields['columns'] as number) > 9))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -1328,7 +1376,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
-            'firstLineChars'
+            'firstLineChars',
+            'leftChars'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -1365,7 +1414,7 @@ function textCommands(raw: unknown): WordCommand[] {
               [...style].length > 120 ||
               !validWordText(style))) ||
           (align !== undefined &&
-            !['left', 'center', 'right', 'justify'].includes(align as string)) ||
+            !['left', 'center', 'right', 'justify', 'distribute'].includes(align as string)) ||
           (command['lineSpacingPercent'] !== undefined &&
             (typeof command['lineSpacingPercent'] !== 'number' ||
               !Number.isFinite(command['lineSpacingPercent']) ||
@@ -1382,6 +1431,11 @@ function textCommands(raw: unknown): WordCommand[] {
             (!Number.isInteger(command['firstLineChars']) ||
               (command['firstLineChars'] as number) < 0 ||
               (command['firstLineChars'] as number) > 10)) ||
+          (command['leftChars'] !== undefined &&
+            (typeof command['leftChars'] !== 'number' ||
+              !Number.isFinite(command['leftChars']) ||
+              (command['leftChars'] as number) < 0 ||
+              (command['leftChars'] as number) > 20)) ||
           ![
             'style',
             'align',
@@ -1389,6 +1443,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceBeforePt',
             'spaceAfterPt',
             'firstLineChars',
+            'leftChars',
             'fontSizePt',
             'bold',
             'italic',
@@ -2178,7 +2233,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -2190,7 +2245,9 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     patches.push({
       start: section.openEnd - 2,
       end: section.openEnd,
-      bytes: encode(`>${sizeXml}${marginXml}</${section.rawName}>`)
+      bytes: encode(
+        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
+      )
     });
   } else {
     if (!size) {
@@ -2201,6 +2258,17 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
+  }
+  if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const cols = child(section, 'cols');
+    if (cols)
+      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+    else
+      patches.push({
+        start: section.closeStart,
+        end: section.closeStart,
+        bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
+      });
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
@@ -2390,6 +2458,13 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
   }
   if (command.textColor !== undefined)
     properties.push({ localName: 'color', values: { val: command.textColor.slice(1) } });
+  if (command.charSpacingPt !== undefined)
+    properties.push({
+      localName: 'spacing',
+      values: { val: String(Math.round(command.charSpacingPt * 20)) }
+    });
+  if (command.characterScale !== undefined)
+    properties.push({ localName: 'w', values: { val: String(command.characterScale) } });
   return properties;
 }
 
@@ -2407,10 +2482,17 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
   if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
-  if (command.firstLineChars !== undefined)
+  if (command.firstLineChars !== undefined || command.leftChars !== undefined)
     properties.push({
       localName: 'ind',
-      values: { firstLineChars: String(command.firstLineChars * 100) }
+      values: {
+        ...(command.firstLineChars !== undefined
+          ? { firstLineChars: String(command.firstLineChars * 100) }
+          : {}),
+        ...(command.leftChars !== undefined
+          ? { leftChars: String(Math.round(command.leftChars * 100)) }
+          : {})
+      }
     });
   if (command.align !== undefined)
     properties.push({
@@ -2663,7 +2745,7 @@ interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
   style: string;
-  align?: 'left' | 'center' | 'right' | 'justify';
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   bold?: boolean;
   fontSizePt?: number;
 }
@@ -2726,7 +2808,9 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
             [...block['style']].length > 120 ||
             !validWordText(block['style']))) ||
         (block['align'] !== undefined &&
-          !['left', 'center', 'right', 'justify'].includes(block['align'] as string)) ||
+          !['left', 'center', 'right', 'justify', 'distribute'].includes(
+            block['align'] as string
+          )) ||
         (block['bold'] !== undefined && typeof block['bold'] !== 'boolean') ||
         (block['fontSizePt'] !== undefined &&
           (typeof block['fontSizePt'] !== 'number' ||
@@ -2743,7 +2827,7 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
         style: (block['style'] as string | undefined) ?? '',
         ...(block['align'] === undefined
           ? {}
-          : { align: block['align'] as 'left' | 'center' | 'right' | 'justify' }),
+          : { align: block['align'] as 'left' | 'center' | 'right' | 'justify' | 'distribute' }),
         ...(block['bold'] === undefined ? {} : { bold: block['bold'] as boolean }),
         ...(block['fontSizePt'] === undefined ? {} : { fontSizePt: block['fontSizePt'] as number })
       });
@@ -3427,11 +3511,13 @@ export class DocxFormatEngine {
             type: { const: 'setParagraphStyle' },
             blockId: { type: 'string' },
             style: { type: 'string', minLength: 1, maxLength: 120 },
-            align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
+            align: { type: 'string', enum: ['left', 'center', 'right', 'justify', 'distribute'] },
             lineSpacingPercent: { type: 'number', minimum: 10, maximum: 1000 },
             spaceBeforePt: { type: 'number', minimum: 0, maximum: 500 },
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
+            leftChars: { type: 'number', minimum: 0, maximum: 20 },
+            charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             bold: { type: 'boolean' },
             italic: { type: 'boolean' },
@@ -3467,7 +3553,9 @@ export class DocxFormatEngine {
             textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
-            fontEa: { type: 'string', minLength: 1, maxLength: 64 }
+            fontEa: { type: 'string', minLength: 1, maxLength: 64 },
+            charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
+            characterScale: { type: 'integer', minimum: 1, maximum: 600 }
           }
         },
         setTextSegment: {

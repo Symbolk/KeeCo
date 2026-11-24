@@ -101,6 +101,7 @@ class AdapterTests(unittest.TestCase):
         source = Column("OpenAI", "https://openai.com/news.xml")
         source.articles["https://openai.com/index/example"] = "Example"
         self.assertTrue(source.matches("https://openai.com/index/example/"))
+        self.assertFalse(source.matches("https://openai.com/index/example//"))
         self.assertFalse(source.matches("https://openai.com/index/example?view=full"))
         self.assertFalse(source.matches("https://blog.google/index/example/"))
 
@@ -135,6 +136,18 @@ class AdapterTests(unittest.TestCase):
         self.assertIn('部分结果', checkpoint)
         self.assertIn(URL, checkpoint)
         self.assertIn('deliver', stages)
+
+    def test_text_checkpoint_survives_interrupted_image_processing(self):
+        host = ContractHost()
+        host.progress = lambda *args: None
+        with patch("knowledge_subscription.adapter.save_images", side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                generate_brief(host, [SOURCE], "简报", now=NOW)
+        self.assertEqual(len(host.artifacts), 1)
+        checkpoint = next(iter(host.artifacts.values())).decode()
+        self.assertIn(URL, checkpoint)
+        self.assertIn("有来源的正文", checkpoint)
+        self.assertNotIn("![", checkpoint)
 
     def test_original_search_fetch_and_citations_use_only_host_ports(self):
         host = ContractHost()

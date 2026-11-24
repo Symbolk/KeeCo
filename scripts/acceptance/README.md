@@ -8,6 +8,7 @@
 - 桌面安装：`desktop-package.mjs`，通用参数见 `apps/desktop/README.md`。
 - Conversation 真实恢复：`node --import tsx scripts/acceptance/conversation-events-real-model.mjs --connected-data-root <已授权宿主目录> --model <已配置模型ID> --delivery-failures 6`。构建服务端和客户端后执行；模型与工具走真实授权链路，在文档保存后注入模型 HTTP 失败，重启后再注入六次提交前投递故障，并在退避期间再次重启。核对同一输入 ID、持久事件、问答续行、审批、原文档恢复与实际下载内容，保存实际页面截图，结束时清理隔离存储。
 - 设备跨网：`peer-connectivity-network.mjs --help`，仅操作显式授权的隔离测试设备。
+- 织语真实模型验收：`node --import tsx scripts/acceptance/appweave-coding-real.ts [输出目录]`。模型来自 `ACCEPTANCE_CONNECTED_DATA_ROOT` 的企业连接（只读），或 `--model-config <文件>` 指向的仅属主可读配置（`baseUrl`、`apiKey`、`modelId`、`contextLength`、`maxOutputTokens`）。它在临时宿主里用随包分发的引擎走完检查任务、录制、逐页建模、技能开发与安装、运行生成的技能。默认用隔离的本地夹具网站和归档前验收使用过的提示词；`--site <url>` 打开可见浏览器，由人登录真实网站并操作一遍，再用自然语言请求完成同样流程（网站须公网可达，或用内网域名访问）。报告、语境模型与技能副本写入 `.local/appweave-coding/`。
 - Harness 真实恢复验收使用 `harness-real-model.ts`。选用独立运行的本机推理服务时，
   将 `HARNESS_REAL_LOCAL_CONFIG` 指向仅所有者可读的 JSON 文件，其中包含回环端点
   `baseUrl`、临时 `apiKey`、`modelId`、`contextLength`、`maxOutputTokens` 和

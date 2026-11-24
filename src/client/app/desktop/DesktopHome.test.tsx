@@ -302,8 +302,13 @@ it('opens the selected project only after the shared adapter transfers the draft
   expect(mocks.startFresh).not.toHaveBeenCalled();
   // This callback is emitted by the adapter after conflict checks and transfer.
   adapterProps().projectContext!.onChange('project-id');
+  // Opening a project from the home composer also opens the session composer,
+  // matching every other project entry point (ProjectViews, ProjectNavigation,
+  // ProjectActionsMenu, SessionPage and IntentSuggestion all pass compose=1).
   return waitFor(() =>
-    expect(screen.getByLabelText('目标地址').textContent).toBe('/session?project=project-id')
+    expect(screen.getByLabelText('目标地址').textContent).toBe(
+      '/session?project=project-id&compose=1'
+    )
   );
 });
 it('keeps the selected agent in the shared new-session draft', async () => {

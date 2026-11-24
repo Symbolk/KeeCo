@@ -1,6 +1,6 @@
 {
-  "release": "keeco-a19d4e67a11f",
-  "sourceDigest": "a19d4e67a11f6e69e97bb65c3a9392907f81b38617f5d397441ae0b45759d99b",
+  "release": "keeco-8dd3ce28048a",
+  "sourceDigest": "8dd3ce28048ac60be1bb42d90fe2f0b6f465051c1964f4db9a185cd8f9edacff",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -1632,7 +1632,7 @@
     },
     {
       "file": "apps/api/src/session-context-compaction.ts",
-      "sha256": "4475c60b25e7ecaf594bc5e4fcef980ac6ab3aa54617a5fda03242c380a95d5c"
+      "sha256": "aa4a2dd07628321982c8b9967a942c7845aad5e2ce5464c3e37c9180886ad463"
     },
     {
       "file": "apps/api/src/session-creators.ts",
@@ -1700,7 +1700,7 @@
     },
     {
       "file": "apps/api/src/sessions.ts",
-      "sha256": "4cd87f5fb1eec41314c32ab0ebe8430bdfacdd02b4a757eae9237b175dbad516"
+      "sha256": "17449e19903a44e2c507bfafea186c630738ad5e7c7d87f46ebcde76b664cb80"
     },
     {
       "file": "apps/api/src/shared-memory-mcp.ts",
@@ -2200,7 +2200,7 @@
     },
     {
       "file": "apps/cli/src/worker.ts",
-      "sha256": "e6b0bee88061d8b1cb5e280714f3f337984cd5fea87da94b14e26b4b90198760"
+      "sha256": "25f4db3589305e52e010f9b74a6e9806f5e46db9f154e5745559f9ec622bc460"
     },
     {
       "file": "apps/cli/tsconfig.json",
@@ -2604,7 +2604,7 @@
     },
     {
       "file": "apps/mobile/host/trusted-chat-entries.ts",
-      "sha256": "dc5241d663549efeb8fa8a1ff5e54a5bb14c80b28d9ad7eb0a704176e6840417"
+      "sha256": "da0ef02a26abc00266b6aa55849ef0594f88b02f3e302e2cb5837bc6d8d377c5"
     },
     {
       "file": "apps/mobile/host/trusted-control-entries.ts",
@@ -6784,11 +6784,11 @@
     },
     {
       "file": "packages/execution-plane/src/goal-completion-preflight.ts",
-      "sha256": "13309c0c4511e8f2d255431060109cd848a6d55c7d4148dcba1a02d3fabbec50"
+      "sha256": "7b75cdd37eb4a97ef5e90b34c3ab864de7d2b299e542901464db2dd4d2c45d7a"
     },
     {
       "file": "packages/execution-plane/src/goal-model-budget.ts",
-      "sha256": "51696909f5a63a27ef7725ae162a88c423d93521e1e0cf4529b4d3121c09f420"
+      "sha256": "12a498bbb181f1e68eab75cbc64fdbbe61ce96b5bcef16c6939f30ee05f9646e"
     },
     {
       "file": "packages/execution-plane/src/goal-operation-guard.ts",
@@ -7064,7 +7064,7 @@
     },
     {
       "file": "packages/execution-plane/src/meeting-task.ts",
-      "sha256": "1919a68f1a754a06f2629003c84a685e39b1b0f5dd56602a1bf3ac8990c8d904"
+      "sha256": "a6a3449e1382f69f34639f369447c8aae6a2634eb3cc98ed83c0c09cfdbab48e"
     },
     {
       "file": "packages/execution-plane/src/memory-call-records.ts",
@@ -7312,7 +7312,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-advance.ts",
-      "sha256": "4ceb10a8d815cdd8a68e9c0b2b2ff289eaef3f0f5c4d2507ece7cb2b984eb190"
+      "sha256": "f7afc7d30b313461f0e23e2de33b3754657a79e87b6b069197e551c46ca108fe"
     },
     {
       "file": "packages/execution-plane/src/session-agent-resolver.ts",
@@ -7340,7 +7340,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-capability-gate.ts",
-      "sha256": "9952361ef28407c95e0b29dc11819de2e76453f7f45b7ecb64e6d01fb891a9aa"
+      "sha256": "810d0e2b73c0456c4ab66af2e57b1a7c94e53621465e832a04ed2bd0ff1f18d7"
     },
     {
       "file": "packages/execution-plane/src/session-continuation-tools.ts",
@@ -7356,7 +7356,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-entry.ts",
-      "sha256": "4913dd63bb3ebce6dab55118710e0eba10ee6f6408cc99c2917a0483b8f8a16d"
+      "sha256": "3aedcf5aa6bfea4a2fff97ab78f3ddf690056854adcf7b5652b24c23ba848948"
     },
     {
       "file": "packages/execution-plane/src/session-evidence.ts",
@@ -7368,7 +7368,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-goal-completion.ts",
-      "sha256": "6c96d9161333cc196632fbcd200c206342b32b9b2a7def8a6b8fa505ece86f7e"
+      "sha256": "fd3d97eeeba96752fe2bb5fd9012b0ab1434d3a08966aaa242e9604d8aaabb7e"
     },
     {
       "file": "packages/execution-plane/src/session-goal-execution.ts",
@@ -7428,7 +7428,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-run-port.ts",
-      "sha256": "756a95a3f5bd8c7475ab42357bc71932c35b19246f9e111c26b02f5fee6708f3"
+      "sha256": "93e70033b4ac1da6a351b62fa372af15655de1967ce1a7f480efe7da9daeba43"
     },
     {
       "file": "packages/execution-plane/src/session-scheduler.ts",
@@ -7444,7 +7444,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-title-generation.ts",
-      "sha256": "302c506cbe38e94f79f1cb4360c2b333e5273a0079ecfb76449cdcaaf7fcea1c"
+      "sha256": "e48460800c11a50045976033d50b3f371ab81f11831cdb6c5bf8a6a077f55bb1"
     },
     {
       "file": "packages/execution-plane/src/skill-evaluation.ts",
@@ -16092,11 +16092,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "a53cd6971207839e28704742ab92870a3e3d60e19e39903d4fdbd11758f5c81a"
+      "sha256": "ba480cd25eccc140c407910192f8e907958213ae79a143af358de37963e96b73"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "c9f277db3fcebe986625cef41222595f52c85ed8ac051c47117aaaf280159da5"
+      "sha256": "224e3bb80c547ba02065337fe1382922cec3bb88885e38d6107df67b989ba748"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16148,7 +16148,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuite.css",
-      "sha256": "e129163a9bbe3171379ce80fd0f6efca5ecadd708dcd00e4cce54c7020f6ec75"
+      "sha256": "ee942f2e534ecfe8a62f68e690977878e252ea78113bf60046557c789265cb27"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuiteToolbar.test.tsx",
@@ -18080,7 +18080,11 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/WorkspaceFiles.css",
-      "sha256": "39bd150f8f8dd1330d1f120b2259991cc9950a8e41e2c28ce675b425633b90c6"
+      "sha256": "7c060d2733be577e02008270668c0d23dc2532ef1f3f8d1e70984d688666cbcf"
+    },
+    {
+      "file": "packages/plugins/src/modules/projects/client/workspace/WorkspaceFiles.styles.test.ts",
+      "sha256": "1df9458bb48e5beefbc465bfcc97adc5a86bdba0f111c5e2540ce53f052429a6"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/gitEntry.ts",
@@ -18572,7 +18576,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/presets.ts",
-      "sha256": "cc295d56aadfcd3321ff8e276839aa443b270ecec77a9cab8c4c695906f30561"
+      "sha256": "13c03323105e57ef0f45e7e1f1ca10a0588addfee980d724d558759c0fa860e4"
     },
     {
       "file": "packages/plugins/src/modules/sessions/receipt.ts",
@@ -18596,19 +18600,19 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/admission-memory.ts",
-      "sha256": "061a6543f1eabb32aedf4532a8e35dabfa1292ae7726eac4fbe8b29ecf29fc3c"
+      "sha256": "499725089472c8aee61b9f2fd737cd229495d2c72272976fde9328f479689fb5"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/admission-pg.ts",
-      "sha256": "3ca62e3906f4d81e3f36a01b93e9dfd0a8b0b92fb0cda5c5e9edb588ecca8444"
+      "sha256": "2178bae122003a19084a013a17e09f2794ab4221457bf75218e595d2a1953fd3"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/admission-sqlite.ts",
-      "sha256": "bf1ce8d3ac3ece14cd5d4210dc221466aebe541715a7c4b99e5f90fd262a58f8"
+      "sha256": "8e1564cb8379e49a48e499cab716f5db2abad2b0b217b4489604a8a2b95ccef4"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/admission.ts",
-      "sha256": "6b9cb302817eacc3d851f79c11afc546750a202742f1710d8d05d8a466108546"
+      "sha256": "5ff4e6574886e259b7eb1ee37530cc4be176e37c7625be41d2215498dc5d8c99"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/attention.ts",
@@ -18640,7 +18644,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/context.ts",
-      "sha256": "7dcfb0b4a092e94f44033865aedbccd0c50ffbc703b99566abc7ef2e39ef33da"
+      "sha256": "dcebf6ddbf2994f67754de9e1418ce9b11c9fbeac096fb7bab92e360f0ee2b2f"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/conversation-events.ts",
@@ -18744,7 +18748,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/delegation.ts",
-      "sha256": "a2e4f69232e1c942466353877d19145ebfaffc6218699383abff1ef4be34381e"
+      "sha256": "ba41863a019f498c6889768e462c7044e1f0f528a0212d672d04cd9eaddfb14a"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/delivery-channels.ts",
@@ -18832,7 +18836,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/plan-review.ts",
-      "sha256": "941f12de26fb32169a53809d5af7fee8c40015eb2c80720765c4aea106e28689"
+      "sha256": "7286b5dd97c9ae433874d399351fbe6af2d3a41b153e508f47e60d79bd761276"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/platform-hash-node.ts",
@@ -19008,11 +19012,11 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/run-projection.ts",
-      "sha256": "1a3a689426f861b1b0ecacbfd5432106bf37a9a38d721c198a700807e6eeec9d"
+      "sha256": "14e0693dfef04e48b20153b22786279f10c4b3cfb6c435ecfe0acb263692629b"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/service.ts",
-      "sha256": "38883bd1f385fb8b6efb07c12ecb208f5fc4d96f75abcf27f9630bf87963b6ce"
+      "sha256": "0571eff62f43653487c6053312a91193efed0100fe538369b6c3caadd9c89335"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/sqlite.ts",
@@ -19148,7 +19152,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/title.ts",
-      "sha256": "f12ce1a036d6e29d2fb982f58f65345decf538de6bc37124aaa0bc5cc0252e94"
+      "sha256": "8ba6081be0c23c4a5ffe790cca10c9b8121f308c515b7312e6c38ff2aa25a32a"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/tsconfig.json",
@@ -19932,7 +19936,7 @@
     },
     {
       "file": "packages/plugins/src/modules/work-management/service.ts",
-      "sha256": "def4a16698baea920cfacce6bc21cf3a4d9fab6586e88d48b3051ee36edbcd3d"
+      "sha256": "cd0fd011562afdfc0d7ba0f8bd94632ba0ea78d0dff30a1f4799561892142201"
     },
     {
       "file": "packages/plugins/src/modules/work-management/specs.ts",
@@ -30028,11 +30032,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "6316ea8574d02837090c63b1b0dd760ec94e90640527f214691a356d9f90b809"
+      "sha256": "bbc00e9379a1a8db8f50127259f31bf69478621fb2a44f74463e3fd73008f322"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "22318028e31f9933ae2dc99a97e16407703f355663cde799fcedb2a2e35d40f2"
+      "sha256": "5be3dccdac5234a805e342d4a50d220b709053f46c1139ccdc5e8d1036227eed"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

@@ -4619,6 +4619,8 @@
   "升序": "Ascending",
   "降序": "Descending",
   "{{v0}}，以首行为表头": "{{v0}}, with first row as header",
+  "取消保留表头": "Include first row in sort",
+  "保留首行为表头": "Keep first row as header",
   "自定义排序": "Custom sort",
   "自定义排序 · 此功能暂未接入": "Custom sort · Not available yet",
   "求和更多选项": "More sum options",

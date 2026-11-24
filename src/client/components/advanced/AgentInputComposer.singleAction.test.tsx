@@ -282,6 +282,38 @@ it('shows an attachment reference and blocks send when that upload failed', () =
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+it('truncates a long attachment name while keeping the full name accessible', () => {
+  const name = 'Comprehensive_PPT_Element_Test.pptx';
+  render(
+    composer({
+      attachments: [
+        {
+          localId: 'long-file',
+          name,
+          mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          sizeBytes: 1024,
+          state: 'ready',
+          attachment: {
+            id: 'attachment-1',
+            name,
+            mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            sizeBytes: 1024,
+            contentDigest: `sha256:${'a'.repeat(64)}`,
+            extractedCharacters: 12,
+            truncated: false,
+            status: 'ready',
+            createdAt: '2026-08-26T12:00:00Z'
+          }
+        }
+      ]
+    })
+  );
+
+  const nameButton = screen.getByRole('button', { name });
+  expect(nameButton.textContent).toBe('Comprehensive_P…');
+  expect(nameButton.closest('.agent-home-attachment')?.getAttribute('title')).toBe(name);
+});
+
 it('offers model replacement from the bar when the selected model is unavailable', () => {
   const onModelsConfigure = vi.fn();
   const { container } = render(

@@ -4167,6 +4167,11 @@ function messageReferencePreview(content: string): string {
   return characters.length > 28 ? `${characters.slice(0, 28).join('')}…` : normalized;
 }
 
+function truncateAttachmentName(name: string): string {
+  const characters = Array.from(name);
+  return characters.length > 15 ? `${characters.slice(0, 15).join('')}…` : name;
+}
+
 function ComposerAlertBar({
   message,
   actionLabel,
@@ -4238,7 +4243,12 @@ function ComposerAttachmentList({
           const Icon = composerAttachmentIcon(kind);
           const canPreview =
             Boolean(imagePreview) || (item.state === 'ready' && Boolean(item.attachment));
+          const displayName = truncateAttachmentName(item.name);
           const referenceLabel =
+            item.state === 'uploading'
+              ? interfaceCopy('{{v0}} · 正在上传', { v0: displayName })
+              : displayName;
+          const referenceAccessibleLabel =
             item.state === 'uploading'
               ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
               : item.name;
@@ -4254,12 +4264,18 @@ function ComposerAttachmentList({
                   <button
                     type="button"
                     className="agent-home-attachment-name"
+                    aria-label={referenceAccessibleLabel}
                     onClick={() => openAttachment(item)}
                   >
                     {referenceLabel}
                   </button>
                 ) : (
-                  <span className="agent-home-attachment-name">{referenceLabel}</span>
+                  <span
+                    className="agent-home-attachment-name"
+                    aria-label={referenceAccessibleLabel}
+                  >
+                    {referenceLabel}
+                  </span>
                 )}
                 <button
                   type="button"

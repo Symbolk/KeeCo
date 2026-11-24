@@ -242,6 +242,15 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const tableDisabled = Boolean(
+    locked || !selected || !commands.includes('setTable') || selected.bottom === selected.top
+  );
+  const insertTable = () => {
+    if (tableDisabled || !selected) return;
+    void session.run('transact', {
+      commands: [{ type: 'setTable', sheetId: sheet.sheetId, range: selected.address }]
+    });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -394,7 +403,8 @@ export function OfficeSheetTools({
                 children: officeSheetInsertItems(
                   range,
                   false,
-                  chartDisabled ? undefined : insertChart
+                  chartDisabled ? undefined : insertChart,
+                  tableDisabled ? undefined : insertTable
                 )
               },
               {
@@ -492,6 +502,7 @@ export function OfficeSheetTools({
         <OfficeSheetInsertMenu
           range={range}
           insertChart={chartDisabled ? undefined : insertChart}
+          insertTable={tableDisabled ? undefined : insertTable}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -607,10 +618,12 @@ export function OfficeSheetTools({
 
 function OfficeSheetInsertMenu({
   range,
-  insertChart
+  insertChart,
+  insertTable
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType) => void;
+  insertTable?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -622,7 +635,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart),
+        items: officeSheetInsertItems(range, true, insertChart, insertTable),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

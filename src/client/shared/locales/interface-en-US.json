@@ -10687,5 +10687,10 @@
   "{{v0}} 降序": "Sort {{v0}} descending",
   "查找下一个": "Find next",
   "在当前工作表已加载的单元格中查找": "Search the cells already loaded in this sheet",
-  "未找到匹配的单元格": "No matching cell"
+  "未找到匹配的单元格": "No matching cell",
+  "按逗号分列": "Split by comma",
+  "按制表符分列": "Split by tab",
+  "按分号分列": "Split by semicolon",
+  "按空格分列": "Split by space",
+  "按{{v0}}分列": "Split by {{v0}}"
 }

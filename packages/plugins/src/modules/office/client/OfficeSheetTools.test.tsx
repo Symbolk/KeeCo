@@ -714,3 +714,62 @@ it('fits the selected columns to their loaded text through setColumnWidth', asyn
   });
   vi.unstubAllGlobals();
 });
+
+it('splits the selected column on the chosen delimiter from the data menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 2,
+        cells: [
+          { cell: 'A1', value: '张,三' },
+          { cell: 'A2', value: '李,四' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:A2"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^数据/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^分列/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '按逗号分列' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B2',
+        values: [
+          ['张', '三'],
+          ['李', '四']
+        ]
+      }
+    ]
+  });
+  vi.unstubAllGlobals();
+});

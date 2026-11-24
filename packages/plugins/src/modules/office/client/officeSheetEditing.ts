@@ -294,3 +294,68 @@ export function sheetSortValues(
     values
   };
 }
+
+export type SheetDelimiter = 'comma' | 'tab' | 'semicolon' | 'space';
+
+/** Labels stay next to the kinds so the menu and the split agree on the set. */
+export const sheetDelimiters: ReadonlyArray<readonly [SheetDelimiter, string]> = [
+  ['comma', '逗号'],
+  ['tab', '制表符'],
+  ['semicolon', '分号'],
+  ['space', '空格']
+];
+
+const SHEET_DELIMITERS: Record<SheetDelimiter, string> = {
+  comma: ',',
+  tab: '\t',
+  semicolon: ';',
+  space: ' '
+};
+
+/**
+ * Text to Columns splits the selection's leftmost column into the cells to its
+ * right, the way Excel's wizard does; the parts stay on the rows the reader
+ * picked. Empty fields are kept and nothing is trimmed. Returns undefined when
+ * no row contains the delimiter, so a stray click cannot rewrite the column.
+ */
+export function sheetSplitValues(
+  cells: Map<string, SortableCell>,
+  sheetId: string,
+  range: string,
+  delimiter: SheetDelimiter
+): { command: OfficeCommand; values: Record<string, string>; range: string } | undefined {
+  const area = sheetRange(range);
+  if (!area) return;
+  const separator = SHEET_DELIMITERS[delimiter];
+  const rows: string[][] = [];
+  let width = 0;
+  for (let row = area.top; row <= area.bottom; row += 1) {
+    const cell = cells.get(`${sheetColumnName(area.left)}${row}`);
+    // A formula is a computed value, not text to split.
+    const text = cell?.formula ? '' : (cell?.value ?? cell?.rawValue ?? '');
+    const parts = text.split(separator);
+    width = Math.max(width, parts.length);
+    rows.push(parts);
+  }
+  if (width < 2) return;
+  const right = area.left + width - 1;
+  if (right > 16384) return;
+  const address = `${sheetColumnName(area.left)}${area.top}:${sheetColumnName(right)}${area.bottom}`;
+  const values: Record<string, string> = {};
+  const data = rows.map((parts, rowIndex) =>
+    Array.from({ length: width }, (_, columnIndex) => {
+      const value = parts[columnIndex] ?? '';
+      values[`cell:${sheetId}:${sheetColumnName(area.left + columnIndex)}${area.top + rowIndex}`] =
+        value;
+      // Keep identifiers, leading zeros and precision beyond 15 digits as text.
+      return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
+        ? Number(value)
+        : value;
+    })
+  );
+  return {
+    command: { type: 'setRangeValues', sheetId, range: address, values: data },
+    values,
+    range: address
+  };
+}

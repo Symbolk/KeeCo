@@ -1312,15 +1312,25 @@ describe('XLSX read computation', () => {
     });
   });
 
-  test('refuses overlapping or destructive merges and complex pane structures', () => {
+  test('absorbs a partly overlapping merge while preserving existing cell content', () => {
+    const engine = new XlsxFormatEngine();
+    const merged = engine.apply(fixture(), [{ type: 'mergeCells', sheetId: 's5', range: 'E1:F1' }]);
+    expect(merged.metadata).toMatchObject({ sheets: [{ mergedCells: ['E1:F1'] }] });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(merged.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<mergeCells count="1"><mergeCell ref="E1:F1"/></mergeCells>');
+    expect(xml).toContain('<c r="A1" t="s"><v>0</v></c>');
+    expect(xml).toContain('<c r="B1"><f>A2+1</f><v>3</v></c>');
+    expect(xml).toContain('<c r="C1" s="1" t="inlineStr"><is><t>Inline</t></is></c>');
+  });
+
+  test('refuses destructive merges, partial unmerges and complex pane structures', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:B1' }])
     ).toThrow(/overwrite cell content/);
-    expect(() =>
-      engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'E1:F1' }])
-    ).toThrow(/overlaps/);
     expect(() =>
       engine.apply(original, [{ type: 'unmergeCells', sheetId: 's5', range: 'D1:D1' }])
     ).toThrow(/overlaps/);

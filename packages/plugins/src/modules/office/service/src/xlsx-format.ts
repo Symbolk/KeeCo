@@ -3857,6 +3857,8 @@ export class XlsxFormatEngine {
         command.type === 'setRangeValues' ||
         command.type === 'setCellStyle' ||
         command.type === 'setRangeStyle' ||
+        command.type === 'setColumnWidth' ||
+        command.type === 'setRowHeight' ||
         command.type === 'setTable' ||
         command.type === 'insertChart' ||
         command.type === 'moveChart' ||

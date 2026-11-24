@@ -1916,6 +1916,65 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
+  test.each(['chart', 'table'])(
+    'restores column B width and adjusts row height in a workbook with a %s',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      const filled = engine.apply(engine.create('尺寸', 'briefing').document, [
+        {
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range: 'A1:B4',
+          values: [
+            ['项目', '数量'],
+            ['苹果', 10],
+            ['香蕉', 20],
+            ['橙子', 15]
+          ]
+        },
+        { type: 'setColumnWidth', sheetId: 's1', column: 'B', width: 30 }
+      ]).document;
+      const structured = engine.apply(filled, [
+        {
+          type: kind === 'chart' ? 'insertChart' : 'setTable',
+          sheetId: 's1',
+          range: 'A1:B4'
+        }
+      ]).document;
+      const reset = [
+        { type: 'setColumnWidth', sheetId: 's1', column: 'B', width: 8.43 },
+        { type: 'setRowHeight', sheetId: 's1', row: 4, height: 24 }
+      ];
+      const resized = engine.apply(structured, reset);
+      expect(resized.metadata).toMatchObject({
+        sheets: [{ columnWidths: { B: 8.43 }, rowHeights: { 4: 24 } }]
+      });
+      expect(engine.inspect(resized.document).metadata).toMatchObject({
+        sheets: [{ columnWidths: { B: 8.43 } }]
+      });
+      const before = new OoxmlPackage(structured),
+        after = new OoxmlPackage(resized.document);
+      for (const name of before.names().filter((name) => name !== 'xl/worksheets/sheet1.xml'))
+        expect(after.part(name)).toEqual(before.part(name));
+      for (const extra of [
+        'xl/pivotTables/pivotTable1.xml',
+        'xl/externalLinks/externalLink1.xml'
+      ]) {
+        const constrained = before.replaceParts({ [extra]: bytes('<unsupported/>') });
+        expect(() => engine.apply(constrained, reset)).toThrow(/protected or structured/);
+      }
+      const protectedSheet = before.replace(
+        'xl/worksheets/sheet1.xml',
+        bytes(
+          new TextDecoder()
+            .decode(before.part('xl/worksheets/sheet1.xml'))
+            .replace('</worksheet>', '<sheetProtection sheet="1"/></worksheet>')
+        )
+      );
+      expect(() => engine.apply(protectedSheet, reset)).toThrow(/Protected worksheet/);
+    }
+  );
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

@@ -1730,15 +1730,172 @@ function workbookStructureSafety(
   const strings = sharedStrings(archive);
   const sheets = catalog.map((sheet) => sheetData(archive, sheet, strings));
   const protectedWorkbook = safety.protected || sheets.some((sheet) => sheet.protected);
+  // Formulas, defined names and the calculation chain no longer block structure
+  // edits: renameSheet rewrites every sheet reference it finds and deleteSheet
+  // turns them into #REF!, the same way Excel does. Charts, tables, pivot
+  // caches and external links embed sheet names in parts that are not scanned
+  // here, so those workbooks stay structure-locked.
   return {
     protected: protectedWorkbook,
-    structureSafe:
-      !protectedWorkbook &&
-      !safety.namedReferences &&
-      !safety.packageConstraint &&
-      !archive.has('xl/calcChain.xml') &&
-      sheets.every((sheet) => !sheet.formula)
+    structureSafe: !protectedWorkbook && !safety.packageConstraint
   };
+}
+
+/** Excel forbids sheet names that read like cell addresses, so those are always
+ * quoted in formulas; everything else may stay bare. */
+function bareSheetReference(name: string): boolean {
+  return (
+    /^[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*$/.test(name) &&
+    cellPosition(name) === null &&
+    !/^R\d+C\d+$/i.test(name)
+  );
+}
+
+/** Render `Data!`, or `'Q1 Data'!` when any part needs quoting. Sheet names
+ * never contain `:`, so a two-part token list is a 3D reference. */
+function renderSheetReference(names: readonly string[]): string {
+  if (names.every((name) => bareSheetReference(name))) return `${names.join(':')}!`;
+  return `'${names.map((name) => name.replaceAll("'", "''")).join(':')}'!`;
+}
+
+/** Resolve every end of a sheet reference: `null` drops the whole reference to
+ * `#REF!` (deleted sheet), a string renames that end, `undefined` keeps it. The
+ * result is `undefined` when nothing changes. */
+function replaceSheetReferenceTokens(
+  names: readonly string[],
+  resolve: (name: string) => string | null | undefined
+): string | undefined {
+  let changed = false;
+  const next: string[] = [];
+  for (const name of names) {
+    const replacement = resolve(name);
+    if (replacement === null) return '#REF!';
+    if (replacement === undefined) next.push(name);
+    else {
+      next.push(replacement);
+      changed = true;
+    }
+  }
+  return changed ? renderSheetReference(next) : undefined;
+}
+
+const SHEET_REFERENCE_TOKEN = /[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*/y;
+
+/**
+ * Rewrite sheet references inside formula text while skipping double-quoted
+ * string literals. Handles bare `Data!A1`, quoted `'Q1 Data'!A1` and both 3D
+ * spellings (`Data:Summary!A1`, `'Q1 Data:Summary'!A1`).
+ */
+function rewriteFormulaSheetReferences(
+  formula: string,
+  resolve: (name: string) => string | null | undefined
+): string {
+  let output = '';
+  let index = 0;
+  while (index < formula.length) {
+    const char = formula[index]!;
+    if (char === '"') {
+      // String literal: copy verbatim; a doubled quote is an escaped quote.
+      output += char;
+      index += 1;
+      while (index < formula.length) {
+        output += formula[index];
+        if (formula[index] === '"') {
+          if (formula[index + 1] === '"') {
+            output += '"';
+            index += 2;
+            continue;
+          }
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    let names: string[] | undefined;
+    let cursor = index;
+    if (char === "'") {
+      let quotedName = '';
+      cursor = index + 1;
+      let closed = false;
+      while (cursor < formula.length) {
+        if (formula[cursor] === "'") {
+          if (formula[cursor + 1] === "'") {
+            quotedName += "'";
+            cursor += 2;
+            continue;
+          }
+          cursor += 1;
+          closed = true;
+          break;
+        }
+        quotedName += formula[cursor];
+        cursor += 1;
+      }
+      const parts = quotedName.split(':');
+      if (closed && quotedName !== '' && parts.length <= 2 && formula[cursor] === '!')
+        names = parts;
+    } else if (/[A-Za-z_\u0080-\uFFFF]/.test(char)) {
+      SHEET_REFERENCE_TOKEN.lastIndex = index;
+      const first = SHEET_REFERENCE_TOKEN.exec(formula);
+      if (first) {
+        cursor = SHEET_REFERENCE_TOKEN.lastIndex;
+        names = [first[0]];
+        if (formula[cursor] === ':') {
+          SHEET_REFERENCE_TOKEN.lastIndex = cursor + 1;
+          const second = SHEET_REFERENCE_TOKEN.exec(formula);
+          if (second) {
+            names.push(second[0]);
+            cursor = SHEET_REFERENCE_TOKEN.lastIndex;
+          } else names = undefined;
+        }
+        if (names && formula[cursor] !== '!') names = undefined;
+      }
+    }
+    if (names) {
+      const replaced = replaceSheetReferenceTokens(names, resolve);
+      if (replaced !== undefined) {
+        output += replaced;
+        index = cursor + 1;
+        continue;
+      }
+    }
+    output += char;
+    index += 1;
+  }
+  return output;
+}
+
+/** Worksheet elements whose text is formula syntax that can carry sheet
+ * references: cell formulas plus data-validation and conditional-formatting
+ * formulas. Shared-formula followers are empty and stay untouched. */
+const REFERENCE_FORMULA_ELEMENTS = new Set(['f', 'formula', 'formula1', 'formula2']);
+
+function rewriteWorksheetSheetReferences(
+  source: Uint8Array,
+  resolve: (name: string) => string | null | undefined
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    if (element.ns !== SHEET || !REFERENCE_FORMULA_ELEMENTS.has(element.localName)) return;
+    if (element.end === element.openEnd) return;
+    if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
+      throw new OfficeError('operationUnsupported', 'Worksheet formula has unsupported content.');
+    const formula = text(element);
+    if (formula.length > 8192)
+      throw new OfficeError('operationUnsupported', 'Worksheet formula exceeds the safe edit limit.');
+    const rewritten = rewriteFormulaSheetReferences(formula, resolve);
+    if (rewritten !== formula)
+      patches.push({
+        start: element.openEnd,
+        end: element.closeStart,
+        bytes: encoder.encode(escapeXmlText(rewritten))
+      });
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 function nextWorksheetIdentity(
@@ -1881,38 +2038,28 @@ function renameWorkbookSheet(
       bytes: new TextEncoder().encode(openMarkup(sheet, { name }))
     }
   ];
+  // Every defined name that addresses the renamed sheet follows it, including
+  // the sheet-local `_xlnm._FilterDatabase` written by setAutoFilter.
   const names = child(root, 'definedNames');
-  const filters = names
-    ? directChildren(names, SHEET, 'definedName').filter(
-        (item) =>
-          attr(item, 'name') === '_xlnm._FilterDatabase' &&
-          attr(item, 'localSheetId') === String(index)
-      )
-    : [];
-  if (filters.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has duplicate filter names.');
-  const filter = filters[0];
-  if (filter) {
-    if (filter.children.some((item) => item.kind === 'element' || item.kind === 'other'))
-      throw new OfficeError('operationUnsupported', 'Filter name has unsupported content.');
-    const current = text(filter);
+  const encoder = new TextEncoder();
+  const matchRenamed = (referenced: string): string | undefined =>
+    referenced.toLocaleLowerCase('en-US') === previous.toLocaleLowerCase('en-US')
+      ? name
+      : undefined;
+  for (const element of names ? directChildren(names, SHEET, 'definedName') : []) {
+    if (element.end === element.openEnd) continue;
+    if (element.children.some((item) => item.kind === 'element' || item.kind === 'other'))
+      throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+    const current = text(element);
     if (current.length > 4096)
-      throw new OfficeError('operationUnsupported', 'Filter name exceeds the safe edit limit.');
-    const quoted = /^'((?:[^']|'')*)'!(.+)$/su.exec(current);
-    const delimiter = quoted ? -1 : current.indexOf('!');
-    const referenced = quoted
-      ? quoted[1]!.replaceAll("''", "'")
-      : delimiter > 0
-        ? current.slice(0, delimiter)
-        : '';
-    const range = quoted ? quoted[2]! : delimiter > 0 ? current.slice(delimiter + 1) : '';
-    if (referenced.toLocaleLowerCase('en-US') !== previous.toLocaleLowerCase('en-US') || !range)
-      throw new OfficeError('operationUnsupported', 'Filter name does not match its worksheet.');
-    patches.push({
-      start: filter.openEnd,
-      end: filter.closeStart,
-      bytes: new TextEncoder().encode(escapeXmlText(`'${name.replaceAll("'", "''")}'!${range}`))
-    });
+      throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+    const rewritten = rewriteFormulaSheetReferences(current, matchRenamed);
+    if (rewritten !== current)
+      patches.push({
+        start: element.openEnd,
+        end: element.closeStart,
+        bytes: encoder.encode(escapeXmlText(rewritten))
+      });
   }
   return applyBytePatches(source, patches);
 }
@@ -1987,24 +2134,53 @@ function deleteWorkbookSheet(
     )
       throw new OfficeError('operationUnsupported', 'Workbook defined names cannot be remapped.');
     let removedNames = 0;
+    const matchDeleted = (referenced: string): string | null | undefined =>
+      referenced.toLocaleLowerCase('en-US') === expected.name.toLocaleLowerCase('en-US')
+        ? null
+        : undefined;
     const namePatches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
     for (const name of names) {
-      if (attr(name, 'name') !== '_xlnm._FilterDatabase')
-        throw new OfficeError('operationUnsupported', 'Workbook contains named references.');
       const local = attr(name, 'localSheetId');
       const position = local === undefined ? NaN : Number(local);
-      if (!Number.isInteger(position) || position < 0 || position >= entries.length)
+      if (
+        local !== undefined &&
+        (!Number.isInteger(position) || position < 0 || position >= entries.length)
+      )
         throw new OfficeError('packageInvalid', 'Workbook filter sheet index is invalid.');
-      if (position === index) {
+      if (local !== undefined && position === index) {
+        // Names scoped to the deleted sheet disappear with the sheet.
         removedNames += 1;
         namePatches.push({ start: name.start, end: name.end, bytes: new Uint8Array() });
-      } else if (position > index) {
+        continue;
+      }
+      const changes: Record<string, string> = {};
+      if (local !== undefined && position > index)
+        changes['localSheetId'] = String(position - 1);
+      let rewrittenText: string | undefined;
+      if (name.end !== name.openEnd) {
+        if (name.children.some((item) => item.kind === 'element' || item.kind === 'other'))
+          throw new OfficeError(
+            'operationUnsupported',
+            'Workbook defined names cannot be remapped.'
+          );
+        const current = text(name);
+        if (current.length > 4096)
+          throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+        const next = rewriteFormulaSheetReferences(current, matchDeleted);
+        if (next !== current) rewrittenText = next;
+      }
+      if (Object.keys(changes).length > 0)
         namePatches.push({
           start: name.start,
           end: name.openEnd,
-          bytes: encode(openMarkup(name, { localSheetId: String(position - 1) }))
+          bytes: encode(openMarkup(name, changes))
         });
-      }
+      if (rewrittenText !== undefined)
+        namePatches.push({
+          start: name.openEnd,
+          end: name.closeStart,
+          bytes: encode(escapeXmlText(rewrittenText))
+        });
     }
     if (names.length > 0 && removedNames === names.length)
       patches.push({ start: nameGroup.start, end: nameGroup.end, bytes: new Uint8Array() });
@@ -2039,6 +2215,18 @@ function deleteWorksheetContentType(source: Uint8Array, part: string): Uint8Arra
   return applyBytePatches(source, [
     { start: matches[0]!.start, end: matches[0]!.end, bytes: new Uint8Array() }
   ]);
+}
+
+/** Drop the override for an optional part (such as `xl/calcChain.xml`) when it
+ * is present; content types without the override are returned unchanged. */
+function removeOptionalContentTypeOverride(source: Uint8Array, part: string): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== CONTENT_TYPES || root.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Workbook content types root is invalid.');
+  const patches = directChildren(root, CONTENT_TYPES, 'Override')
+    .filter((item) => attr(item, 'PartName') === `/${part}`)
+    .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 function patchFilterName(
@@ -3537,12 +3725,10 @@ export class XlsxFormatEngine {
     const sheets: Record<string, unknown>[] = [];
     let rows = 0;
     let protectedWorkbook = safety.protected;
-    let formula = false;
     for (const entry of catalog) {
       const parsed = sheetData(archive, entry, strings);
       rows += parsed.rowCount;
       protectedWorkbook ||= parsed.protected;
-      formula ||= parsed.formula;
       const view: Record<string, unknown> = {
         sheetId: entry.id,
         name: entry.name,
@@ -3660,14 +3846,11 @@ export class XlsxFormatEngine {
       sheets.push(view);
     }
     // Reuse the scan above: do not parse all worksheets a second time just
-    // to derive workbook-level editability.
+    // to derive workbook-level editability. Formulas, defined names and the
+    // calculation chain are rewritable; charts, tables, pivots and external
+    // links keep the structure locked.
     const structure = {
-      structureSafe:
-        !protectedWorkbook &&
-        !formula &&
-        !safety.namedReferences &&
-        !safety.packageConstraint &&
-        !archive.has('xl/calcChain.xml')
+      structureSafe: !protectedWorkbook && !safety.packageConstraint
     };
     return {
       document: content,
@@ -3680,16 +3863,11 @@ export class XlsxFormatEngine {
         sheetStructureEditable: structure.structureSafe,
         ...(!structure.structureSafe
           ? {
-              sheetStructureReason: '当前文件含保护或依赖引用，不能安全重命名或删除工作表',
+              sheetStructureReason:
+                '当前文件受保护或含图表、透视表、外部链接，不能安全重命名或删除工作表',
               sheetStructureConstraint: protectedWorkbook
                 ? 'protected_workbook'
-                : formula
-                  ? 'formula_references'
-                  : safety.namedReferences
-                    ? 'named_references'
-                    : safety.packageConstraint
-                      ? 'external_or_structured_references'
-                      : 'calculation_chain'
+                : 'external_or_structured_references'
             }
           : {}),
         definedNames: definedNameViews(archive),
@@ -3887,7 +4065,7 @@ export class XlsxFormatEngine {
         if (command.type !== 'addSheet' && !safety.structureSafe)
           throw new OfficeError(
             'operationUnsupported',
-            'Workbook has formulas, named, or structured references.'
+            'Workbook has charts, tables, pivot caches, or external links.'
           );
         if (command.type === 'deleteSheet') {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
@@ -3905,18 +4083,35 @@ export class XlsxFormatEngine {
               'Worksheet has related parts that cannot be safely removed.'
             );
           const workbook = deleteWorkbookSheet(archive.part('xl/workbook.xml'), index, entry);
-          const rewritten = archive.replaceParts({
-            'xl/workbook.xml': workbook.document,
+          // References to the deleted sheet become #REF!, exactly like Excel
+          // does; fullCalcOnLoad refreshes the cached values on the next open,
+          // and the stale calculation chain is dropped for Excel to rebuild.
+          const dropDeleted = (referenced: string): string | null | undefined =>
+            referenced.toLocaleLowerCase('en-US') === entry.name.toLocaleLowerCase('en-US')
+              ? null
+              : undefined;
+          const replacements: Record<string, Uint8Array> = {
+            'xl/workbook.xml': requestWorkbookRecalculation(workbook.document),
             'xl/_rels/workbook.xml.rels': deleteWorkbookRelationship(
               archive.part('xl/_rels/workbook.xml.rels'),
               workbook.relationshipId
             ),
-            '[Content_Types].xml': deleteWorksheetContentType(
-              archive.part('[Content_Types].xml'),
-              entry.part
+            '[Content_Types].xml': removeOptionalContentTypeOverride(
+              deleteWorksheetContentType(archive.part('[Content_Types].xml'), entry.part),
+              'xl/calcChain.xml'
             )
-          });
-          updated = new OoxmlPackage(rewritten).removeParts([entry.part]);
+          };
+          for (const sheet of catalog) {
+            if (sheet.id === entry.id) continue;
+            const source = archive.part(sheet.part);
+            const rewrittenSheet = rewriteWorksheetSheetReferences(source, dropDeleted);
+            if (rewrittenSheet !== source) replacements[sheet.part] = rewrittenSheet;
+          }
+          const rewritten = archive.replaceParts(replacements);
+          const removed = new OoxmlPackage(rewritten);
+          updated = removed.removeParts(
+            removed.has('xl/calcChain.xml') ? [entry.part, 'xl/calcChain.xml'] : [entry.part]
+          );
           continue;
         }
         if (
@@ -3953,16 +4148,28 @@ export class XlsxFormatEngine {
         } else {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
           if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
-          if (catalog[index]!.name === command.name) continue;
-          updated = archive.replace(
-            'xl/workbook.xml',
-            renameWorkbookSheet(
+          const previous = catalog[index]!.name;
+          if (previous === command.name) continue;
+          // Every formula and defined name that addresses the sheet follows the
+          // rename; cached values stay valid because no cell moves.
+          const matchRenamed = (referenced: string): string | undefined =>
+            referenced.toLocaleLowerCase('en-US') === previous.toLocaleLowerCase('en-US')
+              ? command.name
+              : undefined;
+          const replacements: Record<string, Uint8Array> = {
+            'xl/workbook.xml': renameWorkbookSheet(
               archive.part('xl/workbook.xml'),
               index,
-              catalog[index]!.name,
+              previous,
               command.name
             )
-          );
+          };
+          for (const sheet of catalog) {
+            const source = archive.part(sheet.part);
+            const rewrittenSheet = rewriteWorksheetSheetReferences(source, matchRenamed);
+            if (rewrittenSheet !== source) replacements[sheet.part] = rewrittenSheet;
+          }
+          updated = archive.replaceParts(replacements);
         }
         continue;
       }

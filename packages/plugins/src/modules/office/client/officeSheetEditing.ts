@@ -178,6 +178,47 @@ export function sheetAutoColumnWidths(
 }
 
 /**
+ * Find the next loaded cell whose display text contains `needle`, scanning
+ * row-major from the cell after `after` and wrapping to the top. Only the
+ * cells already loaded in the window are searched, so the result is always a
+ * cell the reader can jump to without another round trip.
+ */
+export function sheetFindCell(
+  cells: Map<string, SortableCell>,
+  needle: string,
+  after?: string
+): string | undefined {
+  const query = needle.trim().toLowerCase();
+  if (!query) return;
+  const start = after ? sheetCellPosition(after) : undefined;
+  const entries = [...cells.entries()]
+    .map(([address, cell]) => {
+      const position = sheetCellPosition(address);
+      const text = cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
+      return position ? { address, position, text: text.toLowerCase() } : undefined;
+    })
+    .filter(
+      (
+        entry
+      ): entry is { address: string; position: { row: number; column: number }; text: string } =>
+        entry !== undefined && entry.text.includes(query)
+    )
+    .sort((left, right) =>
+      left.position.row !== right.position.row
+        ? left.position.row - right.position.row
+        : left.position.column - right.position.column
+    );
+  if (!entries.length) return;
+  if (!start) return entries[0]!.address;
+  const later = entries.find(
+    (entry) =>
+      entry.position.row > start.row ||
+      (entry.position.row === start.row && entry.position.column > start.column)
+  );
+  return (later ?? entries[0]!).address;
+}
+
+/**
  * Sorting is a client-side reordering: the selection's cells are read, sorted by
  * the first column (numbers before text, like Excel), and written back with one
  * setRangeValues command. The header row stays in place when `header` is set.

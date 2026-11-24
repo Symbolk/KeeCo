@@ -72,7 +72,8 @@ export function OfficeSheetTools({
   gridlines,
   onToggleGridlines,
   cellStyleAction,
-  formatPainterAction
+  formatPainterAction,
+  findAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -89,6 +90,7 @@ export function OfficeSheetTools({
   onToggleGridlines?: () => void;
   cellStyleAction?: ReactNode;
   formatPainterAction?: ReactNode;
+  findAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -674,7 +676,9 @@ export function OfficeSheetTools({
             </div>
           </OfficeToolbarPopover>
         </div>
-        <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
+        {findAction ?? (
+          <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
+        )}
         <TextButton
           type="text"
           size="small"

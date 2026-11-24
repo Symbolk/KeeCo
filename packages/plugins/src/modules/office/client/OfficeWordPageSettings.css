@@ -143,3 +143,18 @@
   margin: 0;
   font-size: 12px;
 }
+
+.office-sheet-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 280px;
+}
+.office-sheet-find .keeco-input {
+  flex: 1;
+  min-width: 0;
+}
+.office-sheet-find [role='status'] {
+  font-size: 12px;
+  color: var(--app-text-secondary, #677487);
+}

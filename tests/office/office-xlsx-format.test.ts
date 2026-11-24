@@ -12,6 +12,10 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
+function partText(content: Uint8Array, part: string): string {
+  return new TextDecoder().decode(new OoxmlPackage(content).part(part));
+}
+
 function fixture(sheetXml?: string): Uint8Array {
   return zipFromParts({
     '[Content_Types].xml': bytes(
@@ -39,8 +43,6 @@ function fixture(sheetXml?: string): Uint8Array {
 
 describe('XLSX native formatting', () => {
   const engine = new XlsxFormatEngine();
-  const partText = (content: Uint8Array, part: string) =>
-    new TextDecoder().decode(new OoxmlPackage(content).part(part));
   test('keeps fractional digits when applying thousands separators', () => {
     const source = fixture(
       `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>0.25</v></c><c r="B1"><v>12345.25</v></c><c r="C1"><v>12345</v></c></row></sheetData></worksheet>`
@@ -1771,8 +1773,6 @@ describe('XLSX worksheet structure edits', () => {
 
   test('turns a theme range into a table and still accepts a later value', () => {
     const engine = new XlsxFormatEngine();
-    const partText = (content: Uint8Array, part: string) =>
-      new TextDecoder().decode(new OoxmlPackage(content).part(part));
     const created = engine.create('汇总', 'briefing').document;
     const filled = engine.apply(created, [
       {
@@ -1847,6 +1847,106 @@ describe('XLSX worksheet structure edits', () => {
       if (chartType !== 'pie') expect(chart.svg).toContain('苹果');
       expect(chart.svg).toMatch(/<(rect|path|polyline) /);
       expect(preview(engine.inspect(saved.document).metadata)).toEqual(chart);
+    }
+  );
+
+  test.each([true, false])(
+    'imports and edits a default-namespace chart with cached data: %s',
+    (cached) => {
+      const engine = new XlsxFormatEngine();
+      const source = fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData>` +
+          [
+            [2024, 12],
+            [2025, 19],
+            [2026, 8]
+          ]
+            .map(
+              ([year, sales], i) =>
+                `<row r="${i + 1}"><c r="A${i + 1}"><v>${year}</v></c><c r="B${i + 1}"><v>${sales}</v></c></row>`
+            )
+            .join('') +
+          `</sheetData><drawing xmlns:link="${REL}" link:id="draw"/></worksheet>`
+      );
+      const drawingNs = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+      const chartNs = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+      const cache = (data: number[]) =>
+        cached
+          ? `<numCache><ptCount val="3"/>${data.map((val, idx) => `<pt idx="${idx}"><v>${val}</v></pt>`).join('')}</numCache>`
+          : '';
+      const chart = bytes(
+        `<chartSpace xmlns="${chartNs}"><chart><plotArea><barChart><barDir val="col"/><ser>` +
+          `<cat><numRef><f>Data!$A$1:$A$3</f>${cache([2024, 2025, 2026])}</numRef></cat>` +
+          `<val><numRef><f>'Data'!$B$1:$B$3</f>${cache([12, 19, 8])}</numRef></val></ser>` +
+          `<dLbls><showVal val="1"/></dLbls></barChart></plotArea></chart></chartSpace>`
+      );
+      const workbook = new OoxmlPackage(source).replaceParts({
+        'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+          `<Relationships xmlns="${PACKAGE_REL}"><Relationship Type="${REL}/drawing" Target="/xl/drawings/drawing1.xml" Id="draw" /></Relationships>`
+        ),
+        'xl/drawings/_rels/drawing1.xml.rels': bytes(
+          `<rels:Relationships xmlns:rels="${PACKAGE_REL}"><rels:Relationship Type="${REL}/chart" Target="../charts/chart1.xml" Id="chart1" /></rels:Relationships>`
+        ),
+        'xl/drawings/drawing1.xml': bytes(
+          `<wsDr xmlns="${drawingNs}"><oneCellAnchor>` +
+            `<from><col>6</col><colOff>0</colOff><row>4</row><rowOff>0</rowOff></from><ext cx="5400000" cy="2700000"/>` +
+            `<graphicFrame><nvGraphicFramePr><cNvPr id="1" name="Sales chart"/></nvGraphicFramePr>` +
+            `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData><chart xmlns="${chartNs}" xmlns:link="${REL}" link:id="chart1"/></a:graphicData></a:graphic>` +
+            `</graphicFrame><clientData/></oneCellAnchor></wsDr>`
+        ),
+        'xl/charts/chart1.xml': chart
+      });
+      const charts = (metadata: Record<string, unknown>) =>
+        (
+          metadata.sheets as Array<{
+            charts?: Array<{ chartId: string; svg: string; offsetX: number; offsetY: number }>;
+          }>
+        )[0]!.charts ?? [];
+      const initial = charts(engine.inspect(workbook).metadata);
+      expect(initial).toHaveLength(1);
+      expect(initial[0]).toMatchObject({
+        name: 'Sales chart',
+        chartId: 'chart1',
+        row: 5,
+        column: 7,
+        values: "'Data'!$B$1:$B$3"
+      });
+      for (const label of [2024, 2025, 2026, 12, 19, 8])
+        expect(initial[0]!.svg).toContain('>' + label + '</text>');
+      const cleared = engine.apply(workbook, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'B2', values: [[null]] }
+      ]);
+      const filled = engine.apply(cleared.document, [
+        { type: 'setTableCell', sheetId: 's5', cell: 'B2', number: 27 }
+      ]);
+      expect(charts(filled.metadata)[0]!.svg).toContain('>27</text>');
+      expect(charts(filled.metadata)[0]!.svg).not.toContain('>19</text>');
+      if (cached) {
+        const values = (content: Uint8Array) =>
+          partText(content, 'xl/charts/chart1.xml').split('<val>')[1]!.split('</val>')[0]!;
+        expect(values(cleared.document)).not.toContain('idx="1"');
+        expect(values(filled.document)).toContain('<pt idx="1"><v>27</v></pt>');
+      }
+      const moved = engine.apply(workbook, [
+        { type: 'moveChart', sheetId: 's5', chartId: 'chart1', deltaX: 9, deltaY: 4 }
+      ]);
+      expect(charts(moved.metadata)[0]).toMatchObject({
+        row: 5,
+        column: 7,
+        offsetX: 9,
+        offsetY: 4
+      });
+      expect(new OoxmlPackage(moved.document).part('xl/charts/chart1.xml')).toEqual(chart);
+      const added = engine.apply(moved.document, [
+        { type: 'insertChart', sheetId: 's5', range: 'A1:B3' }
+      ]);
+      expect(charts(added.metadata)).toHaveLength(2);
+      const deleted = engine.apply(added.document, [
+        { type: 'deleteChart', sheetId: 's5', chartId: 'chart1' }
+      ]);
+      expect(charts(deleted.metadata).map((item) => item.chartId)).toEqual([
+        charts(added.metadata)[1]!.chartId
+      ]);
     }
   );
 
@@ -2010,8 +2110,6 @@ describe('XLSX worksheet structure edits', () => {
 
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
-    const partText = (content: Uint8Array, part: string) =>
-      new TextDecoder().decode(new OoxmlPackage(content).part(part));
     const created = engine.create('汇总', 'briefing').document;
     const filled = engine.apply(created, [
       {

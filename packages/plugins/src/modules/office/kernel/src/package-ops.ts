@@ -82,7 +82,7 @@ export function resolveTarget(source: string, target: string): string {
   }
   return components.join('/');
 }
-function relativeTarget(source: string, target: string): string {
+export function relativeTarget(source: string, target: string): string {
   const left = source.split('/').slice(0, -1),
     right = target.split('/');
   while (left.length && left[0] === right[0]) {

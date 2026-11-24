@@ -23,7 +23,9 @@ export { isTemplateStylePart, templateStyleDigests } from './style-parts.js';
 export { zipFromParts, parseZip, readPartBytes, writeZip, replaceZipParts } from './zip.js';
 export {
   parseXml,
+  NS,
   walkElements,
+  elementsByNs,
   directChildren,
   attr,
   applyBytePatches,
@@ -88,4 +90,6 @@ export type { DeckTheme, SlideLayout } from './templates.js';
 
 export { pngDimensions, jpegDimensions } from './picture.js';
 
+export type { ChartRangeReader } from './render-chart.js';
+export { relativeTarget, relsPath, resolveTarget } from './package-ops.js';
 export { renderStoredChart } from './render-svg.js';

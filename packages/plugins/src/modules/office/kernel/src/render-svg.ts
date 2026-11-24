@@ -1,8 +1,12 @@
-import { parseChart } from './render-chart.js';
-import { parseXml } from './xml.js';
+import {
+  parseChart,
+  type ChartRangeReader,
+  type DisplayChart,
+  type DisplaySmartArt
+} from './render-chart.js';
+import { parseXml, type XmlElement } from './xml.js';
 import { renderText } from './text-svg.js';
 import { chartLayout } from './chart-layout.js';
-import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
 
 function escape(text: string): string {
@@ -399,8 +403,13 @@ export function emitSvg(list: DisplayList): string {
 }
 
 /** Render a stored OOXML chart with the same renderer used by Office slides. */
-export function renderStoredChart(xml: Uint8Array, width = 560, height = 300): string {
-  const chart = parseChart(parseXml(xml));
+export function renderStoredChart(
+  xml: Uint8Array | XmlElement,
+  width = 560,
+  height = 300,
+  readRange?: ChartRangeReader
+): string {
+  const chart = parseChart(xml instanceof Uint8Array ? parseXml(xml) : xml, undefined, readRange);
   if (!chart) return '';
   const item: DisplayItem = {
     elementId: 'chart',

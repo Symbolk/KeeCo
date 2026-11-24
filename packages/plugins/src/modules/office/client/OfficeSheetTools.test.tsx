@@ -666,3 +666,51 @@ it('turns the selection into an Excel table from the insert menu', async () => {
   });
   vi.unstubAllGlobals();
 });
+
+it('fits the selected columns to their loaded text through setColumnWidth', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'A2', value: '苹果' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:A2"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '自动设置列宽' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 6 }]
+  });
+  vi.unstubAllGlobals();
+});

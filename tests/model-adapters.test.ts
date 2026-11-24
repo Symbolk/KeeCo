@@ -26,6 +26,11 @@ import {
   type ModelClient,
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
+import {
+  translateProtocolRequest,
+  translateProtocolResult,
+  type ProviderModelOptions
+} from '@keeco/model-adapters';
 
 /**
  * HTTP provider adapter contract against local node:http mock servers.
@@ -1526,7 +1531,7 @@ type FixtureAdapter =
   OpenAIChatModelAdapter | AnthropicMessagesModelAdapter | OpenAIResponsesModelAdapter;
 type FixtureProvider = [
   protocol: string,
-  create: (options: { baseUrl: string; model: string; apiKey: string }) => FixtureAdapter,
+  create: (options: ProviderModelOptions) => FixtureAdapter,
   plain: unknown,
   stream: (string | { event: string; data: string })[]
 ];
@@ -1920,6 +1925,139 @@ describe('tool calls without a wire id', () => {
     expect(
       messages.filter((message) => message.role === 'tool').map((message) => message.tool_call_id)
     ).toEqual([assistant?.tool_calls?.[0]?.id]);
+  });
+
+  describe('through protocol translation', () => {
+    // A route whose protocol differs from its provider's: the gateway port speaks the
+    // upstream protocol to the mock server and translates the reply back.
+    function throughTranslation(baseUrl: string, upstream: string): ProviderModelOptions {
+      return {
+        baseUrl,
+        model: 'm',
+        apiKey: 'k',
+        dispatch: async (native) => {
+          const sent = translateProtocolRequest(native, upstream, 'upstream-model', true);
+          const response = await fetch(`${baseUrl}/upstream`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...sent.headers },
+            body: JSON.stringify(sent.body),
+            ...(native.signal ? { signal: native.signal } : {})
+          });
+          return translateProtocolResult(
+            {
+              status: response.status,
+              headers: Object.fromEntries(response.headers),
+              body: response.body!
+            },
+            upstream,
+            native,
+            'm'
+          );
+        }
+      };
+    }
+    const repliesOf = (protocol: string) => IDLESS_REPLIES.find(([name]) => name === protocol)!;
+    /** Route protocol → provider protocol, for every pair that translates a call id. */
+    const translatedRoutes: [route: string, provider: string][] = [
+      ['openai.chat', 'anthropic.messages'],
+      ['openai.chat', 'openai.responses'],
+      ['anthropic.messages', 'openai.chat'],
+      ['openai.responses', 'openai.chat']
+    ];
+    /** Every tool call and tool result id a provider request carries, tagged by which. */
+    function idsReaching(protocol: string, body: Record<string, unknown>): string[] {
+      if (protocol === 'openai.responses')
+        return (body['input'] as { type: string; call_id?: string }[]).flatMap((item) =>
+          item.type === 'function_call'
+            ? [`call ${item.call_id}`]
+            : item.type === 'function_call_output'
+              ? [`result ${item.call_id}`]
+              : []
+        );
+      const messages = body['messages'] as {
+        role: string;
+        content: unknown;
+        tool_calls?: { id: string }[];
+        tool_call_id?: string;
+      }[];
+      if (protocol === 'anthropic.messages')
+        return messages.flatMap((message) =>
+          (message.content as { type: string; id?: string; tool_use_id?: string }[]).flatMap(
+            (part) =>
+              part.type === 'tool_use'
+                ? [`call ${part.id}`]
+                : part.type === 'tool_result'
+                  ? [`result ${part.tool_use_id}`]
+                  : []
+          )
+        );
+      return messages.flatMap((message) => [
+        ...(message.tool_calls ?? []).map((call) => `call ${call.id}`),
+        ...(message.role === 'tool' ? [`result ${message.tool_call_id}`] : [])
+      ]);
+    }
+
+    it.each(translatedRoutes)(
+      'mints ids for non-streamed calls without ids on the %s → %s route',
+      async (route, provider) => {
+        const [, create] = repliesOf(route);
+        const [, , plain] = repliesOf(provider);
+        const mock = await mockServer((_request, response) => respondJson(response, plain));
+        const translated = create(throughTranslation(mock.baseUrl, provider));
+        const { toolCalls, finishReason } = await translated.generate({ transcript, tools });
+        expect(withoutIds(toolCalls)).toEqual([WEATHER, TIME]);
+        expect(finishReason).toBe('tool_calls');
+        for (const { id } of toolCalls) expect(id).toMatch(MINTED_CALL_ID);
+        expect(new Set(toolCalls.map((call) => call.id)).size).toBe(2);
+
+        // Replayed with their results, the minted ids reach the provider in pairs.
+        await translated.generate({
+          transcript: [
+            ...transcript,
+            { role: 'assistant', content: '', toolCalls },
+            ...toolCalls.map((call) => ({
+              role: 'tool' as const,
+              content: 'done',
+              toolCallId: call.id,
+              toolName: call.name
+            }))
+          ],
+          tools
+        });
+        expect(idsReaching(provider, mock.requests[1]!.body!)).toEqual([
+          ...toolCalls.map((call) => `call ${call.id}`),
+          ...toolCalls.map((call) => `result ${call.id}`)
+        ]);
+      }
+    );
+
+    it.each(translatedRoutes)(
+      'mints ids for streamed calls without ids on the %s → %s route',
+      async (route, provider) => {
+        const [, create] = repliesOf(route);
+        const [, , , stream] = repliesOf(provider);
+        const mock = await mockServer((_request, response) => respondSse(response, stream));
+        const translated = create(throughTranslation(mock.baseUrl, provider));
+        const deltas: ModelStreamDelta[] = [];
+        const { toolCalls, finishReason } = await translated.generate({
+          transcript,
+          tools,
+          stream: true,
+          onDelta: (delta) => deltas.push(delta)
+        });
+        expect(withoutIds(toolCalls)).toEqual([WEATHER, TIME]);
+        expect(finishReason).toBe('tool_calls');
+        // A streamed identity is always the one the settled call keeps.
+        for (const { toolCall } of deltas)
+          if (toolCall?.id) expect(toolCalls[toolCall.index]?.id).toBe(toolCall.id);
+
+        const blocks = await settledBlocks(translated);
+        expect(withoutIds(blocks)).toEqual([WEATHER, TIME]);
+        const ids = [...toolCalls, ...blocks].map((call) => call.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const id of ids) expect(id).toMatch(MINTED_CALL_ID);
+      }
+    );
   });
 });
 

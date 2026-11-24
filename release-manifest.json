@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7e99dd48522e",
-  "sourceDigest": "7e99dd48522ebfed345c3fad4401946068fe21bfdc1f64dc3338021c53fb9edc",
+  "release": "keeco-a19d4e67a11f",
+  "sourceDigest": "a19d4e67a11f6e69e97bb65c3a9392907f81b38617f5d397441ae0b45759d99b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -6612,7 +6612,7 @@
     },
     {
       "file": "packages/execution-plane/src/application-permission-port.ts",
-      "sha256": "731e1817ac19063c0dff6cd6f8ea30647f45910672b7dc0a099b1b3db4cf864f"
+      "sha256": "96a873eb360dae48c0b3ffa97915f0a00fcf53f6dba87ee77ae31dc0fcc9e557"
     },
     {
       "file": "packages/execution-plane/src/attachment-understanding.ts",
@@ -10620,7 +10620,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "92dffa46f0157eec860c0741784240843b9d51703ed4c71814978b50672bed72"
+      "sha256": "4ead855151010103c8ba3b270903ff1bc87edc442f1bb917a2b8beb4f1413df9"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -14483,6 +14483,10 @@
       "sha256": "5b8d435c02dbddc45679fb21d31f97b57e975bbea6b7e7179ea75744dc89eeda"
     },
     {
+      "file": "packages/plugins/src/modules/klein/compiler/completion.mjs",
+      "sha256": "a8a78039df1aaa3da9bde7f4c8a1678d1b387f06ba394e649cd4105d485cb34c"
+    },
+    {
       "file": "packages/plugins/src/modules/klein/compiler/decision-tools.mjs",
       "sha256": "eac1cb2264a5fb7431ef67bf73e3a00c4cb4686cf9db0908b801563df59d7600"
     },
@@ -14496,7 +14500,7 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/compiler/engine/extract.py",
-      "sha256": "80acd8489e065f0284dd13fa18d59862caee11925c4d4762b6e67bd5dc6fd657"
+      "sha256": "21b4a82407bdf0f2b5591c61f26c30b3b42081b4cf2d2a8e7def2439076dea37"
     },
     {
       "file": "packages/plugins/src/modules/klein/compiler/engine/plugin.mjs",
@@ -14512,11 +14516,11 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/compiler/workflow.mjs",
-      "sha256": "4d4788decc2cd9af124ac2a9f9832ca9393758dfd1628fe6eb597c815e239d46"
+      "sha256": "874dba393a707c9693127fc2e2d1156a86be4a67d99c95be17d2b080bc08c742"
     },
     {
       "file": "packages/plugins/src/modules/klein/contracts/catalog.json",
-      "sha256": "b85639a9b16e3e7534f8f18534853eb296d95a2417fa1449fc4147c40498835d"
+      "sha256": "20dc11f6b54bdc29591a89e2c4d79c72c0126bbc95e07dbf57fe7a8c5f1159e7"
     },
     {
       "file": "packages/plugins/src/modules/klein/cordis.patch.yml",
@@ -14524,7 +14528,7 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/engine/klein-adapter.mjs",
-      "sha256": "cecb780226bd720a55a78eadcc7aa55e221812bbd018ca69ad29e65475682407"
+      "sha256": "9ed965eb5598c9b3808e5a8fc1ed4b04a25f94c379ab33258eda1528a235915a"
     },
     {
       "file": "packages/plugins/src/modules/klein/engine/observe.mjs",
@@ -14544,7 +14548,7 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/host/tools.ts",
-      "sha256": "f5be5453edb59fa329fef940fe3b7cd588da659524d89e64d35587441e5f502e"
+      "sha256": "53ff15d5df316822f901b2cf408002411d9c95135faa699f7568b9761d05fcdf"
     },
     {
       "file": "packages/plugins/src/modules/klein/host/workflow.ts",
@@ -14560,7 +14564,7 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/keeco.yaml",
-      "sha256": "f8b494948ee4c1100fe1a38e40c30714e74901611c95e42315c69223faf8790c"
+      "sha256": "77b63b8b4371e51449cb51b83b494da4030a14951d5461dc55e72c82ad33d41a"
     },
     {
       "file": "packages/plugins/src/modules/klein/plugin.package.json",
@@ -14572,19 +14576,23 @@
     },
     {
       "file": "packages/plugins/src/modules/klein/schemas/operations.json",
-      "sha256": "69a7eab6e513bf3a464c37486dc6c50a62ca81c2f68583f1b61c65c8d8abd868"
+      "sha256": "a5a3ea5f5b322203bcbb5b6dcea89699845f8e48c67f390d87425ce0f93b5a66"
+    },
+    {
+      "file": "packages/plugins/src/modules/klein/skills/klein-author/SKILL.md",
+      "sha256": "cee0bd765d50c89cb188d7ba26ff3921965d31a7f5ca226adb6d4e20046822fc"
     },
     {
       "file": "packages/plugins/src/modules/klein/skills/klein-compile/SKILL.md",
-      "sha256": "e8ff2cad05dc39a4c597da34043c48302c473cb82235d4299311dfb42f4dacab"
+      "sha256": "8b9cabe44a64a8389237187415cb5110648d4bf6c9c91f063eab3577e1901b5e"
     },
     {
       "file": "packages/plugins/src/modules/klein/skills/klein-discover/SKILL.md",
-      "sha256": "7e5e1ecaebd80317523725200f897c9312934eb6ac4c30824e386a4db4f08f31"
+      "sha256": "56e1243a70271ae42ce38c8932b7c0a64f77290c6201812a28374ce7fb2d0f10"
     },
     {
       "file": "packages/plugins/src/modules/klein/skills/klein-repair/SKILL.md",
-      "sha256": "97b2b2922b0a06e4f3872119fc026800c2ef2ac0acd00a892acb784dcc62292f"
+      "sha256": "8f5013b837fe3dd35754accd5278a6e23d3d7d26ca826fe10bad2d39adc7c586"
     },
     {
       "file": "packages/plugins/src/modules/klein/skills/klein-run/SKILL.md",

@@ -19,7 +19,8 @@ import {
   Select as AntSelect,
   Button as TextButton,
   Popover,
-  Dropdown
+  Dropdown,
+  Modal
 } from '@keeco/components/basic';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import {
@@ -2799,12 +2800,16 @@ export function OfficeSheetEditor({
 
   const [addressError, setAddressError] = useState('');
   const [pendingSheetName, setPendingSheetName] = useState('');
+  const [renamingSheet, setRenamingSheet] = useState<{ sheetId: string; name: string }>();
+  const [renameError, setRenameError] = useState('');
   const inspect = session.document?.result?.inspect;
   const xlsxCommands = session.capabilities?.formatCapabilities?.find(
     (item) => item.format === 'xlsx'
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const cellStyles = inspect?.cellStyles ?? [];
+  const structureLocked =
+    !xlsxCommands?.includes('renameSheet') || inspect?.sheetStructureEditable === false;
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
@@ -4063,20 +4068,54 @@ export function OfficeSheetEditor({
         aria-label={interfaceCopy('工作表')}
       >
         {sheets.map((item) => (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
+          <Dropdown
             key={item.sheetId}
-            role="tab"
-            aria-selected={item.sheetId === sheet.sheetId}
-            onClick={() => {
-              setActiveSheet(item.sheetId);
-              onSelection({ sheetId: item.sheetId, label: item.name });
+            trigger={['contextMenu']}
+            destroyOnHidden
+            menu={{
+              items: [
+                {
+                  key: 'rename',
+                  label: interfaceCopy('重命名工作表'),
+                  disabled: locked || structureLocked,
+                  onClick: () => {
+                    setRenameError('');
+                    setRenamingSheet({ sheetId: item.sheetId, name: item.name });
+                  }
+                },
+                {
+                  key: 'delete',
+                  label: interfaceCopy('删除工作表'),
+                  danger: true,
+                  disabled: locked || structureLocked || sheets.length <= 1,
+                  title:
+                    sheets.length <= 1
+                      ? interfaceCopy('删除工作表 · 至少保留一张工作表')
+                      : undefined,
+                  onClick: () => {
+                    if (sheets.length <= 1) return;
+                    void session.run('transact', {
+                      commands: [{ type: 'deleteSheet', sheetId: item.sheetId }]
+                    });
+                  }
+                }
+              ]
             }}
-            type="text"
           >
-            {item.name}
-          </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              role="tab"
+              aria-selected={item.sheetId === sheet.sheetId}
+              onClick={() => {
+                setActiveSheet(item.sheetId);
+                onSelection({ sheetId: item.sheetId, label: item.name });
+              }}
+              type="text"
+            >
+              {item.name}
+            </TextButton>
+          </Dropdown>
         ))}
         <TextButton
           autoInsertSpace={false}
@@ -4157,6 +4196,84 @@ export function OfficeSheetEditor({
           </TextButton>
         ) : null}
       </div>
+      {renamingSheet ? (
+        <Modal
+          title={interfaceCopy('重命名工作表')}
+          open
+          centered
+          overlaySize="compact"
+          destroyOnHidden
+          onCancel={() => {
+            setRenamingSheet(undefined);
+            setRenameError('');
+          }}
+          footer={
+            <>
+              <TextButton
+                type="text"
+                onClick={() => {
+                  setRenamingSheet(undefined);
+                  setRenameError('');
+                }}
+              >
+                {interfaceCopy('取消')}
+              </TextButton>
+              <TextButton
+                type="text"
+                disabled={locked}
+                onClick={() => {
+                  const name = renamingSheet.name.trim();
+                  if (name === '') {
+                    setRenameError(interfaceCopy('工作表名称不能为空'));
+                    return;
+                  }
+                  if (
+                    sheets.some(
+                      (entry) =>
+                        entry.sheetId !== renamingSheet.sheetId &&
+                        entry.name.toLowerCase() === name.toLowerCase()
+                    )
+                  ) {
+                    setRenameError(interfaceCopy('工作表名称已存在'));
+                    return;
+                  }
+                  if (name === sheets.find((e) => e.sheetId === renamingSheet.sheetId)?.name) {
+                    setRenamingSheet(undefined);
+                    setRenameError('');
+                    return;
+                  }
+                  setRenamingSheet(undefined);
+                  setRenameError('');
+                  void session.run('transact', {
+                    commands: [{ type: 'renameSheet', sheetId: renamingSheet.sheetId, name }]
+                  });
+                }}
+              >
+                {interfaceCopy('确定')}
+              </TextButton>
+            </>
+          }
+        >
+          <label className="office-sheet-rename-field">
+            <span>{interfaceCopy('工作表名称')}</span>
+            <TextInput
+              aria-label={interfaceCopy('工作表名称')}
+              value={renamingSheet.name}
+              onChange={(event) => {
+                setRenameError('');
+                setRenamingSheet((current) =>
+                  current ? { ...current, name: event.target.value } : current
+                );
+              }}
+            />
+          </label>
+          {renameError ? (
+            <p className="office-sheet-rename-error" role="alert">
+              {renameError}
+            </p>
+          ) : null}
+        </Modal>
+      ) : null}
     </div>
   );
 }

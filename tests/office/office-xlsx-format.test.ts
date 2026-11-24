@@ -1817,6 +1817,79 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+  test('moves only the requested chart and persists offsets without changing chart data', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('图表', 'briefing').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'E11:F14',
+        values: [
+          ['项目', '数量'],
+          ['苹果', 10],
+          ['香蕉', 20],
+          ['橙子', 15]
+        ]
+      }
+    ]).document;
+    const original = engine.apply(filled, [
+      { type: 'insertChart', sheetId: 's1', range: 'E11:F14' },
+      { type: 'insertChart', sheetId: 's1', range: 'E11:F14', chartType: 'bar' }
+    ]);
+    const charts = (metadata: Record<string, unknown>) =>
+      (
+        metadata.sheets as Array<{
+          charts: Array<{
+            chartId: string;
+            row: number;
+            column: number;
+            offsetX: number;
+            offsetY: number;
+          }>;
+        }>
+      )[0]!.charts;
+    const chartId = charts(original.metadata)[0]!.chartId;
+    const command = { type: 'moveChart', sheetId: 's1', chartId, deltaX: 100.25, deltaY: 45.5 };
+    const moved = engine.apply(original.document, [command]);
+    expect(charts(moved.metadata)[0]).not.toEqual(charts(original.metadata)[0]);
+    expect(charts(moved.metadata)[1]).toEqual(charts(original.metadata)[1]);
+    expect(charts(engine.inspect(moved.document).metadata)).toEqual(charts(moved.metadata));
+    const before = new OoxmlPackage(original.document),
+      after = new OoxmlPackage(moved.document);
+    expect(after.names()).toEqual(before.names());
+    for (const name of before.names().filter((name) => !name.startsWith('xl/drawings/drawing')))
+      expect(after.part(name)).toEqual(before.part(name));
+    const restored = engine.apply(moved.document, [{ ...command, deltaX: -100.25, deltaY: -45.5 }]);
+    expect(charts(restored.metadata)).toEqual(charts(original.metadata));
+    const clamped = engine.apply(original.document, [
+      { ...command, deltaX: -10000, deltaY: -10000 }
+    ]);
+    expect(charts(clamped.metadata)[0]).toMatchObject({
+      row: 1,
+      column: 1,
+      offsetX: 0,
+      offsetY: 0
+    });
+    for (const invalid of [
+      { ...command, chartId: 'missing' },
+      { ...command, chartId: '../chart1' },
+      { ...command, deltaX: NaN },
+      { ...command, deltaY: Infinity },
+      { ...command, deltaX: 1000001 },
+      { ...command, unexpected: true },
+      { ...command, sheetId: 's99' }
+    ])
+      expect(() => engine.apply(original.document, [invalid])).toThrow();
+    const scope = { documentId: 'doc', version: 1, digest: 'abc', format: 'xlsx', sheetId: 's1' };
+    expect(scopesAuthorize([scope], 'doc', 'transact', [command])).toBe(true);
+    expect(scopesAuthorize([{ ...scope, sheetId: 's2' }], 'doc', 'transact', [command])).toBe(
+      false
+    );
+    expect(scopesAuthorize([{ ...scope, range: 'E11:F14' }], 'doc', 'transact', [command])).toBe(
+      false
+    );
+  });
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

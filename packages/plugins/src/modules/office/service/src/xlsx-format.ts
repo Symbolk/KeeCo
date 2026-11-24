@@ -95,6 +95,7 @@ type CellEdit =
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
   | { type: 'setRangeStyle'; sheetId: string; range: string; style: XlsxStylePatch }
+  | { type: 'moveChart'; sheetId: string; chartId: string; deltaX: number; deltaY: number }
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
@@ -149,6 +150,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setAutoFilter',
         'setTable',
         'insertChart',
+        'moveChart',
         'setRangeValues',
         'freezePanes',
         'addSheet',
@@ -224,6 +226,23 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet table is invalid.');
       rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
       assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'moveChart') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'chartId', 'deltaX', 'deltaY'].includes(key)
+        ) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        typeof command['chartId'] !== 'string' ||
+        !/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(command['chartId']) ||
+        ![command['deltaX'], command['deltaY']].every(
+          (value) =>
+            typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000
+        )
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet chart position is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'insertChart') {
@@ -2764,6 +2783,9 @@ function linkedSheetParts(
     title: string;
     values: string;
     part: string;
+    chartId: string;
+    offsetX: number;
+    offsetY: number;
     row: number;
     column: number;
     svg: string;
@@ -2809,6 +2831,9 @@ function linkedSheetParts(
         );
         const from = /<xdr:from>([\s\S]*?)<\/xdr:from>/.exec(anchor)?.[1] ?? '';
         charts.push({
+          chartId: match[1]!,
+          offsetX: Number(/<xdr:colOff>(\d+)<\/xdr:colOff>/.exec(from)?.[1] ?? 0) / 9525,
+          offsetY: Number(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/.exec(from)?.[1] ?? 0) / 9525,
           row: Number(/<xdr:row>(\d+)<\/xdr:row>/.exec(from)?.[1] ?? 0) + 1,
           column: Number(/<xdr:col>(\d+)<\/xdr:col>/.exec(from)?.[1] ?? 0) + 1,
           svg: renderStoredChart(archive.part(part)),
@@ -2869,6 +2894,108 @@ function excelChartStyle(archive: OoxmlPackage): number | undefined {
   const xml = new TextDecoder().decode(archive.part('xl/theme/theme1.xml'));
   const name = /<a:theme\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1];
   return name ? officeChartStyle(name) : undefined;
+}
+
+/** Move the drawing markers, preserving chart data, relationships and dimensions. */
+function moveExcelChart(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  command: Extract<CellEdit, { type: 'moveChart' }>
+): Uint8Array {
+  if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === command.chartId))
+    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+  const relationships = new TextDecoder().decode(
+    archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
+  );
+  const target = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(relationships)![1]!;
+  const drawingPart = target.startsWith('/')
+    ? target.slice(1)
+    : posix.normalize(posix.join('xl/worksheets', target));
+  const drawing = new TextDecoder().decode(archive.part(drawingPart));
+  const root = parseXml(archive.part(entry.part));
+  const defaults = child(root, 'sheetFormatPr');
+  const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
+  const defaultRow = Number(attr(defaults ?? root, 'defaultRowHeight') ?? 15);
+  const columns = columnRanges(root).ranges;
+  const heights = new Map<number, number>();
+  let implicitRow = 0;
+  for (const row of directChildren(child(root, 'sheetData') ?? root, SHEET, 'row')) {
+    implicitRow = Number(attr(row, 'r') ?? implicitRow + 1);
+    heights.set(implicitRow, Number(attr(row, 'ht') ?? defaultRow));
+  }
+  const size = (axis: 'col' | 'row', index: number) => {
+    const column =
+      axis === 'col'
+        ? columns.find((range) => index + 1 >= range.min && index + 1 <= range.max)
+        : undefined;
+    const pixels =
+      axis === 'col'
+        ? Math.max(
+            40,
+            Number(column ? (attr(column.element, 'width') ?? defaultColumn) : defaultColumn) * 7 +
+              5
+          )
+        : Math.max(1, ((heights.get(index + 1) ?? defaultRow) * 4) / 3);
+    if (!Number.isFinite(pixels) || pixels <= 0)
+      throw new OfficeError('packageInvalid', 'Worksheet dimensions are invalid.');
+    return Math.round(pixels * 9525);
+  };
+  const shift = (xml: string, axis: 'col' | 'row', delta: number) => {
+    let index = Number(new RegExp(`<xdr:${axis}>(\\d+)</xdr:${axis}>`).exec(xml)?.[1] ?? 0);
+    let offset =
+      Number(new RegExp(`<xdr:${axis}Off>(\\d+)</xdr:${axis}Off>`).exec(xml)?.[1] ?? 0) + delta;
+    const limit = axis === 'col' ? 16384 : 1048576;
+    if (
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      index >= limit ||
+      !Number.isSafeInteger(offset)
+    )
+      throw new OfficeError('packageInvalid', 'Chart anchor is invalid.');
+    while (offset < 0 && index > 0) offset += size(axis, --index);
+    if (offset < 0) {
+      delta -= offset;
+      offset = 0;
+    }
+    while (offset >= size(axis, index)) {
+      offset -= size(axis, index++);
+      if (index >= limit)
+        throw new OfficeError('operationInvalid', 'Chart exceeds the worksheet boundary.');
+    }
+    return {
+      delta,
+      xml: xml
+        .replace(
+          new RegExp(`<xdr:${axis}>\\d+</xdr:${axis}>`),
+          `<xdr:${axis}>${index}</xdr:${axis}>`
+        )
+        .replace(
+          new RegExp(`<xdr:${axis}Off>\\d+</xdr:${axis}Off>`),
+          `<xdr:${axis}Off>${offset}</xdr:${axis}Off>`
+        )
+    };
+  };
+  let found = false;
+  const updated = drawing.replace(
+    /<xdr:(twoCellAnchor|oneCellAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g,
+    (anchor) => {
+      if (!anchor.includes(`r:id="${command.chartId}"`)) return anchor;
+      found = true;
+      let dx = Math.sign(command.deltaX) * Math.round(Math.abs(command.deltaX) * 9525),
+        dy = Math.sign(command.deltaY) * Math.round(Math.abs(command.deltaY) * 9525);
+      return anchor.replace(/<xdr:(from|to)>[\s\S]*?<\/xdr:\1>/g, (marker, kind: string) => {
+        const horizontal = shift(marker, 'col', dx);
+        const vertical = shift(horizontal.xml, 'row', dy);
+        if (kind === 'from') {
+          dx = horizontal.delta;
+          dy = vertical.delta;
+        }
+        return vertical.xml;
+      });
+    }
+  );
+  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be moved.');
+  return archive.replace(drawingPart, new TextEncoder().encode(updated));
 }
 
 function placeExcelChart(
@@ -3149,6 +3276,20 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       totalsRow: { type: 'boolean' }
     }
   },
+  moveChart: {
+    type: 'object',
+    required: ['type', 'sheetId', 'chartId', 'deltaX', 'deltaY'],
+    additionalProperties: false,
+    description:
+      'Move an existing chart by worksheet pixels. chartId comes from the inspected sheet. Negative movement is clamped at the worksheet origin.',
+    properties: {
+      type: { const: 'moveChart' },
+      sheetId: { type: 'string' },
+      chartId: { type: 'string' },
+      deltaX: { type: 'number', minimum: -1000000, maximum: 1000000 },
+      deltaY: { type: 'number', minimum: -1000000, maximum: 1000000 }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -3185,6 +3326,7 @@ export class XlsxFormatEngine {
         'setAutoFilter',
         'setTable',
         'insertChart',
+        'moveChart',
         'freezePanes',
         'addSheet',
         'renameSheet',
@@ -3657,7 +3799,8 @@ export class XlsxFormatEngine {
         command.type === 'setCellStyle' ||
         command.type === 'setRangeStyle' ||
         command.type === 'setTable' ||
-        command.type === 'insertChart';
+        command.type === 'insertChart' ||
+        command.type === 'moveChart';
       if (
         safety.protected ||
         archive.has('xl/calcChain.xml') ||
@@ -3714,6 +3857,9 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setTable') {
         updated = placeExcelTable(archive, entry, parsed, command);
+        continue;
+      } else if (command.type === 'moveChart') {
+        updated = moveExcelChart(archive, entry, command);
         continue;
       } else if (command.type === 'insertChart') {
         updated = placeExcelChart(archive, entry, parsed, command);

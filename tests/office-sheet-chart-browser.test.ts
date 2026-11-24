@@ -55,21 +55,39 @@ beforeAll(async () => {
       ]
     }
   ]).document;
-  const saved = engine.apply(filled, [
-    { type: 'insertChart', sheetId: 's1', range: 'E11:F14', chartType: 'column' }
-  ]);
-  const document = {
+  let content = filled;
+  let version = 1;
+  const documentView = () => ({
     documentId: 'chart',
-    version: 1,
-    digest: 'chart',
+    version,
+    digest: `chart-${version}`,
     format: 'xlsx',
-    result: { inspect: engine.inspect(saved.document).metadata }
-  };
-  const initialDocument = { ...document, result: { inspect: engine.inspect(filled).metadata } };
-  const html = `<style>${controlCss}\n${editorCss.replace(/@import[^;]+;/g, '')}\n${suiteCss}\nhtml,body,#root{width:100%;height:100%;margin:0}.office-grid-editor{width:100%;height:100%}</style><div id="root"></div><script>window.initialDocument=${JSON.stringify(initialDocument).replaceAll('<', '\\u003c')};window.chartDocument=${JSON.stringify(document).replaceAll('<', '\\u003c')};</script><script>${bundle.outputFiles[0]!.text}</script>`;
-  server = createServer((_request, response) => {
+    result: { inspect: engine.inspect(content).metadata }
+  });
+  const html = `<style>${controlCss}\n${editorCss.replace(/@import[^;]+;/g, '')}\n${suiteCss}\nhtml,body,#root{width:100%;height:100%;margin:0}.office-grid-editor{width:100%;height:100%}</style><div id="root"></div><script>window.sheetDocument=DOCUMENT_PLACEHOLDER;</script><script>${bundle.outputFiles[0]!.text}</script>`;
+  server = createServer(async (request, response) => {
+    if (request.url === '/command' && request.method === 'POST') {
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(chunk));
+        const { commands } = JSON.parse(Buffer.concat(chunks).toString());
+        content = engine.apply(content, commands).document;
+        version++;
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(documentView()));
+      } catch (error) {
+        response.writeHead(400);
+        response.end(String(error));
+      }
+      return;
+    }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(html);
+    response.end(
+      html.replace(
+        'DOCUMENT_PLACEHOLDER',
+        JSON.stringify(documentView()).replaceAll('<', '\\u003c')
+      )
+    );
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -141,8 +159,80 @@ test('renders a persisted E11:F14 chart beside the cells with visible chart pixe
     const scaledAnchor = await page.locator('[data-focus-cell="G11"]').boundingBox();
     expect(Math.abs(scaled!.x - scaledAnchor!.x)).toBeLessThan(3);
     expect(Math.abs(scaled!.y - scaledAnchor!.y)).toBeLessThan(3);
+    const start = (await chart.boundingBox())!;
+    const savedMove = page.waitForResponse(
+      (response) => response.url().endsWith('/command') && response.request().method() === 'POST'
+    );
+    await page.mouse.move(start.x + 100, start.y + 70);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 150, start.y + 100, { steps: 5 });
+    await page.mouse.up();
+    const moveResponse = await savedMove;
+    expect(moveResponse.ok()).toBe(true);
+    const command = moveResponse.request().postDataJSON().commands[0];
+    expect(command).toMatchObject({ type: 'moveChart', sheetId: 's1' });
+    expect(command.deltaX).toBeGreaterThan(0);
+    expect(command.deltaY).toBeGreaterThan(0);
+    await expect
+      .poll(async () => {
+        const bounds = await chart.boundingBox();
+        return Math.abs(bounds!.x - start.x - 50) + Math.abs(bounds!.y - start.y - 30);
+      })
+      .toBeLessThan(3);
+    const moved = (await chart.boundingBox())!;
     await page.reload();
-    await page.getByRole('img', { name: 'Chart 1', exact: true }).waitFor();
+    const reloaded = page.getByRole('img', { name: 'Chart 1', exact: true });
+    await reloaded.waitFor();
+    // The fixture opens the saved file afresh; compare in the same viewport zoom.
+    await page.locator('[data-control="sheet-menu"]').click();
+    await page.getByRole('menuitem', { name: '视图', exact: true }).click();
+    await page.getByRole('menuitem', { name: '显示比例', exact: true }).click();
+    await page.getByRole('menuitem', { name: '50%', exact: true }).click();
+    await expect
+      .poll(async () => {
+        const bounds = await reloaded.boundingBox();
+        return Math.abs(bounds!.x - moved.x) + Math.abs(bounds!.y - moved.y);
+      })
+      .toBeLessThan(3);
+    const beforeCancel = (await reloaded.boundingBox())!;
+    let canceledRequests = 0;
+    const countRequest = () => {
+      canceledRequests++;
+    };
+    page.on('request', countRequest);
+    await page.mouse.move(beforeCancel.x + 40, beforeCancel.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(beforeCancel.x + 60, beforeCancel.y + 60);
+    await reloaded.dispatchEvent('pointercancel');
+    await page.mouse.up();
+    const afterCancel = (await reloaded.boundingBox())!;
+    expect(
+      Math.abs(afterCancel.x - beforeCancel.x) + Math.abs(afterCancel.y - beforeCancel.y)
+    ).toBeLessThan(1);
+    expect(canceledRequests).toBe(0);
+    page.off('request', countRequest);
+    await reloaded.focus();
+    const keyboardMove = page.waitForResponse((response) => response.url().endsWith('/command'));
+    await page.keyboard.press('Shift+ArrowRight');
+    expect((await keyboardMove).request().postDataJSON().commands[0]).toMatchObject({
+      type: 'moveChart',
+      deltaY: 0
+    });
+    await page.goto(`${origin}/?readonly`);
+    const readOnly = page.getByRole('img', { name: 'Chart 1', exact: true });
+    await readOnly.waitFor();
+    expect(await readOnly.getAttribute('tabindex')).toBeNull();
+    const beforeReadOnly = (await readOnly.boundingBox())!;
+    let readOnlyRequests = 0;
+    page.on('request', () => readOnlyRequests++);
+    await page.mouse.move(beforeReadOnly.x + 30, beforeReadOnly.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(beforeReadOnly.x + 60, beforeReadOnly.y + 60);
+    await page.mouse.up();
+    const afterReadOnly = (await readOnly.boundingBox())!;
+    expect(afterReadOnly.x).toBe(beforeReadOnly.x);
+    expect(afterReadOnly.y).toBe(beforeReadOnly.y);
+    expect(readOnlyRequests).toBe(0);
   } finally {
     await context.close();
   }

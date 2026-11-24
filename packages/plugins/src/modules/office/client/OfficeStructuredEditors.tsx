@@ -4367,6 +4367,16 @@ export function OfficeSheetEditor({
             sheet={sheetWindow.sheet ?? sheet}
             rowStart={start + 1}
             columnStart={columnStart + 1}
+            onMove={
+              !cellLocked && !session.busy && xlsxCommands?.includes('moveChart')
+                ? (chartId, deltaX, deltaY) =>
+                    session.run('transact', {
+                      commands: [
+                        { type: 'moveChart', sheetId: sheet.sheetId, chartId, deltaX, deltaY }
+                      ]
+                    })
+                : undefined
+            }
           />
         </div>
       </div>

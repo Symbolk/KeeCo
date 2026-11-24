@@ -9,16 +9,21 @@ import { OfficeViewActive } from '../../packages/plugins/src/modules/office/clie
 void setupI18n('zh-CN');
 
 function OfficeSheetChartFixture() {
-  const documents = window as unknown as {
-    chartDocument: OfficeDocument;
-    initialDocument: OfficeDocument;
-  };
   const [sheetDocument, setDocument] = useState<OfficeDocument>(
-    sessionStorage.getItem('charted') ? documents.chartDocument : documents.initialDocument
+    (window as unknown as { sheetDocument: OfficeDocument }).sheetDocument
   );
   const session = {
     document: sheetDocument,
-    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
+    capabilities: {
+      formatCapabilities: [
+        {
+          format: 'xlsx',
+          commands: location.search.includes('readonly')
+            ? ['insertChart']
+            : ['insertChart', 'moveChart']
+        }
+      ]
+    },
     busy: '',
     conflict: false,
     uncertain: false,
@@ -28,15 +33,13 @@ function OfficeSheetChartFixture() {
     values: {},
     stage: () => {},
     run: async (_operation: string, extra: { commands?: Array<Record<string, unknown>> }) => {
-      const command = extra.commands?.[0];
-      if (
-        command?.type !== 'insertChart' ||
-        command.range !== 'E11:F14' ||
-        command.chartType !== 'column'
-      )
-        return false;
-      sessionStorage.setItem('charted', 'true');
-      setDocument(documents.chartDocument);
+      const response = await fetch('/command', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(extra)
+      });
+      if (!response.ok) return false;
+      setDocument(await response.json());
       return true;
     }
   } as unknown as OfficeSession;

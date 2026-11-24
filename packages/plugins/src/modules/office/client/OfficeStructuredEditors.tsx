@@ -58,7 +58,8 @@ import {
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
   ArrowDownToLine,
-  Percent
+  Percent,
+  ALargeSmall
 } from 'lucide-react';
 import {
   useContext,
@@ -3461,6 +3462,36 @@ export function OfficeSheetEditor({
           >
             <WrapText size={14} />
           </TextButton>
+        }
+        textRotationAction={
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.textRotation ?? 0)],
+              items: [
+                { key: '0', label: interfaceCopy('水平文字') },
+                { key: '45', label: interfaceCopy('向上旋转 45°') },
+                { key: '90', label: interfaceCopy('向上旋转 90°') },
+                { key: '135', label: interfaceCopy('向下旋转 45°') },
+                { key: '180', label: interfaceCopy('向下旋转 90°') },
+                { key: '255', label: interfaceCopy('竖排文字') }
+              ],
+              onClick: ({ key }) => setFormat({ textRotation: Number(key) })
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('文字方向')}
+              title={interfaceCopy('文字方向')}
+              disabled={cellLocked || styleLocked}
+            >
+              <ALargeSmall size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
         }
         numberFormatAction={
           <AntSelect

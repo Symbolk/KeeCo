@@ -733,6 +733,12 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       const vertical = attr(alignment, 'vertical');
       if (horizontal) view['align'] = horizontal;
       if (vertical) view['vertical'] = vertical;
+      const rotation = attr(alignment, 'textRotation');
+      if (rotation !== undefined) {
+        const value = Number(rotation);
+        if (Number.isInteger(value) && ((value >= 0 && value <= 180) || value === 255))
+          view['textRotation'] = value;
+      }
       const wrap = attr(alignment, 'wrapText');
       if (wrap !== undefined) view['wrapText'] = !['0', 'false'].includes(wrap);
     }
@@ -3044,6 +3050,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       fillColor: { type: 'string' },
       align: { type: 'string' },
       vertical: { type: 'string' },
+      textRotation: { type: 'number' },
       border: { type: 'string' },
       numberFormat: { type: 'string' }
     }

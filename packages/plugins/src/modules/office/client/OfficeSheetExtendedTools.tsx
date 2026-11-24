@@ -21,7 +21,8 @@ export function OfficeSheetExtendedTools({
   mergeAction,
   numberFormatAction,
   percentAction,
-  thousandsAction
+  thousandsAction,
+  textRotationAction
 }: {
   alignmentAction?: ReactNode;
   verticalAction?: ReactNode;
@@ -30,6 +31,7 @@ export function OfficeSheetExtendedTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  textRotationAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   return (
@@ -55,18 +57,20 @@ export function OfficeSheetExtendedTools({
             ]}
           />
         )}
-        <PendingOptions
-          label={interfaceCopy('文字方向')}
-          icon={ALargeSmall}
-          options={[
-            interfaceCopy('逆时针斜排'),
-            interfaceCopy('顺时针斜排'),
-            interfaceCopy('竖排文字'),
-            interfaceCopy('向上旋转文字'),
-            interfaceCopy('向下旋转文字'),
-            interfaceCopy('更多单元格对齐方式')
-          ]}
-        />
+        {textRotationAction ?? (
+          <PendingOptions
+            label={interfaceCopy('文字方向')}
+            icon={ALargeSmall}
+            options={[
+              interfaceCopy('逆时针斜排'),
+              interfaceCopy('顺时针斜排'),
+              interfaceCopy('竖排文字'),
+              interfaceCopy('向上旋转文字'),
+              interfaceCopy('向下旋转文字'),
+              interfaceCopy('更多单元格对齐方式')
+            ]}
+          />
+        )}
         {wrapAction}
         {mergeAction}
       </div>

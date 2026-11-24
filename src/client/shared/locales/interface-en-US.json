@@ -10716,5 +10716,10 @@
   "已完成 {{v0}}/{{v1}}": "Completed {{v0}}/{{v1}}",
   "节点状态": "Node status",
   "回读": "Readback",
-  "已完成，跳过 {{v0}} 个节点": "Completed, {{v0}} skipped"
+  "已完成，跳过 {{v0}} 个节点": "Completed, {{v0}} skipped",
+  "隐藏行": "Hide rows",
+  "显示行": "Show rows",
+  "显示此区域的隐藏行": "Show hidden rows in this area",
+  "{{v0}} · 请先选择可编辑表格的行": "{{v0}} · select editable sheet rows first"
+
 }

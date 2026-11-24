@@ -2139,6 +2139,48 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+
+  test('hides and shows a run of rows while keeping their values and heights', () => {
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A4',
+        values: [['项目'], ['收入'], ['成本'], ['合计']]
+      }
+    ]).document;
+    const sized = engine.apply(filled, [
+      { type: 'setRowHeight', sheetId: 's1', row: 2, height: 30 }
+    ]).document;
+
+    const hidden = engine.apply(sized, [
+      { type: 'setRowHidden', sheetId: 's1', row: '2:3', hidden: true }
+    ]);
+    expect(hidden.metadata).toMatchObject({ sheets: [{ hiddenRows: [2, 3] }] });
+    // Hiding a row never strips its cells.
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ cells: expect.arrayContaining([expect.objectContaining({ cell: 'A2' })]) }]
+    });
+
+    const shown = engine.apply(hidden.document, [
+      { type: 'setRowHidden', sheetId: 's1', row: '2:3', hidden: false }
+    ]);
+    expect((shown.metadata as { sheets: { hiddenRows?: number[] }[] }).sheets[0]!.hiddenRows).toBe(
+      undefined
+    );
+    // The row height set earlier survives both toggles.
+    expect(shown.metadata).toMatchObject({ sheets: [{ rowHeights: { 2: 30 } }] });
+
+    expect(() =>
+      engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: '3:2', hidden: true }])
+    ).toThrow(/Spreadsheet row visibility/);
+    expect(() =>
+      engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: 'A2', hidden: true }])
+    ).toThrow(/Spreadsheet row visibility/);
+  });
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

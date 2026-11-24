@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import {
+  officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
+  officeSheetRangeHidden,
+  officeSheetInsertItems,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -69,9 +72,13 @@ it('runs real setRowHeight / setColumnWidth commands when a resize runner is sup
   const restore = sizeGroup.children![4]!;
   restore.onClick!();
   expect(resize).toHaveBeenLastCalledWith('defaultWidth');
-  // The automatic fits still need layout measurement, so they stay pending.
+  // Auto width measures the loaded text, so it runs the real command; the
+  // remaining automatic fits still need layout measurement and stay pending.
+  const autoColumn = sizeGroup.children![5]!;
+  expect(autoColumn.disabled).toBe(false);
+  autoColumn.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoWidth');
   expect(sizeGroup.children![2]!.disabled).toBe(true);
-  expect(sizeGroup.children![5]!.disabled).toBe(true);
   expect(sizeGroup.children![6]!.disabled).toBe(true);
 });
 
@@ -113,4 +120,204 @@ it('requires a selection, an editable sheet, and the matching sizing command', (
   expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
   expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
+});
+
+it('runs the common function shortcuts when an inserter is supplied', () => {
+  const insert = vi.fn();
+  const items = officeSheetCommonFunctionItems(insert, false) as Item[];
+  const sum = items[0]!;
+  expect(sum.disabled).toBe(false);
+  sum.onClick!();
+  expect(insert).toHaveBeenLastCalledWith('SUM');
+  const average = items[1]!;
+  average.onClick!();
+  expect(insert).toHaveBeenLastCalledWith('AVERAGE');
+  // LOOKUP/INT/ISNA and 更多函数 stay roadmap entries.
+  expect(items.slice(5).every((item) => item.disabled === true)).toBe(true);
+});
+
+it('keeps the common function shortcuts disabled when the sheet is locked', () => {
+  const insert = vi.fn();
+  const items = officeSheetCommonFunctionItems(insert, true) as Item[];
+  expect(items.slice(0, 5).every((item) => item.disabled === true)).toBe(true);
+});
+
+it('runs the zoom entries when a zoom handler is supplied', () => {
+  const onZoom = vi.fn();
+  const view = officeSheetViewItems('B2', vi.fn(), false, undefined, true, undefined, false, {
+    current: 100,
+    onZoom
+  }) as Array<{
+    key?: string;
+    children?: Array<Item & { label?: string }>;
+  }>;
+  const zoomGroup = view.find((item) => item.key === 'view-zoom')!;
+  expect(zoomGroup.children![0]!.disabled).toBe(false);
+  // The current zoom is marked so the reader can see which one is active.
+  expect(String(zoomGroup.children![3]!.label)).toContain('✓');
+  zoomGroup.children![0]!.onClick!();
+  expect(onZoom).toHaveBeenLastCalledWith(25);
+  zoomGroup.children![6]!.onClick!();
+  expect(onZoom).toHaveBeenLastCalledWith(200);
+});
+
+it('toggles gridlines through the view submenu when a handler is supplied', () => {
+  const onToggleGridlines = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    {
+      gridlines: true,
+      onToggleGridlines
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(grid.disabled).not.toBe(true);
+  expect(String(grid.label)).toBe('隐藏网格线');
+  grid.onClick!();
+  expect(onToggleGridlines).toHaveBeenCalled();
+});
+
+it('labels the gridline entry as 显示网格线 once gridlines are hidden', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    {
+      gridlines: false,
+      onToggleGridlines: vi.fn()
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(String(grid.label)).toBe('显示网格线');
+});
+
+it('keeps the gridline entry disabled without a handler', () => {
+  const view = officeSheetViewItems('B2') as Array<Item & { key?: string }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(grid.disabled).toBe(true);
+  expect(grid.onClick).toBeUndefined();
+});
+
+it('adds a hide-columns entry that flips between hide and show', () => {
+  const onToggle = vi.fn();
+  const view = (hidden: boolean) =>
+    officeSheetViewItems(
+      'A1',
+      vi.fn(),
+      false,
+      undefined,
+      true,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      { hidden, onToggle }
+    ) as Array<{ key?: string; label?: string; disabled?: boolean; onClick?: () => void }>;
+  const hide = view(false).find((item) => item.key === 'view-hide-columns')!;
+  expect(hide.label).toBe('隐藏列');
+  expect(hide.disabled).toBe(false);
+  hide.onClick!();
+  expect(onToggle).toHaveBeenCalledTimes(1);
+  const show = view(true).find((item) => item.key === 'view-hide-columns')!;
+  expect(show.label).toBe('显示列');
+});
+
+it('detects a fully hidden selected column range', () => {
+  expect(officeSheetRangeHidden('A1:B3', ['A', 'B'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:B3', ['A'])).toBe(false);
+  expect(officeSheetRangeHidden('A1', ['A'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:C2', [])).toBe(false);
+});
+
+it('offers the chart types through the insert menu when a handler is supplied', () => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, insertChart) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.children!.map((item) => String(item.label))).toEqual([
+    '柱形图',
+    '条形图',
+    '折线图',
+    '饼图'
+  ]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).toHaveBeenLastCalledWith('pie');
+});
+
+it('keeps the chart entry as a pending leaf without a handler', () => {
+  const items = officeSheetInsertItems('A1:B3') as Array<{
+    key?: string;
+    disabled?: boolean;
+    children?: unknown;
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(true);
+  expect(chart.children).toBeUndefined();
+});
+
+it('offers the table entry when a handler and a multi-row selection are present', () => {
+  const insertTable = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, undefined, insertTable) as Array<{
+    key?: string;
+    disabled?: boolean;
+    onClick?: () => void;
+  }>;
+  const table = items.find((item) => item.key === 'insert-table')!;
+  expect(table.disabled).not.toBe(true);
+  table.onClick!();
+  expect(insertTable).toHaveBeenCalled();
+});
+
+it('keeps the table entry pending for a single-row selection', () => {
+  const items = officeSheetInsertItems('A1:B1', false, undefined, vi.fn()) as Array<{
+    key?: string;
+    disabled?: boolean;
+  }>;
+  const table = items.find((item) => item.key === 'insert-table')!;
+  expect(table.disabled).toBe(true);
+});
+
+it.each(['A1:A3', 'A1:C1', 'invalid'])(
+  'disables all chart types for an incompatible range %s',
+  (range) => {
+    const insertChart = vi.fn();
+    const items = officeSheetInsertItems(range, false, insertChart) as Array<
+      Item & { key?: string; children?: Item[] }
+    >;
+    const chart = items.find((item) => item.key === 'insert-chart')!;
+    expect(chart.disabled).toBe(true);
+    for (const item of chart.children!) {
+      expect(item.disabled).toBe(true);
+      item.onClick!();
+    }
+    expect(insertChart).not.toHaveBeenCalled();
+  }
+);
+
+it.each([false, true])('disables only pie for multiple value columns (quick=%s)', (quick) => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:C3', quick, insertChart) as Array<
+    Item & { key?: string; children?: Item[] }
+  >;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(false);
+  expect(chart.children!.map((item) => item.disabled)).toEqual([false, false, false, true]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).not.toHaveBeenCalled();
+  for (const item of chart.children!.slice(0, 3)) item.onClick!();
+  expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line']]);
 });

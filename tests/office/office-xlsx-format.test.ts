@@ -196,6 +196,58 @@ describe('XLSX native formatting', () => {
     expect(cell.format['italic']).toBe(true);
   });
 
+  test('stores a custom thousands number format and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const styled = engine.apply(original, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:A2',
+        style: { numberFormat: '#,##0' }
+      }
+    ]);
+    const sheets = styled.metadata['sheets'] as Array<{
+      cells: Array<{ cell: string; format: Record<string, unknown> }>;
+    }>;
+    const cell = sheets[0]!.cells.find((entry) => entry.cell === 'A1')!;
+    expect(cell.format['numberFormat']).toBe('#,##0');
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(styled.document).part('xl/styles.xml')
+    );
+    expect(styles).toContain('formatCode="#,##0"');
+  });
+
+  test('applies a named cell style from the workbook and rejects an unknown one', () => {
+    const engine = new XlsxFormatEngine();
+    const workbook = engine.create('汇总', 'briefing').document;
+    const styles = engine.inspect(workbook).metadata['cellStyles'] as
+      Array<{ name: string }> | undefined;
+    const name = styles?.find((style) => style.name === '数字')?.name;
+    expect(name).toBe('数字');
+    const styled = engine.apply(workbook, [
+      { type: 'setRangeStyle', sheetId: 's1', range: 'A2:B2', style: { styleName: name! } }
+    ]);
+    const sheet = (
+      styled.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!;
+    // The built-in 数字 style maps to built-in numFmtId 4 (#,##0.00), so inspect
+    // reports the numeric id rather than a custom format string.
+    expect(sheet.cells.find((cell) => cell.cell === 'A2')!.format['numberFormatId']).toBe(4);
+    expect(() =>
+      engine.apply(workbook, [
+        {
+          type: 'setRangeStyle',
+          sheetId: 's1',
+          range: 'A2:B2',
+          style: { styleName: '没有这种样式' }
+        }
+      ])
+    ).toThrow(/不在这份工作簿里/);
+  });
+
   test('keeps schema order, protection and extension data when adding absent style children', () => {
     const archive = new OoxmlPackage(fixture());
     const source = archive.replace(
@@ -419,6 +471,20 @@ describe('XLSX native formatting', () => {
     expect(sheet.cells.find((cell) => cell.cell === 'C1')?.format).not.toHaveProperty('fontName');
   });
 
+  test('treats an empty font name as clearing the explicit typeface', () => {
+    // Clear Formats reverts to the workbook base font, so '' must be accepted
+    // while a non-string typeface is still rejected.
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style: { fontName: '' } }
+      ])
+    ).not.toThrow();
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style: { fontName: 3 } }
+      ])
+    ).toThrow(/style property/);
+  });
   test('accepts resource-bounded ranges and retains existing protection guards', () => {
     expect(() =>
       engine.apply(fixture(), [
@@ -613,6 +679,66 @@ describe('XLSX read computation', () => {
     expect(engine.capabilities()).toMatchObject({
       available: true,
       commands: expect.arrayContaining(['setTableCell', 'setCellFormula', 'setRangeValues'])
+    });
+  });
+
+  test('declares the default empty viewport around a small sheet before and after editing', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const inspected = engine.inspect(original);
+    const edited = engine.apply(original, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 42 }
+    ]);
+    for (const result of [inspected, edited]) {
+      expect(result.metadata).toMatchObject({
+        sheets: [
+          {
+            rowCount: 2,
+            columnCount: 3,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      });
+    }
+  });
+
+  test.each([
+    ['MIN(A1:A3)', '-5'],
+    ['MAX(A1:A3)', '30'],
+    ['MIN(A1:A5)', '-5'],
+    ['MAX(A1:A5)', '30'],
+    ['MIN(A4:A5)', '0'],
+    ['MAX(A4:A5)', '0'],
+    ['MIN(A1:A3,-10)', '-10'],
+    ['MAX(A1:A3,40)', '40'],
+    ['MIN(A1:A3,"-12",TRUE)', '-12'],
+    ['MAX(A1:A3,"40",TRUE)', '40'],
+    ['MAX(B1:B1)', '-5']
+  ])('calculates %s and persists its numeric cache', (formula, expected) => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>10</v></c><c r="B1"><f>MIN(A1:A3)</f><v>999</v></c></row><row r="2"><c r="A2"><v>-5</v></c></row><row r="3"><c r="A3"><v>30</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>100</t></is></c></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C1', formula }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(saved.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain(`<f>${formula}</f><v>${expected}</v>`);
+    expect(engine.inspect(saved.document).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'C1',
+              formula,
+              value: expected,
+              calculation: 'calculated'
+            })
+          ])
+        }
+      ]
     });
   });
 
@@ -834,6 +960,64 @@ describe('XLSX read computation', () => {
     expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/escapes its package/);
   });
 
+  test('clears merged ranges without unmerging or deleting formatting and preserves values outside the clear', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="2"><c r="H2" s="1" t="inlineStr"><is><t>merged</t></is></c><c r="J2"><v>7</v></c></row></sheetData><mergeCells><mergeCell ref="H2:H3"/></mergeCells></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's5',
+        range: 'D2:I5',
+        values: Array.from({ length: 4 }, () => Array(6).fill(null))
+      }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          mergedCells: ['H2:H3'],
+          cells: expect.arrayContaining([expect.objectContaining({ cell: 'J2', value: '7' })])
+        }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<c r="H2" s="1"/>');
+    expect(xml).not.toContain('>merged<');
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'H2:H3', values: [[1], [2]] }
+      ])
+    ).toThrow(/merged cell/);
+  });
+
+  test('clears a formula cell with null while preserving its style and dependent recalculation', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="B1" s="1"><f>A2+1</f><v>3</v></c><c r="C1"><f>SUM(B1:B1)</f><v>3</v></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      { type: 'setRangeValues', sheetId: 's5', range: 'B1:B1', values: [[null]] }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).not.toContain('<f>A2+1</f>');
+    expect(xml).toContain('<c r="B1" s="1"/>');
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'C1', formula: 'SUM(B1:B1)', value: '0' }),
+            expect.objectContaining({ cell: 'A2', value: '2' })
+          ])
+        }
+      ]
+    });
+  });
+
   test('refuses to replace a formula cell with a value', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
@@ -1018,6 +1202,51 @@ describe('XLSX read computation', () => {
       `<worksheet xmlns="${SHEET}"><cols><col min="1" max="3"/><col min="3" max="4"/></cols><sheetData/></worksheet>`
     );
     expect(() => engine.inspect(overlap)).toThrow(/column range/);
+  });
+
+  test('sets a width and hides every column in a contiguous range', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="2" max="4" width="12" hidden="1"/></cols><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const widened = engine.apply(original, [
+      { type: 'setColumnWidth', sheetId: 's5', column: 'A:C', width: 24 },
+      { type: 'setColumnWidth', sheetId: 's5', column: 'E', width: 30 },
+      { type: 'setColumnHidden', sheetId: 's5', column: 'B:D', hidden: true }
+    ]);
+    expect(
+      engine.inspect(widened.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 1,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({
+      sheets: [
+        {
+          columnWidths: { A: 24, B: 24, C: 24, D: 12, E: 30 },
+          hiddenColumns: ['B', 'C', 'D']
+        }
+      ]
+    });
+    const revealed = engine.apply(widened.document, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'C', hidden: false }
+    ]);
+    expect(
+      engine.inspect(revealed.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 1,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({ sheets: [{ hiddenColumns: ['B', 'D'] }] });
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setColumnHidden', sheetId: 's5', column: 'D:A', hidden: true }
+      ])
+    ).toThrow(/column visibility/);
   });
 
   test('merges, unmerges and freezes through the original sheet-tool command shapes', () => {
@@ -1588,6 +1817,197 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/不在这份工作簿里/);
   });
 
+  test.each(['column', 'bar', 'line', 'pie'])(
+    'exposes a persisted %s chart preview for E11:F14',
+    (chartType) => {
+      const engine = new XlsxFormatEngine();
+      const filled = engine.apply(engine.create('图表', 'briefing').document, [
+        {
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range: 'E11:F14',
+          values: [
+            ['项目', '数量'],
+            ['苹果', 10],
+            ['香蕉', 20],
+            ['橙子', 15]
+          ]
+        }
+      ]).document;
+      const saved = engine.apply(filled, [
+        { type: 'insertChart', sheetId: 's1', range: 'E11:F14', chartType }
+      ]);
+      const preview = (metadata: Record<string, unknown>) =>
+        (
+          metadata.sheets as Array<{ charts: Array<{ svg: string; row: number; column: number }> }>
+        )[0]!.charts[0]!;
+      const chart = preview(saved.metadata);
+      expect(chart).toMatchObject({ row: 11, column: 7 });
+      expect(chart.svg).toContain('<svg');
+      if (chartType !== 'pie') expect(chart.svg).toContain('苹果');
+      expect(chart.svg).toMatch(/<(rect|path|polyline) /);
+      expect(preview(engine.inspect(saved.document).metadata)).toEqual(chart);
+    }
+  );
+
+  test('moves only the requested chart and persists offsets without changing chart data', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('图表', 'briefing').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'E11:F14',
+        values: [
+          ['项目', '数量'],
+          ['苹果', 10],
+          ['香蕉', 20],
+          ['橙子', 15]
+        ]
+      }
+    ]).document;
+    const original = engine.apply(filled, [
+      { type: 'insertChart', sheetId: 's1', range: 'E11:F14' },
+      { type: 'insertChart', sheetId: 's1', range: 'E11:F14', chartType: 'bar' }
+    ]);
+    const charts = (metadata: Record<string, unknown>) =>
+      (
+        metadata.sheets as Array<{
+          charts: Array<{
+            chartId: string;
+            row: number;
+            column: number;
+            offsetX: number;
+            offsetY: number;
+          }>;
+        }>
+      )[0]!.charts;
+    const chartId = charts(original.metadata)[0]!.chartId;
+    const command = { type: 'moveChart', sheetId: 's1', chartId, deltaX: 100.25, deltaY: 45.5 };
+    const moved = engine.apply(original.document, [command]);
+    expect(charts(moved.metadata)[0]).not.toEqual(charts(original.metadata)[0]);
+    expect(charts(moved.metadata)[1]).toEqual(charts(original.metadata)[1]);
+    expect(charts(engine.inspect(moved.document).metadata)).toEqual(charts(moved.metadata));
+    const before = new OoxmlPackage(original.document),
+      after = new OoxmlPackage(moved.document);
+    expect(after.names()).toEqual(before.names());
+    for (const name of before.names().filter((name) => !name.startsWith('xl/drawings/drawing')))
+      expect(after.part(name)).toEqual(before.part(name));
+    const restored = engine.apply(moved.document, [{ ...command, deltaX: -100.25, deltaY: -45.5 }]);
+    expect(charts(restored.metadata)).toEqual(charts(original.metadata));
+    const deleted = engine.apply(original.document, [
+      { type: 'deleteChart', sheetId: 's1', chartId }
+    ]);
+    expect(charts(deleted.metadata)).toEqual([charts(original.metadata)[1]]);
+    expect(charts(engine.inspect(deleted.document).metadata)).toEqual(charts(deleted.metadata));
+    const remainingId = charts(deleted.metadata)[0]!.chartId;
+    const empty = engine.apply(deleted.document, [
+      { type: 'deleteChart', sheetId: 's1', chartId: remainingId }
+    ]);
+    expect((empty.metadata.sheets as Array<{ charts?: unknown }>)[0]!.charts).toBeUndefined();
+    expect(() =>
+      engine.apply(deleted.document, [{ type: 'deleteChart', sheetId: 's1', chartId }])
+    ).toThrow();
+    expect(() =>
+      engine.apply(original.document, [{ type: 'deleteChart', sheetId: 's99', chartId }])
+    ).toThrow();
+    expect(() =>
+      engine.apply(original.document, [{ type: 'deleteChart', sheetId: 's1', chartId, deltaX: 1 }])
+    ).toThrow();
+    const deletedArchive = new OoxmlPackage(deleted.document);
+    expect(deletedArchive.part('xl/worksheets/sheet1.xml')).toEqual(
+      before.part('xl/worksheets/sheet1.xml')
+    );
+    expect(deletedArchive.part('xl/charts/chart2.xml')).toEqual(
+      before.part('xl/charts/chart2.xml')
+    );
+    const clamped = engine.apply(original.document, [
+      { ...command, deltaX: -10000, deltaY: -10000 }
+    ]);
+    expect(charts(clamped.metadata)[0]).toMatchObject({
+      row: 1,
+      column: 1,
+      offsetX: 0,
+      offsetY: 0
+    });
+    for (const invalid of [
+      { ...command, chartId: 'missing' },
+      { ...command, chartId: '../chart1' },
+      { ...command, deltaX: NaN },
+      { ...command, deltaY: Infinity },
+      { ...command, deltaX: 1000001 },
+      { ...command, unexpected: true },
+      { ...command, sheetId: 's99' }
+    ])
+      expect(() => engine.apply(original.document, [invalid])).toThrow();
+    const scope = { documentId: 'doc', version: 1, digest: 'abc', format: 'xlsx', sheetId: 's1' };
+    expect(scopesAuthorize([scope], 'doc', 'transact', [command])).toBe(true);
+    expect(scopesAuthorize([{ ...scope, sheetId: 's2' }], 'doc', 'transact', [command])).toBe(
+      false
+    );
+    expect(scopesAuthorize([{ ...scope, range: 'E11:F14' }], 'doc', 'transact', [command])).toBe(
+      false
+    );
+  });
+
+  test.each(['chart', 'table'])(
+    'restores column B width and adjusts row height in a workbook with a %s',
+    (kind) => {
+      const engine = new XlsxFormatEngine();
+      const filled = engine.apply(engine.create('尺寸', 'briefing').document, [
+        {
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range: 'A1:B4',
+          values: [
+            ['项目', '数量'],
+            ['苹果', 10],
+            ['香蕉', 20],
+            ['橙子', 15]
+          ]
+        },
+        { type: 'setColumnWidth', sheetId: 's1', column: 'B', width: 30 }
+      ]).document;
+      const structured = engine.apply(filled, [
+        {
+          type: kind === 'chart' ? 'insertChart' : 'setTable',
+          sheetId: 's1',
+          range: 'A1:B4'
+        }
+      ]).document;
+      const reset = [
+        { type: 'setColumnWidth', sheetId: 's1', column: 'B', width: 8.43 },
+        { type: 'setRowHeight', sheetId: 's1', row: 4, height: 24 }
+      ];
+      const resized = engine.apply(structured, reset);
+      expect(resized.metadata).toMatchObject({
+        sheets: [{ columnWidths: { B: 8.43 }, rowHeights: { 4: 24 } }]
+      });
+      expect(engine.inspect(resized.document).metadata).toMatchObject({
+        sheets: [{ columnWidths: { B: 8.43 } }]
+      });
+      const before = new OoxmlPackage(structured),
+        after = new OoxmlPackage(resized.document);
+      for (const name of before.names().filter((name) => name !== 'xl/worksheets/sheet1.xml'))
+        expect(after.part(name)).toEqual(before.part(name));
+      for (const extra of [
+        'xl/pivotTables/pivotTable1.xml',
+        'xl/externalLinks/externalLink1.xml'
+      ]) {
+        const constrained = before.replaceParts({ [extra]: bytes('<unsupported/>') });
+        expect(() => engine.apply(constrained, reset)).toThrow(/protected or structured/);
+      }
+      const protectedSheet = before.replace(
+        'xl/worksheets/sheet1.xml',
+        bytes(
+          new TextDecoder()
+            .decode(before.part('xl/worksheets/sheet1.xml'))
+            .replace('</worksheet>', '<sheetProtection sheet="1"/></worksheet>')
+        )
+      );
+      expect(() => engine.apply(protectedSheet, reset)).toThrow(/Protected worksheet/);
+    }
+  );
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>
@@ -1672,4 +2092,65 @@ describe('XLSX worksheet structure edits', () => {
       ])
     ).toBe(false);
   });
+  test('stores a cell text rotation and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const styled = engine.apply(original, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 45 },
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A2', textRotation: 255 }
+    ]);
+    const sheets = styled.metadata['sheets'] as Array<{
+      cells: Array<{ cell: string; format: Record<string, unknown> }>;
+    }>;
+    expect(sheets[0]!.cells.find((entry) => entry.cell === 'A1')!.format['textRotation']).toBe(45);
+    expect(sheets[0]!.cells.find((entry) => entry.cell === 'A2')!.format['textRotation']).toBe(255);
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(styled.document).part('xl/styles.xml')
+    );
+    expect(styles).toContain('textRotation="45"');
+    expect(styles).toContain('textRotation="255"');
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 181 }
+      ])
+    ).toThrow(/style property/);
+  });
 });
+
+test.each([2, 4])(
+  'hides default gaps around an existing column %i and preserves its width on restore',
+  (column) => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="${column}" max="${column}" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const hidden = engine.apply(original, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'A:C', hidden: true }
+    ]);
+    expect(
+      engine.inspect(hidden.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 2,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({ sheets: [{ hiddenColumns: ['A', 'B', 'C'] }] });
+    const shown = engine.apply(hidden.document, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'A:C', hidden: false }
+    ]);
+    const restored = engine.inspect(shown.document, {
+      sheetId: 's5',
+      rowStart: 1,
+      rowCount: 2,
+      columnStart: 1,
+      columnCount: 5
+    }).metadata;
+    expect(restored).toMatchObject({
+      sheets: [{ columnWidths: { [column === 2 ? 'B' : 'D']: 20 } }]
+    });
+    expect(
+      (restored['sheets'] as Array<{ hiddenColumns?: string[] }>)[0]!.hiddenColumns ?? []
+    ).toEqual([]);
+  }
+);

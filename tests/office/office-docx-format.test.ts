@@ -371,6 +371,27 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('sets and restores the section text columns', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]);
+    expect(result.metadata).toMatchObject({ pageLayout: { columns: 2 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:num="2"');
+    const restored = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { columns: 1 } }
+    ]);
+    expect(restored.metadata).toMatchObject({ pageLayout: { columns: 1 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
+    ).toContain('w:num="1"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 10 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
@@ -408,6 +429,56 @@ describe('Word format computation', () => {
         }
       ]
     });
+  });
+
+  test('sets and clears the paragraph left indent in characters', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>缩进</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const indented = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', leftChars: 2 }
+    ]);
+    expect(indented.metadata).toMatchObject({ blocks: [{ format: { leftChars: 2 } }] });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(indented.document).part('word/document.xml'))
+    ).toContain('w:leftChars="200"');
+    const cleared = engine.apply(indented.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', leftChars: 0 }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: { leftChars: 0 } }] });
+    expect(() =>
+      engine.apply(source, [{ type: 'setParagraphStyle', blockId: 'p1', leftChars: 21 }])
+    ).toThrow(/paragraph formatting/);
+  });
+
+  test('sets and clears run character spacing in points', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>字距</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const expanded = engine.apply(source, [
+      { type: 'setRunStyle', blockId: 'p1', charSpacingPt: 2 }
+    ]);
+    expect(expanded.metadata).toMatchObject({
+      blocks: [{ runs: [{ format: { charSpacingPt: 2 } }] }]
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(expanded.document).part('word/document.xml'))
+    ).toContain('<w:spacing w:val="40"/>');
+    const condensed = engine.apply(source, [
+      { type: 'setRunStyle', blockId: 'p1', charSpacingPt: -1 }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(condensed.document).part('word/document.xml'))
+    ).toContain('<w:spacing w:val="-20"/>');
+    expect(() =>
+      engine.apply(source, [{ type: 'setRunStyle', blockId: 'p1', charSpacingPt: 200 }])
+    ).toThrow(/setRunStyle/);
   });
 
   test('keeps Word attributes namespaced when an imported document uses the default namespace', () => {
@@ -493,6 +564,30 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('stores distributed paragraph alignment and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'setParagraphStyle', blockId: 'p10', align: 'distribute' }
+    ]);
+    expect((result.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { align: 'distribute' }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:val="distribute"');
+
+    const justified = engine.apply(result.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', align: 'justify' }
+    ]);
+    expect((justified.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { align: 'justify' }
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(justified.document).part('word/document.xml'))
+    ).toContain('w:val="both"');
+  });
+
   test('sets whole-paragraph run font properties and rejects unsafe paragraphs', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [
@@ -519,6 +614,33 @@ describe('Word format computation', () => {
     });
     expect(() =>
       engine.apply(linked, [{ type: 'setRunStyle', blockId: 'p1', bold: true }])
+    ).toThrow();
+  });
+
+  test('scales characters horizontally and reads the percentage back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', characterScale: 150 }
+    ]);
+    expect((result.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      runs: [{ format: { characterScale: 150 } }, { format: { characterScale: 150 } }]
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(result.document).part('word/document.xml'))
+    ).toContain('<w:w w:val="150"/>');
+
+    const reset = engine.apply(result.document, [
+      { type: 'setRunStyle', blockId: 'p10', characterScale: 100 }
+    ]);
+    expect(
+      (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0] as {
+        runs: { format: Record<string, unknown> }[];
+      }
+    ).toMatchObject({ runs: [{ format: {} }, { format: {} }] });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setRunStyle', blockId: 'p10', characterScale: 900 }
+      ])
     ).toThrow();
   });
 
@@ -725,4 +847,18 @@ describe('Word format computation', () => {
     expect(before['word/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
     expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
   });
+});
+
+test('adds text columns inside a self-closing section exactly once', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p/><w:sectPr/></w:body></w:document>`
+    )
+  });
+  const result = engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]);
+  const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part('word/document.xml'));
+  expect(xml.match(/<w:cols\b/g)).toHaveLength(1);
+  expect(xml).toMatch(/<w:sectPr>.*<w:cols w:num="2"\/><\/w:sectPr>/);
+  expect(engine.inspect(result.document).metadata).toMatchObject({ pageLayout: { columns: 2 } });
 });

@@ -21,7 +21,9 @@ export function OfficeSheetExtendedTools({
   mergeAction,
   numberFormatAction,
   percentAction,
-  thousandsAction
+  thousandsAction,
+  textRotationAction,
+  cellStyleAction
 }: {
   alignmentAction?: ReactNode;
   verticalAction?: ReactNode;
@@ -30,6 +32,8 @@ export function OfficeSheetExtendedTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  textRotationAction?: ReactNode;
+  cellStyleAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   return (
@@ -40,7 +44,14 @@ export function OfficeSheetExtendedTools({
     >
       <div className="office-sheet-extended-group">
         <OfficePendingCommand label={interfaceCopy('表格样式')} icon={Table2} compact dropdown />
-        <OfficePendingCommand label={interfaceCopy('单元格样式')} icon={Grid2X2} compact dropdown />
+        {cellStyleAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('单元格样式')}
+            icon={Grid2X2}
+            compact
+            dropdown
+          />
+        )}
       </div>
       <div className="office-sheet-extended-group">
         {alignmentAction}
@@ -55,18 +66,20 @@ export function OfficeSheetExtendedTools({
             ]}
           />
         )}
-        <PendingOptions
-          label={interfaceCopy('文字方向')}
-          icon={ALargeSmall}
-          options={[
-            interfaceCopy('逆时针斜排'),
-            interfaceCopy('顺时针斜排'),
-            interfaceCopy('竖排文字'),
-            interfaceCopy('向上旋转文字'),
-            interfaceCopy('向下旋转文字'),
-            interfaceCopy('更多单元格对齐方式')
-          ]}
-        />
+        {textRotationAction ?? (
+          <PendingOptions
+            label={interfaceCopy('文字方向')}
+            icon={ALargeSmall}
+            options={[
+              interfaceCopy('逆时针斜排'),
+              interfaceCopy('顺时针斜排'),
+              interfaceCopy('竖排文字'),
+              interfaceCopy('向上旋转文字'),
+              interfaceCopy('向下旋转文字'),
+              interfaceCopy('更多单元格对齐方式')
+            ]}
+          />
+        )}
         {wrapAction}
         {mergeAction}
       </div>

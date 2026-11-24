@@ -481,9 +481,53 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   await screen.findByRole('textbox', { name: '明细 AA77' });
   expect(mounted.container.querySelectorAll('[data-in-range="true"]')).toHaveLength(6);
   expect(scroll.scrollTop).toBe(360);
+  // Exercise the real toolbar, then persist the menu's lowest zoom alongside the viewport.
+  await selectOption(
+    within(screen.getByRole('toolbar', { name: '选区编辑' })).getByRole('combobox', {
+      name: '文档缩放'
+    }),
+    '75%'
+  );
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.75');
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示比例' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '25%' }));
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.25');
+  const toggleGridlines = async (label: string) => {
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+  };
+  await toggleGridlines('隐藏网格线');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
+    'is-gridlines-hidden'
+  );
   mounted.unmount();
   mounted = mount('sheets:b');
   await screen.findByRole('textbox', { name: '明细 A1' });
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
+    'is-gridlines-hidden'
+  );
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1'
   );
@@ -493,6 +537,20 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   expect(mounted.container.querySelectorAll('[data-in-range="true"]')).toHaveLength(6);
   await waitFor(() =>
     expect(mounted.container.querySelector('.office-grid-scroll')?.scrollTop).toBe(360)
+  );
+  expect(
+    (
+      screen
+        .getByRole('grid', { name: '明细 工作表' })
+        .closest('.office-sheet-canvas') as HTMLElement
+    ).style.zoom
+  ).toBe('0.25');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).toContain(
+    'is-gridlines-hidden'
+  );
+  await toggleGridlines('显示网格线');
+  expect(screen.getByRole('grid', { name: '明细 工作表' }).classList).not.toContain(
+    'is-gridlines-hidden'
   );
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   // Three workbook mounts and worksheet switches share this flow budget.
@@ -822,7 +880,9 @@ it('renders the updated column width after applying the column-width command', a
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
     if (operation === 'transact') {
       const commands = (
-        input as { commands: Array<{ type: string; sheetId: string; column: string; width: number }> }
+        input as {
+          commands: Array<{ type: string; sheetId: string; column: string; width: number }>;
+        }
       ).commands;
       expect(commands).toEqual([{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 50 }]);
       view = {
@@ -3223,6 +3283,39 @@ it('moves keyboard focus through an Excel window boundary after the next cells l
   );
 });
 
+it('keeps a loaded partial sheet mounted while editing unsaved cells', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  view.result!.inspect!.partial = true;
+  const requests: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => {
+    requests.push(input);
+    return input.target
+      ? {
+          ...view,
+          result: {
+            inspect: {
+              ...view.result!.inspect,
+              sheets: [{ ...sheet, window: input.target as never }]
+            }
+          }
+        }
+      : view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await waitFor(() => expect(screen.queryByText('正在加载此区域…')).toBeNull());
+  const input = await screen.findByRole('textbox', { name: '数据 B1' });
+  const count = requests.length;
+  pointCell('B1');
+  fireEvent.keyDown(gridCell('B1'), { key: 'F2' });
+  fireEvent.change(input, { target: { value: '' } });
+  expect(screen.queryByText('正在加载此区域…')).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '数据 B1' }), { target: { value: '42' } });
+  expect(screen.queryByText('正在加载此区域…')).toBeNull();
+  expect(requests).toHaveLength(count);
+  expect(screen.getByRole('textbox', { name: '数据 B1' })).toBe(input);
+});
+
 it('clears a selected Excel rectangle as one saved operation without entering text edit mode', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
@@ -3238,12 +3331,48 @@ it('clears a selected Excel rectangle as one saved operation without entering te
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
-        commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A1:B1', values: [['', '']] }]
+        commands: [
+          { type: 'setRangeValues', sheetId: 's1', range: 'A1:B1', values: [[null, null]] }
+        ]
       }),
       expect.any(String)
     )
   );
 });
+
+it.each(['Delete', 'Backspace', 'edit'])(
+  'clears a formula cell using %s without writing a text value',
+  async (method) => {
+    gridFixture();
+    render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+    await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
+    pointCell('B1');
+    if (method === 'edit') {
+      fireEvent.doubleClick(gridCell('B1'));
+      fireEvent.change(screen.getByRole('textbox', { name: '数据 B1' }), { target: { value: '' } });
+    } else {
+      fireEvent.keyDown(gridCell('B1'), { key: method });
+    }
+    expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            {
+              type: 'setRangeValues',
+              sheetId: 's1',
+              range: method === 'Delete' ? 'B1:B1' : 'B1',
+              values: [[null]]
+            }
+          ]
+        }),
+        expect.any(String)
+      )
+    );
+  }
+);
 
 it('retains an Excel annotation draft when switching through an unselected worksheet', async () => {
   gridFixture();

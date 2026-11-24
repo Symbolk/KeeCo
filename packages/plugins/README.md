@@ -72,20 +72,23 @@ src/composition/
 
 完整职责、合理的宿主适配例子与自动检查见 [客户端目录职责](../../src/client/README.md)。
 
-## 本地宿主贡献与 AppWeave
+## 生产者插件与本地宿主贡献
 
-AppWeave MCP 的工具链准备、进程监管、stdio 入口、工作区操作和安装服务由
-`src/modules/appweave-mcp/host` 拥有；历史生成插件的校验与恢复由
-`src/modules/appweave-mcp/host/generated-plugins.ts` 拥有。通用 MCP 传输继续使用 `@keeco/protocol-mcp`。
-这些模块通过 `composition/local-host-contracts.ts` 声明宿主所需的入口、服务展示和
-启动、恢复、停止方法；交付 Profile 在 `composition/local-host.ts` 选择贡献。
-API 宿主只装配这些贡献，并保留身份、安装、授权、隔离执行和浏览器准入检查。
+Klein 与灵玑•织语是生产者插件：声明式的桌面 Bundle 随宿主预置，引擎实现位于各模块的
+`engine/`，生成包的校验、安装与恢复位于各模块的 `host/`。它们通过
+`composition/producer-contracts` 与 `composition/engine-contracts` 使用宿主提供的授权、
+浏览器准入和引擎执行能力，不反向导入 API 或 `execution-plane`。
 
-AppWeave 的安装引导必须在 MCP 激活前准备引擎，因此使用受信任的宿主贡献入口；
-这是预激活引导的例外，不是活动业务视图或执行逻辑驻留宿主的理由。普通插件声明
-不能自行提升为宿主贡献，也不能覆盖其他插件或操作者已注册的可执行程序。
-引导仍须经过现有安装操作与 MCP 授权；代码迁移保留原命令标识、安装摘要、历史
-产物协议以及个人数据目录，不重新授权或迁移用户数据。
+织语随应用分发固定版本的引擎栈（`vendor/appweave`，来源见其 PROVENANCE）。上游锁随插件
+包封存，首次使用时校验归档、解包并以原子改名准入；没有归档的开发宿主回退为按同一提交
+从公开源获取。
+
+`composition/local-host-contracts.ts` 定义通用的本地贡献契约：需要在 MCP 激活前完成引导的
+贡献通过 `composition/local-host.ts` 声明启动、恢复、停止方法和受信的 stdio 可执行程序，
+当前没有随包交付的实现。API 宿主只装配这些贡献，并保留身份、安装、授权、隔离执行和浏览器
+准入检查。普通插件声明不能自行提升为宿主贡献，也不能覆盖其他插件或操作者已注册的可执行
+程序。引导仍须经过现有安装操作与 MCP 授权；代码迁移保留原命令标识、安装摘要、历史产物
+协议以及个人数据目录，不重新授权或迁移用户数据。
 
 ## 业务实现与宿主接口
 

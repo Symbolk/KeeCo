@@ -55,7 +55,10 @@ const fail = (code: StandardPluginError['code'], message: string): never => {
 };
 function assertCurrentPackageName(name: string) {
   if (isWithdrawnBuiltinPackage(name))
-    fail('invalid_package', 'The native AppWeave plugin was withdrawn. Install appweave-mcp.');
+    fail(
+      'invalid_package',
+      'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
+    );
   const current = storedBuiltinPackageName(name);
   if (name !== current)
     fail('invalid_package', 'This builtin package was retired. Import ' + current);

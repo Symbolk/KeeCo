@@ -16,7 +16,9 @@ const CHARACTER_FIELDS = [
   'fontSizePt',
   'fontEa',
   'fontLatin',
-  'textColor'
+  'textColor',
+  'characterScale',
+  'charSpacingPt'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -48,10 +50,13 @@ export function wordFontFamily(format: TextFormat): string {
 /** A stored zero is an explicit paragraph setting, not a request for UI defaults. */
 export function wordParagraphStyle(format: TextFormat): CSSProperties {
   return {
-    textAlign: format.align,
+    textAlign: format.align === 'distribute' ? 'justify' : format.align,
+    textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
+    textJustify: format.align === 'distribute' ? 'inter-character' : undefined,
     lineHeight:
       format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
     textIndent: format.firstLineChars === undefined ? undefined : `${format.firstLineChars}em`,
+    paddingLeft: format.leftChars === undefined ? undefined : `${format.leftChars}em`,
     marginTop: format.spaceBeforePt === undefined ? undefined : `${format.spaceBeforePt}pt`,
     marginBottom: format.spaceAfterPt === undefined ? undefined : `${format.spaceAfterPt}pt`
   };
@@ -99,6 +104,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : format.verticalAlign,
     backgroundColor: format.highlight ? WORD_HIGHLIGHT_COLORS[format.highlight] : undefined,
     color: format.textColor,
+    letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,
     fontFamily: wordFontFamily(format)
   };
 }

@@ -167,7 +167,7 @@ it('does not reuse a live plugin binding for an explicit empty queued selection'
   // The live run represents the previously selected Cordis plugin. The queue
   // admission below explicitly clears plugin selection for its own turn.
   const priorBinding = {
-    ...accepted.executionBinding,
+    ...(accepted.executionBinding as ExecutionBinding),
     tools: [
       {
         capability: 'cordis.previous-plugin',
@@ -190,7 +190,8 @@ it('does not reuse a live plugin binding for an explicit empty queued selection'
 
   expect(prepare.mock.calls[0]?.[0]?.tools).not.toContain('cordis.previous-plugin');
   expect(prepare.mock.calls[0]?.[1]).not.toHaveProperty('existingBinding');
-  expect(queued.executionBinding.tools.map((tool) => tool.capability)).not.toContain(
+  const queuedBinding = queued.executionBinding as ExecutionBinding;
+  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain(
     'cordis.previous-plugin'
   );
 });

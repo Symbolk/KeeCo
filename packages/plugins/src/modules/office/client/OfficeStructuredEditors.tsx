@@ -102,7 +102,8 @@ import {
   sheetFindCell,
   sheetPaste,
   sheetRange,
-  sheetReferenceRange
+  sheetReferenceRange,
+  sheetStagedRangeValue
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
@@ -3258,16 +3259,16 @@ export function OfficeSheetEditor({
       format.numberFormatId ?? 0
     ] ||
       '');
-  const valueOf = (cell: string) =>
-    session.values[`cell:${sheet.sheetId}:${cell}`] ??
-    (cells.get(cell)?.formula
-      ? `=${cells.get(cell)!.formula}`
-      : (cells.get(cell)?.value ?? cells.get(cell)?.rawValue ?? ''));
-  const change = (cell: string, value: string) => {
+  const savedValueOf = (cell: string) => {
     const original = cells.get(cell);
-    const before = original?.formula
+    return original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
+  };
+  const valueOf = (cell: string) =>
+    session.values[`cell:${sheet.sheetId}:${cell}`] ?? savedValueOf(cell);
+  const change = (cell: string, value: string) => {
+    const before = sheetStagedRangeValue(session.staged, sheet.sheetId, cell) ?? savedValueOf(cell);
     const command: OfficeCommand =
       value === ''
         ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }

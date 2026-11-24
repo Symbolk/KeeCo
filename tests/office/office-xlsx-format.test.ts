@@ -2625,6 +2625,58 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+
+  test('hides and unhides a worksheet tab without touching its cells', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const twoSheets = engine.apply(created, [{ type: 'addSheet', name: '明细' }]).document;
+    const workbookBefore = partText(twoSheets, 'xl/workbook.xml');
+    expect(workbookBefore).not.toContain('state="hidden"');
+
+    const hidden = engine.apply(twoSheets, [
+      { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
+    ]);
+    // The tab disappears from the sheet list but keeps its package part.
+    const hiddenSheets = (hidden.metadata as { sheets: { sheetId: string; hidden?: boolean }[] })
+      .sheets;
+    expect(hiddenSheets.find((item) => item.sheetId === 's1')?.hidden).toBe(true);
+    expect(hiddenSheets.find((item) => item.sheetId === 's2')?.hidden).toBeUndefined();
+    expect(partText(hidden.document, 'xl/workbook.xml')).toContain('state="hidden"');
+
+    const shown = engine.apply(hidden.document, [
+      { type: 'setSheetVisibility', sheetId: 's1', visibility: 'visible' }
+    ]);
+    // Unhiding drops the attribute entirely instead of writing state="visible".
+    const workbook = partText(shown.document, 'xl/workbook.xml');
+    expect(workbook).not.toContain('state=');
+    const shownSheets = (shown.metadata as { sheets: { sheetId: string; hidden?: boolean }[] })
+      .sheets;
+    expect(shownSheets.find((item) => item.sheetId === 's1')?.hidden).toBeUndefined();
+
+    // The last visible tab cannot be hidden, and a protected workbook refuses
+    // the command outright.
+    expect(() =>
+      engine.apply(hidden.document, [
+        { type: 'setSheetVisibility', sheetId: 's2', visibility: 'hidden' }
+      ])
+    ).toThrow(/At least one visible worksheet must remain/);
+    expect(() =>
+      engine.apply(created, [
+        { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
+      ])
+    ).toThrow(/At least one visible worksheet must remain/);
+    expect(() =>
+      engine.apply(created, [{ type: 'setSheetVisibility', sheetId: 's1', visibility: 'visible' }])
+    ).not.toThrow();
+    expect(() =>
+      engine.apply(twoSheets, [
+        { type: 'setSheetVisibility', sheetId: 's9', visibility: 'hidden' }
+      ])
+    ).toThrow(/Worksheet not found/);
+  });
+
   test('hides and shows a run of rows while keeping their values and heights', () => {
     const engine = new XlsxFormatEngine();
     const created = engine.create('汇总', 'briefing').document;

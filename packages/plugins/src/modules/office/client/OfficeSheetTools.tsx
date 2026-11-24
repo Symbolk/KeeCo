@@ -64,7 +64,9 @@ export function OfficeSheetTools({
   percentAction,
   thousandsAction,
   zoom,
-  onZoom
+  onZoom,
+  gridlines,
+  onToggleGridlines
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -76,6 +78,8 @@ export function OfficeSheetTools({
   thousandsAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
+  gridlines?: boolean;
+  onToggleGridlines?: () => void;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -409,7 +413,8 @@ export function OfficeSheetTools({
                   rowHeightDisabled,
                   selected ? (kind) => setResize(kind) : undefined,
                   resizeDisabled,
-                  { current: zoom, onZoom }
+                  { current: zoom, onZoom },
+                  { gridlines, onToggleGridlines }
                 )
               }
             ]

@@ -49,6 +49,9 @@
 .office-grid-table td :is(input, textarea):not([class*='ant-']) {
   display: block;
   box-sizing: border-box;
+  /* The cell owns gridlines, explicit borders and the active-cell ring. */
+  border: 0;
+  background: transparent;
   width: 112px;
   min-height: 27px;
 }

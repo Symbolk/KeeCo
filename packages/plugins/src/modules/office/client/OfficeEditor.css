@@ -1394,6 +1394,12 @@
   border-bottom: 1px solid #e6ebef;
   padding: 0;
 }
+/* Hidden gridlines keep the header separators and the active-cell ring so the
+   sheet stays navigable; only the cell-to-cell rules disappear. */
+.office-grid-table.is-gridlines-hidden td {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+}
 .office-grid-table td.is-active {
   box-shadow: inset 0 0 0 1.5px #368476;
   background: #f6fbf8;

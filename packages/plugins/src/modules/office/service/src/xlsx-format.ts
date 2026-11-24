@@ -95,6 +95,7 @@ type CellEdit =
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
   | { type: 'setRangeStyle'; sheetId: string; range: string; style: XlsxStylePatch }
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
+  | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
@@ -140,6 +141,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setCellStyle',
         'setRangeStyle',
         'setColumnWidth',
+        'setColumnHidden',
         'setRowHeight',
         'mergeCells',
         'unmergeCells',
@@ -316,13 +318,25 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'column', 'width'].includes(key)) ||
         typeof command['column'] !== 'string' ||
-        !columnPosition(command['column']) ||
+        columnBounds(command['column']) === null ||
         typeof command['width'] !== 'number' ||
         !Number.isFinite(command['width']) ||
         command['width'] < 0 ||
         command['width'] > 255
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet column width is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setColumnHidden') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'column', 'hidden'].includes(key)
+        ) ||
+        typeof command['column'] !== 'string' ||
+        columnBounds(command['column']) === null ||
+        typeof command['hidden'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet column visibility is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowHeight') {
@@ -429,6 +443,16 @@ function columnPosition(value: string): number | null {
   let column = 0;
   for (const letter of value.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64;
   return column <= 16_384 ? column : null;
+}
+
+/** Column or contiguous `A:C` range; single letters stay 1:1 for row-heights and widths. */
+function columnBounds(value: string): { left: number; right: number } | null {
+  const parts = value.split(':');
+  if (parts.length > 2) return null;
+  const left = columnPosition(parts[0] ?? '');
+  const right = columnPosition(parts[1] ?? parts[0] ?? '');
+  if (left === null || right === null || right < left) return null;
+  return { left, right };
 }
 
 interface RangeBounds {
@@ -1000,7 +1024,11 @@ function columnRanges(root: XmlElement): { container?: XmlElement; ranges: Colum
 function dimensionView(
   source: Uint8Array,
   window: ReturnType<typeof windowFor>
-): { columnWidths: Record<string, number>; rowHeights: Record<number, number> } {
+): {
+  columnWidths: Record<string, number>;
+  rowHeights: Record<number, number>;
+  hiddenColumns?: string[];
+} {
   const root = parseXml(source);
   const defaults = child(root, 'sheetFormatPr');
   const defaultColumn = Number(attr(defaults ?? root, 'defaultColWidth') ?? 8.43);
@@ -1010,6 +1038,7 @@ function dimensionView(
   const columns = columnRanges(root).ranges;
   const columnWidths: Record<string, number> = {};
   const rowHeights: Record<number, number> = {};
+  const hiddenColumns: string[] = [];
   for (
     let column = window.columnStart;
     column < window.columnStart + window.columnCount;
@@ -1019,7 +1048,10 @@ function dimensionView(
     const width = setting ? Number(attr(setting.element, 'width') ?? defaultColumn) : defaultColumn;
     if (!Number.isFinite(width) || width < 0 || width > 255)
       throw new OfficeError('packageInvalid', 'Worksheet column width is invalid.');
-    columnWidths[cellName(1, column).replace(/[0-9]+$/, '')] = width;
+    const key = cellName(1, column).replace(/[0-9]+$/, '');
+    columnWidths[key] = width;
+    if (setting && ['1', 'true'].includes(attr(setting.element, 'hidden') ?? ''))
+      hiddenColumns.push(key);
   }
   const data = child(root, 'sheetData');
   const heights = new Map<number, number>();
@@ -1037,10 +1069,21 @@ function dimensionView(
   }
   for (let row = window.rowStart; row < window.rowStart + window.rowCount; row += 1)
     rowHeights[row] = heights.get(row) ?? defaultRow;
-  return { columnWidths, rowHeights };
+  return { columnWidths, rowHeights, ...(hiddenColumns.length ? { hiddenColumns } : {}) };
 }
 
-function patchColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
+function patchColumnWidth(
+  source: Uint8Array,
+  columns: { left: number; right: number },
+  width: number
+): Uint8Array {
+  let patched = source;
+  for (let column = columns.left; column <= columns.right; column += 1)
+    patched = patchSingleColumnWidth(patched, column, width);
+  return patched;
+}
+
+function patchSingleColumnWidth(source: Uint8Array, column: number, width: number): Uint8Array {
   const root = parseXml(source);
   const data = child(root, 'sheetData');
   if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
@@ -1094,6 +1137,75 @@ function patchColumnWidth(source: Uint8Array, column: number, width: number): Ui
   const next = ranges.find((range) => range.min > column);
   const offset = next?.element.start ?? container.closeStart;
   return applyBytePatches(source, [{ start: offset, end: offset, bytes: encode(markup) }]);
+}
+
+function patchColumnHidden(
+  source: Uint8Array,
+  columns: { left: number; right: number },
+  hidden: boolean
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const { container, ranges } = columnRanges(root);
+  const name = container?.prefix
+    ? `${container.prefix}:col`
+    : root.prefix
+      ? `${root.prefix}:col`
+      : 'col';
+  const hiddenCol = (min: number, max: number): string =>
+    `<${name} min="${min}" max="${max}" hidden="${hidden ? '1' : '0'}"/>`;
+  if (!container) {
+    const group = root.prefix ? `${root.prefix}:cols` : 'cols';
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.start,
+        bytes: encode(`<${group}>${hiddenCol(columns.left, columns.right)}</${group}>`)
+      }
+    ]);
+  }
+  let markup = '';
+  let column = columns.left;
+  for (const range of ranges) {
+    if (range.max < column) {
+      markup += columnMarkup(range.element, {});
+      continue;
+    }
+    if (range.min > columns.right) {
+      markup += columnMarkup(range.element, {});
+      continue;
+    }
+    const before = Math.max(range.min, column);
+    const after = Math.min(range.max, columns.right);
+    if (before > range.min)
+      markup += columnMarkup(range.element, { min: String(range.min), max: String(before - 1) });
+    markup += columnMarkup(range.element, {
+      min: String(before),
+      max: String(after),
+      hidden: hidden ? '1' : '0'
+    });
+    if (after < range.max)
+      markup += columnMarkup(range.element, { min: String(after + 1), max: String(range.max) });
+    column = after + 1;
+  }
+  if (column <= columns.right) markup += hiddenCol(column, columns.right);
+  if (container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: encode(`${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(source, [
+    {
+      start: container.children[0]?.start ?? container.closeStart,
+      end: container.closeStart,
+      bytes: encode(markup)
+    }
+  ]);
 }
 
 function patchRowHeight(source: Uint8Array, rowNumber: number, height: number): Uint8Array {
@@ -2963,6 +3075,32 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       parseFormulas: { type: 'boolean' }
     }
   },
+  setColumnWidth: {
+    type: 'object',
+    required: ['type', 'sheetId', 'column', 'width'],
+    additionalProperties: false,
+    description:
+      'Set the width of one column or a contiguous column range A:C. width is in Excel character units (0–255); 8.43 restores the default width.',
+    properties: {
+      type: { const: 'setColumnWidth' },
+      sheetId: { type: 'string' },
+      column: { type: 'string' },
+      width: { type: 'number' }
+    }
+  },
+  setColumnHidden: {
+    type: 'object',
+    required: ['type', 'sheetId', 'column', 'hidden'],
+    additionalProperties: false,
+    description:
+      'Hide or show one column or a contiguous column range A:C. hidden=false restores the columns without changing their width.',
+    properties: {
+      type: { const: 'setColumnHidden' },
+      sheetId: { type: 'string' },
+      column: { type: 'string' },
+      hidden: { type: 'boolean' }
+    }
+  },
   setTable: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -3007,6 +3145,7 @@ export class XlsxFormatEngine {
         'setRangeStyle',
         'setRangeValues',
         'setColumnWidth',
+        'setColumnHidden',
         'setRowHeight',
         'mergeCells',
         'unmergeCells',
@@ -3601,8 +3740,14 @@ export class XlsxFormatEngine {
       } else if (command.type === 'setColumnWidth') {
         replacement = patchColumnWidth(
           archive.part(entry.part),
-          columnPosition(command.column)!,
+          columnBounds(command.column)!,
           command.width
+        );
+      } else if (command.type === 'setColumnHidden') {
+        replacement = patchColumnHidden(
+          archive.part(entry.part),
+          columnBounds(command.column)!,
+          command.hidden
         );
       } else if (command.type === 'setRowHeight') {
         if (

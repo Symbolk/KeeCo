@@ -86,6 +86,23 @@ export async function upsertInstructionSkill(
 ): Promise<SkillRecord> {
   const files = input.files ?? [];
   const pluginKeys = input.pluginKeys?.length ? [...input.pluginKeys] : undefined;
+  const canonical = instructionManifest(input, pluginKeys, files);
+  if (files.length === 0) {
+    // Creating under an existing key still counts as a store write, so an
+    // unchanged shipped skill would advance skill_owner_state.revision on every
+    // ensure. Compare the published digest first and skip the write entirely.
+    const existing = await instructionSkillForKey(service, input);
+    if (
+      existing !== null &&
+      existing.createdBy === input.actor &&
+      existing.status === 'active' &&
+      existing.latestRevisionId !== null &&
+      existing.latestRevisionDigest === canonical.digest &&
+      existing.latestRevisionStatus === 'ready' &&
+      !existing.latestRevisionRevoked
+    )
+      return existing;
+  }
   if (!pluginKeys && files.length === 0) {
     try {
       return await service.createFromInstruction(input);
@@ -93,7 +110,6 @@ export async function upsertInstructionSkill(
       if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
     }
   }
-  const canonical = instructionManifest(input, pluginKeys, files);
   if (files.length > 0 && !artifacts)
     throw new SkillError(
       'skill_bytes_missing',
@@ -188,6 +204,18 @@ function instructionManifest(
     }))
   };
   return canonicalSkillManifest(manifest);
+}
+
+async function instructionSkillForKey(
+  service: SkillService,
+  input: { tenantId: string; key: string }
+): Promise<SkillRecord | null> {
+  try {
+    return await service.getSkill(input.tenantId, { key: input.key });
+  } catch (error) {
+    if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
+    return null;
+  }
 }
 
 async function skillForUpsert(

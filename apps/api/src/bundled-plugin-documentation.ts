@@ -23,7 +23,18 @@ const builtinSkills: Readonly<Record<string, readonly string[]>> = {
   meeting: ['meeting-review', 'meeting-requirements', 'meeting-issues', 'meeting-actions'],
   coding: ['coding-requirements', 'coding-development', 'coding-git', 'coding-review']
 };
+const documentationCache = new Map<string, PluginDocumentationFile[]>();
+
 export function bundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
+  const cached = documentationCache.get(packageKey);
+  if (cached) return cached;
+  const files = buildBundledPluginDocumentation(packageKey);
+  documentationCache.set(packageKey, files);
+  return files;
+}
+
+/** Shipped documentation is static for the life of the process, so reads and digests run once. */
+function buildBundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
   if (packageKey === 'automation-skills' || packageKey === 'automation-creator')
     return bundledPluginDocumentation('automation');
   const key = /^harness\.core\.host-adapter:\d+$/.test(packageKey)

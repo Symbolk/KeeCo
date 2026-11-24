@@ -639,7 +639,11 @@ import { createLocalOfficePublicationReview } from './local-office-publication-r
 import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
 import { createLocalPerformanceReader } from './local-performance.js';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
-import { localPluginComponents } from './local-plugin-components.js';
+import {
+  localPluginComponents,
+  withPluginComponentScope
+} from './local-plugin-components.js';
+import { memoizePluginOwner, withPluginOwnerScope } from './local-plugin-owner.js';
 import { openLocalPluginHost } from './local-plugin-platform.js';
 import { localPluginPolicy } from './local-plugin-policy.js';
 import { LOCAL_UNAVAILABLE_FEATURES, registerLocalProductRoutes } from './local-product-routes.js';
@@ -1877,6 +1881,7 @@ export async function startPersonalLocal(
     if (!service) throw new PluginUnavailableError();
     return service;
   };
+  const memoizedOwner = () => memoizePluginOwner('device', () => owners.current());
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
@@ -1895,7 +1900,7 @@ export async function startPersonalLocal(
       get database() {
         return database;
       },
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime: () => {
         if (!pluginPlatform?.hostBundles) throw new Error('plugin_host_unavailable');
         return pluginPlatform.hostBundles.lifetime(packageKey);
@@ -1991,7 +1996,7 @@ export async function startPersonalLocal(
           identityDirectory ??= await SqliteIdentityStore.open(database);
           localBindingAuthority = createPersonalLocalSubmissionResolver({
             components: localPluginComponents({
-              owner: () => owners.current(),
+              owner: memoizedOwner,
               authority: builtinComponentAuthority
             }),
             applicationSources: localResourceSourceBindings({
@@ -2076,6 +2081,11 @@ export async function startPersonalLocal(
               composeLocalPlugins(principal, selections),
             scope
           });
+          const resolveForSubmission = localBindingAuthority.resolveForSubmission.bind(
+            localBindingAuthority
+          );
+          localBindingAuthority.resolveForSubmission = (input) =>
+            withPluginComponentScope(() => withPluginOwnerScope(() => resolveForSubmission(input)));
           const revalidate =
             localBindingAuthority.revalidateForDispatch.bind(localBindingAuthority);
           localBindingAuthority.revalidateForDispatch = async (claim) => {
@@ -6677,7 +6687,7 @@ export async function startPersonalLocal(
       store: () => pluginPlatform!.store,
       host: () => pluginPlatform!.hostBundles!,
       database,
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime() {
         const host = runtime.context.dataPluginHost;
         if (!localData || host?.service !== localData) throw new Error('data_host_unavailable');
@@ -6940,12 +6950,12 @@ export async function startPersonalLocal(
       localResourceInsights({
         db: database,
         catalog: runtime.context.pluginResources.catalog,
-        currentOwner: () => owners.current(),
+        currentOwner: memoizedOwner,
         navigation: resourceUsageNavigation({
           db: database,
           sessions: sessions.store,
           application: () => sessionApplicationGuard,
-          currentOwner: () => owners.current()
+          currentOwner: memoizedOwner
         })
       })
     );
@@ -9303,18 +9313,19 @@ export async function startPersonalLocal(
               namedSkill: async (principal, reference) =>
                 (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
                   ?.selections ?? [],
-              defaultSessionPlugins: async (principal, nativeTools) => {
-                const documents = await readLocalCordisCatalog({
-                  tenantId: principal.tenantId,
-                  userId: principal.subject.id
-                });
-                return [
-                  ...readySessionSelections(documents, nativeTools).filter(
-                    (item) => !isDataSelection(item)
-                  ),
-                  ...(localData ? await localData.defaultSessionPlugins(principal) : [])
-                ];
-              },
+              defaultSessionPlugins: (principal, nativeTools) =>
+                withPluginOwnerScope(async () => {
+                  const documents = await readLocalCordisCatalog({
+                    tenantId: principal.tenantId,
+                    userId: principal.subject.id
+                  });
+                  return [
+                    ...readySessionSelections(documents, nativeTools).filter(
+                      (item) => !isDataSelection(item)
+                    ),
+                    ...(localData ? await localData.defaultSessionPlugins(principal) : [])
+                  ];
+                }),
               ...(externalDiscovery && localPermissions
                 ? {
                     externalAgents: {

@@ -116,8 +116,41 @@ export function pluginPackageTags(manifest: Record<string, unknown>): string[] {
   ];
 }
 
+const catalogEntryCache = new Map<string, ReturnType<typeof buildStandardPluginCatalogEntry>>();
+const catalogEntryCacheLimit = 256;
+
 /** Display only public manifest fields. A package name alone never identifies a shipped plugin. */
 export function standardPluginCatalogEntry(
+  revision: Pick<
+    StandardPackageSupply,
+    'packageKey' | 'digest' | 'originalManifest' | 'components'
+  > &
+    Partial<Pick<StandardRevision, 'assets' | 'packageId'>>,
+  bundles: readonly HostBundle[],
+  shippedPackage?: StandardPackageSupply
+): ReturnType<typeof buildStandardPluginCatalogEntry> {
+  const matches = (supply: StandardPackageSupply) =>
+    supply.packageKey === revision.packageKey && supply.digest === revision.digest;
+  const key = [
+    revision.packageKey,
+    revision.digest,
+    bundles.some((bundle) => matches(bundle.supply)) ? 'host' : '',
+    shippedPackage && matches(shippedPackage) ? 'shipped' : '',
+    revision.assets?.length ? 'assets' : ''
+  ].join('\0');
+  const cached = catalogEntryCache.get(key);
+  if (cached) return cached;
+  const entry = buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);
+  if (catalogEntryCache.size >= catalogEntryCacheLimit) {
+    const oldest = catalogEntryCache.keys().next().value;
+    if (oldest !== undefined) catalogEntryCache.delete(oldest);
+  }
+  catalogEntryCache.set(key, entry);
+  return entry;
+}
+
+/** Revisions are immutable per digest, so a published entry can be shared between reads. */
+function buildStandardPluginCatalogEntry(
   revision: Pick<
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'

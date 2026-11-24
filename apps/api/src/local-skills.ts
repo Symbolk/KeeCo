@@ -153,11 +153,39 @@ export async function openLocalSkills(options: {
     ...(options.standard ? { standard: options.standard } : {}),
     workspaceId: options.workspaceId
   };
-  const prepareCatalog = async (tenantId: string) => {
+  // Builtin instruction skills only change through skill-store writes, and every
+  // such write advances skill_owner_state.revision. Reuse a completed catalog
+  // pass while the revision is unchanged instead of re-reading each catalog.
+  const preparedRevisions = new Map<string, number>();
+  const preparingCatalog = new Map<string, { revision: number; pending: Promise<void> }>();
+  const skillStoreRevision = async (tenantId: string): Promise<number | null> => {
+    const row = (
+      await options.db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
+    ).rows[0];
+    return row ? Number(row['revision']) : null;
+  };
+  const ensureCatalog = async (tenantId: string) => {
     await coding.ctx.codingSkills.ensure(tenantId);
     await automation.ctx.automationSkills.ensure(tenantId);
     await options.prepareMeetingSkills(tenantId);
     await options.prepareOfficeSkills?.(tenantId);
+  };
+  const prepareCatalog = async (tenantId: string) => {
+    const revision = await skillStoreRevision(tenantId);
+    if (revision !== null) {
+      const inFlight = preparingCatalog.get(tenantId);
+      if (inFlight?.revision === revision) return inFlight.pending;
+      if (preparedRevisions.get(tenantId) === revision) return;
+    }
+    const pending = ensureCatalog(tenantId);
+    if (revision === null) return pending;
+    preparingCatalog.set(tenantId, { revision, pending });
+    try {
+      await pending;
+      preparedRevisions.set(tenantId, revision);
+    } finally {
+      if (preparingCatalog.get(tenantId)?.pending === pending) preparingCatalog.delete(tenantId);
+    }
   };
   registerSkillRoutes(options.app, {
     ...catalogOptions,

@@ -41,7 +41,8 @@ export class StandardMcpSession {
     );
   }
   async catalog(actor: { tenantId: string; userId: string }): Promise<CordisPluginDocument[]> {
-    const rows = await this.service.listInstallations(standardActor(actor));
+    const rows = await this.service.listInstallations(standardActor(actor), 'mcp-server');
+    if (!rows.length) return [];
     const ready = await this.owner.availableComponents({
       tenantId: actor.tenantId,
       workspaceId: this.workspaceId,

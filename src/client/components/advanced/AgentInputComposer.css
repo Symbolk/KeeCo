@@ -2716,6 +2716,20 @@
   opacity: 1;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .agent-home-attachment.is-reference .agent-home-attachment-remove {
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .agent-home-attachment.is-reference:hover .agent-home-attachment-remove,
+  .agent-home-attachment.is-reference .agent-home-attachment-remove:focus-visible {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
 /* Empty conversations keep their introduction in the scrollable content area. */
 .agent-conversation-welcome {
   flex: 1 1 0;

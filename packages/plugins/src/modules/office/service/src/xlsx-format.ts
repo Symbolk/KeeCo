@@ -3892,10 +3892,19 @@ export class XlsxFormatEngine {
         (command.type === 'mergeCells' || command.type === 'unmergeCells') &&
         tableOrChartOnly &&
         !archive.names().some((name) => name.startsWith('xl/tables/'));
+      // Worksheet filters do not modify chart parts or drawing anchors. Keep
+      // table, pivot and external-link workbooks behind their existing guard.
+      const chartFilter =
+        command.type === 'setAutoFilter' &&
+        tableOrChartOnly &&
+        !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
         safety.protected ||
         archive.has('xl/calcChain.xml') ||
-        (safety.packageConstraint && !(tableOrChartOnly && tableEdit) && !chartMerge)
+        (safety.packageConstraint &&
+          !(tableOrChartOnly && tableEdit) &&
+          !chartMerge &&
+          !chartFilter)
       )
         throw new OfficeError(
           'operationUnsupported',

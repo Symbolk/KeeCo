@@ -1927,6 +1927,60 @@ describe('XLSX worksheet structure edits', () => {
     }
   });
 
+  test('enables, reapplies and removes filters while preserving chart parts and drawings', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('Chart').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'C5:D8',
+        values: [
+          ['Status', 'Count'],
+          ['Ready', 2],
+          ['Pending', 1],
+          ['Ready', 3]
+        ]
+      }
+    ]);
+    const charted = engine.apply(filled.document, [
+      { type: 'insertChart', sheetId: 's1', range: 'C5:D8', chartType: 'column' }
+    ]);
+    const original = new OoxmlPackage(charted.document);
+    let content = charted.document;
+    for (const enabled of [true, true, false]) {
+      const saved = engine.apply(content, [
+        { type: 'setAutoFilter', sheetId: 's1', range: 'C5:C8', enabled }
+      ]);
+      const archive = new OoxmlPackage(saved.document);
+      expect(archive.names()).toEqual(original.names());
+      for (const name of original.names()) {
+        if (name !== 'xl/worksheets/sheet1.xml' && name !== 'xl/workbook.xml')
+          expect(archive.part(name)).toEqual(original.part(name));
+      }
+      expect(engine.inspect(saved.document).metadata).toMatchObject({
+        sheets: [enabled ? { autoFilter: 'C5:C8' } : { sheetId: 's1' }]
+      });
+      if (!enabled)
+        expect(new TextDecoder().decode(archive.part('xl/worksheets/sheet1.xml'))).not.toContain(
+          'autoFilter'
+        );
+      content = saved.document;
+    }
+    for (const part of [
+      'xl/tables/table1.xml',
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/externalLinks/externalLink1.xml',
+      'xl/calcChain.xml'
+    ]) {
+      const constrained = original.replaceParts({ [part]: bytes('<constraint/>') });
+      expect(() =>
+        engine.apply(constrained, [
+          { type: 'setAutoFilter', sheetId: 's1', range: 'C5:C8', enabled: true }
+        ])
+      ).toThrow(/protected or structured content/);
+    }
+  });
+
   test('moves only the requested chart and persists offsets without changing chart data', () => {
     const engine = new XlsxFormatEngine();
     const filled = engine.apply(engine.create('图表', 'briefing').document, [

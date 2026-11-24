@@ -4,6 +4,7 @@ import {
   officeSheetFreezeItems,
   officeSheetRangeHidden,
   officeSheetInsertItems,
+  officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -320,4 +321,61 @@ it.each([false, true])('disables only pie for multiple value columns (quick=%s)'
   expect(insertChart).not.toHaveBeenCalled();
   for (const item of chart.children!.slice(0, 3)) item.onClick!();
   expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line']]);
+});
+
+it('toggles the selected rows through the view submenu', () => {
+  const onToggle = vi.fn();
+  const onShowAll = vi.fn();
+  const view = officeSheetViewItems(
+    'A2:C4',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    {
+      hidden: false,
+      onToggle,
+      onShowAll
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const hide = view.find((item) => item.key === 'view-hide-rows')!;
+  expect(String(hide.label)).toBe('隐藏行');
+  expect(hide.disabled).not.toBe(true);
+  hide.onClick!();
+  expect(onToggle).toHaveBeenCalled();
+  const show = view.find((item) => item.key === 'view-show-rows')!;
+  show.onClick!();
+  expect(onShowAll).toHaveBeenCalled();
+});
+
+it('labels the row entry as 显示行 once every selected row is hidden', () => {
+  const view = officeSheetViewItems(
+    'A2:C4',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    {
+      hidden: true,
+      onToggle: vi.fn()
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  expect(String(view.find((item) => item.key === 'view-hide-rows')!.label)).toBe('显示行');
+});
+
+it('detects when every row of a range is hidden', () => {
+  expect(officeSheetRowsHidden('A2:C4', [2, 3, 4])).toBe(true);
+  expect(officeSheetRowsHidden('A2:C4', [2, 3])).toBe(false);
+  expect(officeSheetRowsHidden('A2:C4', [])).toBe(false);
+  expect(officeSheetRowsHidden('A2:A2', [2])).toBe(true);
 });

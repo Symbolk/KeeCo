@@ -3003,8 +3003,12 @@ export function OfficeSheetEditor({
     columns
   );
   const hiddenColumns = new Set(sheetWindow.sheet?.hiddenColumns ?? sheet?.hiddenColumns ?? []);
+  const hiddenRows = new Set(sheetWindow.sheet?.hiddenRows ?? sheet?.hiddenRows ?? []);
   const visibleColumns = Array.from({ length: columns }, (_, column) => column).filter(
     (column) => !hiddenColumns.has(columnName(columnStart + column))
+  );
+  const visibleRows = Array.from({ length: rows }, (_, index) => start + index + 1).filter(
+    (row) => !hiddenRows.has(row)
   );
   const sheetScrollRestored = useOfficeScrollRestore(
     gridScroll,
@@ -4061,8 +4065,7 @@ export function OfficeSheetEditor({
               </tr>
             </thead>
             <tbody>
-              {Array.from({ length: rows }, (_, index) => {
-                const row = start + index + 1;
+              {visibleRows.map((row) => {
                 return (
                   <tr
                     key={row}

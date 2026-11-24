@@ -49,6 +49,7 @@ import {
   officeSheetQuickDataItems,
   officeSheetCommonFunctionItems,
   officeSheetRangeHidden,
+  officeSheetRowsHidden,
   sheetResizeDisabled,
   type SheetChartType,
   type SheetResizeKind
@@ -217,6 +218,22 @@ export function OfficeSheetTools({
           type: 'setColumnHidden',
           sheetId: sheet.sheetId,
           column: `${sheetColumnName(selected.left)}:${sheetColumnName(selected.right)}`,
+          hidden: hide
+        }
+      ]
+    });
+  };
+  const hiddenRows = sheet.hiddenRows ?? [];
+  const hideRowsDisabled = locked || !selected || !commands.includes('setRowHidden');
+  const hideRows = () => {
+    if (!selected || hideRowsDisabled) return;
+    const hide = !officeSheetRowsHidden(selected.address, hiddenRows);
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setRowHidden',
+          sheetId: sheet.sheetId,
+          row: `${selected.top}:${selected.bottom}`,
           hidden: hide
         }
       ]
@@ -610,6 +627,26 @@ export function OfficeSheetTools({
                             : undefined,
                         onToggle: hideColumns,
                         disabled: hideColumnsDisabled
+                      }
+                    : undefined,
+                  selected
+                    ? {
+                        hidden: officeSheetRowsHidden(selected.address, hiddenRows),
+                        onShowAll:
+                          !locked && commands.includes('setRowHidden') && hiddenRows.length
+                            ? () => {
+                                void session.run('transact', {
+                                  commands: hiddenRows.map((row) => ({
+                                    type: 'setRowHidden',
+                                    sheetId: sheet.sheetId,
+                                    row: String(row),
+                                    hidden: false
+                                  }))
+                                });
+                              }
+                            : undefined,
+                        onToggle: hideRows,
+                        disabled: hideRowsDisabled
                       }
                     : undefined
                 )

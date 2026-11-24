@@ -131,6 +131,7 @@ export interface DocxBlock {
     fontEa?: string;
     lineSpacingPercent?: number;
     firstLineChars?: number;
+    leftChars?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
   };

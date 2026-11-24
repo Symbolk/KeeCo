@@ -1829,8 +1829,28 @@ export function OfficeTextEditor({
       <OfficeWordListMenu kind="bullet" />
       <OfficeWordListMenu kind="number" />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
-      <OfficePendingCommand label={interfaceCopy('减少缩进')} icon={IndentDecrease} compact />
-      <OfficePendingCommand label={interfaceCopy('增加缩进')} icon={IndentIncrease} compact />
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('减少缩进')}
+        title={interfaceCopy('减少缩进')}
+        disabled={formatLocked || (format.leftChars ?? 0) <= 0}
+        onClick={() => setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) })}
+        type="text"
+      >
+        <IndentDecrease size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('增加缩进')}
+        title={interfaceCopy('增加缩进')}
+        disabled={formatLocked || (format.leftChars ?? 0) >= 20}
+        onClick={() => setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) })}
+        type="text"
+      >
+        <IndentIncrease size={14} />
+      </TextButton>
     </>
   );
   const formatPanel = (

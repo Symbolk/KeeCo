@@ -431,6 +431,29 @@ describe('Word format computation', () => {
     });
   });
 
+  test('sets and clears the paragraph left indent in characters', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>缩进</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const indented = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', leftChars: 2 }
+    ]);
+    expect(indented.metadata).toMatchObject({ blocks: [{ format: { leftChars: 2 } }] });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(indented.document).part('word/document.xml'))
+    ).toContain('w:leftChars="200"');
+    const cleared = engine.apply(indented.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', leftChars: 0 }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: { leftChars: 0 } }] });
+    expect(() =>
+      engine.apply(source, [{ type: 'setParagraphStyle', blockId: 'p1', leftChars: 21 }])
+    ).toThrow(/paragraph formatting/);
+  });
+
   test('keeps Word attributes namespaced when an imported document uses the default namespace', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

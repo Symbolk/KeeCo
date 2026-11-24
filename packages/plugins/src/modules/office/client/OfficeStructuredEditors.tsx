@@ -2959,6 +2959,9 @@ export function OfficeSheetEditor({
   const cellStyles = inspect?.cellStyles ?? [];
   const structureLocked =
     !xlsxCommands?.includes('renameSheet') || inspect?.sheetStructureEditable === false;
+  // Tab order is independent of the reference checks that guard rename/delete,
+  // so it only needs the engine command and an unlocked document.
+  const moveLocked = !xlsxCommands?.includes('moveSheet');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
@@ -3536,7 +3539,7 @@ export function OfficeSheetEditor({
       role="tablist"
       aria-label={interfaceCopy('工作表')}
     >
-      {sheets.map((item) => (
+      {sheets.map((item, position) => (
         <Dropdown
           key={item.sheetId}
           trigger={['contextMenu']}
@@ -3550,6 +3553,28 @@ export function OfficeSheetEditor({
                 onClick: () => {
                   setRenameError('');
                   setRenamingSheet({ sheetId: item.sheetId, name: item.name });
+                }
+              },
+              {
+                key: 'move-left',
+                label: interfaceCopy('左移工作表'),
+                disabled: locked || moveLocked || position === 0,
+                onClick: () => {
+                  if (position === 0) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position - 1 }]
+                  });
+                }
+              },
+              {
+                key: 'move-right',
+                label: interfaceCopy('右移工作表'),
+                disabled: locked || moveLocked || position >= sheets.length - 1,
+                onClick: () => {
+                  if (position >= sheets.length - 1) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position + 1 }]
+                  });
                 }
               },
               {

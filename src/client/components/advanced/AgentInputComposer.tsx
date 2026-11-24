@@ -4252,12 +4252,16 @@ function ComposerAttachmentList({
             item.state === 'uploading'
               ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
               : item.name;
+          const referenceTitle = item.error
+            ? item.error
+            : displayName !== item.name
+              ? item.name
+              : undefined;
           if (variant === 'reference') {
             return (
               <div
                 key={item.localId}
                 className={`agent-home-attachment is-reference is-${item.state}`}
-                title={item.error || item.name}
               >
                 <Icon size={16} aria-hidden />
                 {canPreview ? (
@@ -4265,6 +4269,7 @@ function ComposerAttachmentList({
                     type="button"
                     className="agent-home-attachment-name"
                     aria-label={referenceAccessibleLabel}
+                    title={referenceTitle}
                     onClick={() => openAttachment(item)}
                   >
                     {referenceLabel}
@@ -4273,6 +4278,7 @@ function ComposerAttachmentList({
                   <span
                     className="agent-home-attachment-name"
                     aria-label={referenceAccessibleLabel}
+                    title={referenceTitle}
                   >
                     {referenceLabel}
                   </span>

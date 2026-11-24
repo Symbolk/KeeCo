@@ -311,7 +311,8 @@ it('truncates a long attachment name while keeping the full name accessible', ()
 
   const nameButton = screen.getByRole('button', { name });
   expect(nameButton.textContent).toBe('Comprehensive_P…');
-  expect(nameButton.closest('.agent-home-attachment')?.getAttribute('title')).toBe(name);
+  expect(nameButton.getAttribute('title')).toBe(name);
+  expect(nameButton.closest('.agent-home-attachment')?.getAttribute('title')).toBeNull();
 });
 
 it('offers model replacement from the bar when the selected model is unavailable', () => {

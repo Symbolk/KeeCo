@@ -115,6 +115,7 @@ export function OfficePptCompactTools({
   insertContent,
   shapeAction,
   clearFormatAction,
+  formatPainterAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -127,6 +128,7 @@ export function OfficePptCompactTools({
   insertContent: ReactNode;
   shapeAction?: ReactNode;
   clearFormatAction?: ReactNode;
+  formatPainterAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -192,7 +194,9 @@ export function OfficePptCompactTools({
       </Popover>
       <div className="office-ppt-compact-history">
         {leadingActions}
-        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        {formatPainterAction ?? (
+          <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        )}
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}

@@ -348,6 +348,100 @@ it('toggles gridlines from the view menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it('inserts a chart over the selection from the insert menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '图表' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '柱形图' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'insertChart', sheetId: 's1', range: 'A1:B3', chartType: 'column' }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it.each(['A1:A3', 'A1:C3'])(
+  'prevents chart commands for an incompatible selection %s',
+  async (range) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      }
+    );
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="A1"
+        range={range}
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
+    const chart = await screen.findByRole('menuitem', { name: '图表' });
+    if (range === 'A1:A3') {
+      expect(chart.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(chart);
+    } else {
+      fireEvent.click(chart);
+      const pie = await screen.findByRole('menuitem', { name: '饼图' });
+      expect(pie.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(pie);
+      expect(run).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole('menuitem', { name: '柱形图' }));
+      expect(run).toHaveBeenCalledWith('transact', {
+        commands: [{ type: 'insertChart', sheetId: 's1', range, chartType: 'column' }]
+      });
+    }
+    if (range === 'A1:A3') expect(run).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  }
+);
+
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -586,46 +680,6 @@ it('unmerges every merged block a selection spans', async () => {
       { type: 'unmergeCells', sheetId: 's1', range: 'C1:D1' }
     ]
   });
-});
-
-it('inserts a chart over the selection from the insert menu', async () => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(private callback: ResizeObserverCallback) {}
-      observe(target: Element) {
-        this.callback(
-          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
-          this as unknown as ResizeObserver
-        );
-      }
-      disconnect() {}
-      unobserve() {}
-    }
-  );
-  const run = vi.fn();
-  const session = {
-    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
-    run
-  } as unknown as OfficeSession;
-  render(
-    <OfficeSheetTools
-      session={session}
-      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
-      activeCell="A1"
-      range="A1:B3"
-      onRange={vi.fn()}
-      onFormula={vi.fn()}
-    />
-  );
-  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '图表' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '柱形图' }));
-  expect(run).toHaveBeenCalledWith('transact', {
-    commands: [{ type: 'insertChart', sheetId: 's1', range: 'A1:B3', chartType: 'column' }]
-  });
-  vi.unstubAllGlobals();
 });
 
 it('turns the selection into an Excel table from the insert menu', async () => {

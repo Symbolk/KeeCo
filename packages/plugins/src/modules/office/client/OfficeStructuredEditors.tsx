@@ -107,6 +107,7 @@ import {
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
+  sheetNumberFormatOptions,
   sheetPaste,
   sheetRange,
   sheetReferenceRange
@@ -3882,23 +3883,12 @@ export function OfficeSheetEditor({
             value={String(numberFormat)}
             disabled={cellLocked || styleLocked}
             onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
-            options={[
-              { value: '', label: <>{interfaceCopy('常规')}</> },
-              { value: '0', label: <>{interfaceCopy('整数')}</> },
-              { value: '0.00', label: <>{interfaceCopy('两位小数')}</> },
-              { value: '0%', label: <>{interfaceCopy('百分比')}</> },
-              { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
-              { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
-              { value: '#,##0.00', label: <>{interfaceCopy('千位分隔 · 两位小数')}</> },
-              { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
-              ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', '#,##0.00', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
-                  ? { value: String(numberFormat), label: <>{numberFormat}</> }
-                  : null
-              ].filter((option) => option !== null)
-            ]}
+            options={sheetNumberFormatOptions(String(numberFormat)).map((option) => ({
+              value: option.value,
+              label: (
+                <>{option.value === option.label ? option.label : interfaceCopy(option.label)}</>
+              )
+            }))}
           />
         }
         percentAction={

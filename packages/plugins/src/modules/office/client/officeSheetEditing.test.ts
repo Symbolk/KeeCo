@@ -4,7 +4,8 @@ import {
   sheetSplitValues,
   sheetFindCell,
   sheetAutoColumnWidths,
-  sheetSortValues
+  sheetSortValues,
+  sheetNumberFormatOptions
 } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
@@ -291,4 +292,28 @@ it('refuses to overwrite right-hand values, formulas, or shorter-row padding', (
   expect(
     sheetSplitValues(cells({ A1: 'x,y', A2: 'z', B2: 'keep' }), 's1', 'A1:A2', 'comma', 'A1:C2')
   ).toBeUndefined();
+});
+
+it('offers the built-in number formats and keeps the usual ones first', () => {
+  const options = sheetNumberFormatOptions('');
+  expect(options.slice(0, 4)).toEqual([
+    { value: '', label: '常规' },
+    { value: '0', label: '整数' },
+    { value: '0.00', label: '两位小数' },
+    { value: '0%', label: '百分比' }
+  ]);
+  expect(options.map((option) => option.value)).toEqual(
+    expect.arrayContaining(['¥#,##0.00', '0.00E+00', 'yyyy-mm-dd hh:mm', 'hh:mm:ss', '@'])
+  );
+  // The current value is always among the options so the select is never blank.
+  expect(options.find((option) => option.value === '')).toBeTruthy();
+});
+
+it('appends an unlisted format the sheet already uses', () => {
+  const options = sheetNumberFormatOptions('#,##0 "件"');
+  expect(options.at(-1)).toEqual({ value: '#,##0 "件"', label: '#,##0 "件"' });
+  // A listed format is not duplicated.
+  expect(sheetNumberFormatOptions('0.00').filter((option) => option.value === '0.00')).toHaveLength(
+    1
+  );
 });

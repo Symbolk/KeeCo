@@ -215,7 +215,11 @@ export function OfficeSheetTools({
   };
   // A chart needs at least a 2×2 block: a category column plus one value column.
   const chartDisabled = Boolean(
-    locked || !selected || !commands.includes('insertChart') || selected.top === selected.bottom
+    locked ||
+    !selected ||
+    !commands.includes('insertChart') ||
+    selected.top === selected.bottom ||
+    selected.left === selected.right
   );
   const insertChart = (chartType: SheetChartType) => {
     if (chartDisabled || !selected) return;

@@ -232,3 +232,20 @@ it('keeps the chart entry as a pending leaf without a handler', () => {
   expect(chart.disabled).toBe(true);
   expect(chart.children).toBeUndefined();
 });
+
+it.each(['A1:A3', 'A1:C1', 'invalid'])(
+  'disables all chart types for an incompatible range %s',
+  (range) => {
+    const insertChart = vi.fn();
+    const items = officeSheetInsertItems(range, false, insertChart) as Array<
+      Item & { key?: string; children?: Item[] }
+    >;
+    const chart = items.find((item) => item.key === 'insert-chart')!;
+    expect(chart.disabled).toBe(true);
+    for (const item of chart.children!) {
+      expect(item.disabled).toBe(true);
+      item.onClick!();
+    }
+    expect(insertChart).not.toHaveBeenCalled();
+  }
+);

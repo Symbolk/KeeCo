@@ -46,11 +46,18 @@ export function officeSheetInsertItems(
     ? {
         key: 'insert-chart',
         label: interfaceCopy('图表'),
-        children: chartTypes.map(([type, label]) => ({
-          key: `insert-chart:${type}`,
-          label: interfaceCopy(label),
-          onClick: () => insertChart(type)
-        }))
+        disabled: !selected || rows < 2 || columns < 2,
+        children: chartTypes.map(([type, label]) => {
+          const disabled = !selected || rows < 2 || columns < 2;
+          return {
+            key: `insert-chart:${type}`,
+            label: interfaceCopy(label),
+            disabled,
+            onClick: () => {
+              if (!disabled) insertChart(type);
+            }
+          };
+        })
       }
     : pending('insert-chart', interfaceCopy('图表'));
   const rowItems = {

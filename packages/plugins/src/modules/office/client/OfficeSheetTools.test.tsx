@@ -325,6 +325,48 @@ it('inserts a chart over the selection from the insert menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it.each(['A1:A3'])(
+  'prevents chart commands for an incompatible selection %s',
+  async (range) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      }
+    );
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertChart'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="A1"
+        range={range}
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
+    const chart = await screen.findByRole('menuitem', { name: '图表' });
+    expect(chart.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(chart);
+    expect(run).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  }
+);
+
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
     'ResizeObserver',

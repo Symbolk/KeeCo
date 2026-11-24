@@ -1,6 +1,6 @@
 {
-  "release": "keeco-b1b57b4e4664",
-  "sourceDigest": "b1b57b4e4664b176aa718c651ed973de19d73c29ec086864b850ab414ec17e93",
+  "release": "keeco-ef1f3a8b3434",
+  "sourceDigest": "ef1f3a8b3434df8bbc0bc385b17874fcd8865eb60199df95bb4315849c6d7d22",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4528,7 +4528,7 @@
     },
     {
       "file": "package.json",
-      "sha256": "be80aa91112ad885ef96f552ca0385f58b7262d757c9f5b66a60b64f91c13eca"
+      "sha256": "df064da23b02d16bc0934d2a404abb02bde0df74df0276546753498241832406"
     },
     {
       "file": "packages/agent-context/README.md",
@@ -16132,11 +16132,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "d02419f7fd4d74e1175c33823e969b2d7d48e9515c3892e291cd05ad1b5b6cb6"
+      "sha256": "32dc60d9d9681e210a1082c636cc2b74cb7944b2f6d3f2cbe344d0c9e001f9e2"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "eb6b43e41b2ec755a556b0b07445796200039fa03519dbcc0d1d506d20cec598"
+      "sha256": "9ee386ba785e1121d9c7d404ea5047b2f470ddf507513abb164fce405eae1dc3"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16148,7 +16148,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuite.css",
-      "sha256": "ee942f2e534ecfe8a62f68e690977878e252ea78113bf60046557c789265cb27"
+      "sha256": "a6d5f62c61233a05ef553263203a73a05bdd3f8473a907cceb1e0af55a3f373a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuiteToolbar.test.tsx",
@@ -17440,7 +17440,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "b61004d45437ddf8e0d8e2b17c4ad9bdb2315d5826f1095911a2c0d796707792"
+      "sha256": "92a43044c77a68e5d56f1116b4de3757bcc9877956bb8f131889c510fe3fc686"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -17548,7 +17548,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/tests/xlsx-merge.test.ts",
-      "sha256": "ebe0b0ecfcbe77fa555a593d5d4c3f64b65e34722afbfe359209ee5fbb4ecc20"
+      "sha256": "b573e876d85b95bb76c26b558800e40e0237d4a4691265f62c5d12924108ed2b"
     },
     {
       "file": "packages/plugins/src/modules/office/tools.ts",
@@ -17844,15 +17844,15 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.css",
-      "sha256": "203403d7522f9dec31e90744582d54cd50ce1293df78845cf74654a983daf6fe"
+      "sha256": "357e0d2cb08a28770db7480e7bef1f9d88a6877032129b48004dab37c42e36eb"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.test.tsx",
-      "sha256": "895044cd5e9d5d822ec654dd615119220f5c5f8cf04f3c4400ffadead0af11b9"
+      "sha256": "cdc76bce5088e229f3dc22e23c384782fc37016f3546ad994e1c8d87fcd2dea6"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-      "sha256": "d28236408174ed45548e0c0c180d77808f282c1967368602cd7636f458d9c8ba"
+      "sha256": "f77f51b1ac33fef1bf6588ac787428fd643d0dfe877810a1a8a868d66c7279ba"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryBrowserDialog.css",
@@ -30753,6 +30753,10 @@
     {
       "file": "src/documentation/content/platform/settings/login-hosts.md",
       "sha256": "3f5019105b2a1629681b36f81656cd4496a596add56a57a490747c4ee2c85c9e"
+    },
+    {
+      "file": "src/documentation/content/platform/settings/repository-connections.md",
+      "sha256": "67308123e2f147fd6befc54b48af1062d3babe34068f9a1b14ca89d593823369"
     },
     {
       "file": "src/documentation/content/platform/workbench/overview.md",

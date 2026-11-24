@@ -1451,6 +1451,32 @@ it('compares saved versions without replacing the editable document and returns 
   );
 });
 
+it('keeps the sheet formula bar below the grid and above the worksheet tabs', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  const editor = rendered.container.querySelector<HTMLElement>('.office-grid-editor')!;
+  const children = Array.from(editor.children);
+  const scrollIndex = children.indexOf(editor.querySelector('.office-grid-scroll')!);
+  const formulaBarIndex = children.indexOf(editor.querySelector('.office-formula-bar')!);
+  const tabsIndex = children.indexOf(screen.getByRole('tablist', { name: '工作表' }));
+  // issue #253: the formula bar is a bottom control — below the scrolling grid,
+  // above the worksheet tabs, independent of the sheet zoom.
+  expect(scrollIndex).toBeGreaterThanOrEqual(0);
+  expect(formulaBarIndex).toBeGreaterThan(scrollIndex);
+  expect(tabsIndex).toBeGreaterThan(formulaBarIndex);
+});
+
 it('opens the newly added worksheet and resets the cell address', async () => {
   const sheet = {
     sheetId: 's1',

@@ -3838,109 +3838,6 @@ export function OfficeSheetEditor({
           </TextButton>
         }
       />
-      <div className="office-formula-bar office-context-actions office-hover-actions">
-        <form
-          style={{ flexBasis: `${Math.min(18, Math.max(10, address.length + 3))}ch` }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const selectedAddress = sheetReferenceRange(address);
-            if (selectedAddress && address.includes(':')) {
-              const cell = selectedAddress.address.split(':')[0]!;
-              const position = sheetCellPosition(cell)!;
-              navigate(
-                Math.floor((position.row - 1) / 50) * 50,
-                Math.floor((position.column - 1) / 20) * 20,
-                cell,
-                selectedAddress.address
-              );
-              return;
-            }
-            const position = sheetCellPosition(address);
-            if (!position) {
-              setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
-              return;
-            }
-            navigate(
-              Math.floor((position.row - 1) / 50) * 50,
-              Math.floor((position.column - 1) / 20) * 20,
-              address.trim().toUpperCase()
-            );
-          }}
-        >
-          <TextInput
-            aria-label={interfaceCopy('跳转到单元格')}
-            title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-          />
-        </form>
-        <span aria-hidden>fx</span>
-        <MultilineInput
-          aria-label={interfaceCopy('单元格值或公式')}
-          autoSize={{ minRows: 1, maxRows: 3 }}
-          value={valueOf(activeCell)}
-          disabled={cellLocked}
-          onKeyDown={(event) => {
-            if (
-              event.key === 'Enter' &&
-              !event.shiftKey &&
-              !event.altKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              gridRoot.current
-                ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
-                ?.focus({ preventScroll: true });
-            }
-          }}
-          onChange={(event) => change(activeCell, event.target.value)}
-        />
-        {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
-          <TextButton
-            type="text"
-            aria-label={interfaceCopy('引用选中单元格')}
-            title={interfaceCopy('引用 {{v0}}{{v1}}', {
-              v0: range?.address ?? interfaceCopy('选区'),
-              v1:
-                selectedCellCount > 1
-                  ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
-                  : ''
-            })}
-            disabled={locked || !range}
-            onClick={() => void referenceSelectedCells()}
-          >
-            <Link2 size={14} aria-hidden />
-            {interfaceCopy('引用选区')}
-          </TextButton>
-        ) : null}
-        {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
-          <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
-        ) : null}
-        <OfficeAnnotationChrome
-          active={active && hasCellSelection}
-          onReturnFocus={() =>
-            gridRoot.current
-              ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
-              ?.focus({ preventScroll: true })
-          }
-          disabled={!hasCellSelection || !range}
-          target={selectionForTarget?.({
-            sheetId: sheet.sheetId,
-            ...(range && selectedCellCount > 1 ? { range: range.address } : { cell: activeCell }),
-            label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
-          })}
-          annotations={annotations}
-          submittedAnnotationIds={submittedAnnotationIds}
-          proposalReviewScopes={proposalReviewScopes}
-          locked={locked || session.dirty}
-          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
-          onAdd={onAddAnnotation}
-          onUpdate={onUpdateAnnotation}
-          onRebind={onRebindAnnotation}
-          onDelete={onDeleteAnnotation}
-          onReference={onReferenceSelection}
-        />
-      </div>
       {clipboard.state.kind !== 'idle' ? (
         <StatusNotice
           as="div"
@@ -4387,6 +4284,109 @@ export function OfficeSheetEditor({
             }
           />
         </div>
+      </div>
+      <div className="office-formula-bar office-context-actions office-hover-actions">
+        <form
+          style={{ flexBasis: `${Math.min(18, Math.max(10, address.length + 3))}ch` }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const selectedAddress = sheetReferenceRange(address);
+            if (selectedAddress && address.includes(':')) {
+              const cell = selectedAddress.address.split(':')[0]!;
+              const position = sheetCellPosition(cell)!;
+              navigate(
+                Math.floor((position.row - 1) / 50) * 50,
+                Math.floor((position.column - 1) / 20) * 20,
+                cell,
+                selectedAddress.address
+              );
+              return;
+            }
+            const position = sheetCellPosition(address);
+            if (!position) {
+              setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
+              return;
+            }
+            navigate(
+              Math.floor((position.row - 1) / 50) * 50,
+              Math.floor((position.column - 1) / 20) * 20,
+              address.trim().toUpperCase()
+            );
+          }}
+        >
+          <TextInput
+            aria-label={interfaceCopy('跳转到单元格')}
+            title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        </form>
+        <span aria-hidden>fx</span>
+        <MultilineInput
+          aria-label={interfaceCopy('单元格值或公式')}
+          autoSize={{ minRows: 1, maxRows: 3 }}
+          value={valueOf(activeCell)}
+          disabled={cellLocked}
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              gridRoot.current
+                ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+                ?.focus({ preventScroll: true });
+            }
+          }}
+          onChange={(event) => change(activeCell, event.target.value)}
+        />
+        {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('引用选中单元格')}
+            title={interfaceCopy('引用 {{v0}}{{v1}}', {
+              v0: range?.address ?? interfaceCopy('选区'),
+              v1:
+                selectedCellCount > 1
+                  ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
+                  : ''
+            })}
+            disabled={locked || !range}
+            onClick={() => void referenceSelectedCells()}
+          >
+            <Link2 size={14} aria-hidden />
+            {interfaceCopy('引用选区')}
+          </TextButton>
+        ) : null}
+        {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
+          <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
+        ) : null}
+        <OfficeAnnotationChrome
+          active={active && hasCellSelection}
+          onReturnFocus={() =>
+            gridRoot.current
+              ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+              ?.focus({ preventScroll: true })
+          }
+          disabled={!hasCellSelection || !range}
+          target={selectionForTarget?.({
+            sheetId: sheet.sheetId,
+            ...(range && selectedCellCount > 1 ? { range: range.address } : { cell: activeCell }),
+            label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
+          })}
+          annotations={annotations}
+          submittedAnnotationIds={submittedAnnotationIds}
+          proposalReviewScopes={proposalReviewScopes}
+          locked={locked || session.dirty}
+          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
+          onAdd={onAddAnnotation}
+          onUpdate={onUpdateAnnotation}
+          onRebind={onRebindAnnotation}
+          onDelete={onDeleteAnnotation}
+          onReference={onReferenceSelection}
+        />
       </div>
       <div
         className="office-sheet-tabs tm-option-switch"

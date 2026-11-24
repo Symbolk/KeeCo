@@ -593,8 +593,7 @@
   flex: 1;
   min-width: 0;
 }
-.office-grid-editor > .office-edit-toolbar,
-.office-grid-editor > .office-formula-bar {
+.office-grid-editor > .office-edit-toolbar {
   position: static;
   inset: auto;
   width: 100%;
@@ -603,6 +602,20 @@
   opacity: 1;
   border-radius: 0;
   border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  box-shadow: none;
+}
+/* The formula bar sits below the grid, above the worksheet tabs (issue #253);
+   its separator belongs on the top edge so the bottom rows read as one stack. */
+.office-grid-editor > .office-formula-bar {
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  flex-shrink: 0;
+  opacity: 1;
+  border-radius: 0;
+  border-top: 1px solid var(--app-border-soft, #e3e7ed);
+  border-bottom: none;
   box-shadow: none;
 }
 .office-grid-editor > .office-hover-actions > * {

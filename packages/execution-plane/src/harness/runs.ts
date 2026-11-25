@@ -1,8 +1,9 @@
 import {
   isOnDemandSessionTool,
   SESSION_TOOL_USE_GUIDANCE,
-  SESSION_RESPONSE_GUIDANCE,
-  sessionContextDisplaySections
+  renderHistoryTranscript,
+  sessionContextTranscript,
+  SESSION_RESPONSE_GUIDANCE
 } from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
@@ -71,7 +72,7 @@ const isDeepStrictEqual = (left: unknown, right: unknown) =>
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
-import { nativeReferenceRevisionSource } from './context.js';
+import { nativeReferenceRevisionSource, SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
   canIssueRoutineLookup,
@@ -86,7 +87,9 @@ import { validateJsonSchemaValue } from '@keeco/harness/runtime/tools';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
+  SessionFormatUnsupportedError,
   SessionId,
+  SessionPersistenceCorruptionError,
   SessionSeq,
   type SessionEvent,
   type SessionPersistence,
@@ -416,6 +419,44 @@ interface LiveHold {
 
 const MAX_LATE_WRITES = 50;
 class InputReconciliationError extends Error {}
+
+/**
+ * Stored-log limits no later holder reads past: the stored bytes are the same
+ * on every attempt. `session_restore_capacity_exceeded` is deliberately absent —
+ * it counts this process's concurrent cold restores and clears on its own.
+ */
+const UNRESTORABLE_SESSION_LOG = new Set([
+  'session_restore_budget_exceeded',
+  'session_read_budget_exceeded',
+  'session_checkpoint_budget_exceeded',
+  'session_history_read_budget_exceeded',
+  'session_event_memory_budget_exceeded'
+]);
+
+/**
+ * Why a failed start ends the run, or undefined when a later holder may still
+ * start it. Only the run's own durable facts are final: an input it cannot
+ * prove, a sealed composition it cannot rebuild, or a stored session log this
+ * build cannot read. Shutdown, cancellation, a lost writer lease, capacity and
+ * storage or host failures leave the run for the next holder.
+ */
+function unrecoverableStartReason(cause: unknown): string | undefined {
+  if (cause instanceof SessionPluginBindingError)
+    return '会话工具配置已变更或不可用，请重新发送消息。';
+  if (cause instanceof InputReconciliationError) return cause.message;
+  if (cause instanceof AcceptRunInputRefusalError)
+    return cause.detail.reason === 'session-event-conflict'
+      ? `input_reconciliation_required: ${cause.message}`
+      : undefined;
+  if (
+    cause instanceof SessionFormatUnsupportedError ||
+    cause instanceof SessionPersistenceCorruptionError
+  )
+    return cause.message;
+  if (cause instanceof Error && UNRESTORABLE_SESSION_LOG.has(cause.message))
+    return `会话记录无法恢复（${cause.message}），请重新发送消息。`;
+  return undefined;
+}
 
 function quarantineUnconfirmedCommit(hold: LiveHold, agent: Agent, cause: unknown): void {
   const failure = new Error('durable_commit_unconfirmed', { cause });
@@ -1154,7 +1195,10 @@ export class AgentRunBridge {
           if (!prompt) throw new Error('Session context requires the native prompt registry');
           const snapshot = input.sessionContext;
           prompt.context({
-            name: `keeco-session:${snapshot.digest}`,
+            name:
+              (!input.historyContext || input.historyContext.format === 'transcript'
+                ? SESSION_TRANSCRIPT_SECTION_PREFIX
+                : 'keeco-session:') + snapshot.digest,
             order: 400,
             interpolate: false,
             text: async (assembly) => {
@@ -1179,7 +1223,7 @@ export class AgentRunBridge {
                     })),
                     ...(assembly.signal ? { signal: assembly.signal } : {})
                   })
-                : JSON.stringify(sessionContextDisplaySections(snapshot.sections));
+                : renderHistoryTranscript(sessionContextTranscript(snapshot.sections));
             }
           });
         }
@@ -1631,14 +1675,10 @@ export class AgentRunBridge {
         }
       }
       clearInterval(renewTimer);
-      if (cause instanceof InputReconciliationError || cause instanceof SessionPluginBindingError) {
+      const reason = unrecoverableStartReason(cause);
+      if (reason !== undefined) {
         try {
-          await this.ledger.failUnrecoverableRun?.(
-            ownership,
-            cause instanceof SessionPluginBindingError
-              ? '会话工具配置已变更或不可用，请重新发送消息。'
-              : cause.message
-          );
+          await this.ledger.failUnrecoverableRun?.(ownership, reason);
         } catch (error) {
           cleanupFailures.push(error);
         }

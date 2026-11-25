@@ -322,6 +322,18 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       return result;
     });
   }
+  /** Batch scope lookup at one validated owner revision. */
+  async installationScopes(tenantId: string, installationIds: readonly string[]) {
+    const ids = new Set(installationIds);
+    if (!ids.size) return new Map<string, { scopeKind: string; scopeId: string | null }>();
+    return this.readStandard(tenantId, (state) =>
+      new Map(
+        state.installations
+          .filter((row) => ids.has(row.id) && typeof row.scopeKind === 'string')
+          .map((row) => [row.id, { scopeKind: row.scopeKind, scopeId: row.scopeId }])
+      )
+    );
+  }
   async installationScope(tenantId: string, installationId: string) {
     // Authorization still reads the current owner and durable revision on every
     // call. Avoid reparsing the entire package/audit document for each installed
@@ -429,9 +441,10 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
     subjectId: string,
     packageKey: string,
     componentId: string,
-    installationId?: string
+    installationId?: string,
+    owner?: PluginOwner
   ): Promise<{ binding: PluginComponentBinding; assets: StandardAssetRecord[] } | null> {
-    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
+    const ownerKey = pluginOwnerKey(owner ?? (await this.ownerOf(tenantId)));
     const rows = (
       await this.db.query(
         `SELECT a.installation_id AS installationId,a.package_id AS packageId,

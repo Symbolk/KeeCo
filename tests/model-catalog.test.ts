@@ -646,6 +646,8 @@ function catalogContract(
             {
               id: 'glm-5.3-flash',
               display_name: 'GLM-5.3 Flash',
+              context_length: null,
+              max_output_tokens: 0,
               max_input_tokens: 200000,
               max_tokens: 128000,
               capabilities: {

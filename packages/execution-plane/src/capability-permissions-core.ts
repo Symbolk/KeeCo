@@ -3600,7 +3600,8 @@ export class CapabilityPermissions {
             'generatepage',
             'transact',
             'compose',
-            'undo'
+            'undo',
+            'redo'
           ].includes(officeTaskOperation(capability, args) ?? '')
           ? { runId: run.id, callId, capability, result: trustedResult }
           : undefined,
@@ -3644,6 +3645,7 @@ export class CapabilityPermissions {
                 'transact',
                 'compose',
                 'undo',
+                'redo',
                 'startgeneration',
                 'updateoutline',
                 'generatepage'

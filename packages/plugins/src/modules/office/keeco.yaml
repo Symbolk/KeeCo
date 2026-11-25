@@ -260,6 +260,18 @@ spec:
         documents:
           resourceType: documents
           action: documents.edit
+    office.redo:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · redo
+      description: 办公文档 · redo
+      operation: redo
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
     office.startgeneration:
       kind: application
       entry: keeco-office
@@ -399,6 +411,30 @@ spec:
       title: 办公文档 · savebrand
       description: 办公文档 · savebrand
       operation: savebrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.revokebrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · revokebrand
+      description: 办公文档 · revokebrand
+      operation: revokebrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.confirmbrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · confirmbrand
+      description: 办公文档 · confirmbrand
+      operation: confirmbrand
       availability: host
       permissions:
         documents:

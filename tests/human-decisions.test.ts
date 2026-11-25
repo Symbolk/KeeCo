@@ -247,7 +247,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     data: { reason: { kind: unrecoverable ? 'error' : 'waiting-decision' } }
   });
   expect(foldInputProcessing(handle.agent.session.workingEvents()).unresolved.has('input')).toBe(
-    !unrecoverable
+    true
   );
   const pending = (await decisions.list(sessionId, actor))[0]!;
   const restart = async () => {

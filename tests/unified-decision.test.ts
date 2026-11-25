@@ -18,7 +18,7 @@ import {
   type DecisionRequest
 } from '@keeco/harness';
 import { SessionId } from '@keeco/harness/runtime/session';
-import { LlmAdapter } from '@keeco/harness/runtime/models';
+import { LlmAdapter, resolveRetryPolicy } from '@keeco/harness/runtime/models';
 import {
   createUserMessage,
   ToolCallId,
@@ -550,6 +550,48 @@ describe('real AgentLoop decision boundaries', () => {
       []
     );
   });
+
+  it.each([0, 2])(
+    'limits a host that asks to retry every failed request to %i retries',
+    async (maxRetries) => {
+      const h = await fixture();
+      h.ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }));
+      // A final answer after the limit makes an unbounded implementation fail promptly.
+      const model = new ScriptedAdapter((call) =>
+        call === maxRetries + 2
+          ? answer()
+          : [
+              {
+                type: 'finish',
+                reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'provider busy' } }
+              }
+            ]
+      );
+      vi.spyOn(model, 'providerRetryPolicy').mockReturnValue(
+        resolveRetryPolicy({ mode: 'normal', maxRetries }, 'fixture')
+      );
+      h.ctx.llm.registerAdapter(['fixture'], model);
+      const a = await h.create();
+      a.agent.followup(
+        createUserMessage({
+          source: { kind: 'user', inputId: 'request' },
+          content: [{ type: 'text', text: 'hello' }]
+        })
+      );
+      await a.agent.whenIdle();
+      expect(model.calls).toBe(maxRetries + 1);
+      expect(h.ctx.decision.records(a.agent.session).map((r) => r.applied?.choice)).toEqual(
+        Array(maxRetries).fill('retry')
+      );
+      expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
+        type: 'turn/end',
+        data: { reason: { kind: 'error', error: { code: 'RATE_LIMIT' } } }
+      });
+      expect(foldInputProcessing(a.agent.session.workingEvents()).unresolved.has('request')).toBe(
+        true
+      );
+    }
+  );
 
   it('preserves host-authorized retries and leaves concluding tools in control of their wait protocol', async () => {
     const h = await fixture();

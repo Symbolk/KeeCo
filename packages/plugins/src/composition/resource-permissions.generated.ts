@@ -217,6 +217,8 @@ export const shippedResourcePermissions = {
     'knowledge.plans.save',
     'knowledge.sources.add',
     'knowledge.sources.preview',
+    'knowledge.speech.get',
+    'knowledge.speech.save',
     'knowledge.video'
   ],
   'lingji-community': [

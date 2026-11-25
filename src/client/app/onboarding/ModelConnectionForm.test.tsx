@@ -8,6 +8,7 @@ import {
   type SelfMaasProviderView
 } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
+import { i18n } from '@keeco/shared/i18n';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
 
@@ -86,6 +87,26 @@ it('validates connection fields before saving or discovering', async () => {
   await screen.findByText('请填写 API 地址');
   expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
   expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
+});
+
+it('shows the Zhipu connection fields and validation in English', async () => {
+  await i18n.changeLanguage('en-US');
+  try {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Zhipu Coding Plan (China)' }));
+    expect(screen.getByPlaceholderText('Paste your API key')).toBeTruthy();
+    expect(await screen.findByLabelText('Max output tokens')).toBe(
+      screen.getByPlaceholderText('e.g. 131072')
+    );
+    expect(screen.getByText('Enter this limit if your provider does not report it.')).toBeTruthy();
+    cleanup();
+    mount('custom');
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }));
+    expect(await screen.findByText('Enter the API URL.')).toBeTruthy();
+  } finally {
+    cleanup();
+    await i18n.changeLanguage('zh-CN');
+  }
 });
 
 it('loads searchable choices without creating a model and clears them when the source changes', async () => {

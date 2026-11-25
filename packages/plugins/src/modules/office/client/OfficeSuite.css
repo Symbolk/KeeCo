@@ -762,9 +762,6 @@
 }
 .office-pdf-zoom-value {
   min-width: 38px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--ant-color-text-secondary, #626975);
 }
 .office-grid-pages.office-context-actions {
   font-size: 12px;

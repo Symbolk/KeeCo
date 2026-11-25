@@ -22,7 +22,8 @@ export const PPT_TASK_OPERATIONS = [
   'export',
   'transact',
   'compose',
-  'undo'
+  'undo',
+  'redo'
 ] as const;
 export const WORD_TASK_OPERATIONS = [
   'create',
@@ -31,7 +32,8 @@ export const WORD_TASK_OPERATIONS = [
   'export',
   'transact',
   'compose',
-  'undo'
+  'undo',
+  'redo'
 ] as const;
 export type OfficeTaskFormat = OfficeFormat;
 export { FORMATS, isOfficeFormat };
@@ -295,7 +297,8 @@ export class OfficeTaskPermissionEvidence {
             'generatepage',
             'transact',
             'compose',
-            'undo'
+            'undo',
+            'redo'
           ].includes(operation)
         )
           continue;
@@ -333,7 +336,8 @@ export class OfficeTaskPermissionEvidence {
           'generatepage',
           'transact',
           'compose',
-          'undo'
+          'undo',
+          'redo'
         ].includes(operation) ||
         officeArguments(object(intent.arguments)).documentId !== documentId ||
         result.documentId !== documentId ||

@@ -1731,6 +1731,15 @@
     opacity: 0.5;
   }
 }
+.sess-live .sess-live-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sess-live .sess-live-text > .state-icon {
+  margin-top: 0;
+}
 .sess-live-label {
   flex-shrink: 0;
   font-weight: var(--keeco-weight-regular);

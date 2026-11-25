@@ -1521,6 +1521,13 @@ describe('unified session composer', () => {
     session.submitting = true;
     view.rerenderWith(props);
     expect(screen.getByText(text)).toBeTruthy();
+    const pendingStatus = document.querySelector('.sess-live [role="status"]') as HTMLElement;
+    expect(pendingStatus).toBeTruthy();
+    expect(pendingStatus.textContent).toBe('发送中');
+    expect(pendingStatus.classList.contains('status-notice--inline')).toBe(true);
+    expect(pendingStatus.classList.contains('status-notice--loading')).toBe(true);
+    expect(pendingStatus.querySelector('.sess-live-dot')).toBeNull();
+    expect(document.querySelector('.sess-live > .sess-live-dot')).toBeTruthy();
     expect(input.value).toBe('');
     expect(input.disabled).toBe(true);
     expect(screen.queryByLabelText('项目上下文')).toBeNull();

@@ -72,8 +72,8 @@ function positiveCapacity(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function firstDefined(...values: unknown[]) {
-  return values.find((value) => value !== undefined);
+function firstCapacity(...values: unknown[]): number | undefined {
+  return values.find(positiveCapacity);
 }
 
 /** Anthropic model lists report support as `{ supported: true }`. Absence is unknown, not a denial. */
@@ -183,10 +183,10 @@ export class ProviderProbe implements ProviderProbePort {
       const ownedBy = metadata.owned_by;
       const contextLength = gemini
         ? metadata.inputTokenLimit
-        : firstDefined(metadata.context_length, metadata.max_input_tokens);
+        : firstCapacity(metadata.context_length, metadata.max_input_tokens);
       const maxOutputTokens = gemini
         ? metadata.outputTokenLimit
-        : firstDefined(metadata.max_output_tokens, metadata.max_tokens);
+        : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
       const declared = declaredCapabilities(metadata.capabilities);
       models.push({
         upstreamModelId: id,

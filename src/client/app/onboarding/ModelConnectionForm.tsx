@@ -571,13 +571,15 @@ export function ModelSetupWizard({
             hidden={Boolean(preset) && !panel}
             label={interfaceCopy(panel ? 'Base URL' : 'API 地址')}
             rules={[
-              { required: true, message: '请填写 API 地址' },
+              { required: true, message: interfaceCopy('请填写 API 地址') },
               {
                 validator: (_, value: string) => {
                   if (!value?.trim()) return Promise.resolve();
                   if (/^https?:\/\//i.test(value.trim()) && isProviderEndpoint(value))
                     return Promise.resolve();
-                  return Promise.reject(new Error('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'));
+                  return Promise.reject(
+                    new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
+                  );
                 }
               }
             ]}
@@ -824,7 +826,9 @@ export function ModelSetupWizard({
                 </span>
               }
               extra={interfaceCopy('供应商不支持容量查询时填写，例如 131072。')}
-              rules={[{ type: 'integer', min: 1, max: 2147483647, message: '请输入正整数' }]}
+              rules={[
+                { type: 'integer', min: 1, max: 2147483647, message: interfaceCopy('请输入正整数') }
+              ]}
             >
               <InputNumber
                 aria-label={interfaceCopy('最大输出 Token 数')}

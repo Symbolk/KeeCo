@@ -796,7 +796,9 @@ it.each(['form', 'chat', 'custom source'])(
               'knowledge.plans.list',
               'knowledge.plans.save',
               'knowledge.sources.preview',
-              'knowledge.sources.add'
+              'knowledge.sources.add',
+              'knowledge.speech.get',
+              'knowledge.speech.save'
             ]
           }
         ]
@@ -838,7 +840,15 @@ it.each(['form', 'chat', 'custom source'])(
     expect(screen.getByLabelText('location').textContent).toBe('/session');
     expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toMatchObject({
       sessionPlugins: [
-        { config: { planId: id(34) }, operations: ['knowledge.brief', 'knowledge.video'] }
+        {
+          config: { planId: id(34) },
+          operations: [
+            'knowledge.brief',
+            'knowledge.video',
+            'knowledge.speech.get',
+            'knowledge.speech.save'
+          ]
+        }
       ]
     });
   }

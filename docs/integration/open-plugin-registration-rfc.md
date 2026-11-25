@@ -382,7 +382,8 @@ operations:
 
 ### 当前实现与重复入口
 
-- LinkeeMem 使用 Agent Plugins 格式。从随包文件静态解析可得到 `skill:linkeemem` 和 `mcp:linkeemem` 两项。Klein 在根清单中声明四个 Skill，原生 Bundle 会生成宿主组件和四个技能组件。Office 和会议的技能由各自清单引用原有 Cordis 条目发布。[LinkeeMem 发行入口](../../packages/plugins/src/modules/memory/host/offer.ts) · [Bundle 解析](../../packages/imports/src/local-preview/bundle.ts) · [目录生成](../../apps/api/src/standard-plugin-catalog-entry.ts)
+- 内置 LinkeeMem 从 `keeco.yaml` 导入 `skill:linkeemem` 和 `mcp:linkeemem`。另行配置个人连接时，`configureLinkeeMemPlugin` 仍读取 Agent Plugins 格式。[发行清单](../../packages/plugins/src/modules/memory/agent-plugin/keeco.yaml) · [导入入口](../../packages/plugins/src/modules/memory/host/offer.ts)
+- Klein 的原生 Bundle 解析生成 `host` 组件。目录页另行读取 `skills/klein-compile/SKILL.md` 作为使用说明。会话可用能力取决于操作声明和安装绑定。[操作声明](../../packages/plugins/src/modules/klein/keeco.yaml) · [Bundle 解析](../../packages/imports/src/local-preview/bundle.ts) · [目录用例](../../tests/standard-plugin-catalog-entry.test.ts)
 - LinkeeMem 试点按成员来源生成目录、筛选、计数和侧栏。已有的随包成员书签重定向到对应安装和修订。MCP 的历史调用仍可审计。[插件成员管理](../../src/client/app/pages/PluginMemberManagement.tsx) · [分类目录](../../src/client/app/pages/PluginLibraryPage.tsx) · [MCP 注册中心](../../src/client/app/pages/McpRegistry.tsx)
 - KeeCo 已有智能体与工作流定义、发布和运行服务。标准插件安装目前接纳的组件类型包括 `agent-skill` 和 `mcp-server`，尚缺少智能体与工作流的通用随包安装类型及回收接口。[安装服务](../../packages/plugin-platform/src/standard-service.ts) · [图定义](../../packages/contracts/src/graph-definition.ts) · [工作流安装与运行](../../apps/api/src/workflow-installations.ts)
 

@@ -334,7 +334,7 @@ export function isRunInputProcessed(record: RunInputRecord): boolean {
 
 /** Fold durable inbox claims into per-input turn completion evidence.
  * A splice that removes pending messages is a claim only without canceled.
- * Interrupted, forked or blocked endings do not prove execution completed. */
+ * Failed, interrupted, forked or blocked endings do not prove execution completed. */
 export function foldInputProcessing(events: readonly SessionEvent[]): {
   completed: ReadonlyMap<string, number>;
   unresolved: ReadonlySet<string>;
@@ -375,6 +375,7 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
     if (event.type === 'turn/end') {
       const reason = event.data.reason;
       if (
+        reason.kind !== 'error' &&
         reason.kind !== 'interrupted' &&
         reason.kind !== 'forked' &&
         reason.kind !== 'blocked' &&

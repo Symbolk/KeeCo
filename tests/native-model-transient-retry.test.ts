@@ -82,11 +82,11 @@ const textOf = (chunks: readonly StreamChunk[]) =>
     .join('');
 
 describe('transient refusal classification', () => {
-  it.each([429, 500, 502, 503, 504, 529])('treats HTTP %i as a transient refusal', (status) => {
+  it.each([429, 503, 529])('treats HTTP %i as a transient refusal', (status) => {
     expect(isTransientProviderRefusal(refusal(status))).toBe(true);
   });
 
-  it.each([400, 401, 403, 404, 408, 413, 422, 501])('leaves HTTP %i alone', (status) => {
+  it.each([400, 401, 403, 404, 408, 413, 422, 500, 501, 502, 504])('leaves HTTP %i alone', (status) => {
     expect(isTransientProviderRefusal(refusal(status))).toBe(false);
   });
 
@@ -112,9 +112,13 @@ describe('transient refusal classification', () => {
     expect(isTransientProviderRefusal(undefined)).toBe(false);
   });
 
-  it('recognizes the codes a device-model peer folds the same refusals into', () => {
-    for (const code of ['provider_rate_limited', 'provider_service_unavailable'])
-      expect(isTransientProviderRefusal(Object.assign(new Error(code), { code }))).toBe(true);
+  it('only retries a device-model peer that reports rate limiting', () => {
+    const limited = Object.assign(new Error('rate limited'), { code: 'provider_rate_limited' });
+    const unavailable = Object.assign(new Error('unavailable'), {
+      code: 'provider_service_unavailable'
+    });
+    expect(isTransientProviderRefusal(limited)).toBe(true);
+    expect(isTransientProviderRefusal(unavailable)).toBe(false);
     expect(
       isTransientProviderRefusal(Object.assign(new Error('x'), { code: 'model_unavailable' }))
     ).toBe(false);
@@ -127,6 +131,7 @@ describe('governed model dispatch', () => {
     client.script = (attempt) => (attempt === 1 ? Promise.reject(refusal(429)) : ANSWER);
     const chunks = await collect(streamOf(client));
     expect(client.calls).toHaveLength(2);
+    expect(client.calls.map((request) => request.recoveryAttempt)).toEqual([undefined, 1]);
     expect(textOf(chunks)).toBe('ok');
     expect(chunks.filter((chunk) => chunk.type === 'finish')).toEqual([
       { type: 'finish', reason: { kind: 'stop' } }

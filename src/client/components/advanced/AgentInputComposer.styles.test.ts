@@ -136,4 +136,18 @@ describe('AgentInputComposer attachment tiles', () => {
       /\.agent-home-attachment\.is-error \.agent-home-attachment-progress/
     );
   });
+
+  it('clamps reference chips to the composer width so names truncate at the container edge', () => {
+    const chipRule = getRule('.agent-home-attachment.is-reference');
+    const iconRule = getRule('.agent-home-attachment.is-reference > svg');
+    const nameRule = getRule('.agent-home-attachment.is-reference .agent-home-attachment-name');
+    const removeRule = getRule('.agent-home-attachment.is-reference .agent-home-attachment-remove');
+
+    expect(chipRule).toMatch(/max-width\s*:\s*100%/);
+    expect(nameRule).toMatch(/min-width\s*:\s*0/);
+    expect(nameRule).toMatch(/text-overflow\s*:\s*ellipsis/);
+    expect(nameRule).toMatch(/white-space\s*:\s*nowrap/);
+    expect(iconRule).toMatch(/flex\s*:\s*none/);
+    expect(removeRule).toMatch(/flex\s*:\s*none/);
+  });
 });

@@ -10,6 +10,7 @@ export const officeActions: Record<string, string> = {
   open: '打开文档',
   transact: '编辑文档',
   undo: '撤销文档修改',
+  redo: '重做文档修改',
   propose: '提出文档修改',
   listproposals: '查看待确认修改',
   confirm: '确认文档修改',

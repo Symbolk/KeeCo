@@ -124,6 +124,8 @@ export interface DocxBlock {
     underline?: boolean;
     strike?: boolean;
     highlight?: string;
+    /** Character background fill as #RRGGBB; absent when the run has none. */
+    shading?: string;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
@@ -193,6 +195,8 @@ export interface XlsxSheet {
     lastColumn?: boolean;
     styleRules?: { type: string; size: number; format: XlsxCellFormat }[];
   }[];
+  /** Workbook tab visibility; a hidden sheet stays in the file but has no tab. */
+  hidden?: boolean;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 
@@ -426,6 +430,7 @@ export type OfficeOperation =
   | 'confirm'
   | 'reject'
   | 'undo'
+  | 'redo'
   | 'export'
   | 'listproposals'
   | 'listtemplates'

@@ -1401,6 +1401,29 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test.each([
+    { pane: '', frozenRows: 0, frozenColumns: 0 },
+    {
+      pane: '<pane state="frozen" xSplit="1" ySplit="2" topLeftCell="D8" activePane="bottomRight"/>',
+      frozenRows: 2,
+      frozenColumns: 1
+    }
+  ])(
+    'preserves the worksheet view when freeze dimensions stay at $frozenRows rows and $frozenColumns columns',
+    ({ pane, frozenRows, frozenColumns }) => {
+      const engine = new XlsxFormatEngine();
+      const sheetXml =
+        `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" zoomScale="85">` +
+        pane +
+        `<selection${pane ? ' pane="bottomRight"' : ''} activeCell="D8" sqref="D8:E9"/></sheetView></sheetViews><sheetData/></worksheet>`;
+      const saved = engine.apply(fixture(sheetXml), [
+        { type: 'freezePanes', sheetId: 's5', frozenRows, frozenColumns }
+      ]);
+      const xml = new OoxmlPackage(saved.document).part('xl/worksheets/sheet9.xml');
+      expect(new TextDecoder().decode(xml)).toBe(sheetXml);
+    }
+  );
+
   test('preserves the top-left cell style across a newly merged range', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(
@@ -1969,6 +1992,74 @@ describe('XLSX worksheet structure edits', () => {
     });
   }
 
+  test('copies scoped names and remaps workbook indexes without changing the original sheets', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(
+      fixture(`<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><f>LocalInput*2</f><v>14</v></c></row></sheetData></worksheet>`),
+      [{ type: 'addSheet', name: 'Summary' }]
+    );
+    const source = new OoxmlPackage(added.document);
+    const before = new TextDecoder().decode(source.part('xl/workbook.xml'));
+    const named = source.replaceParts({
+      'xl/workbook.xml': bytes(
+        before
+          .replace('<sheets>', '<bookViews><workbookView activeTab="1" firstSheet="1"/></bookViews><sheets>')
+          .replace(
+            '</sheets>',
+            '</sheets><definedNames><definedName name="GlobalInput">Data!$A$1</definedName><definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName><definedName name="OtherLocal" localSheetId="1">Summary!$A$1</definedName></definedNames>'
+          )
+      )
+    });
+    const result = engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's7', name: 'Data (2)' },
+        { sheetId: 's6', name: 'Summary' }
+      ]
+    });
+    const archive = new OoxmlPackage(result.document);
+    const decode = (part: string) => new TextDecoder().decode(archive.part(part));
+    const workbook = decode('xl/workbook.xml');
+    expect(workbook).toContain('activeTab="2" firstSheet="2"');
+    expect(workbook).toContain('<definedName name="GlobalInput">Data!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="LocalInput" localSheetId="1">\'Data (2)\'!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="OtherLocal" localSheetId="2">Summary!$A$1</definedName>');
+    expect(decode('xl/worksheets/sheet2.xml')).toContain('<f>LocalInput*2</f><v>14</v>');
+    expect(decode('xl/worksheets/sheet2.xml')).toContain('tabSelected="0"');
+    expect(archive.part('xl/worksheets/sheet9.xml')).toEqual(source.part('xl/worksheets/sheet9.xml'));
+  });
+
+  test.each([
+    '',
+    '<bookViews><workbookView/></bookViews>',
+    '<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>'
+  ])('selects a visible workbook tab when hiding the active one (%j)', (views) => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(
+      fixture(`<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData/></worksheet>`),
+      [{ type: 'addSheet', name: 'Summary' }]
+    );
+    const source = new OoxmlPackage(added.document);
+    const original = new TextDecoder().decode(source.part('xl/workbook.xml'));
+    const content = source.replace('xl/workbook.xml', bytes(original.replace('<sheets>', views + '<sheets>')));
+    const hidden = engine.apply(content, [{ type: 'setSheetVisibility', sheetId: 's5', visibility: 'hidden' }]);
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ sheetId: 's5', hidden: true }, { sheetId: 's6' }]
+    });
+    const archive = new OoxmlPackage(hidden.document);
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain('activeTab="1" firstSheet="1"');
+    expect(new TextDecoder().decode(archive.part('xl/worksheets/sheet9.xml'))).toContain('tabSelected="0"');
+    expect(() =>
+      engine.apply(hidden.document, [{ type: 'setSheetVisibility', sheetId: 's6', visibility: 'hidden' }])
+    ).toThrow(/one visible worksheet/);
+    const restored = engine.apply(hidden.document, [
+      { type: 'setSheetVisibility', sheetId: 's5', visibility: 'visible' }
+    ]);
+    expect(restored.metadata).not.toMatchObject({ sheets: [{ hidden: true }, {}] });
+  });
+
   test('renames a referenced worksheet and rewrites formulas and defined names', () => {
     const engine = new XlsxFormatEngine();
     const source = referencedWorkbook();
@@ -2160,6 +2251,101 @@ describe('XLSX worksheet structure edits', () => {
     expect(() => engine.apply(sharedPart, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
       /shared/
     );
+  });
+
+  test('reorders worksheet tabs and keeps the active tab on the same sheet', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'Middle' },
+      { type: 'addSheet', name: 'Last' }
+    ]);
+    const archive = new OoxmlPackage(added.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    const withView = archive.replace(
+      'xl/workbook.xml',
+      bytes(
+        workbook.replace(
+          '<sheets>',
+          '<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews><sheets>'
+        )
+      )
+    );
+    const moved = engine.apply(withView, [{ type: 'moveSheet', sheetId: 's5', toIndex: 2 }]);
+    expect(moved.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's6', name: 'Middle' },
+        { sheetId: 's7', name: 'Last' },
+        { sheetId: 's5', name: 'Data' }
+      ]
+    });
+    const updated = new OoxmlPackage(moved.document);
+    const updatedBook = new TextDecoder().decode(updated.part('xl/workbook.xml'));
+    // Data was the active tab and is now third, so the view follows the sheet.
+    expect(updatedBook).toContain('activeTab="2" firstSheet="2"');
+    // Only the <sheet> order changed: worksheet parts stay byte-for-byte.
+    expect(updated.part('xl/worksheets/sheet9.xml')).toEqual(
+      archive.part('xl/worksheets/sheet9.xml')
+    );
+    expect([...updated.part('custom/unknown.bin')]).toEqual([7, 8, 9]);
+  });
+
+  test('moves a worksheet forward and rejects invalid positions', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'Middle' },
+      { type: 'addSheet', name: 'Last' }
+    ]);
+    const moved = engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's7', toIndex: 0 }]);
+    expect(moved.metadata).toMatchObject({
+      sheets: [{ name: 'Last' }, { name: 'Data' }, { name: 'Middle' }]
+    });
+    // Moving onto the current position is a no-op and keeps the package bytes.
+    expect(
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's6', toIndex: 1 }]).document
+    ).toBe(added.document);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's99', toIndex: 0 }])
+    ).toThrow(/not found/);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 3 }])
+    ).toThrow(/out of range/);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: -1 }])
+    ).toThrow(/position is invalid/);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 1.5 }])
+    ).toThrow(/position is invalid/);
+    expect(() =>
+      engine.apply(added.document, [
+        { type: 'moveSheet', sheetId: 's5', toIndex: 1, extra: true } as never
+      ])
+    ).toThrow(/position is invalid/);
+  });
+
+  test('moves a worksheet in a formula workbook but refuses a protected one', () => {
+    const engine = new XlsxFormatEngine();
+    // fixture() carries a formula, which blocks rename/delete but not reordering.
+    const added = engine.apply(fixture(), [{ type: 'addSheet', name: 'Notes' }]);
+    expect(added.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's6', name: 'Notes' }
+      ]
+    });
+    expect(
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 1 }]).metadata
+    ).toMatchObject({
+      sheets: [
+        { sheetId: 's6', name: 'Notes' },
+        { sheetId: 's5', name: 'Data' }
+      ]
+    });
+    const protectedBook = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
+    );
+    expect(() =>
+      engine.apply(protectedBook, [{ type: 'moveSheet', sheetId: 's5', toIndex: 0 }])
+    ).toThrow(/protected/);
   });
 
   test('turns a theme range into a table and still accepts a later value', () => {
@@ -2506,6 +2692,108 @@ describe('XLSX worksheet structure edits', () => {
       expect(() => engine.apply(protectedSheet, reset)).toThrow(/Protected worksheet/);
     }
   );
+
+
+  test('copies a worksheet beside its source with the cells intact', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B2',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12]
+        ]
+      }
+    ]).document;
+    const styled = engine.apply(filled, [
+      { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true, fillColor: '#FFE699' }
+    ]).document;
+
+    const copied = engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's1' }]);
+    const sheets = (copied.metadata as { sheets: { sheetId: string; name: string; cells: { cell: string; value: string }[] }[] }).sheets;
+    expect(sheets.map((sheet) => sheet.name)).toEqual(['数据', '数据 (2)']);
+    // The copy sits right after its source, not at the end of the workbook.
+    expect(sheets[1]!.sheetId).toBe('s2');
+    const copyCells = sheets[1]!.cells;
+    expect(copyCells.find((cell) => cell.cell === 'A1')?.value).toBe('项目');
+    expect(copyCells.find((cell) => cell.cell === 'B2')?.value).toBe('12');
+    // The worksheet part is byte-identical, so styles come along.
+    expect(partText(copied.document, 'xl/worksheets/sheet2.xml')).toBe(
+      partText(styled, 'xl/worksheets/sheet1.xml')
+    );
+
+    // An explicit name is honoured, and a taken name is refused.
+    const named = engine.apply(styled, [
+      { type: 'duplicateSheet', sheetId: 's1', name: '副本' }
+    ]).document;
+    expect(
+      (engine.inspect(named).metadata as { sheets: { name: string }[] }).sheets.map(
+        (sheet) => sheet.name
+      )
+    ).toEqual(['数据', '副本']);
+    expect(() =>
+      engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's1', name: '副本' }])
+    ).toThrow(/name already exists/);
+    expect(() =>
+      engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's9' }])
+    ).toThrow(/Worksheet not found/);
+  });
+
+  test('hides and unhides a worksheet tab without touching its cells', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const twoSheets = engine.apply(created, [{ type: 'addSheet', name: '明细' }]).document;
+    const workbookBefore = partText(twoSheets, 'xl/workbook.xml');
+    expect(workbookBefore).not.toContain('state="hidden"');
+
+    const hidden = engine.apply(twoSheets, [
+      { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
+    ]);
+    // The tab disappears from the sheet list but keeps its package part.
+    const hiddenSheets = (hidden.metadata as { sheets: { sheetId: string; hidden?: boolean }[] })
+      .sheets;
+    expect(hiddenSheets.find((item) => item.sheetId === 's1')?.hidden).toBe(true);
+    expect(hiddenSheets.find((item) => item.sheetId === 's2')?.hidden).toBeUndefined();
+    expect(partText(hidden.document, 'xl/workbook.xml')).toContain('state="hidden"');
+
+    const shown = engine.apply(hidden.document, [
+      { type: 'setSheetVisibility', sheetId: 's1', visibility: 'visible' }
+    ]);
+    // Unhiding drops the attribute entirely instead of writing state="visible".
+    const workbook = partText(shown.document, 'xl/workbook.xml');
+    expect(workbook).not.toContain('state=');
+    const shownSheets = (shown.metadata as { sheets: { sheetId: string; hidden?: boolean }[] })
+      .sheets;
+    expect(shownSheets.find((item) => item.sheetId === 's1')?.hidden).toBeUndefined();
+
+    // The last visible tab cannot be hidden, and a protected workbook refuses
+    // the command outright.
+    expect(() =>
+      engine.apply(hidden.document, [
+        { type: 'setSheetVisibility', sheetId: 's2', visibility: 'hidden' }
+      ])
+    ).toThrow(/At least one visible worksheet must remain/);
+    expect(() =>
+      engine.apply(created, [
+        { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
+      ])
+    ).toThrow(/At least one visible worksheet must remain/);
+    expect(() =>
+      engine.apply(created, [{ type: 'setSheetVisibility', sheetId: 's1', visibility: 'visible' }])
+    ).not.toThrow();
+    expect(() =>
+      engine.apply(twoSheets, [
+        { type: 'setSheetVisibility', sheetId: 's9', visibility: 'hidden' }
+      ])
+    ).toThrow(/Worksheet not found/);
+  });
 
   test('hides and shows a run of rows while keeping their values and heights', () => {
     const engine = new XlsxFormatEngine();

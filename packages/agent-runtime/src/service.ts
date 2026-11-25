@@ -3748,7 +3748,7 @@ export class AgentRunService {
         continue;
       }
       if (run.status === 'pending') {
-        await this.initializeRun(run);
+        await this.recoverOne(runId, () => this.initializeRun(run));
         continue;
       }
       if (run.status === 'running') {
@@ -3773,7 +3773,7 @@ export class AgentRunService {
           }
           continue;
         }
-        await this.step(runId);
+        await this.recoverOne(runId, () => this.step(runId));
         continue;
       }
       // 'canceling': the lease scan below converges it.
@@ -3819,9 +3819,25 @@ export class AgentRunService {
         message: 'Expired lease recovered from the ledger',
         runId
       });
-      await this.step(runId);
+      await this.recoverOne(runId, () => this.step(runId));
     }
     return actions.length;
+  }
+
+  /** One run's recovery failure must not starve the runs after it or the lease scan. */
+  private async recoverOne(runId: string, action: () => Promise<void>): Promise<void> {
+    try {
+      await action();
+    } catch (error) {
+      this.observe({
+        layer: 'L3',
+        level: 'error',
+        component: 'agent-runtime',
+        name: 'run.recovery_failed',
+        message: error instanceof Error ? error.message : 'run recovery failed',
+        runId
+      });
+    }
   }
 }
 import { executionCapacity, type ExecutionCapacity } from './execution-capacity.js';

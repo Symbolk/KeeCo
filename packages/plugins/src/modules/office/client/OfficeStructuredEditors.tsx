@@ -13,6 +13,7 @@ import {
 import {
   applyWordFormatChange,
   wordParagraphStyle,
+  wordStyleChoices,
   type WordFormatChange
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
@@ -104,6 +105,7 @@ import {
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
 import {
+  officeSheetTabs,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
@@ -306,7 +308,11 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
-  useEffect(() => setRecentWordColors([]), [session.document?.documentId]);
+  const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  useEffect(() => {
+    setRecentWordColors([]);
+    setRecentWordShading([]);
+  }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
   const toolbarSelection = useRef<Range | null>(null);
@@ -468,6 +474,7 @@ export function OfficeTextEditor({
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
   const styles = session.document?.result?.inspect?.styles ?? [];
+  const styleChoices = wordStyleChoices(styles);
   const structuralDraft = wordStructuralDraft(
     session.document?.result?.inspect?.blocks ?? [],
     session.staged
@@ -1244,7 +1251,7 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt'].includes(key)
+        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
       )
     ) {
       setRun(change);
@@ -1607,39 +1614,10 @@ export function OfficeTextEditor({
         onChange={(selectedValue) => setFormat({ style: selectedValue })}
         options={[
           { value: '', label: <>{interfaceCopy('混合样式')}</>, disabled: true },
-          ...(styles.length
-            ? styles
-            : [
-                { id: 'Normal', name: '正文' },
-                { id: 'Title', name: '标题' },
-                { id: 'Heading1', name: '标题 1' },
-                { id: 'Heading2', name: '标题 2' },
-                { id: 'Heading3', name: '标题 3' }
-              ]
-          )
-            .concat([
-              { id: 'ListBullet', name: '项目符号列表' },
-              { id: 'ListNumber', name: '编号列表' }
-            ])
-            .filter(
-              (style, index, items) => items.findIndex((item) => item.id === style.id) === index
-            )
-            .map((style) => ({
-              value: String(style.id),
-              label: (
-                <>
-                  {(
-                    {
-                      Normal: '正文',
-                      Title: '标题',
-                      Heading1: '标题 1',
-                      Heading2: '标题 2',
-                      Heading3: '标题 3'
-                    } as Record<string, string>
-                  )[style.id] ?? style.name}
-                </>
-              )
-            })),
+          ...styleChoices.map((choice) => ({
+            value: choice.id,
+            label: <>{choice.label}</>
+          })),
           ...[
             selectedBlock?.style &&
             !styles.some((style) => style.id === selectedBlock.style) &&
@@ -1804,7 +1782,22 @@ export function OfficeTextEditor({
           </TextButton>
         }
       />
-      <OfficeWordColorTool kind="shading" />
+      <OfficeWordColorTool
+        kind="shading"
+        value={format.shading}
+        recent={recentWordShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordShading((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
+          setFormat({ shading: color });
+        }}
+      />
       <OfficeWordColorTool
         kind="text"
         value={format.textColor}
@@ -1903,8 +1896,18 @@ export function OfficeTextEditor({
   );
   const compactParagraphTools = (
     <>
-      <OfficeWordListMenu kind="bullet" />
-      <OfficeWordListMenu kind="number" />
+      <OfficeWordListMenu
+        kind="bullet"
+        style={format.style ?? selectedBlock?.style}
+        disabled={formatLocked || !selectedBlock}
+        onToggle={(style) => setFormat({ style })}
+      />
+      <OfficeWordListMenu
+        kind="number"
+        style={format.style ?? selectedBlock?.style}
+        disabled={formatLocked || !selectedBlock}
+        onToggle={(style) => setFormat({ style })}
+      />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton
         autoInsertSpace={false}
@@ -2110,38 +2113,30 @@ export function OfficeTextEditor({
       </section>
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">
-          {[
-            '标题 1',
-            '标题 2',
-            '标题 3',
-            '标题 4',
-            '标题 5',
-            '标题 6',
-            '标题 7',
-            '标题 8',
-            '标题 9',
-            '标题',
-            '副标题',
-            '不明显强调',
-            '强调',
-            '明显强调',
-            '要点',
-            '引用',
-            '明显引用',
-            '不明显参考',
-            '明显参考',
-            '书籍标题',
-            '列表样式'
-          ].map((label) => (
-            <TextButton
-              type="text"
-              key={label}
-              disabled
-              title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
-            >
-              {label}
-            </TextButton>
-          ))}
+          {/* The gallery applies the same paragraph styles as the dropdown, so a
+              heading is one click away instead of three. Only styles the
+              document actually declares are offered; unknown names would fail. */}
+          {styleChoices.map((choice) => {
+            const activeStyle =
+              !selectionStyle.mixed.has('style') &&
+              (format.style ?? selectedBlock?.style ?? 'Normal') === choice.id;
+            return (
+              <TextButton
+                type="text"
+                key={choice.id}
+                aria-pressed={activeStyle}
+                title={
+                  formatLocked || !selectedBlock
+                    ? interfaceCopy('{{v0}} · 请先选择段落', { v0: choice.label })
+                    : interfaceCopy('{{v0}} · 应用段落样式', { v0: choice.label })
+                }
+                disabled={formatLocked || !selectedBlock}
+                onClick={() => setFormat({ style: choice.id })}
+              >
+                {choice.label}
+              </TextButton>
+            );
+          })}
         </div>
         <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
         <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
@@ -2940,8 +2935,15 @@ export function OfficeSheetEditor({
   const cellStyles = inspect?.cellStyles ?? [];
   const structureLocked =
     !xlsxCommands?.includes('renameSheet') || inspect?.sheetStructureEditable === false;
+  // Tab order is independent of the reference checks that guard rename/delete,
+  // so it only needs the engine command and an unlocked document.
+  const moveLocked = !xlsxCommands?.includes('moveSheet');
+  const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
+  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
-  const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
+  const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
+  const sheet =
+    visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0] ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
     session.document,
     sheet?.sheetId,
@@ -3517,7 +3519,7 @@ export function OfficeSheetEditor({
       role="tablist"
       aria-label={interfaceCopy('工作表')}
     >
-      {sheets.map((item) => (
+      {visibleSheets.map((item, position) => (
         <Dropdown
           key={item.sheetId}
           trigger={['contextMenu']}
@@ -3534,14 +3536,98 @@ export function OfficeSheetEditor({
                 }
               },
               {
+                key: 'move-left',
+                label: interfaceCopy('左移工作表'),
+                disabled: locked || moveLocked || position === 0,
+                onClick: () => {
+                  if (position === 0) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position - 1 }]
+                  });
+                }
+              },
+              {
+                key: 'move-right',
+                label: interfaceCopy('右移工作表'),
+                disabled: locked || moveLocked || position >= visibleSheets.length - 1,
+                onClick: () => {
+                  if (position >= visibleSheets.length - 1) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position + 1 }]
+                  });
+                }
+              },
+              {
+                key: 'duplicate',
+                label: interfaceCopy('复制工作表'),
+                disabled: locked || duplicateLocked,
+                onClick: () => {
+                  void session.run('transact', {
+                    commands: [{ type: 'duplicateSheet', sheetId: item.sheetId }]
+                  });
+                }
+              },
+                key: 'hide',
+                label: interfaceCopy('隐藏工作表'),
+                disabled: locked || hideLocked || visibleSheets.length <= 1,
+                title:
+                  visibleSheets.length <= 1
+                    ? interfaceCopy('隐藏工作表 · 至少保留一张可见工作表')
+                    : undefined,
+                onClick: () => {
+                  if (visibleSheets.length <= 1) return;
+                  void session
+                    .run('transact', {
+                      commands: [
+                        { type: 'setSheetVisibility', sheetId: item.sheetId, visibility: 'hidden' }
+                      ]
+                    })
+                    .then((saved) => {
+                      const next = visibleSheets.find((visible) => visible.sheetId !== item.sheetId);
+                      if (saved && next && sheet.sheetId === item.sheetId)
+                        setReading((current) =>
+                          current.sheetId && current.sheetId !== item.sheetId
+                            ? current
+                            : { ...current, sheetId: next.sheetId }
+                        );
+                    });
+                }
+              },
+              ...(hiddenSheets.length > 0
+                ? [
+                    {
+                      key: 'unhide',
+                      label: interfaceCopy('取消隐藏工作表'),
+                      disabled: locked || hideLocked,
+                      children: hiddenSheets.map((hidden) => ({
+                        key: `unhide:${hidden.sheetId}`,
+                        label: hidden.name,
+                        onClick: () => {
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setSheetVisibility',
+                                sheetId: hidden.sheetId,
+                                visibility: 'visible'
+                              }
+                            ]
+                          });
+                        }
+                      }))
+                    }
+                  ]
+                : []),
+              {
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
-                disabled: locked || structureLocked || sheets.length <= 1,
+                disabled: locked || structureLocked || visibleSheets.length <= 1,
                 title:
-                  sheets.length <= 1 ? interfaceCopy('删除工作表 · 至少保留一张工作表') : undefined,
+                  visibleSheets.length <= 1
+                    ? interfaceCopy('删除工作表 · 至少保留一张工作表')
+                    : undefined,
                 onClick: () => {
-                  if (sheets.length <= 1) return;
+                  if (visibleSheets.length <= 1) return;
                   void session.run('transact', {
                     commands: [{ type: 'deleteSheet', sheetId: item.sheetId }]
                   });

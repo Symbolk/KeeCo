@@ -8,7 +8,8 @@ import {
   sheetSortValues,
   sheetNumberFormatOptions,
   sheetReplaceValues,
-  sheetAutoRowHeights
+  sheetAutoRowHeights,
+  officeSheetTabs
 } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
@@ -105,6 +106,43 @@ it('sorts by a later column when a custom sort key is chosen', () => {
 
 it('does nothing when the selected range is not fully loaded', () => {
   expect(sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)).toBeUndefined();
+  expect(
+    sheetSortValues(cells({ A1: 'b' }), 's1', 'A1:A4', false, false, 0, 'A1:A2')
+  ).toBeUndefined();
+});
+
+it('sorts blanks that the loaded range covers instead of aborting', () => {
+  // Blank cells carry no value, formula or style, so the sheet omits them from
+  // its data. Inside the loaded range they are real blanks and sort as ''.
+  const sorted = sheetSortValues(
+    cells({ A1: 'b', A2: 'c' }),
+    's1',
+    'A1:A4',
+    false,
+    false,
+    0,
+    'A1:A4'
+  );
+  expect(sorted?.command).toMatchObject({
+    range: 'A1:A4',
+    values: [[''], [''], ['b'], ['c']]
+  });
+});
+
+it('sorts data rows when the header row is blank but loaded', () => {
+  const sorted = sheetSortValues(
+    cells({ A2: 'b', A3: 'a' }),
+    's1',
+    'A1:A3',
+    false,
+    true,
+    0,
+    'A1:A3'
+  );
+  expect(sorted?.command).toMatchObject({
+    range: 'A2:A3',
+    values: [['a'], ['b']]
+  });
 });
 
 it('moves numeric-looking identifiers without converting them into numbers', () => {
@@ -492,4 +530,17 @@ it('wraps long text only when wrapText is enabled and always counts explicit bre
     { row: 3, height: 45 },
     { row: 4, height: 30 }
   ]);
+});
+
+it('splits the workbook tabs into the visible strip and the unhide menu', () => {
+  const sheets = [
+    { sheetId: 's1', name: '汇总', rowCount: 1, cells: [] },
+    { sheetId: 's2', name: '明细', rowCount: 1, cells: [], hidden: true },
+    { sheetId: 's3', name: '草稿', rowCount: 1, cells: [] }
+  ];
+  const { visible, hidden } = officeSheetTabs(sheets);
+  expect(visible.map((sheet) => sheet.name)).toEqual(['汇总', '草稿']);
+  // Hidden tabs keep workbook order so unhiding restores the original strip.
+  expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
+  expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
 });

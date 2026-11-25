@@ -43,10 +43,14 @@ const CORE_PROPERTIES = 'http://schemas.openxmlformats.org/package/2006/metadata
 const WINDOW_ROWS = 50;
 const WINDOW_COLUMNS = 20;
 
+type SheetVisibility = 'visible' | 'hidden' | 'veryHidden';
+
 interface SheetEntry {
   id: string;
   name: string;
   part: string;
+  /** Workbook tab visibility; `hidden` tabs stay in the file but are not shown. */
+  state: SheetVisibility;
 }
 
 interface SheetCell {
@@ -92,6 +96,8 @@ type CellEdit =
   | { type: 'addSheet'; name: string }
   | { type: 'renameSheet'; sheetId: string; name: string }
   | { type: 'deleteSheet'; sheetId: string }
+  | { type: 'duplicateSheet'; sheetId: string; name?: string }
+  | { type: 'setSheetVisibility'; sheetId: string; visibility: 'visible' | 'hidden' }
   | { type: 'setTableCell'; sheetId: string; cell: string; value?: string; number?: number }
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
@@ -129,7 +135,8 @@ type CellEdit =
       values: Array<Array<string | number | boolean | null>>;
       parseFormulas?: boolean;
     }
-  | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number };
+  | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number }
+  | { type: 'moveSheet'; sheetId: string; toIndex: number };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
 
 function parseCellEdits(raw: unknown): CellEdit[] {
@@ -164,7 +171,10 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'freezePanes',
         'addSheet',
         'renameSheet',
-        'deleteSheet'
+        'deleteSheet',
+        'moveSheet',
+        'duplicateSheet',
+        'setSheetVisibility'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -190,6 +200,37 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !/^s[1-9][0-9]*$/.test(command['sheetId'])
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet sheet target is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'moveSheet') {
+      // toIndex is the zero-based position in the visible tab order.
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'toIndex'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        boundedInteger(command['toIndex'], 0, 16_383) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet position is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'duplicateSheet') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'name'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        (command['name'] !== undefined && !validSheetName(command['name']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet copy is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetVisibility') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'visibility'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        !['visible', 'hidden'].includes(String(command['visibility']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -636,10 +677,13 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
     const name = attr(sheet, 'name');
     const relation = attr(sheet, 'id', REL);
     const part = relation ? rels.get(relation) : undefined;
+    const state = attr(sheet, 'state') ?? 'visible';
     if (!numeric || !/^[1-9][0-9]*$/.test(numeric) || !name || !part || used.has(numeric))
       throw new OfficeError('unsupportedFeature', 'Workbook contains an unsupported worksheet.');
+    if (!['visible', 'hidden', 'veryHidden'].includes(state))
+      throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
     used.add(numeric);
-    return { id: `s${numeric}`, name, part };
+    return { id: `s${numeric}`, name, part, state: state as SheetVisibility };
   });
 }
 
@@ -1649,7 +1693,17 @@ function patchFrozenPanes(
     )
   )
     throw new OfficeError('operationUnsupported', 'Worksheet view has unsupported content.');
-  if (frozenRows === 0 && frozenColumns === 0 && !view) return source;
+  const panes = view ? directChildren(view, SHEET, 'pane') : [];
+  const current = panes[0];
+  if (!current && frozenRows === 0 && frozenColumns === 0) return source;
+  if (
+    panes.length === 1 &&
+    current &&
+    ['frozen', 'frozenSplit'].includes(attr(current, 'state') ?? '') &&
+    frozenRows === Number(attr(current, 'ySplit') ?? 0) &&
+    frozenColumns === Number(attr(current, 'xSplit') ?? 0)
+  )
+    return source;
   const prefix = view?.prefix ?? container?.prefix ?? root.prefix;
   let body: string;
   if (frozenRows + frozenColumns > 0) {
@@ -1938,7 +1992,10 @@ function rewriteWorksheetSheetReferences(
       throw new OfficeError('operationUnsupported', 'Worksheet formula has unsupported content.');
     const formula = text(element);
     if (formula.length > 8192)
-      throw new OfficeError('operationUnsupported', 'Worksheet formula exceeds the safe edit limit.');
+      throw new OfficeError(
+        'operationUnsupported',
+        'Worksheet formula exceeds the safe edit limit.'
+      );
     const rewritten = rewriteFormulaSheetReferences(formula, resolve);
     if (rewritten !== formula)
       patches.push({
@@ -1968,6 +2025,127 @@ function nextWorksheetIdentity(
     if (!archive.has(part)) return { sheetId: String(max + 1n), part };
   }
   throw new OfficeError('operationUnsupported', 'Workbook worksheet parts exceed the safe range.');
+}
+
+/** Excel-style copy name: `汇总 (2)`, then `汇总 (3)`, skipping taken names. */
+function nextCopyName(source: string, catalog: SheetEntry[]): string {
+  const used = new Set(catalog.map((sheet) => sheet.name.toLocaleLowerCase('en-US')));
+  const base = source.length > 27 ? source.slice(0, 27) : source;
+  for (let index = 2; index <= 10_000; index += 1) {
+    const suffix = ` (${index})`;
+    const trimmed = base.slice(0, 31 - suffix.length);
+    const candidate = `${trimmed}${suffix}`;
+    if (!used.has(candidate.toLocaleLowerCase('en-US')) && validSheetName(candidate))
+      return candidate;
+  }
+  throw new OfficeError('operationUnsupported', 'Worksheet copy names are exhausted.');
+}
+
+/** Insert a new `<sheet>` right after the entry at `after`, so a copy lands
+ * beside its source instead of at the end of the workbook. */
+function workbookViewPatches(
+  root: XmlElement,
+  count: number,
+  remap: (index: number) => number
+) {
+  const group = child(root, 'bookViews');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const view of group ? directChildren(group, SHEET, 'workbookView') : []) {
+    const changes: Record<string, string> = {};
+    for (const field of ['activeTab', 'firstSheet'] as const) {
+      const index = Number(attr(view, field) ?? 0);
+      if (!Number.isInteger(index) || index < 0 || index >= count)
+        throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
+      const next = remap(index);
+      if (next !== index) changes[field] = String(next);
+    }
+    if (Object.keys(changes).length > 0)
+      patches.push({
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, changes))
+      });
+  }
+  return patches;
+}
+
+function insertDuplicateWorkbookSheet(
+  source: Uint8Array,
+  after: number,
+  sheetId: string,
+  name: string,
+  relationId: string
+): Uint8Array {
+  const root = parseXml(source);
+  const group = child(root, 'sheets');
+  const entries = group ? directChildren(group, SHEET, 'sheet') : [];
+  const anchor = entries[after];
+  const prefix = group?.prefix ? `${group.prefix}:` : '';
+  const rel = group?.prefix === 'r' ? 'rel' : 'r';
+  const originalName = anchor && attr(anchor, 'name');
+  if (!anchor || !originalName)
+    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  const encode = new TextEncoder();
+  const sheet = `<${prefix}sheet name="${xmlAttribute(name)}" sheetId="${sheetId}" xmlns:${rel}="${REL}" ${rel}:id="${xmlAttribute(relationId)}"/>`;
+  const patches = [
+    { start: anchor.end, end: anchor.end, bytes: encode.encode(sheet) },
+    ...workbookViewPatches(root, entries.length, (index) => (index > after ? index + 1 : index))
+  ];
+  const parent = child(root, 'definedNames');
+  const copies: string[] = [];
+  const matchesOriginal = (referenced: string) =>
+    referenced.toLocaleLowerCase('en-US') === originalName.toLocaleLowerCase('en-US')
+      ? name
+      : undefined;
+  for (const definition of parent ? directChildren(parent, SHEET, 'definedName') : []) {
+    const local = attr(definition, 'localSheetId');
+    if (local === undefined) continue;
+    const index = Number(local);
+    if (!Number.isInteger(index) || index < 0 || index >= entries.length)
+      throw new OfficeError('packageInvalid', 'Workbook name sheet index is invalid.');
+    const opening = openMarkup(definition, { localSheetId: String(index + 1) });
+    if (index > after) {
+      patches.push({
+        start: definition.start,
+        end: definition.openEnd,
+        bytes: encode.encode(opening)
+      });
+    } else if (index === after) {
+      if (definition.children.some((node) => node.kind === 'element' || node.kind === 'other'))
+        throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+      const formula = text(definition);
+      if (formula.length > 4096)
+        throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+      copies.push(
+        definition.end === definition.openEnd
+          ? opening
+          : opening +
+              escapeXmlText(rewriteFormulaSheetReferences(formula, matchesOriginal)) +
+              `</${definition.rawName}>`
+      );
+    }
+  }
+  if (parent && copies.length > 0)
+    patches.push({
+      start: parent.closeStart,
+      end: parent.closeStart,
+      bytes: encode.encode(copies.join(''))
+    });
+  return applyBytePatches(source, patches);
+}
+
+function deselectWorksheet(source: Uint8Array): Uint8Array {
+  const views = child(parseXml(source), 'sheetViews');
+  if (!views) return source;
+  const encode = new TextEncoder();
+  const patches = directChildren(views, SHEET, 'sheetView')
+    .filter((view) => ['1', 'true'].includes(attr(view, 'tabSelected') ?? ''))
+    .map((view) => ({
+      start: view.start,
+      end: view.openEnd,
+      bytes: encode.encode(openMarkup(view, { tabSelected: '0' }))
+    }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 function appendWorkbookSheet(
@@ -2070,6 +2248,71 @@ function appendWorksheetContentType(source: Uint8Array, part: string): Uint8Arra
   ]);
 }
 
+function sheetVisibility(sheet: XmlElement): SheetVisibility {
+  const state = attr(sheet, 'state') ?? 'visible';
+  if (state === 'visible' || state === 'hidden' || state === 'veryHidden') return state;
+  throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
+}
+
+function openMarkupWithout(
+  element: XmlElement,
+  removed: readonly string[],
+  changes: Record<string, string>
+): string {
+  const attributes = element.attrs
+    .filter((item) => !removed.includes(item.rawName))
+    .map((item) => [item.rawName, item.value] as const);
+  const merged = new Map(attributes);
+  for (const [name, value] of Object.entries(changes)) merged.set(name, value);
+  const rendered = [...merged].map(([name, value]) => ` ${name}="${xmlAttribute(value)}"`).join('');
+  return `<${element.rawName}${rendered}${element.end === element.openEnd ? '/>' : '>'}`;
+}
+
+function setWorkbookSheetVisibility(
+  source: Uint8Array,
+  index: number,
+  visibility: 'visible' | 'hidden'
+): Uint8Array {
+  const root = parseXml(source);
+  const group = child(root, 'sheets');
+  const entries = group ? directChildren(group, SHEET, 'sheet') : [];
+  const selected = entries[index];
+  if (!selected) throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  const encode = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
+    {
+      start: selected.start,
+      end: selected.openEnd,
+      bytes: encode.encode(
+        visibility === 'hidden'
+          ? openMarkup(selected, { state: 'hidden' })
+          : openMarkupWithout(selected, ['state'], {})
+      )
+    }
+  ];
+  if (visibility === 'visible') return applyBytePatches(source, patches);
+
+  const remainsVisible = (position: number) =>
+    position !== index && sheetVisibility(entries[position]!) === 'visible';
+  const fallback = entries.findIndex((_entry, position) => remainsVisible(position));
+  if (fallback < 0)
+    throw new OfficeError('operationInvalid', 'At least one visible worksheet must remain.');
+  patches.push(
+    ...workbookViewPatches(root, entries.length, (position) =>
+      remainsVisible(position) ? position : fallback
+    )
+  );
+  const updated = applyBytePatches(source, patches);
+  if (child(root, 'bookViews') || remainsVisible(0)) return updated;
+  const prefix = root.prefix ? `${root.prefix}:` : '';
+  return insertWorkbookChild(
+    updated,
+    parseXml(updated),
+    'bookViews',
+    `<${prefix}bookViews><${prefix}workbookView activeTab="${fallback}" firstSheet="${fallback}"/></${prefix}bookViews>`
+  );
+}
+
 function renameWorkbookSheet(
   source: Uint8Array,
   index: number,
@@ -2114,6 +2357,87 @@ function renameWorkbookSheet(
       });
   }
   return applyBytePatches(source, patches);
+}
+
+/**
+ * Reorder the workbook's tab list. Only the `<sheet>` elements move: their
+ * relationships, parts and names stay, so formulas and references keep working.
+ * `toIndex` is the position in the new list. Positional bookmarks — the
+ * workbookView tab indexes and a sheet-scoped definedName's localSheetId — are
+ * remapped from the sheet identity rather than from a shifted number, so the
+ * same worksheet stays active and keeps its scoped names.
+ */
+function moveWorkbookSheet(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  sheetId: string,
+  toIndex: number
+): Uint8Array | null {
+  const source = archive.part('xl/workbook.xml');
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const groups = directChildren(root, SHEET, 'sheets');
+  if (groups.length !== 1)
+    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  const group = groups[0]!;
+  const entries = directChildren(group, SHEET, 'sheet');
+  if (entries.length !== catalog.length)
+    throw new OfficeError('packageInvalid', 'Workbook sheet list changed unexpectedly.');
+  const from = catalog.findIndex((sheet) => sheet.id === sheetId);
+  if (from < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+  if (toIndex >= entries.length)
+    throw new OfficeError('operationInvalid', 'Spreadsheet sheet position is out of range.');
+  if (from === toIndex) return null;
+  const remap = (value: number): number => {
+    if (value === from) return toIndex;
+    if (from < toIndex) return value > from && value <= toIndex ? value - 1 : value;
+    return value >= toIndex && value < from ? value + 1 : value;
+  };
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoded = new TextDecoder();
+  const ordered = entries.map((entry) => decoded.decode(source.subarray(entry.start, entry.end)));
+  const [moving] = ordered.splice(from, 1);
+  ordered.splice(toIndex, 0, moving!);
+  // Replace the whole list in place; every other workbook child is untouched.
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
+    { start: group.openEnd, end: group.closeStart, bytes: encode(ordered.join('')) }
+  ];
+  const views = child(root, 'bookViews');
+  for (const view of views ? directChildren(views, SHEET, 'workbookView') : []) {
+    const changes: Record<string, string> = {};
+    for (const field of ['activeTab', 'firstSheet'] as const) {
+      const current = attr(view, field);
+      if (current === undefined) continue;
+      const value = Number(current);
+      if (!Number.isInteger(value) || value < 0 || value >= entries.length)
+        throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
+      changes[field] = String(remap(value));
+    }
+    if (Object.keys(changes).length > 0)
+      patches.push({
+        start: view.start,
+        end: view.openEnd,
+        bytes: encode(openMarkup(view, changes))
+      });
+  }
+  const nameGroups = directChildren(root, SHEET, 'definedNames');
+  if (nameGroups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  for (const nameGroup of nameGroups)
+    for (const name of directChildren(nameGroup, SHEET, 'definedName')) {
+      const local = attr(name, 'localSheetId');
+      if (local === undefined) continue;
+      const value = Number(local);
+      if (!Number.isInteger(value) || value < 0 || value >= entries.length)
+        throw new OfficeError('packageInvalid', 'Workbook defined-name sheet index is invalid.');
+      patches.push({
+        start: name.start,
+        end: name.openEnd,
+        bytes: encode(openMarkup(name, { localSheetId: String(remap(value)) }))
+      });
+    }
+  return archive.replace('xl/workbook.xml', applyBytePatches(source, patches));
 }
 
 function deleteWorkbookSheet(
@@ -2206,8 +2530,7 @@ function deleteWorkbookSheet(
         continue;
       }
       const changes: Record<string, string> = {};
-      if (local !== undefined && position > index)
-        changes['localSheetId'] = String(position - 1);
+      if (local !== undefined && position > index) changes['localSheetId'] = String(position - 1);
       let rewrittenText: string | undefined;
       if (name.end !== name.openEnd) {
         if (name.children.some((item) => item.kind === 'element' || item.kind === 'other'))
@@ -2217,7 +2540,10 @@ function deleteWorkbookSheet(
           );
         const current = text(name);
         if (current.length > 4096)
-          throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+          throw new OfficeError(
+            'operationUnsupported',
+            'Defined name exceeds the safe edit limit.'
+          );
         const next = rewriteFormulaSheetReferences(current, matchDeleted);
         if (next !== current) rewrittenText = next;
       }
@@ -2253,6 +2579,14 @@ function deleteWorkbookRelationship(source: Uint8Array, id: string): Uint8Array 
   return applyBytePatches(source, [
     { start: matches[0]!.start, end: matches[0]!.end, bytes: new Uint8Array() }
   ]);
+}
+
+function removeCalculationChainRelationship(source: Uint8Array): Uint8Array {
+  const root = parseXml(source);
+  const patches = directChildren(root, PACKAGE_REL, 'Relationship')
+    .filter((item) => attr(item, 'Type')?.endsWith('/calcChain'))
+    .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 function deleteWorksheetContentType(source: Uint8Array, part: string): Uint8Array {
@@ -3254,8 +3588,11 @@ function removeExcelTable(archive: OoxmlPackage, entry: SheetEntry, name: string
       walkElements(parseXml(archive.part(path)), (node) => {
         if (node.ns !== SHEET || !['f', 'definedName'].includes(node.localName)) return;
         const formula = text(node);
-        if (formula.toLowerCase().includes(`${name.toLowerCase()}[`) ||
-          (path === entry.part && formula.includes('['))) referenced = true;
+        if (
+          formula.toLowerCase().includes(`${name.toLowerCase()}[`) ||
+          (path === entry.part && formula.includes('['))
+        )
+          referenced = true;
       });
       if (referenced)
         throw new OfficeError('operationInvalid', '此表格被结构化公式引用，暂不能转换为普通区域。');
@@ -4045,6 +4382,30 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       styleName: { type: 'string' }
     }
   },
+  duplicateSheet: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Copy a worksheet, cells and styles included, into a new tab right after the source. name defaults to "Sheet (2)", "Sheet (3)"… following Excel. Errors: Worksheet name already exists. Worksheet has related parts that cannot be copied safely.',
+    properties: {
+      type: { const: 'duplicateSheet' },
+      sheetId: { type: 'string' },
+      name: { type: 'string' }
+    }
+  },
+  setSheetVisibility: {
+    type: 'object',
+    required: ['type', 'sheetId', 'visibility'],
+    additionalProperties: false,
+    description:
+      'Show or hide one worksheet tab. A hidden tab keeps its cells, formulas and references; visibility="visible" restores it. The workbook must keep at least one visible tab. Errors: At least one visible worksheet must remain.',
+    properties: {
+      type: { const: 'setSheetVisibility' },
+      sheetId: { type: 'string' },
+      visibility: { type: 'string', enum: ['visible', 'hidden'] }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -4057,6 +4418,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       range: { type: 'string' },
       chartType: { type: 'string', enum: ['column', 'bar', 'line', 'pie'] },
       title: { type: 'string' }
+    }
+  },
+  moveSheet: {
+    type: 'object',
+    required: ['type', 'sheetId', 'toIndex'],
+    additionalProperties: false,
+    description:
+      'Move one worksheet to another position in the tab order. toIndex is the zero-based target position after the move (0 is the first tab); it must be less than the worksheet count. Cells, references and names keep working because only the tab order changes.',
+    properties: {
+      type: { const: 'moveSheet' },
+      sheetId: { type: 'string' },
+      toIndex: { type: 'integer', minimum: 0 }
     }
   }
 };
@@ -4089,7 +4462,10 @@ export class XlsxFormatEngine {
         'freezePanes',
         'addSheet',
         'renameSheet',
-        'deleteSheet'
+        'deleteSheet',
+        'moveSheet',
+        'duplicateSheet',
+        'setSheetVisibility'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -4124,7 +4500,8 @@ export class XlsxFormatEngine {
         rowCount: parsed.rowCount,
         columnCount: parsed.columnCount,
         cells: [],
-        truncated: true
+        truncated: true,
+        ...(entry.state !== 'visible' ? { hidden: true } : {})
       };
       const blocksCells =
         safety.protected ||
@@ -4449,10 +4826,43 @@ export class XlsxFormatEngine {
     for (const command of commands) {
       const archive = new OoxmlPackage(updated);
       const catalog = workbookSheets(archive);
+      if (command.type === 'moveSheet') {
+        // Reordering tabs keeps every part and reference intact, so formulas
+        // and named ranges do not constrain it — only a protected workbook or
+        // worksheet does, matching rename and delete.
+        if (workbookStructureSafety(archive, catalog).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const moved = moveWorkbookSheet(archive, catalog, command.sheetId, command.toIndex);
+        if (moved) updated = moved;
+        continue;
+      }
+      if (command.type === 'setSheetVisibility') {
+        // Toggling a tab's visibility keeps every part, formula and named range
+        // intact, so only a protected workbook blocks it — the same rule that
+        // governs moving a tab.
+        if (workbookStructureSafety(archive, catalog).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
+        if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+        const selected = catalog[index]!;
+        const workbook = setWorkbookSheetVisibility(
+          archive.part('xl/workbook.xml'),
+          index,
+          command.visibility
+        );
+        updated = archive.replaceParts({
+          'xl/workbook.xml': workbook,
+          ...(command.visibility === 'hidden'
+            ? { [selected.part]: deselectWorksheet(archive.part(selected.part)) }
+            : {})
+        });
+        continue;
+      }
       if (
         command.type === 'addSheet' ||
         command.type === 'renameSheet' ||
-        command.type === 'deleteSheet'
+        command.type === 'deleteSheet' ||
+        command.type === 'duplicateSheet'
       ) {
         const safety = workbookStructureSafety(archive, catalog);
         if (safety.protected)
@@ -4462,6 +4872,16 @@ export class XlsxFormatEngine {
             'operationUnsupported',
             'Workbook has charts, tables, pivot caches, or external links.'
           );
+        // A copy is self-contained: its cells, tables and charts keep their
+        // own references, so formulas and structured parts do not block it.
+        // Only the sheet-name and tab bookkeeping needs the workbook stable.
+        if (command.type === 'renameSheet' || command.type === 'deleteSheet') {
+          if (!safety.structureSafe)
+            throw new OfficeError(
+              'operationUnsupported',
+              'Workbook has formulas, named, or structured references.'
+            );
+        }
         if (command.type === 'deleteSheet') {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
           if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
@@ -4513,6 +4933,58 @@ export class XlsxFormatEngine {
           updated = removed.removeParts(
             removed.has('xl/calcChain.xml') ? [entry.part, 'xl/calcChain.xml'] : [entry.part]
           );
+          continue;
+        }
+        if (command.type === 'duplicateSheet') {
+          const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
+          const original = catalog[index];
+          if (!original) throw new OfficeError('targetMissing', 'Worksheet not found.');
+          const relationPart = posix.join(
+            original.part.slice(0, original.part.lastIndexOf('/')),
+            '_rels',
+            `${posix.basename(original.part)}.rels`
+          );
+          if (archive.has(relationPart))
+            throw new OfficeError(
+              'operationUnsupported',
+              'Worksheet has related parts that cannot be safely copied.'
+            );
+          const name = command.name ?? nextCopyName(original.name, catalog);
+          if (catalog.some((sheet) => sheet.name.toLowerCase() === name.toLowerCase()))
+            throw new OfficeError('operationInvalid', 'Worksheet name already exists.');
+          const identity = nextWorksheetIdentity(archive, catalog);
+          const relationship = appendWorksheetRelationship(
+            archive.part('xl/_rels/workbook.xml.rels'),
+            identity.part
+          );
+          let workbook = insertDuplicateWorkbookSheet(
+            archive.part('xl/workbook.xml'),
+            index,
+            identity.sheetId,
+            name,
+            relationship.relationId
+          );
+          const filter = child(parseXml(archive.part(original.part)), 'autoFilter');
+          const bounds = filter && rangeBounds(attr(filter, 'ref') ?? '');
+          if (bounds) workbook = patchFilterName(workbook, index + 1, name, bounds, true);
+
+          const calcChain = 'xl/calcChain.xml';
+          const dropCalcChain = archive.has(calcChain);
+          const types = appendWorksheetContentType(
+            archive.part('[Content_Types].xml'),
+            identity.part
+          );
+          updated = archive.replaceParts({
+            'xl/workbook.xml': workbook,
+            'xl/_rels/workbook.xml.rels': dropCalcChain
+              ? removeCalculationChainRelationship(relationship.document)
+              : relationship.document,
+            '[Content_Types].xml': dropCalcChain
+              ? removeOptionalContentTypeOverride(types, calcChain)
+              : types,
+            [identity.part]: deselectWorksheet(archive.part(original.part))
+          });
+          if (dropCalcChain) updated = new OoxmlPackage(updated).removeParts([calcChain]);
           continue;
         }
         if (
@@ -4725,9 +5197,7 @@ export class XlsxFormatEngine {
           const origin = parsed.cells.find(
             (cell) => cell.row === bounds.top && cell.column === bounds.left
           );
-          // Excel renders a merged range with the top-left cell's format. Keep
-          // that style on every cell so borders, fills and number formats do
-          // not disappear when the range is reopened by another editor.
+          // Repeat a nonzero anchor style so other editors retain the merged range's formatting.
           if (origin && origin.style !== 0)
             replacement = patchRangeStyle(replacement, bounds, origin.style);
         }

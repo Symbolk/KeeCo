@@ -1091,6 +1091,22 @@ it('inserts a supported preset shape and leaves unsupported presets disabled', a
   ]);
 });
 
+it('inserts a blank slide after the current slide from the 插入 tab', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  const panel = await screen.findByRole('toolbar', { name: '插入工具' });
+  const button = within(panel).getByRole('button', { name: '插入空白页面' });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertSlide',
+      afterSlideId: 'slide-1',
+      title: ''
+    })
+  ]);
+});
+
 it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));

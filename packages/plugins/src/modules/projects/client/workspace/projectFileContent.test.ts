@@ -94,5 +94,6 @@ it('distinguishes staged and working changes and decodes Git paths safely', () =
     staged: true
   });
   expect(parseGitEntry(' M "\\344\\270\\255.md"')).toMatchObject({ path: '中.md' });
+  expect(parseGitEntry(String.raw` M "😀\"draft.txt"`)).toMatchObject({ path: '😀"draft.txt' });
   expect(parseGitEntry(' M ../outside')).toBeNull();
 });

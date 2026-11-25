@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5a634f37d08f",
-  "sourceDigest": "5a634f37d08f7ee167bb61bec686468c6896e1c55430e64e6ffd41ea90ced554",
+  "release": "keeco-25ed8cb35ef5",
+  "sourceDigest": "25ed8cb35ef54ae91a806e238e14ef75918c1365146048f75358cbc9d7e12135",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -18140,11 +18140,11 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/projectFileDraftMove.test.ts",
-      "sha256": "5bc32ae00eaea4ef25f63f70ab62e606ef03590855a617b029da41bcfb35c31b"
+      "sha256": "de81a688d2f386d2fcf706d01c325929bda1469857da9bb6d07773b389c44c48"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/projectFileDraftMove.ts",
-      "sha256": "516a808166e0b3a6ce603e7a3b171fd1e16c290a6a6acdcad13d7fd28dbd86fc"
+      "sha256": "77735a70c9497e81764458715c0f558c7e5875544873f7f78b4befc9ef22b637"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/readProjectReference.test.ts",

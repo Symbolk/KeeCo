@@ -77,6 +77,7 @@ export interface DisplayItem {
   flipH?: boolean | undefined;
   flipV?: boolean | undefined;
   shapePath?: string | undefined;
+  triangleStart?: boolean | undefined;
   triangleEnd?: boolean | undefined;
   fill?: DisplayFill | undefined;
   line?: DisplayLine | undefined;
@@ -470,10 +471,7 @@ const DASH_PATTERNS: Record<string, string> = {
   lgDashDotDot: '8 3 1 3 1 3'
 };
 
-function parseLine(
-  parent: XmlElement | undefined,
-  theme: ThemeContext
-): DisplayLine | undefined {
+function parseLine(parent: XmlElement | undefined, theme: ThemeContext): DisplayLine | undefined {
   const ln = parent && directChildren(parent, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return undefined;
   const color = css(childColor(ln, theme));
@@ -1927,6 +1925,12 @@ function convertShape(
     flipH: xfrm.flipH || undefined,
     flipV: xfrm.flipV || undefined,
     shapePath: customPath ?? presetPath,
+    triangleStart:
+      (spPr &&
+        elementsByNs(spPr, NS.drawing, 'headEnd').some(
+          (end) => attr(end, 'type') === 'triangle'
+        )) ||
+      undefined,
     triangleEnd:
       (spPr &&
         elementsByNs(spPr, NS.drawing, 'tailEnd').some(

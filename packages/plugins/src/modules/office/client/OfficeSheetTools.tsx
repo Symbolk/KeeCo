@@ -134,6 +134,17 @@ export function OfficeSheetTools({
   const showExtended = toolbarWidth >= 1180;
   const selected = sheetRange(range);
   const cells = new Map((sheet.cells ?? []).map((cell) => [cell.cell, cell]));
+  // The inspect payload loads one window at a time. Sorting and Text to Columns
+  // must tell a blank cell from a cell that was never loaded, so both read the
+  // same description of the loaded area: the sheet window when present, the
+  // complete first page for a full inspect, and nothing when a partial inspect
+  // has no window to trust.
+  const loadedWindow = sheet.window;
+  const loadedRange = loadedWindow
+    ? `${sheetColumnName(loadedWindow.columnStart)}${loadedWindow.rowStart}:${sheetColumnName(loadedWindow.columnStart + loadedWindow.columnCount - 1)}${loadedWindow.rowStart + loadedWindow.rowCount - 1}`
+    : session.document?.result?.inspect?.partial
+      ? undefined
+      : 'A1:AN500';
   const commands =
     session.capabilities?.formatCapabilities?.find((item) => item.format === 'xlsx')?.commands ??
     [];
@@ -352,8 +363,24 @@ export function OfficeSheetTools({
     if (!batch.length) return;
     void session.run('transact', { commands: batch });
   };
+  // Sorting rewrites every selected cell, so it stays unavailable whenever part
+  // of the selection falls outside the loaded area; the reorder would otherwise
+  // store the unloaded cells back as blanks.
+  const loadedArea = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const sortUnloaded = Boolean(
+    selected &&
+    (!loadedArea ||
+      selected.top < loadedArea.top ||
+      selected.left < loadedArea.left ||
+      selected.bottom > loadedArea.bottom ||
+      selected.right > loadedArea.right)
+  );
   const sortOptionDisabled =
-    locked || !selected || selected.top === selected.bottom || !commands.includes('setRangeValues');
+    locked ||
+    !selected ||
+    sortUnloaded ||
+    selected.top === selected.bottom ||
+    !commands.includes('setRangeValues');
   const sortDisabled =
     sortOptionDisabled || Boolean(sortHasHeader && selected && selected.bottom - selected.top < 2);
   const sort = (descending: boolean, sortColumn = 0) => {
@@ -364,7 +391,8 @@ export function OfficeSheetTools({
       selected.address,
       descending,
       sortHasHeader,
-      sortColumn
+      sortColumn,
+      loadedRange
     );
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
@@ -446,12 +474,6 @@ export function OfficeSheetTools({
   const splitDisabled = locked || !selected || !commands.includes('setRangeValues');
   const splitColumn = (delimiter: SheetDelimiter) => {
     if (splitDisabled || !selected) return;
-    const window = sheet.window;
-    const loadedRange = window
-      ? `${sheetColumnName(window.columnStart)}${window.rowStart}:${sheetColumnName(window.columnStart + window.columnCount - 1)}${window.rowStart + window.rowCount - 1}`
-      : session.document?.result?.inspect?.partial
-        ? undefined
-        : 'A1:AN500';
     const split = sheetSplitValues(cells, sheet.sheetId, selected.address, delimiter, loadedRange);
     if (!split) {
       setSplitError(

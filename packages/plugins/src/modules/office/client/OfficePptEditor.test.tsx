@@ -1086,12 +1086,12 @@ it('allows keyboard browsing of shapes without editing and closes nested catalog
   const triggers = await screen.findAllByRole('button', { name: '形状' });
   fireEvent.click(triggers[triggers.length - 1]!);
   const catalog = await screen.findByRole('region', { name: '形状库' });
-  const first = within(catalog).getByLabelText('直线 · 此功能暂未接入');
+  const first = within(catalog).getByLabelText('插入 直线');
   first.focus();
   fireEvent.keyDown(first, { key: 'ArrowRight' });
-  expect(document.activeElement).toBe(
-    within(catalog).getByLabelText('单箭头直线 · 此功能暂未接入')
-  );
+  expect(document.activeElement).toBe(within(catalog).getByLabelText('插入 单箭头直线'));
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(within(catalog).getByLabelText('插入 双箭头直线'));
   expect(session.apply).not.toHaveBeenCalled();
   await chooseToolbarMode('隐藏工具栏');
   await waitFor(() => expect(screen.queryByRole('region', { name: '形状库' })).toBeNull());
@@ -1102,8 +1102,80 @@ it('inserts a supported preset shape and leaves unsupported presets disabled', a
   fireEvent.click(screen.getByRole('tab', { name: '插入' }));
   fireEvent.click(await screen.findByRole('button', { name: '形状' }));
   const catalog = await screen.findByRole('region', { name: '形状库' });
-  // A line has no insertDrawing mapping, so it stays a visible roadmap entry.
-  expect(within(catalog).getByLabelText('直线 · 此功能暂未接入')).toBeTruthy();
+  // Arrow lines are UI aliases for a line layer plus an OOXML arrowhead.
+  const arrow = within(catalog).getByRole('button', { name: '单箭头直线' });
+  expect((arrow as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(arrow);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [
+        expect.objectContaining({
+          kind: 'line',
+          name: '单箭头直线',
+          stroke: 'accent1',
+          strokeWidth: 1.5,
+          tailEnd: 'triangle'
+        })
+      ]
+    })
+  ]);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      layers: [expect.not.objectContaining({ fill: expect.anything() })]
+    })
+  ]);
+  const doubleArrow = within(catalog).getByRole('button', { name: '双箭头直线' });
+  expect((doubleArrow as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(doubleArrow);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [
+        expect.objectContaining({
+          kind: 'line',
+          name: '双箭头直线',
+          stroke: 'accent1',
+          strokeWidth: 1.5,
+          headEnd: 'triangle',
+          tailEnd: 'triangle'
+        })
+      ]
+    })
+  ]);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      layers: [expect.not.objectContaining({ fill: expect.anything() })]
+    })
+  ]);
+  const line = within(catalog).getByRole('button', { name: '直线' });
+  expect((line as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(line);
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [
+        expect.objectContaining({
+          kind: 'line',
+          name: '直线',
+          stroke: 'accent1',
+          strokeWidth: 1.5
+        })
+      ]
+    })
+  ]);
+  // A line is stroke-only geometry; its layer must not carry a fill.
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      layers: [expect.not.objectContaining({ fill: expect.anything() })]
+    })
+  ]);
   const rect = within(catalog).getByRole('button', { name: '矩形' });
   expect((rect as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(rect);
@@ -1114,6 +1186,48 @@ it('inserts a supported preset shape and leaves unsupported presets disabled', a
       layers: [expect.objectContaining({ kind: 'rect', name: '矩形' })]
     })
   ]);
+});
+
+it('inserts a blank slide after the current slide from the 插入 tab', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  const panel = await screen.findByRole('toolbar', { name: '插入工具' });
+  const button = within(panel).getByRole('button', { name: '插入空白页面' });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertSlide',
+      afterSlideId: 'slide-1',
+      title: ''
+    })
+  ]);
+});
+
+it.each([
+  ['busy', 'saving'],
+  ['conflict', true]
+] as const)('disables both blank page actions while the session is %s', async (field, value) => {
+  const flags = session as unknown as Record<string, unknown>;
+  const previous = flags[field];
+  flags[field] = value;
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+    const panel = await screen.findByRole('toolbar', { name: '插入工具' });
+    expect(
+      (within(panel).getByRole('button', { name: '插入空白页面' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: '开始' }));
+    fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));
+    expect(
+      ((await screen.findByRole('button', { name: '插入空白页面' })) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(session.apply).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete flags[field];
+    else flags[field] = previous;
+  }
 });
 
 it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
@@ -1310,6 +1424,31 @@ it('opens an existing marker on the correct object and keeps reference focus in 
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '消息输入' }))
   );
+});
+
+it('restacks the selected object from the 排列 menu instead of a placeholder', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  const front = await screen.findByRole('button', { name: '置顶' });
+  expect((front as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(front);
+  // Z-order is a per-object command, not a geometry rewrite.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'order:front:shape-1',
+    [{ type: 'setElementOrder', elementId: 'shape-1', order: 'front' }],
+    undefined
+  );
+});
+
+it('keeps the 排列 entries inert until a single object is selected', async () => {
+  render(workspace());
+  // Nothing selected: the menu keeps the roadmap placeholder.
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  await screen.findByRole('button', { name: '排列' });
+  expect(screen.queryByRole('button', { name: '置顶' })).toBeNull();
+  expect(session.apply).not.toHaveBeenCalled();
 });
 
 it('does not label the last object as a comment for the entire multi-selection', () => {
@@ -2065,6 +2204,18 @@ it('renders the table, chart and theme controls in English without leaking sourc
     expect(
       await screen.findByRole('button', { name: 'Apply color scheme Minimal business' })
     ).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});
+
+it('renders the blank page action in English', async () => {
+  const { i18n } = await import('@keeco/shared/i18n');
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    expect(await screen.findByRole('button', { name: 'Insert blank page' })).toBeTruthy();
   } finally {
     await act(() => i18n.changeLanguage('zh-CN'));
   }

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-45ccc3cd117e",
-  "sourceDigest": "45ccc3cd117e5cb57b0fd1dc616fec5dd9584a5b8e244dff5879355829880913",
+  "release": "keeco-d2f0bb165968",
+  "sourceDigest": "d2f0bb165968f2227c17e9d826142512533b785721f0a0b959d58aca0285042b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -18092,7 +18092,7 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/gitEntry.ts",
-      "sha256": "b7e83a0a24e655b43a90bd73205b4c53076b8a5cb52c4f1df033726f1f1c277e"
+      "sha256": "b4e3d6a651141499da9e876e0ea9e5d1529c86b0ae81b1e76e5ecac335d2fcb7"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/projectFileClipboard.test.tsx",
@@ -18104,7 +18104,7 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/projectFileContent.test.ts",
-      "sha256": "24af486c2279f9f5f3f2b489ebe7acaa58a35557131fd3b240cddd6546710a1e"
+      "sha256": "b5362fd9b5d3f2d14f45e3daa29742284b4d4400af03cc02998e9e097c94e4ec"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/workspace/projectFileContent.ts",

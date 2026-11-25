@@ -2682,6 +2682,7 @@
   align-items: center;
   gap: var(--keeco-space-2);
   width: auto;
+  max-width: 100%;
   height: auto;
   padding: var(--keeco-space-2);
   overflow: visible;
@@ -2689,6 +2690,10 @@
   background: var(--keeco-color-bg-fill);
   border: 0;
   border-radius: var(--keeco-radius-md);
+}
+
+.agent-home-attachment.is-reference > svg {
+  flex: none;
 }
 
 .agent-home-attachment.is-reference .agent-home-attachment-name {
@@ -2709,6 +2714,7 @@
 
 .agent-home-attachment.is-reference .agent-home-attachment-remove {
   position: static;
+  flex: none;
   width: 16px;
   height: 16px;
   color: inherit;

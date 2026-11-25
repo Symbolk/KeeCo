@@ -490,4 +490,16 @@ test('inserting a blank slide keeps a compact title placeholder', () => {
   const xml = new TextDecoder().decode(reloaded.parts.get(blank.partName)!);
   expect(xml).toContain('cy="914400"');
   expect(blank.elements.every((element) => !element.text)).toBe(true);
+  const rels = new TextDecoder().decode(
+    reloaded.parts.get(blank.partName.replace(/^ppt\/slides\//, 'ppt/slides/_rels/') + '.rels')!
+  );
+  expect(rels).toContain('../slideLayouts/slideLayout1.xml');
+});
+
+test('creating a presentation without a theme keeps the default cover title height', () => {
+  const opened = openDocument(createPresentation('封面'), testHost);
+  const cover = opened.model.slides[0]!;
+  expect(cover.elements[0]!.cyEmu).toBe(1470025);
+  const xml = new TextDecoder().decode(opened.parts.get(cover.partName)!);
+  expect(xml).toContain('cy="1470025"');
 });

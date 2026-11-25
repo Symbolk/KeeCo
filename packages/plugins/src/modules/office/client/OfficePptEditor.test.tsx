@@ -1107,6 +1107,32 @@ it('inserts a blank slide after the current slide from the 插入 tab', async ()
   ]);
 });
 
+it.each([
+  ['busy', 'saving'],
+  ['conflict', true]
+] as const)('disables both blank page actions while the session is %s', async (field, value) => {
+  const flags = session as unknown as Record<string, unknown>;
+  const previous = flags[field];
+  flags[field] = value;
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+    const panel = await screen.findByRole('toolbar', { name: '插入工具' });
+    expect(
+      (within(panel).getByRole('button', { name: '插入空白页面' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: '开始' }));
+    fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));
+    expect(
+      ((await screen.findByRole('button', { name: '插入空白页面' })) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(session.apply).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete flags[field];
+    else flags[field] = previous;
+  }
+});
+
 it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));

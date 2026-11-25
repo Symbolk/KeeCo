@@ -264,6 +264,8 @@ export function applyInsertSlide(
     );
   if (!source || !layout)
     throw new OfficeError('unsupportedFeature', 'A native slide layout is required.');
+  // A blank page without a named layout inherits only this layout
+  // relationship; its placeholder geometry stays the fixed blank-slide template.
   const named = command.layout ? layoutGeometry(parts, command.layout) : undefined;
   if (!named && command.layout && layoutGeometry(parts, 'cover'))
     throw new OfficeError('operationInvalid', `这份演示文稿没有版式 ${command.layout}。`);

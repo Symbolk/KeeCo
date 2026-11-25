@@ -193,7 +193,7 @@ export function sheetAutoColumnWidths(
 
 /**
  * Fit each selected row to the text already loaded in the window. The estimate
- * mirrors sheetAutoColumnWidths: a cell wraps at its column's current width, so
+ * mirrors sheetAutoColumnWidths: wrapped cells use their column's current width, so
  * the row needs as many lines as the widest cell spills over. Explicit line
  * breaks count too. Each cell's font size scales both its estimated glyph
  * width and line height; the tallest cell determines the row height.
@@ -222,13 +222,15 @@ export function sheetAutoRowHeights(
       const fontScale =
         fontSize !== undefined && Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
       const available = Math.max(1, columnWidths[sheetColumnName(column)] ?? 8.43);
-      // Wrapped lines: each explicit line break starts a new one, and each line
-      // wraps every `available` characters of width.
+      // Explicit line breaks always count; only wrapText cells wrap at the column width.
       const needed = text
         .split('\n')
         .reduce(
           (total, line) =>
-            total + Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / available)),
+            total +
+            (cell.format?.wrapText
+              ? Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / available))
+              : 1),
           0
         );
       height = Math.max(height, needed * SHEET_DEFAULT_ROW_HEIGHT * fontScale);

@@ -227,6 +227,23 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           ? `L${(cx + inner * Math.cos(next)).toFixed(2)},${(cy + inner * Math.sin(next)).toFixed(2)}A${inner},${inner} 0 ${large} 0 ${(cx + inner * Math.cos(angle)).toFixed(2)},${(cy + inner * Math.sin(angle)).toFixed(2)}Z`
           : `L${cx},${cy}Z`);
       body += `<path d="${path}" fill="${color}"/>`;
+      if (chart.showValues || chart.showPercent || chart.showCategoryName || chart.showSeriesName) {
+        const middle = angle + sweep / 2;
+        const labelRadius = inner ? inner + (r - inner) / 2 : r * 0.62;
+        const labelX = cx + labelRadius * Math.cos(middle);
+        const labelY = cy + labelRadius * Math.sin(middle);
+        const parts: string[] = [];
+        if (chart.showValues) parts.push(String(value));
+        if (chart.showPercent) {
+          const percent = total ? (Math.max(0, value) / total) * 100 : 0;
+          parts.push(`${Number.isInteger(percent) ? percent : Number(percent.toFixed(1))}%`);
+        }
+        if (chart.showCategoryName) parts.push(chart.categories[index] ?? '');
+        if (chart.showSeriesName) parts.push(chart.series[0]?.name ?? '');
+        if (parts.length) {
+          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + 4).toFixed(2)}" text-anchor="middle" font-size="12" fill="${ink}">${escape(parts.join(' · '))}</text>`;
+        }
+      }
       angle = next;
     });
     return body;
@@ -273,6 +290,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
       }
       body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="2"/>`;
+      if (chart.kind === 'line' && chart.showMarkers !== false) {
+        for (const point of points) {
+          body += `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4" fill="${series.color}" stroke="#FFFFFF" stroke-width="1.5"/>`;
+        }
+      }
     });
     return body;
   }

@@ -7,6 +7,10 @@ export interface DisplayChart {
   title?: string | undefined;
   highlightCategory?: string | undefined;
   showValues?: boolean | undefined;
+  showPercent?: boolean | undefined;
+  showCategoryName?: boolean | undefined;
+  showSeriesName?: boolean | undefined;
+  showMarkers?: boolean | undefined;
   background?: string | undefined;
   ink?: string | undefined;
   pointColors?: Record<number, string>;
@@ -133,8 +137,22 @@ export function parseChart(
   );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
   const title = xmlText(elementsByNs(chartRoot, NS.chart, 'title')[0]).trim() || undefined;
-  const labels = directChildren(host, NS.chart, 'dLbls')[0];
-  const valueFlag = labels && directChildren(labels, NS.chart, 'showVal')[0];
+  const labels =
+    directChildren(host, NS.chart, 'dLbls')[0] ??
+    (firstSeries && directChildren(firstSeries, NS.chart, 'dLbls')[0]);
+  const labelFlag = (name: string) => {
+    const node = labels && directChildren(labels, NS.chart, name)[0];
+    return !!node && ['1', 'true'].includes(attr(node, 'val') ?? '1');
+  };
+  const valueFlag = labelFlag('showVal');
+  const percentFlag = labelFlag('showPercent');
+  const categoryFlag = labelFlag('showCatName');
+  const seriesFlag = labelFlag('showSerName');
+  const showValues = valueFlag;
+  // PowerPoint writes a dLbls block with every flag disabled when the author
+  // explicitly turned data labels off. Only default to percentages when the
+  // chart does not declare labels at all.
+  const showPercent = percentFlag || (!labels && (kind === 'pie' || kind === 'doughnut'));
   const seriesPaint = firstSeries && directChildren(firstSeries, NS.chart, 'spPr')[0];
   const scheme = (node: XmlElement | undefined) =>
     node && attr(elementsByNs(node, NS.drawing, 'schemeClr')[0] ?? node, 'val');
@@ -162,6 +180,12 @@ export function parseChart(
   const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
   const majorGridlines =
     valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
+  const marker =
+    directChildren(host, NS.chart, 'marker')[0] ??
+    (firstSeries && directChildren(firstSeries, NS.chart, 'marker')[0]);
+  const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
+  const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
+  const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
   return {
     kind,
     title,
@@ -170,7 +194,11 @@ export function parseChart(
     showLegend: elementsByNs(chartRoot, NS.chart, 'legend').length > 0,
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
     ink: textProps && resolveColor?.(elementsByNs(textProps, NS.drawing, 'solidFill')[0]),
-    showValues: !!valueFlag && ['1', 'true'].includes(attr(valueFlag, 'val') ?? '1'),
+    showValues,
+    showPercent,
+    showCategoryName: categoryFlag,
+    showSeriesName: seriesFlag,
+    showMarkers: kind === 'line' ? markerEnabled && markerSymbolEnabled : undefined,
     valueAxis: valueAxisNode
       ? {
           min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),

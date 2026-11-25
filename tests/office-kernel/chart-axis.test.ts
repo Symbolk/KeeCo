@@ -57,7 +57,7 @@ function renderChart(chart: DisplayChart, width = 600, height = 360): string {
   return renderSvg(list);
 }
 
-test('parses axis scale and gridlines from chart XML', () => {
+test('parses axis scale, data labels and gridlines from chart XML', () => {
   const chart = parseChart(
     chartXml(
       `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 6300, 6300])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}${valueAxis}`
@@ -71,6 +71,25 @@ test('parses axis scale and gridlines from chart XML', () => {
     visible: true,
     showGridlines: true
   });
+  const pie = parseChart(
+    chartXml(
+      `<c:pieChart><c:varyColors val="1"/>${series([35, 28, 22, 15], ['A', 'B', 'C', 'D'])}<c:dLbls><c:showPercent val="1"/></c:dLbls></c:pieChart>`
+    )
+  )!;
+  expect(pie.showPercent).toBe(true);
+  expect(pie.showValues).toBe(false);
+  const disabled = parseChart(
+    chartXml(
+      `<c:pieChart><c:varyColors val="1"/>${series([35, 28, 22, 15], ['A', 'B', 'C', 'D'])}<c:dLbls><c:showVal val="0"/><c:showPercent val="0"/></c:dLbls></c:pieChart>`
+    )
+  )!;
+  expect(disabled.showPercent).toBe(false);
+  const unlabeled = parseChart(
+    chartXml(
+      `<c:pieChart><c:varyColors val="1"/>${series([35, 28, 22, 15], ['A', 'B', 'C', 'D'])}</c:pieChart>`
+    )
+  )!;
+  expect(unlabeled.showPercent).toBe(true);
 });
 
 test('derives nice axis ticks from values and explicit bounds', () => {
@@ -95,6 +114,24 @@ test('renders value-axis labels and gridlines for column charts', () => {
   }
   expect(svg.match(/stroke="#E2E8F0"/g)).toHaveLength(4);
   expect(svg).toContain('stroke="#94A3B8"');
+});
+
+test('renders line markers and value-axis labels', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:lineChart><c:grouping val="standard"/>${series([1200, 1300, 1250, 1400, 1500, 1600], ['1月', '2月', '3月', '4月', '5月', '6月'])}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  const svg = renderChart(chart);
+  expect(svg.match(/<circle cx="[\d.]+" cy="[\d.]+" r="4"/g)).toHaveLength(6);
+  expect(svg).toContain('>2000</text>');
+  const hidden = parseChart(
+    chartXml(
+      `<c:lineChart><c:grouping val="standard"/>${series([1200, 1300, 1250, 1400, 1500, 1600], ['1月', '2月', '3月', '4月', '5月', '6月'])}<c:marker><c:symbol val="none"/></c:marker><c:axId val="1"/><c:axId val="2"/></c:lineChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  expect(hidden.showMarkers).toBe(false);
+  expect(renderChart(hidden)).not.toContain('r="4"');
 });
 
 test('renders value-axis labels for horizontal bar charts', () => {
@@ -124,6 +161,23 @@ test('hides value-axis labels for a deleted axis and omits undeclared gridlines'
   )!;
   expect(plain.valueAxis?.showGridlines).toBe(false);
   expect(renderChart(plain)).not.toContain('stroke="#E2E8F0"');
+});
+
+test('renders pie percentages and hides them when labels are disabled', () => {
+  const pie = (labels: string) =>
+    parseChart(
+      chartXml(
+        `<c:pieChart><c:varyColors val="1"/>${series([35, 28, 22, 15], ['A', 'B', 'C', 'D'])}${labels}</c:pieChart>`
+      )
+    )!;
+  const svg = renderChart(pie('<c:dLbls><c:showPercent val="1"/></c:dLbls>'));
+  for (const label of ['35%', '28%', '22%', '15%']) expect(svg).toContain(`>${label}</text>`);
+  const defaulted = renderChart(pie(''));
+  expect(defaulted).toContain('>35%</text>');
+  const disabled = renderChart(
+    pie('<c:dLbls><c:showVal val="0"/><c:showPercent val="0"/></c:dLbls>')
+  );
+  expect(disabled).not.toMatch(/>\d+(?:\.\d+)?%</);
 });
 
 test('reserves space for horizontal value-axis labels', () => {

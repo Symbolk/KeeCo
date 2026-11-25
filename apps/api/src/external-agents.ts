@@ -1,5 +1,6 @@
 import { externalAgentProviderSchema, type ExternalAgentProvider } from '@keeco/contracts';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
+import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import type {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentLibrary,
@@ -48,6 +49,12 @@ export function registerExternalAgentRoutes(
       const params = z.object({ provider: externalAgentProviderSchema }).safeParse(request.params);
       if (!params.success) return reply.code(400).send({ error: { code: 'invalid_provider' } });
       const provider = params.data.provider;
+      if (
+        !externalAgentPlugins.some(
+          (item) => item.definition.provider === provider && item.executable
+        )
+      )
+        return reply.code(409).send({ error: { code: 'external_agent_read_only' } });
       const capability = `external.${provider}.run`;
       const context = await permissions.contexts(actor.userId, capability, `external:${provider}`);
       if (request.method === 'GET')
@@ -140,7 +147,7 @@ export function registerExternalAgentRoutes(
           available: false,
           authentication: 'not-checked',
           message: '',
-          ...(agent.installed && agent.state !== 'unsupported'
+          ...(agent.installed && !['disabled', 'unsupported'].includes(agent.state)
             ? { state: 'connection-required' }
             : {})
         }))

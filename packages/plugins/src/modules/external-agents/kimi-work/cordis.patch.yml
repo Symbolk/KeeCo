@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-kimi-work-library
+      name: '@keeco/plugins/kimi-work'

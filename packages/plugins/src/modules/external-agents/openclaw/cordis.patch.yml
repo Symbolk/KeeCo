@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-openclaw-connection
+      name: '@keeco/plugins/openclaw'

@@ -101,6 +101,31 @@ export const shippedResourcePermissions = {
     'listConnections',
     'revokeConnection'
   ],
+  'claude-code': [
+    'external.claude-code.reconcile',
+    'external.claude-code.run',
+    'external.claude-code.status'
+  ],
+  codex: ['external.codex.reconcile', 'external.codex.run', 'external.codex.status'],
+  cursor: ['external.cursor.reconcile', 'external.cursor.run', 'external.cursor.status'],
+  'deepseek-harness': [
+    'external.deepseek-harness.reconcile',
+    'external.deepseek-harness.run',
+    'external.deepseek-harness.status'
+  ],
+  'hermes-agent': [
+    'external.hermes-agent.reconcile',
+    'external.hermes-agent.run',
+    'external.hermes-agent.status'
+  ],
+  openclaw: ['external.openclaw.reconcile', 'external.openclaw.run', 'external.openclaw.status'],
+  opencode: ['external.opencode.reconcile', 'external.opencode.run', 'external.opencode.status'],
+  workbuddy: [
+    'external.workbuddy.reconcile',
+    'external.workbuddy.run',
+    'external.workbuddy.status'
+  ],
+  zcode: ['external.zcode.reconcile', 'external.zcode.run', 'external.zcode.status'],
   feishu: [
     'agenda.events.delete',
     'agenda.events.read',

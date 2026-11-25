@@ -1,6 +1,6 @@
 {
-  "release": "keeco-990fbf1dd5b0",
-  "sourceDigest": "990fbf1dd5b0273d1ab73297a95379c515a1f926b14b39ae685742a1d169529e",
+  "release": "keeco-fb46753c1a7b",
+  "sourceDigest": "fb46753c1a7bed4bba4e48492ecb271be86fc132229bf6b79a0da553858dbb05",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -436,15 +436,15 @@
     },
     {
       "file": "apps/api/src/external-agent-approvals.ts",
-      "sha256": "1af0daac899c05eb5c63e12ca4a8688ec8e62967234c5d50af593056d67ac43e"
+      "sha256": "a4f4ced26bd9146be69a5cf58e72bba1c9bec50b8b8b890eb4112d5411c517a8"
     },
     {
       "file": "apps/api/src/external-agent-memory.ts",
-      "sha256": "a6ff9b1aa8a5280ef253cadbbf8ca7771684d6841bf815638a21f448e7c18ced"
+      "sha256": "e3fa1afb6486c37524c14e2ab9a6fb718dc058b717009fee97ad72265126d971"
     },
     {
       "file": "apps/api/src/external-agents.ts",
-      "sha256": "8c13b0d6f85d2a5bb019408588f399cdaa433c8ef2c9c5881910b5cfbe85c75a"
+      "sha256": "fcb7dd96836ba43fc4f052496a016d9606aba344a0c51a7a220ddf6eb9a60dbc"
     },
     {
       "file": "apps/api/src/external-app-channel-credentials.ts",
@@ -5844,7 +5844,7 @@
     },
     {
       "file": "packages/contracts/src/external-agents.ts",
-      "sha256": "e252b0709162daee05ac756490159336eade7643676140e2cdba3766d3c68f8c"
+      "sha256": "8df3aac369028a8e3ca73d30c7adbf8668c38a99de205341994911be762aa695"
     },
     {
       "file": "packages/contracts/src/feishu-permissions.ts",
@@ -10952,7 +10952,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "9cdd2c96a4e12ecac3d5ad82ff504ab279fc00a3a5ecd70f428b31f55366bedd"
+      "sha256": "c30d13649653a90be4b52cd60924580366c428992e151a837e31be2692ddcb8e"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -11048,7 +11048,7 @@
     },
     {
       "file": "packages/plugins/src/composition/resource-permissions.generated.ts",
-      "sha256": "7152cc7cd13e9476f305c6e1974120cf15cccf66363934133843253d9a67b6f7"
+      "sha256": "0e2e0f2dd29986d6c1835c083f15e502bc343601003ac5fed77ee7ea513e921e"
     },
     {
       "file": "packages/plugins/src/composition/resource-preparation-poller.ts",
@@ -13668,7 +13668,7 @@
     },
     {
       "file": "packages/plugins/src/modules/external-agents/README.md",
-      "sha256": "36f551dbbeb3160b30d6fcdefa21be5c15cdd0019c083ce0c53420a8c898b63d"
+      "sha256": "b084fa9b7313773dd4d4e23d8506e73209ab3f0cd03673fc7754758e9e4f1207"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/activity-publisher.ts",
@@ -13696,7 +13696,27 @@
     },
     {
       "file": "packages/plugins/src/modules/external-agents/catalog-plugin.ts",
-      "sha256": "34a59e02b3f9e966b24037a9558912f6bcaccc6e248a76c77222a38d3f70a0ba"
+      "sha256": "fea1e2197e3eed3c0574d25820f6c8c196dc28737eee973701f6e06b82025706"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/claude-code/cordis.patch.yml",
+      "sha256": "def6011b230a12ffbd323ebe0fdfcb5fcb6a5b74357c2f38ccf7b48e2038191b"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/claude-code/entry.ts",
+      "sha256": "1c9b05c03b5d5a98f88f11f357e095bdc868a8b7ab72306aa26e889ee24de6bc"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/claude-code/icon.svg",
+      "sha256": "c156209ad5008df828d3b17f8be508dae6f962bebe09a77abcb522f5f60f4f2f"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/claude-code/keeco.yaml",
+      "sha256": "2a397354bcca50dbfca63d747d66ce4ff8aa0b9b5d0cb13da234db7b9d79d082"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/claude-code/plugin.package.json",
+      "sha256": "1958a743b31232314b43e8705695336af3ad3bf56c33c9fc44d6d6995a89be48"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/claude-process.ts",
@@ -13783,8 +13803,72 @@
       "sha256": "3c1f7bf6e294d40675711ba9a38b823f6b7896f06402bd9725a4080d32f25f2a"
     },
     {
+      "file": "packages/plugins/src/modules/external-agents/codex/cordis.patch.yml",
+      "sha256": "bd6d90c0363dabd79ab6536e78da1f2b5be9090ff3964d68fdc6e8f19d1a6e1d"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/codex/entry.ts",
+      "sha256": "22b18a943e135b28438b518322d97c1fbd613feec38663aca80b9445f98e319f"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/codex/icon.svg",
+      "sha256": "3e6e848d2e6fc4e327d6c3c95c41cb377e2ec6a8f1f93e85befd621fd4a28484"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/codex/keeco.yaml",
+      "sha256": "607005ac76d16ba37d943192151cd6b628769c2672f47e00751459e6da97e7bf"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/codex/plugin.package.json",
+      "sha256": "62a3cbb7bde3ea5a55d5506b572ab04a2849584adc05998fa2d10e455ed0d134"
+    },
+    {
       "file": "packages/plugins/src/modules/external-agents/compatibility.ts",
       "sha256": "49209cb9a64b3ed5fd8c1dcf0dfca1bc142a5219097e866c851c71a9dbefe6b1"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/connection-plugin.ts",
+      "sha256": "a6acef085602d788163b1f0c66888f7d03ff74188d7e7e5d122e544c5dd33aed"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/cursor/cordis.patch.yml",
+      "sha256": "c53233ceed5dfe820c708a4d3e693c446ab8600b548ae63f672d595050b6487f"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/cursor/entry.ts",
+      "sha256": "41acf7acf57838c1cebfbd06434ae1eb641f677cbf42e789557c781858ae21e1"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/cursor/icon.svg",
+      "sha256": "2960cd5b347b89f73336b341b8afec6644f74fd3b0feacffe1fa94d3f707a614"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/cursor/keeco.yaml",
+      "sha256": "3cc751f51a5d3a0f61d9fdfe07e17d4a40cb58ec19d4b829877a798037b50be8"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/cursor/plugin.package.json",
+      "sha256": "c0abe243e88dd9442eef5822c3f4eaa6ff57165811ba21495ca87172d7a6a9e7"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/deepseek-harness/cordis.patch.yml",
+      "sha256": "f80be39f4413f6dd3c365674e4831b3ca3a881eb68622d909946b26bda80d872"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/deepseek-harness/entry.ts",
+      "sha256": "9a3f85131360db4c69961e0424504165e616114aeaa65e589b568811167cc062"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/deepseek-harness/icon.svg",
+      "sha256": "deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/deepseek-harness/keeco.yaml",
+      "sha256": "bd787edf42c051bb0bd56fbd8d216aaaaab9ba6fcaca89bbe93cdfee7f3a4c53"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/deepseek-harness/plugin.package.json",
+      "sha256": "6b7b2626b8ade473ac34fd516ad64b562f518845d6dd9687df8db28bcbfd468c"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/deepseek-library.ts",
@@ -13812,19 +13896,59 @@
     },
     {
       "file": "packages/plugins/src/modules/external-agents/discovery.ts",
-      "sha256": "da4c37c829aaec5c2c0cf9587103dcec35f21c3f9f32d67856b42cf30b1e5b4a"
+      "sha256": "763ca132df8934073465191934ec4999ab19bdd4355a89c0536417889ea78c4c"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/file-permission.ts",
       "sha256": "e2d8b47715311cb283274dc0389f430a671e96bb095ae4508a4d2060a4077717"
     },
     {
+      "file": "packages/plugins/src/modules/external-agents/hermes-agent/cordis.patch.yml",
+      "sha256": "b76fd7b717df63b67ae67faf7f6bea3692074020b2e589fbdd310a0fef42a803"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/hermes-agent/entry.ts",
+      "sha256": "a9b353cb79f6b4b38dbd518c3d53a0965b6cd6ee69d1bb5a83d8db7317879554"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/hermes-agent/icon.svg",
+      "sha256": "6c4968c1a46f104559684826ed8061fad6052711ff0af9c6b36a6ce674536684"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/hermes-agent/keeco.yaml",
+      "sha256": "1dcee52bf0bc658eaa2d4a69d8421fe6f431413e5985f5319b8cbda188ce9142"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/hermes-agent/plugin.package.json",
+      "sha256": "875bbea32c6810f42bd1d98425617e4823854f7a8817dffc3877f96df910f172"
+    },
+    {
       "file": "packages/plugins/src/modules/external-agents/index.ts",
-      "sha256": "98a1d7a0eff5cc1adf8d26222d694d3b9d9db0aa23154fb883016487092ec024"
+      "sha256": "315a193f2c15dcf025c6188700bdef4c2d4fdd66d129817c344452970d25e9ff"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/kimi-work-library.ts",
-      "sha256": "84bd93409a33c12ef4460c0540903719ce88c82952b0544205e647ac000f7c2e"
+      "sha256": "0bdbb3bd2c619b6eafd96429e49c58b4c00e7a906d87fe240072ce7bad6cbe43"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/kimi-work/cordis.patch.yml",
+      "sha256": "6ef198bc084fed9891e1c4acdbaa6bfddd473d57c579bb128e97abe208ddd58a"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/kimi-work/entry.ts",
+      "sha256": "377b97c675d4fc4acfb1164d2226b06ec5b3e2aa02256a1ba6b91321f19687d4"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/kimi-work/icon.svg",
+      "sha256": "a9749c3562b024aa85f5c001982624ef99e33df0919f5fab2b6b729ddffaf1bc"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/kimi-work/keeco.yaml",
+      "sha256": "08827db28edddae6d974b270db4309624bb1339a6f57e5ab8ffd95c912a4243b"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/kimi-work/plugin.package.json",
+      "sha256": "1702d71403535a385f76406b6028ab958e8bd16df963c95198925608a8d18bb8"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/library.ts",
@@ -13844,7 +13968,7 @@
     },
     {
       "file": "packages/plugins/src/modules/external-agents/native-acp-config.ts",
-      "sha256": "99d01d076164b88846cf7cb93ede22a84348492b96be9496936be96b2a1e587b"
+      "sha256": "278be9135f239d638af1d7eb1f3f98bc3401ffde92106e66043703c65502238e"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/native-acp-library.ts",
@@ -13883,12 +14007,60 @@
       "sha256": "c0bf91f8c9afc5172a6be22e4b98d8ba0abb88d51c31f53f1e26345e01a782e5"
     },
     {
+      "file": "packages/plugins/src/modules/external-agents/openclaw/cordis.patch.yml",
+      "sha256": "482411c980ecc05f1c54c5da4d3b49060dd711c43482d4856801466e2efc92e5"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/openclaw/entry.ts",
+      "sha256": "82cfd610f87b2d65265b522263924311df93718b81f9218839c0fc674523990d"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/openclaw/icon.svg",
+      "sha256": "1306bfe679579f395e2639ea931e490ecf1383896c8702f6ce383e89eb0715d3"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/openclaw/keeco.yaml",
+      "sha256": "80d13cbc2b8d6595b5cf93f2adb654bdeb78adb3ce240f969a21b197bfa91442"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/openclaw/plugin.package.json",
+      "sha256": "bc9c6a4dd470608d3a38e517672ca548f92700089041af863a584d12f82532c2"
+    },
+    {
       "file": "packages/plugins/src/modules/external-agents/opencode-host.ts",
       "sha256": "f5e68404eb76de1c2421100b5669bd25183a2cf2dc9870f6cb6af0809d63d96b"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/opencode.ts",
       "sha256": "668ed93ad89d0f9c9378cae04f0ca5d53bd914166b315a6f1c3c248ab19422f9"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/opencode/cordis.patch.yml",
+      "sha256": "0a075bbb42e032273f4eb88bf10d611ab04f5d607e93b94d3332ba8770e86b50"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/opencode/entry.ts",
+      "sha256": "d30667e8e4bf84a480bd2bdfda39786934c0dc6098fd1188c000678f8dc4f217"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/opencode/icon.svg",
+      "sha256": "937ed3491969912299db5a8b85199ae51da29cc1a5e22f4e1e5b158cd3ed9202"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/opencode/keeco.yaml",
+      "sha256": "afea55a215cd327fc24291fb570aa97b91dbaff780678ee5fd2ed7b8f254d408"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/opencode/plugin.package.json",
+      "sha256": "5b19d434b44e77f6c862d920c8a1e34f4bf226dff698abf8a46d5bb343615a2d"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/plugin-catalog.ts",
+      "sha256": "2e1f3b38909eec36beb55141bd1f8414b8c5d5e5af892fcece09c2cece9b499c"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/plugin-host.ts",
+      "sha256": "a06d5988eae79cd0d5022c621522514198462284e612571aa3df468d875add43"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/presentation.ts",
@@ -13927,12 +14099,52 @@
       "sha256": "aaa0b673453545b38a319c052e5d83a8c7d55376ad16ae34cda960e63f6476db"
     },
     {
+      "file": "packages/plugins/src/modules/external-agents/workbuddy/cordis.patch.yml",
+      "sha256": "7c1d996779ff373f4537f002cdd8700a20c4a69ba3ce575eb6783e1f57f713e8"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/workbuddy/entry.ts",
+      "sha256": "6135bb92a3b98f13ce7e775ce02c7891fbf813b39f9aa8492afb365418069c11"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/workbuddy/icon.png",
+      "sha256": "7330151777a193c1d49c43d0bf80932b5fdd9e618ed557cc7e0e77512be635b6"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/workbuddy/keeco.yaml",
+      "sha256": "b2cdd78803f581c51cee3c0b1ea8d5fcb8667185452f3f03e1bed1cd2a382386"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/workbuddy/plugin.package.json",
+      "sha256": "0ba161a0e5836c7ad1a22c720494d2b79593f0b8293bc85fd9e71062585020c2"
+    },
+    {
       "file": "packages/plugins/src/modules/external-agents/workspace-mcp.ts",
       "sha256": "8cab816f5a519065cb0bcec15c7ad23ad5a2a2c64111cadb2eefe50f8c6cbccd"
     },
     {
       "file": "packages/plugins/src/modules/external-agents/zcode-library.ts",
       "sha256": "2fa1e466341325ba12e829e8cc88ed2bee80517781f66d089eb3013dc30e5b43"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/zcode/cordis.patch.yml",
+      "sha256": "83055db223bddc1c2ea81ca1b12fe46d95ef4b55ace8463713a0f018175411a4"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/zcode/entry.ts",
+      "sha256": "f50e55248ecd0843a6e12f8020bb8fa55456e9dfb8e9d529f2ee874fa14e7e03"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/zcode/icon.png",
+      "sha256": "aa339bddfdd08c807b6fcf625f16b7e17bbb40c566331f7841cba6a112cc568c"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/zcode/keeco.yaml",
+      "sha256": "e4e364eaeee9ba368921d3feb4ce064fec724c713baf25b7c485227d6fb99996"
+    },
+    {
+      "file": "packages/plugins/src/modules/external-agents/zcode/plugin.package.json",
+      "sha256": "f194a7cadd3f287e582e123c4abbcc9a2183d12cb9d65873406e957adb757993"
     },
     {
       "file": "packages/plugins/src/modules/feishu/calendar-installation-host.ts",
@@ -24548,7 +24760,7 @@
     },
     {
       "file": "src/client/app/permissions/externalAgentPresentation.ts",
-      "sha256": "cc7cf60b24c120ec712c75a07aca27dac0273864ffef976c9b608878449f35a4"
+      "sha256": "7ca2db79bf3b1a762d69275533c948328297eb40f0826e81a4904c36d920ca03"
     },
     {
       "file": "src/client/app/permissions/nativeAgentCatalog.ts",

@@ -1,6 +1,8 @@
 # 桌面外部智能体连接
 
-受信内置连接插件包含 `keeco-codex-connection`、`keeco-claude-code-connection`、`keeco-opencode-connection`、`keeco-zcode-connection` 和 `keeco-workbuddy-connection`，版本均为 `0.1.0`。分别使用 Codex 官方 App Server、Claude Code 官方结构化 print 接口、OpenCode 原生 ACP、ZCode App Server v1 和 WorkBuddy A2A 1.0 stdio 接口。插件在 KeeCo 后端运行，对方保持原运行时；不注入代码，不读取其私有 transcript，不复制已有登录凭据。
+每个提供方的子目录包含独立的 `kind: Agent` 根清单 `keeco.yaml`、Cordis 入口和发行包定义。`npm run bundles:build` 生成可分别安装的桌面 Bundle。智能体目录从发行清单读取显示名称、简介、图标、协议、提及别名和安装指南；本机程序的安装与连接状态由桌面宿主检测。
+
+Codex、Claude Code、OpenCode、ZCode、WorkBuddy、DeepSeek Harness、OpenClaw、Hermes Agent 和 Cursor 使用原有的 `external.<provider>.run`、`status`、`reconcile` 能力。Kimi Work 的插件只提供项目与会话索引和会话历史。桌面宿主负责插件启停、账号授权和运行时资源。
 
 各连接复用同一套 Cordis 工具生命周期、Run／Call 执行绑定、账号能力授权及共享会话。外部协议映射按提供方隔离，宿主启动时只恢复一次账本，装配其他插件不会误将已有插件的任务标记为中断。
 

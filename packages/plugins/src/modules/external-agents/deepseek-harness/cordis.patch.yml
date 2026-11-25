@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-deepseek-harness-connection
+      name: '@keeco/plugins/deepseek-harness'

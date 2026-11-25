@@ -1,6 +1,7 @@
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { setImmediate } from 'node:timers';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
@@ -1086,6 +1087,151 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(calls).toHaveLength(2);
       expect(new Set(calls.map((c) => c.idempotencyKey)).size).toBe(2);
       expect(calls.every((c) => c.attemptCount === 1)).toBe(true);
+    });
+
+    // Both sizes pass the 64 transitions one step() call used to stop at. Every transition
+    // re-validates the whole growing state, so 1000 items take about half a minute: the
+    // in-memory backend carries that case and PostgreSQL repeats the multi-slice path smaller.
+    const loopSizes = backend === 'memory' ? [70, 1000] : [70, 300];
+    it.each(loopSizes)(
+      'runs a pure-data loop of %i items to completion without the recovery tick',
+      async (count) => {
+        const api = service(adapter(compile(looping())));
+        const items = Array.from({ length: count }, (_, index) => `item ${index}`);
+        // Counts event loop turns: a data-only run has no receipt to wait for, so step
+        // must neither stop early nor starve everything else while it keeps going.
+        let turns = 0;
+        let alive = true;
+        const tick = () => {
+          turns++;
+          if (alive) setImmediate(tick);
+        };
+        setImmediate(tick);
+        try {
+          const run = await submit(api, JSON.stringify(items));
+          expect(turns).toBeGreaterThan(0);
+          expect(await api.dispatchAll()).toBe(0);
+          expect(await fresh.getRun(run.id)).toMatchObject({
+            status: 'succeeded',
+            output: JSON.stringify(items),
+            driverState: { transitions: count + 3 }
+          });
+        } finally {
+          alive = false;
+        }
+      },
+      120_000
+    );
+
+    it.each(loopSizes)(
+      'reaches the call after a pure-data loop of %i items without the recovery tick',
+      async (count) => {
+        const source = looping();
+        source.interface.outputSchemaRef = '#/schemas/text';
+        source.graph.nodes = [
+          ...source.graph.nodes.slice(0, 3),
+          {
+            ...baseNode('model'),
+            kind: 'ModelCall',
+            config: { modelCall: { modelDependencyId: 'model' } },
+            inputs: [
+              { name: 'input', schemaRef: '#/schemas/list', expression: ref('loop.values') }
+            ],
+            outputs: [{ name: 'value', schemaRef: '#/schemas/text' }]
+          },
+          end(ref('model.value'))
+        ];
+        source.graph.controlEdges = [
+          edge('start', 'loop'),
+          edge('loop', 'body', 'body'),
+          edge('body', 'loop', 'success', 'continue'),
+          edge('loop', 'model', 'done'),
+          edge('model', 'end')
+        ];
+        source.dependencyRequirements = [
+          { id: 'model', kind: 'model', revisionDigest: `sha256:${'a'.repeat(64)}` }
+        ];
+        const base = adapter(compile(source));
+        let received: unknown;
+        const api = service({
+          ...base,
+          async prepare(request, run, context) {
+            received = JSON.parse(encodeGraphValue(request.input));
+            return base.prepare(request, run, context);
+          }
+        });
+        const items = Array.from({ length: count }, (_, index) => `item ${index}`);
+        const run = await submit(api, JSON.stringify(items));
+        expect(await fresh.getRun(run.id)).toMatchObject({
+          status: 'running',
+          driverState: { transitions: count + 3, pending: [{ token: { nodeId: 'model' } }] }
+        });
+        expect(await fresh.listCalls(run.id)).toHaveLength(1);
+        expect(received).toEqual(items);
+        expect(await api.dispatchAll()).toBe(1);
+        expect(await fresh.getRun(run.id)).toMatchObject({
+          status: 'succeeded',
+          output: '"echo: fixture"'
+        });
+      },
+      120_000
+    );
+
+    it('carries a value near the byte limit from one node to the next', async () => {
+      const plan = compile(
+        definition(
+          [start(), transform('echo', ref('start.value')), end(ref('echo.value'))],
+          [edge('start', 'echo'), edge('echo', 'end')]
+        )
+      );
+      const api = service(adapter(plan));
+      const text = JSON.stringify('x'.repeat(1_500_000));
+      const run = await submit(api, text);
+      expect(await api.dispatchAll()).toBe(0);
+      expect(await fresh.getRun(run.id)).toMatchObject({ status: 'succeeded', output: text });
+    });
+
+    it('delivers a value near the byte limit to the model node that binds it', async () => {
+      const base = adapter(modelPlan());
+      let received: unknown;
+      const api = service({
+        ...base,
+        async prepare(request, run, context) {
+          received = JSON.parse(encodeGraphValue(request.input));
+          return base.prepare(request, run, context);
+        }
+      });
+      const payload = 'x'.repeat(1_500_000);
+      const run = await submit(api, JSON.stringify(payload));
+      expect(received).toBe(payload);
+      expect(await api.dispatchAll()).toBe(1);
+      expect(await fresh.getRun(run.id)).toMatchObject({
+        status: 'succeeded',
+        output: JSON.stringify(`echo: ${payload}`)
+      });
+    });
+
+    it('stops stepping after repeated stale writes instead of spinning, then resumes', async () => {
+      const api = service(adapter(compile(looping())));
+      const commit = store.commitDriver.bind(store);
+      let attempts = 0;
+      const stale = (): ReturnType<RunStore['commitDriver']> =>
+        Promise.resolve({ outcome: 'rejected', reason: 'version-conflict' });
+      // The initial checkpoint commits; every later transition loses to a competing writer.
+      const competing = vi
+        .spyOn(store, 'commitDriver')
+        .mockImplementation((input) => (++attempts === 1 ? commit(input) : stale()));
+      const run = await submit(api, JSON.stringify(['one', 'two']));
+      competing.mockRestore();
+      expect(attempts).toBeGreaterThan(1);
+      expect(attempts).toBeLessThanOrEqual(65);
+      expect(await fresh.getRun(run.id)).toMatchObject({ status: 'running' });
+      expect(await fresh.listCalls(run.id)).toHaveLength(0);
+      await api.step(run.id);
+      expect(await fresh.getRun(run.id)).toMatchObject({
+        status: 'succeeded',
+        output: '["one","two"]'
+      });
     });
 
     it('lets existing cancellation stop graph calls without completing the graph', async () => {

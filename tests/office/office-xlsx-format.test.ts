@@ -920,13 +920,12 @@ describe('XLSX read computation', () => {
     const withFormula = engine.apply(renamed.document, [
       { type: 'setCellFormula', sheetId: 's1', cell: 'B5', formula: 'SUM(B2:B4)' }
     ]);
-    expect(withFormula.metadata).toMatchObject({
-      sheetStructureEditable: false,
-      sheetStructureConstraint: 'formula_references'
-    });
-    expect(() =>
-      engine.apply(withFormula.document, [{ type: 'renameSheet', sheetId: 's1', name: 'Other' }])
-    ).toThrow();
+    expect(withFormula.metadata).toMatchObject({ sheetStructureEditable: true });
+    expect(withFormula.metadata['sheetStructureConstraint']).toBeUndefined();
+    const renamedAgain = engine.apply(withFormula.document, [
+      { type: 'renameSheet', sheetId: 's1', name: 'Other' }
+    ]);
+    expect(renamedAgain.metadata).toMatchObject({ sheets: [{ name: 'Other' }] });
   });
 
   test('rejects invalid worksheet targets while allowing sparse sheets', () => {
@@ -1727,6 +1726,97 @@ describe('XLSX worksheet structure edits', () => {
     expect(archive.has('xl/worksheets/sheet1.xml')).toBe(false);
   });
 
+  /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) with cross-sheet formula
+   * references, defined names (global, sheet-scoped, later index) and a calc
+   * chain: the shape real Excel uploads arrive in. */
+  function referencedWorkbook(): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Summary' }]);
+    const withFormulas = engine.apply(added.document, [
+      { type: 'setCellFormula', sheetId: 's6', cell: 'A1', formula: 'Data!A1+SUM(Data!A1:A2)' },
+      {
+        type: 'setCellFormula',
+        sheetId: 's6',
+        cell: 'A2',
+        formula: `IF(Data!A1="Data!",data!A1,'Data'!A1)`
+      },
+      { type: 'setCellFormula', sheetId: 's6', cell: 'A3', formula: 'SUM(Data:Summary!A1)' }
+    ]);
+    const archive = new OoxmlPackage(withFormulas.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    return archive.replaceParts({
+      'xl/workbook.xml': bytes(
+        workbook.replace(
+          '</sheets>',
+          '</sheets><definedNames><definedName name="Total">Data!$A$1</definedName><definedName name="Scoped" localSheetId="0">Data!$A$2</definedName><definedName name="Later" localSheetId="1">Summary!$A$1</definedName></definedNames>'
+        )
+      ),
+      'xl/calcChain.xml': bytes(`<calcChain xmlns="${SHEET}"><c r="A1" i="6"/></calcChain>`)
+    });
+  }
+
+  test('renames a referenced worksheet and rewrites formulas and defined names', () => {
+    const engine = new XlsxFormatEngine();
+    const source = referencedWorkbook();
+    expect(engine.inspect(source).metadata).toMatchObject({ sheetStructureEditable: true });
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    expect(result.metadata).toMatchObject({
+      sheetStructureEditable: true,
+      sheets: [
+        { sheetId: 's5', name: 'Report' },
+        { sheetId: 's6', name: 'Summary' }
+      ]
+    });
+    const archive = new OoxmlPackage(result.document);
+    const decode = (part: string): string => new TextDecoder().decode(archive.part(part));
+    const summary = decode('xl/worksheets/sheet1.xml');
+    expect(summary).toContain('Report!A1+SUM(Report!A1:A2)');
+    // The string literal keeps its text; the case variant and the quoted
+    // reference follow the rename; the 3D reference renames one end.
+    expect(summary).toContain(`IF(Report!A1="Data!",Report!A1,Report!A1)`);
+    expect(summary).toContain('SUM(Report:Summary!A1)');
+    const workbook = decode('xl/workbook.xml');
+    expect(workbook).toContain('<definedName name="Total">Report!$A$1</definedName>');
+    expect(workbook).toContain(
+      '<definedName name="Scoped" localSheetId="0">Report!$A$2</definedName>'
+    );
+    expect(workbook).toContain(
+      '<definedName name="Later" localSheetId="1">Summary!$A$1</definedName>'
+    );
+    expect(archive.has('xl/calcChain.xml')).toBe(true);
+    expect(engine.inspect(result.document).metadata).toMatchObject({
+      statistics: { sheets: 2 }
+    });
+  });
+
+  test('deleting a referenced worksheet rewrites dependents to #REF! and drops the calc chain', () => {
+    const engine = new XlsxFormatEngine();
+    const source = referencedWorkbook();
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      sheetStructureEditable: true,
+      sheets: [{ sheetId: 's6', name: 'Summary' }]
+    });
+    const archive = new OoxmlPackage(result.document);
+    const decode = (part: string): string => new TextDecoder().decode(archive.part(part));
+    const summary = decode('xl/worksheets/sheet1.xml');
+    expect(summary).toContain('#REF!A1+SUM(#REF!A1:A2)');
+    expect(summary).toContain(`IF(#REF!A1="Data!",#REF!A1,#REF!A1)`);
+    expect(summary).toContain('SUM(#REF!A1)');
+    const workbook = decode('xl/workbook.xml');
+    expect(workbook).toContain('<definedName name="Total">#REF!$A$1</definedName>');
+    expect(workbook).toContain(
+      '<definedName name="Later" localSheetId="0">Summary!$A$1</definedName>'
+    );
+    expect(workbook).not.toContain('Scoped');
+    expect(workbook).toContain('fullCalcOnLoad="1"');
+    expect(archive.has('xl/calcChain.xml')).toBe(false);
+    expect(archive.has('xl/worksheets/sheet9.xml')).toBe(false);
+    expect(engine.inspect(result.document).metadata).toMatchObject({
+      statistics: { sheets: 1 }
+    });
+  });
+
   test('rejects duplicate, invalid and reference-bearing structure edits', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(blank);
@@ -1748,9 +1838,17 @@ describe('XLSX worksheet structure edits', () => {
     expect(engine.apply(fixture(), [{ type: 'addSheet', name: 'Other' }]).metadata).toMatchObject({
       statistics: { sheets: 2 }
     });
+    const charted = new OoxmlPackage(fixture()).replaceParts({
+      'xl/charts/chart1.xml': bytes(
+        '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>'
+      )
+    });
     expect(() =>
-      engine.apply(fixture(), [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
-    ).toThrow(/formulas/);
+      engine.apply(charted, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
+    ).toThrow(/charts/);
+    expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /charts/
+    );
     const protectedBook = fixture(
       `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
     );
@@ -1775,7 +1873,7 @@ describe('XLSX worksheet structure edits', () => {
       /not found/
     );
     expect(() => engine.apply(fixture(), [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /formulas/
+      /visible worksheet/
     );
     const related = new OoxmlPackage(
       engine.apply(original, [{ type: 'addSheet', name: 'Related' }]).document

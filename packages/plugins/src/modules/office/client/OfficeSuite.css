@@ -593,8 +593,7 @@
   flex: 1;
   min-width: 0;
 }
-.office-grid-editor > .office-edit-toolbar,
-.office-grid-editor > .office-formula-bar {
+.office-grid-editor > .office-edit-toolbar {
   position: static;
   inset: auto;
   width: 100%;
@@ -604,6 +603,100 @@
   border-radius: 0;
   border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
   box-shadow: none;
+}
+/* Sheet editing and range controls share the document status row. */
+.office-document-statusbar-row[data-sheet='true'] {
+  justify-content: flex-start;
+}
+.office-document-statusbar-row > .office-sheet-status-formula-slot {
+  flex: 0 0 25%;
+  min-width: 0;
+}
+.office-sheet-status-formula-slot .office-sheet-status-formula {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: var(--keeco-space-1);
+}
+.office-sheet-status-formula > form {
+  flex: 0 1 7ch;
+  min-width: 0;
+}
+.office-sheet-status-formula > .office-sheet-formula-value {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+}
+.office-sheet-status-formula :is(input, textarea) {
+  height: 26px;
+  min-height: 26px;
+  padding-block: 2px;
+}
+.office-sheet-status-tabs-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin-inline-end: auto;
+}
+.office-sheet-tabs-separator {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  transform: rotate(90deg);
+}
+.office-sheet-status-tabs-slot > .office-sheet-tabs {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.office-sheet-range-navigation {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  grid-template-areas: 'range range range' 'step step step' '. up .' 'left down right';
+  color: var(--ant-color-text, var(--keeco-color-text));
+  gap: var(--keeco-space-1);
+  justify-content: center;
+}
+.office-sheet-range-navigation > .office-grid-pages {
+  grid-area: range;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding: 0 0 var(--keeco-space-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.office-sheet-range-navigation > header strong {
+  font-size: inherit;
+  font-weight: 500;
+}
+.office-sheet-range-step {
+  grid-area: step;
+  color: var(--ant-color-text-secondary, var(--keeco-color-text-secondary));
+  text-align: center;
+}
+.office-sheet-range-navigation > button:not(:disabled) {
+  color: inherit;
+}
+.office-sheet-range-up {
+  grid-area: up;
+}
+.office-sheet-range-down {
+  grid-area: down;
+}
+.office-sheet-range-left {
+  grid-area: left;
+}
+.office-sheet-range-right {
+  grid-area: right;
 }
 .office-grid-editor > .office-hover-actions > * {
   pointer-events: auto;
@@ -700,13 +793,13 @@
    scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {
   box-sizing: border-box;
-  height: 34px;
-  max-height: 34px;
+  height: 40px;
+  max-height: 40px;
   white-space: nowrap;
   display: flex;
   flex: 0 0 auto;
   align-items: stretch;
-  min-height: 34px;
+  min-height: 40px;
   border-top: 1px solid var(--keeco-color-split);
   background: var(--keeco-color-bg-container);
   color: var(--keeco-color-text-secondary);

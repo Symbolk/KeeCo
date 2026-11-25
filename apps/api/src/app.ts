@@ -7894,7 +7894,17 @@ async function buildAppCore(
           fanoutAgents: (scope, sessionId, hint) =>
             sessionDelegationRef.current
               ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
-              : Promise.resolve()
+              : Promise.resolve(),
+          ...(standardPlugins
+            ? {
+                leadingCommands: (actor: { tenantId: string; userId: string }) =>
+                  commandPlugins.enabled({
+                    tenantId: actor.tenantId,
+                    subjectId: actor.userId,
+                    subjectKind: 'user'
+                  })
+              }
+            : {})
         });
       const unifiedSessions = createSessionService(unifiedSessionAdmission);
       boundSessionEntryRef.current = new BoundSessionEntry({
@@ -7950,7 +7960,10 @@ async function buildAppCore(
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-                  answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                  answeringInputSeq: run.input.sessionContext.answeringInputSeq,
+                  ...(run.input.sessionContext.executionOptions?.taskMode
+                    ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                    : {})
                 }
               : {}),
             ...(run.input.principal?.subject.kind === 'user'

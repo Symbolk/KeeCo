@@ -72,17 +72,14 @@ function parseOpenAiResponse(
       source: { kind: 'inline', data: audio.data, mediaType: audioMediaType(audio, wireBody) }
     });
   const rawCalls = asArray(message['tool_calls']) ?? [];
-  const toolCalls = rawCalls.flatMap((raw) => {
+  const toolCalls = rawCalls.map((raw) => {
     const call = asRecord(raw);
     const fn = asRecord(call?.['function']);
-    if (!call || typeof fn?.['name'] !== 'string') return [];
-    return [
-      {
-        id: callId(call['id']),
-        name: restoreToolName(fn['name'] as string),
-        arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
-      }
-    ];
+    return {
+      id: callId(call?.id),
+      name: typeof fn?.name === 'string' ? restoreToolName(fn.name) : '',
+      arguments: typeof fn?.arguments === 'string' ? fn.arguments : '{}'
+    };
   });
   const finish = classifyFinishReason(
     typeof choice?.['finish_reason'] === 'string' ? (choice['finish_reason'] as string) : undefined,
@@ -186,10 +183,11 @@ async function consumeOpenAiSse(
         const call = asRecord(rawCall);
         const fn = asRecord(call?.['function']);
         const index = typeof call?.['index'] === 'number' ? (call['index'] as number) : 0;
-        const current = calls.get(index) ?? { id: callId(undefined), name: '', arguments: '' };
-        // Argument-only continuation chunks may repeat an empty id or name. Neither
-        // replaces what the first chunk established; a wire id, whenever it arrives, wins.
-        if (typeof call?.['id'] === 'string' && call['id']) current.id = callId(call['id']);
+        const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
+        // Some compatible providers send empty identity fields on argument-only
+        // continuation chunks. They do not revoke the identity from the first
+        // chunk: clearing it here silently discards a complete tool call below.
+        if (typeof call?.['id'] === 'string' && call['id'].trim()) current.id = call['id'];
         if (typeof fn?.['name'] === 'string' && fn['name'])
           current.name = restoreToolName(fn['name']);
         if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
@@ -197,7 +195,7 @@ async function consumeOpenAiSse(
         onDelta?.({
           toolCall: {
             index,
-            id: current.id,
+            ...(current.id ? { id: callId(current.id) } : {}),
             ...(current.name ? { name: current.name } : {}),
             ...(fn && typeof fn['arguments'] === 'string' ? { arguments: fn['arguments'] } : {})
           }
@@ -207,8 +205,7 @@ async function consumeOpenAiSse(
   }
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, call]) => call)
-    .filter((call) => call.name);
+    .map(([, call]) => ({ ...call, id: callId(call.id) }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(

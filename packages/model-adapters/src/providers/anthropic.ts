@@ -55,11 +55,11 @@ function parseAnthropicBody(
     .join('');
   const toolCalls = content.flatMap((raw) => {
     const block = asRecord(raw);
-    if (!block || block['type'] !== 'tool_use' || typeof block['name'] !== 'string') return [];
+    if (block?.type !== 'tool_use') return [];
     return [
       {
-        id: callId(block['id']),
-        name: block['name'] as string,
+        id: callId(block.id),
+        name: typeof block.name === 'string' ? block.name : '',
         arguments: JSON.stringify(block['input'] ?? {})
       }
     ];
@@ -102,6 +102,7 @@ async function consumeAnthropicSse(
     }
   >();
   let ordered = true;
+  const streamedCallIds = new Set<string>();
   let stop: string | undefined;
   let stopped = false;
   let usage = usageFromUnknown(undefined, 'anthropic');
@@ -149,7 +150,7 @@ async function consumeAnthropicSse(
         payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
       const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
-        id: block?.['type'] === 'tool_use' ? callId(block['id']) : '',
+        id: typeof block?.id === 'string' && block.id.trim() ? callId(block.id) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
         hasInput: !!asRecord(block?.['input']),
@@ -160,8 +161,12 @@ async function consumeAnthropicSse(
       blocks.set(index, started);
       if (started.type === 'thinking') appendThinking(block?.['thinking']);
       if (started.type === 'tool_use') {
-        if (started.name) onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
-        else ordered = false;
+        // Only a provider-issued identity can confirm a read before settlement.
+        if (!started.id || !started.name || streamedCallIds.has(started.id)) ordered = false;
+        if (started.id) streamedCallIds.add(started.id);
+        onDelta?.({
+          toolCall: { index, ...(started.id ? { id: started.id } : {}), name: started.name }
+        });
       }
       if (started.type === 'text' && started.text) {
         text += started.text;
@@ -236,10 +241,11 @@ async function consumeAnthropicSse(
     }
     if (type === 'message_stop') stopped = true;
   }
-  const toolCalls = [...blocks.values()]
-    .filter((block) => block.type === 'tool_use' && block.name)
-    .map((block) => ({
-      id: block.id,
+  const toolCalls = [...blocks.entries()]
+    .sort(([left], [right]) => left - right)
+    .filter(([, block]) => block.type === 'tool_use')
+    .map(([, block]) => ({
+      id: block.id || callId(undefined),
       name: block.name,
       arguments: block.arguments || '{}'
     }));

@@ -50,6 +50,12 @@ export interface StandardAuthority {
     action: StandardAction,
     target: StandardAuthorizationTarget
   ): Promise<boolean>;
+  /** Optional bulk form of {@link authorize}; returns one decision per target, in order. */
+  authorizeMany?(
+    actor: StandardActor,
+    action: StandardAction,
+    targets: readonly StandardAuthorizationTarget[]
+  ): Promise<boolean[]>;
 }
 export interface StandardAssetRecord {
   path: string;
@@ -125,6 +131,19 @@ export interface StandardArtifactPort {
     sizeBytes: number;
     status: string;
   }>;
+  /** Optional batch form of get; ids without a record are absent from the result. */
+  getMany?(
+    tenantId: string,
+    ids: readonly string[]
+  ): Promise<
+    {
+      id: string;
+      tenantId: string;
+      digest: string | null;
+      sizeBytes: number;
+      status: string;
+    }[]
+  >;
   remove(tenantId: string, id: string): Promise<unknown>;
 }
 export interface StandardResourceContext {
@@ -213,6 +232,8 @@ export interface StandardPluginStore {
   readonly standardDurability: 'memory' | 'postgres' | 'sqlite';
   /** Synchronous mutation under one tenant-scoped durable transaction. No resource IO in this callback. */
   transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T>;
+  /** Read-only snapshot under the same partition invariants. Never writes the owner document. */
+  readStandard?<T>(tenantId: string, read: (state: StandardState) => T): Promise<T>;
   /** Bounded scan of durable activation/release transitions left by any process. */
   pendingStandardTransitions(
     limit: number,

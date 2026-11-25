@@ -73,10 +73,12 @@ import {
   OfficePptThemeGallery
 } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
+import { officePptSlideSize } from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -1738,25 +1740,31 @@ export function OfficePptEditor({
     <OfficeShapeGallery
       inline={inline}
       disabled={locked}
-      onInsert={(preset, label) =>
+      onInsert={(preset, label) => {
+        const arrowLine = ARROW_LINE_PRESETS.has(preset);
+        const doubleArrow = preset === 'twoEndArrowStraight';
         add({
           type: 'insertDrawing',
           slideId: slide.slideId,
           layers: [
             {
-              kind: preset,
+              kind: arrowLine ? 'line' : preset,
               name: label,
               x: 30,
               y: 30,
               w: 40,
               h: 30,
-              fill: 'accent1',
+              // Line presets are stroke-only: their fill region is degenerate,
+              // so inserting them without a fill matches how PowerPoint saves lines.
+              ...(preset === 'line' || arrowLine ? {} : { fill: 'accent1' }),
               stroke: 'accent1',
-              strokeWidth: 1.5
+              strokeWidth: 1.5,
+              ...(arrowLine ? { tailEnd: 'triangle' as const } : {}),
+              ...(doubleArrow ? { headEnd: 'triangle' as const } : {})
             }
           ]
-        })
-      }
+        });
+      }}
     />
   );
   // Compare the deck's active theme by id, not by its translated label: the
@@ -1821,6 +1829,29 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // Slide size is deck-level, so the checked entry comes from the inspected
+  // aspect ratio rather than any element selection.
+  const slideSize = officePptSlideSize(inspect?.pageWidthEmu, inspect?.pageHeightEmu);
+  const slideSizeAction =
+    locked || !session.document
+      ? undefined
+      : (size: 'standard' | 'widescreen') =>
+          apply(`slideSize:${size}`, [{ type: 'setSlideSize', size }]);
+  // Z-order is per-object: only a single top-level selection can be restacked.
+  const orderTarget =
+    selectedIds.length === 1 &&
+    element &&
+    !element.parentId &&
+    ['shape', 'picture', 'table', 'chart'].includes(element.kind)
+      ? element
+      : undefined;
+  const reorder = (order: 'forward' | 'backward' | 'front' | 'back') => {
+    if (!orderTarget || locked) return;
+    apply(`order:${order}:${orderTarget.elementId}`, [
+      { type: 'setElementOrder', elementId: orderTarget.elementId, order }
+    ]);
+  };
+  const orderAction = orderTarget && !locked ? reorder : undefined;
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -1913,7 +1944,11 @@ export function OfficePptEditor({
         fontTools={fontTools}
         paragraphActions={paragraphActions}
         lineSpacingAction={lineSpacingAction}
+        onOrder={orderAction}
+        orderDisabled={locked || !orderTarget}
         backgroundAction={backgroundAction}
+        slideSize={slideSize}
+        onSlideSize={slideSizeAction}
         alignmentActions={
           textStyleEnabled ? (
             <>

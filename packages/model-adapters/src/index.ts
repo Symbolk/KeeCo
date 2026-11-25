@@ -34,6 +34,8 @@ export * from './providers/parameters.js';
 export type { ProviderErrorCode } from './providers/errors.js';
 export {
   generateWithEmptyCompletionRetry,
+  isTransientProviderRefusal,
+  transientRetryDelay,
   withEmptyCompletionRetry
 } from './providers/recovery.js';
 export { AnthropicMessagesModelAdapter } from './providers/anthropic.js';

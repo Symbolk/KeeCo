@@ -32,8 +32,8 @@ const newCallId = () => `call_${newEntityId()}`;
 /** `call_id` names the call; the item `id` stands in when a server sends only that. */
 function wireCallId(item: Record<string, unknown>): string {
   return (
-    (typeof item['call_id'] === 'string' && (item['call_id'] as string)) ||
-    (typeof item['id'] === 'string' && (item['id'] as string)) ||
+    (typeof item['call_id'] === 'string' && item['call_id'].trim() && item['call_id']) ||
+    (typeof item['id'] === 'string' && item['id'].trim() && item['id']) ||
     ''
   );
 }
@@ -113,6 +113,7 @@ async function consumeResponsesSse(
   const itemIds = new Map<number, string>();
   let nextIndex = 0;
   let ordered = true;
+  const streamedCallIds = new Set<string>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
@@ -145,6 +146,8 @@ async function consumeResponsesSse(
           name: typeof item['name'] === 'string' ? (item['name'] as string) : '',
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : ''
         };
+        if (!call.id || streamedCallIds.has(call.id)) ordered = false;
+        if (call.id) streamedCallIds.add(call.id);
         calls.set(index, call);
         if (typeof item.id === 'string' && item.id && item.call_id === wire)
           itemIds.set(index, item.id);

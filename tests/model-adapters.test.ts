@@ -971,10 +971,14 @@ describe('gemini generateContent adapter', () => {
     expect(contents[1]).toMatchObject({
       role: 'model',
       parts: [
-        { functionCall: { name: 'test.echo', args: { text: 'verbatim' } } },
-        { functionCall: { name: 'test.fail', args: { reason: 'nope' } } }
+        { functionCall: { id: 'tc_1', name: 'test.echo', args: { text: 'verbatim' } } },
+        { functionCall: { id: 'tc_2', name: 'test.fail', args: { reason: 'nope' } } }
       ]
     });
+    expect(contents.slice(2)).toMatchObject([
+      { parts: [{ functionResponse: { id: 'tc_1', name: 'test.echo' } }] },
+      { parts: [{ functionResponse: { id: 'tc_2', name: 'test.fail' } }] }
+    ]);
   });
 });
 
@@ -1519,8 +1523,171 @@ function respondSse(
   response.end();
 }
 
-// The run ledger keys a tool dispatch by call id for the whole run, across every step, so
-// a call that arrives without one still needs an id no other call repeats.
+describe('provider tool call identity', () => {
+  it.each([
+    ['no calls', []],
+    ['missing name', [{ id: 'broken', function: { arguments: '{}' } }]],
+    [
+      'duplicate ID',
+      [
+        { id: 'dup', function: { name: 'read' } },
+        { id: 'dup', function: { name: 'write' } }
+      ]
+    ]
+  ] as const)(
+    'rejects a tool completion with %s even when it includes text',
+    async (_why, calls) => {
+      const mock = await mockServer((_request, res) =>
+        respondJson(res, {
+          choices: [
+            {
+              message: { content: 'Starting work.', tool_calls: calls },
+              finish_reason: 'tool_calls'
+            }
+          ],
+          usage: { prompt_tokens: 4, completion_tokens: 7, total_tokens: 11 }
+        })
+      );
+      const model = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'k' });
+      await expect(
+        model.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [] })
+      ).rejects.toMatchObject({
+        code: 'provider_invalid_response',
+        usage: { totalTokens: 11 }
+      });
+    }
+  );
+
+  it.each([false, true])(
+    'pairs an OpenAI call without an ID and preserves a late provider ID (stream=%s)',
+    async (stream) => {
+      const fn = { name: 'test_echo', arguments: '{}' };
+      const mock = await mockServer((_request, res) => {
+        if (!stream)
+          return respondJson(res, {
+            choices: [
+              {
+                message: { tool_calls: [{ function: fn }, { function: fn, id: 'upstream' }] },
+                finish_reason: 'tool_calls'
+              }
+            ]
+          });
+        respondSse(
+          res,
+          [
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      { index: 2, function: fn },
+                      { index: 4, function: fn }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              choices: [
+                {
+                  delta: { tool_calls: [{ index: 4, id: 'upstream' }] },
+                  finish_reason: 'tool_calls'
+                }
+              ]
+            }
+          ].map((frame) => JSON.stringify(frame))
+        );
+      });
+      const model = new OpenAIChatModelAdapter({ baseUrl: mock.baseUrl, model: 'm', apiKey: 'k' });
+      const result = await model.generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [{ id: 'test.echo' }],
+        stream
+      });
+      expect(result.finishReason).toBe('tool_calls');
+      expect(result.toolCalls).toEqual([
+        { id: expect.stringMatching(/.+/), name: 'test.echo', arguments: '{}' },
+        { id: 'upstream', name: 'test.echo', arguments: '{}' }
+      ]);
+      expect(result.toolCalls[0]!.id).not.toBe('upstream');
+    }
+  );
+
+  it.each([false, true])(
+    'retains distinct Anthropic calls when IDs are omitted (stream=%s)',
+    async (stream) => {
+      const call = { type: 'tool_use', name: 'read', input: { path: 'a' } };
+      const mock = await mockServer((_request, res) => {
+        if (!stream) return respondJson(res, { content: [call, call], stop_reason: 'tool_use' });
+        respondSse(
+          res,
+          [
+            ...[0, 1].flatMap((index) => [
+              { type: 'content_block_start', index, content_block: call },
+              { type: 'content_block_stop', index }
+            ]),
+            { type: 'message_delta', delta: { stop_reason: 'tool_use' } },
+            { type: 'message_stop' }
+          ].map((frame) => JSON.stringify(frame))
+        );
+      });
+      const model = new AnthropicMessagesModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'm',
+        apiKey: 'k'
+      });
+      const deltas: ModelStreamDelta[] = [];
+      const result = await model.generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        stream,
+        streamToolDeclarations: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(result.toolCalls).toEqual(
+        [0, 1].map(() => ({
+          id: expect.stringMatching(/.+/),
+          name: 'read',
+          arguments: '{"path":"a"}'
+        }))
+      );
+      expect(new Set(result.toolCalls.map((call) => call.id)).size).toBe(2);
+      expect(deltas.some((delta) => delta.toolCallComplete)).toBe(false);
+    }
+  );
+
+  it('keeps separate Gemini calls with the same arguments across streamed parts', async () => {
+    const part = { functionCall: { name: 'read', args: { path: 'a' } } };
+    const identified = { functionCall: { ...part.functionCall, id: 'upstream' } };
+    const mock = await mockServer((_request, res) =>
+      respondSse(
+        res,
+        [
+          { candidates: [{ content: { parts: [part, part, identified] } }] },
+          { candidates: [{ content: { parts: [identified, part] }, finishReason: 'STOP' }] }
+        ].map((frame) => JSON.stringify(frame))
+      )
+    );
+    const model = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await model.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    const ids = result.toolCalls.map((call) => call.id);
+    expect(ids).toHaveLength(4);
+    expect(ids[2]).toBe('upstream');
+    expect(new Set(ids).size).toBe(4);
+    expect(deltas.flatMap((delta) => delta.toolCall?.id ?? [])).toEqual(ids);
+  });
+});
+
 const MINTED_CALL_ID = /^[a-z]+_[0-9a-f-]{36}$/;
 const WEATHER = { name: 'get_weather', arguments: '{"city":"Paris"}' };
 const TIME = { name: 'get_time', arguments: '{"tz":"UTC"}' };
@@ -2391,7 +2558,7 @@ describe('tool calls that repeat an earlier wire id', () => {
       ])
     );
     const provider = new OpenAIChatModelAdapter(options(mock.baseUrl));
-    await expect(governedIds(provider)).rejects.toThrow('provider_changed_streamed_tool_identity');
+    await expect(governedIds(provider)).rejects.toMatchObject({ code: 'provider_invalid_response' });
   });
 });
 
@@ -3022,6 +3189,165 @@ describe('streaming SSE per protocol', () => {
       finishReason: 'stop',
       usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }
     });
+  });
+
+  describe('Gemini function call ids', () => {
+    interface Call {
+      part: { functionCall: { name: string; args: object } };
+      name: string;
+      arguments: string;
+    }
+    const weather: Call = {
+      part: { functionCall: { name: 'get_weather', args: { city: 'Paris' } } },
+      name: 'get_weather',
+      arguments: '{"city":"Paris"}'
+    };
+    const time: Call = {
+      part: { functionCall: { name: 'get_time', args: { tz: 'UTC' } } },
+      name: 'get_time',
+      arguments: '{"tz":"UTC"}'
+    };
+    const frame = (parts: Call['part'][], last = false) =>
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts, role: 'model' },
+            ...(last ? { finishReason: 'STOP' } : {}),
+            index: 0
+          }
+        ],
+        ...(last
+          ? {
+              usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 }
+            }
+          : {})
+      });
+
+    // With no provider ID, each function-call part is a separate invocation.
+    const withoutIds = (calls: { name: string; arguments: string }[]) =>
+      calls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+    it.each([
+      { label: 'parallel calls in separate frames', groups: [[weather], [time]] },
+      { label: 'parallel calls in one frame', groups: [[weather, time]] },
+      { label: 'two identical calls in one frame', groups: [[weather, weather]] },
+      { label: 'two identical calls in separate frames', groups: [[weather], [weather]] },
+      { label: 'a single call', groups: [[weather]] }
+    ])('gives $label distinct ids within the response', async ({ groups }) => {
+      const frames = groups.map((calls, index) =>
+        frame(
+          calls.map((call) => call.part),
+          index === groups.length - 1
+        )
+      );
+      const mock = await mockServer((_request, response) => respondSse(response, frames));
+      const gemini = new GeminiGenerateContentModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'gemini-test',
+        apiKey: 'k'
+      });
+      const calls = withoutIds(groups.flat());
+      const deltas: ModelStreamDelta[] = [];
+      const { toolCalls, finishReason } = await gemini.generate({
+        transcript: [{ role: 'user', content: 'use the tools' }],
+        tools: [{ id: 'get_weather' }, { id: 'get_time' }],
+        stream: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(withoutIds(toolCalls)).toEqual(calls);
+      expect(finishReason).toBe('tool_calls');
+      expect(deltas.flatMap((delta) => (delta.toolCall ? [delta.toolCall] : []))).toEqual(
+        toolCalls.map((call, index) => ({ index, ...call }))
+      );
+
+      // The governed stream keys its blocks by call id, so a repeat fails the whole turn.
+      const governed = new GovernedLlmAdapter({ gemini: { name: 'gemini' } }, () => ({
+        id: 'gemini',
+        generate: (request) => gemini.generate(request)
+      }));
+      const blocks = [];
+      for await (const chunk of governed.stream({
+        provider: 'gemini',
+        model: 'gemini-test',
+        messages: [
+          createUserMessage({
+            content: [{ type: 'text', text: 'use the tools' }],
+            source: { kind: 'user' }
+          })
+        ],
+        tools: [
+          {
+            name: 'get_weather',
+            description: 'Weather by city',
+            parameters: { type: 'object', properties: {} }
+          },
+          {
+            name: 'get_time',
+            description: 'Time by zone',
+            parameters: { type: 'object', properties: {} }
+          }
+        ]
+      }))
+        if (chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+          blocks.push(chunk.block);
+      expect(withoutIds(blocks)).toEqual(calls);
+      const ids = [...toolCalls, ...blocks].map((call) => call.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('never reuses a call id across responses, adapter instances or transports', async () => {
+      const plain = JSON.parse(frame([weather.part, time.part], true));
+      const mock = await mockServer((request, response) =>
+        request.url?.includes('alt=sse')
+          ? respondSse(response, [frame([weather.part], true)])
+          : respondJson(response, plain)
+      );
+      const options = { baseUrl: mock.baseUrl, model: 'gemini-test', apiKey: 'k' };
+      // A second instance stands in for a restarted process.
+      const adapters = [
+        new GeminiGenerateContentModelAdapter(options),
+        new GeminiGenerateContentModelAdapter(options)
+      ];
+      const ids: string[] = [];
+      for (const gemini of adapters) {
+        for (const stream of [false, true]) {
+          const { toolCalls } = await gemini.generate({
+            transcript: [{ role: 'user', content: 'use the tools' }],
+            tools: [{ id: 'get_weather' }, { id: 'get_time' }],
+            ...(stream ? { stream: true } : {})
+          });
+          ids.push(...toolCalls.map((call) => call.id));
+        }
+      }
+      // One call per streamed response, two per plain response.
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    });
+  });
+
+  it('keeps Gemini stream chunks that repeat the text already received', async () => {
+    // Gemini streams deltas: a repeated token starts with the text so far.
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        '{"candidates":[{"content":{"parts":[{"text":"恭喜"}],"role":"model"},"index":0}]}',
+        '{"candidates":[{"content":{"parts":[{"text":"恭喜"}],"role":"model"},"index":0}]}',
+        '{"candidates":[{"content":{"parts":[{"text":"！"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":3,"totalTokenCount":7}}'
+      ])
+    );
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'gemini-test',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(deltas.map((delta) => delta.text).filter(Boolean)).toEqual(['恭喜', '恭喜', '！']);
+    expect(result).toMatchObject({ content: '恭喜恭喜！', toolCalls: [], finishReason: 'stop' });
   });
 
   it('assembles OpenAI Responses deltas and the completed payload', async () => {

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-c538bbcd859c",
-  "sourceDigest": "c538bbcd859c4f0286bd814cc8dbda30ed3dab78a43f5bd881190d205f2fb7a2",
+  "release": "keeco-cf0f7a2767f5",
+  "sourceDigest": "cf0f7a2767f54cb5f88d0192bfe4646a29260a95008805495e282f6f166cae24",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16112,7 +16112,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "fcd62bd65d1b7204f549695c304296374b8f3fd61f32815d16b2a1d750c66fe2"
+      "sha256": "cfd9cd678883868728f3756a1a4fd0818336e20705404e39bc42469766fee20f"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16672,11 +16672,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
-      "sha256": "b99e3ad0e8e6db2b5c4f25a45c8e1c70a8d0d2cb801dae5498776fceaacb313b"
+      "sha256": "453ce0324615b8602d2c741607bd3d18fc3f649cfda4195231d4fe33d941fec7"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "c251ec78a569849b3a90f6c9cf7f3f1fa0b7956b4b697f8e0d3d1f748514f305"
+      "sha256": "7612951895623c40a7d5c53681528b188389e2a0de5a67402378badb247f9554"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
@@ -17581,6 +17581,10 @@
     {
       "file": "packages/plugins/src/modules/office/tests/xlsx-merge.test.ts",
       "sha256": "b573e876d85b95bb76c26b558800e40e0237d4a4691265f62c5d12924108ed2b"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/tests/xlsx-sheet-sort-roundtrip.test.ts",
+      "sha256": "e04e1adf53fc61e66399d389ca3b7ae9aba0dc40876c84f5254a6a7882dac990"
     },
     {
       "file": "packages/plugins/src/modules/office/tools.ts",

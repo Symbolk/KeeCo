@@ -18,6 +18,7 @@ import {
 import {
   Check,
   MoreHorizontal,
+  Minus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -462,6 +463,9 @@ function EditableOfficeDocument({
     if (error && !loading && !document) onLoadFailure?.(error);
   }, [error, loading, document, onLoadFailure]);
   const [zoom, setZoom] = useState(100);
+  const [sheetFormula, setSheetFormula] = useState<HTMLDivElement | null>(null);
+  const [sheetNavigation, setSheetNavigation] = useState<HTMLDivElement | null>(null);
+  const [sheetTabs, setSheetTabs] = useState<HTMLDivElement | null>(null);
   const [statusActions, setStatusActions] = useState<HTMLSpanElement | null>(null);
   // The merged status row scrolls sideways like the editor tab list.
   const {
@@ -1787,6 +1791,11 @@ function EditableOfficeDocument({
               />
             ) : format === 'xlsx' ? (
               <OfficeSheetSurface
+                statusContainers={{
+                  formula: sheetFormula,
+                  navigation: sheetNavigation,
+                  tabs: sheetTabs
+                }}
                 session={session}
                 onSelection={setSelection}
                 inlineProposal={inlineProposal}
@@ -1983,7 +1992,20 @@ function EditableOfficeDocument({
               <ChevronLeft size={16} aria-hidden />
             </EditorTabAction>
           )}
-          <div className="office-document-statusbar-row" ref={statusRow}>
+          <div
+            className="office-document-statusbar-row"
+            data-sheet={format === 'xlsx' || undefined}
+            ref={statusRow}
+          >
+            {format === 'xlsx' ? (
+              <>
+                <div className="office-sheet-status-formula-slot" ref={setSheetFormula} />
+                <div className="office-sheet-status-navigation-slot" ref={setSheetNavigation} />
+                <div className="office-sheet-status-tabs-slot" ref={setSheetTabs}>
+                  <Minus className="office-sheet-tabs-separator" size={16} aria-hidden />
+                </div>
+              </>
+            ) : null}
             {format === 'pptx' && slides.length > 0 ? (
               <div className="office-document-statusbar-left">
                 <ControlButton

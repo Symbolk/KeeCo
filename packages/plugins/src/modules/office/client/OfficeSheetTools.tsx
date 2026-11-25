@@ -49,6 +49,7 @@ import {
   officeSheetQuickDataItems,
   officeSheetCommonFunctionItems,
   officeSheetRangeHidden,
+  officeSheetRowsHidden,
   sheetResizeDisabled,
   type SheetChartType,
   type SheetResizeKind
@@ -106,6 +107,7 @@ export function OfficeSheetTools({
   const [toolbarHidden, setToolbarHidden] = useState(false);
   const [resize, setResize] = useState<SheetResizeKind>();
   const [splitError, setSplitError] = useState('');
+  const [sortHasHeader, setSortHasHeader] = useState(true);
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -221,6 +223,22 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const hiddenRows = sheet.hiddenRows ?? [];
+  const hideRowsDisabled = locked || !selected || !commands.includes('setRowHidden');
+  const hideRows = () => {
+    if (!selected || hideRowsDisabled) return;
+    const hide = !officeSheetRowsHidden(selected.address, hiddenRows);
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setRowHidden',
+          sheetId: sheet.sheetId,
+          row: `${selected.top}:${selected.bottom}`,
+          hidden: hide
+        }
+      ]
+    });
+  };
   // Turning a filter on writes an autoFilter over the selection; turning it off
   // removes the existing one, so the same entry toggles both ways.
   const filterDisabled = locked || !selected || !commands.includes('setAutoFilter');
@@ -257,14 +275,18 @@ export function OfficeSheetTools({
       }))
     });
   };
+  const sortOptionDisabled =
+    locked || !selected || selected.top === selected.bottom || !commands.includes('setRangeValues');
+  const sortDisabled =
+    sortOptionDisabled || Boolean(sortHasHeader && selected && selected.bottom - selected.top < 2);
   const sort = (descending: boolean, sortColumn = 0) => {
-    if (!selected || locked || !multiple || !commands.includes('setRangeValues')) return;
+    if (!selected || sortDisabled) return;
     const sorted = sheetSortValues(
       cells,
       sheet.sheetId,
       selected.address,
       descending,
-      true,
+      sortHasHeader,
       sortColumn
     );
     if (!sorted) return;
@@ -304,7 +326,7 @@ export function OfficeSheetTools({
     ? Array.from({ length: selected.right - selected.left + 1 }, (_, index) => {
         const column = selected.left + index;
         const header = cells.get(`${sheetColumnName(column)}${selected.top}`)?.value;
-        const text = header?.trim() ?? '';
+        const text = sortHasHeader ? (header?.trim() ?? '') : '';
         const name = text
           ? interfaceCopy('{{v0}}（{{v1}}）', {
               v0: sheetColumnName(column),
@@ -325,8 +347,13 @@ export function OfficeSheetTools({
         ];
       }).flat()
     : [];
-  const customSortDisabled =
-    locked || !multiple || !commands.includes('setRangeValues') || !sortColumnItems.length;
+  const customSortDisabled = sortDisabled || !sortColumnItems.length;
+  const sortHeaderItem = {
+    key: 'sort-header',
+    label: interfaceCopy(sortHasHeader ? '取消保留表头' : '保留首行为表头'),
+    disabled: sortOptionDisabled,
+    onClick: () => setSortHasHeader((current) => !current)
+  };
   // Text to Columns reads the selection's leftmost column and writes the parts
   // to its right, so the split needs loaded cells and the range writer only.
   const splitDisabled = locked || !selected || !commands.includes('setRangeValues');
@@ -521,10 +548,11 @@ export function OfficeSheetTools({
                     key: 'sort',
                     label: interfaceCopy('排序'),
                     children: [
+                      sortHeaderItem,
                       ...sortActions.map((action) => ({
                         key: action.label,
                         label: action.label,
-                        disabled: locked || !multiple || !commands.includes(action.command),
+                        disabled: sortDisabled,
                         onClick: action.run
                       })),
                       customSortDisabled
@@ -599,6 +627,26 @@ export function OfficeSheetTools({
                             : undefined,
                         onToggle: hideColumns,
                         disabled: hideColumnsDisabled
+                      }
+                    : undefined,
+                  selected
+                    ? {
+                        hidden: officeSheetRowsHidden(selected.address, hiddenRows),
+                        onShowAll:
+                          !locked && commands.includes('setRowHidden') && hiddenRows.length
+                            ? () => {
+                                void session.run('transact', {
+                                  commands: hiddenRows.map((row) => ({
+                                    type: 'setRowHidden',
+                                    sheetId: sheet.sheetId,
+                                    row: String(row),
+                                    hidden: false
+                                  }))
+                                });
+                              }
+                            : undefined,
+                        onToggle: hideRows,
+                        disabled: hideRowsDisabled
                       }
                     : undefined
                 )
@@ -693,11 +741,14 @@ export function OfficeSheetTools({
                   label={interfaceCopy('排序')}
                   icon={ArrowDownAZ}
                   items={[
+                    sortHeaderItem,
                     ...sortActions.map((action, index) => ({
                       key: action.label,
                       label: index === 0 ? interfaceCopy('升序') : interfaceCopy('降序'),
-                      title: interfaceCopy('{{v0}}，以首行为表头', { v0: action.label }),
-                      disabled: locked || !multiple || !commands.includes(action.command),
+                      title: sortHasHeader
+                        ? interfaceCopy('{{v0}}，以首行为表头', { v0: action.label })
+                        : action.label,
+                      disabled: sortDisabled,
                       onClick: action.run
                     })),
                     customSortDisabled

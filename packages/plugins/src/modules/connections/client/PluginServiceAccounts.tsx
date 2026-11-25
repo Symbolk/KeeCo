@@ -16,6 +16,7 @@ import { apiCommand, apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { isRepositoryProvider, repositoryProviderName } from '@keeco/shared/repositoryProviders';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { FeishuConnectionDialog } from '@keeco/plugins/feishu/client';
@@ -110,7 +111,7 @@ export function PluginServiceAccounts({
   const [target, setTarget] = useState<ServiceCredentialTarget>();
   const [busy, setBusy] = useState(false);
   const [repositoryAccount, setRepositoryAccount] = useState<string>();
-  const repository = provider === 'github' || provider === 'gitee';
+  const repository = isRepositoryProvider(provider);
   const tencent = provider === 'tencent-meeting';
   const accountPanel = repository || tencent;
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -575,7 +576,7 @@ export function PluginServiceAccounts({
         !accounts.isPending &&
         !compact &&
         tencentMethods}
-      {(provider === 'github' || provider === 'gitee' || provider === 'http-request') && (
+      {(isRepositoryProvider(provider) || provider === 'http-request') && (
         <Modal
           title={
             <ConnectionDialogTitle
@@ -588,7 +589,7 @@ export function PluginServiceAccounts({
               }
             >
               {interfaceCopy(target ? '重新授权' : '连接账号')} ·{' '}
-              {provider === 'github' ? 'GitHub' : provider === 'gitee' ? 'Gitee' : 'HTTP'}
+              {isRepositoryProvider(provider) ? repositoryProviderName(provider) : 'HTTP'}
             </ConnectionDialogTitle>
           }
           open={open}

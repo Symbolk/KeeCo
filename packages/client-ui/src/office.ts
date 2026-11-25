@@ -178,6 +178,8 @@ export interface XlsxSheet {
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   hiddenColumns?: string[];
+  /** One-based row numbers the workbook marks hidden, within the loaded window. */
+  hiddenRows?: number[];
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 

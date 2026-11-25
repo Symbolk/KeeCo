@@ -756,6 +756,50 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test.each([
+    ['<c r="B1"><v>0</v></c>', 'no'],
+    ['<c r="B1"><v>-1</v></c>', 'yes'],
+    ['', 'no']
+  ])('tests a referenced cell as a boolean inside IF (%s)', (reference, expected) => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1">${reference}<c r="C1"/></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C1', formula: 'IF(B1,"yes","no")' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(saved.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain(`<f>IF(B1,"yes","no")</f><v>${expected}</v>`);
+  });
+
+  test('keeps range branches and nested conditions when IF tests a cell', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>0</v></c></row><row r="2"><c r="A2"><v>2</v></c><c r="B2" t="inlineStr"><is><t>note</t></is></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C1', formula: 'SUM(IF(TRUE,A1:A3,0))' },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C2', formula: 'IF(IF(B1,0,1),"yes","no")' },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C3', formula: 'AND(IF(B1,TRUE,FALSE),TRUE)' },
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C4', formula: 'IF(B2,"yes","no")' }
+    ]);
+    expect(saved.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'C1', value: '6', calculation: 'calculated' }),
+            expect.objectContaining({ cell: 'C2', value: 'yes', calculation: 'calculated' }),
+            expect.objectContaining({ cell: 'C3', value: 'FALSE', calculation: 'calculated' }),
+            // Text is not a condition; Excel answers #VALUE!, so no result is cached.
+            expect.objectContaining({ cell: 'C4', calculation: 'deferred' })
+          ])
+        }
+      ]
+    });
+  });
+
   test('resolves workbook relationships, shared strings, formulas and a bounded window', () => {
     const content = fixture();
     const engine = new XlsxFormatEngine();

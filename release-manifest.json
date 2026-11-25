@@ -1,6 +1,6 @@
 {
-  "release": "keeco-ba125d277790",
-  "sourceDigest": "ba125d277790f488de2b27af7d64873360f7546b2507a5aa8d181555c1b7ce7b",
+  "release": "keeco-14f1568aca05",
+  "sourceDigest": "14f1568aca058bd1cdeba5d58ee7ca454464c9f2f31984c35947b3e0e2f1b782",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17352,7 +17352,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/fast-formula-parser.d.ts",
-      "sha256": "50368b459f1eff53bd866e06ceaef1ce6afab77fd584809a109da7e867ccb39d"
+      "sha256": "f14405727cdf02f423104dba40d2a639d86ad9f596d9bf603f29973342e4a8b6"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/format-capabilities.ts",
@@ -17456,7 +17456,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-calculation.ts",
-      "sha256": "b7cf4df55a1a7b78384413736209ee1b182de925b5ad6d517781eb7eb1f8cc32"
+      "sha256": "cb3eebf882cbda4b44e3b3fb011006f855cc943c94c5802a680d5b505b36de34"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",

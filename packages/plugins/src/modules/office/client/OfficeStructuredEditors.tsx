@@ -3354,7 +3354,7 @@ export function OfficeSheetEditor({
       return;
     }
     setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
-    void session.run('transact', { commands: [replaced.command] });
+    void session.run('transact', { commands: replaced.commands });
   };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);

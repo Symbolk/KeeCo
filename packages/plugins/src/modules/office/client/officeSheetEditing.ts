@@ -246,10 +246,11 @@ export function sheetReplaceValues(
   sheetId: string,
   find: string,
   replacement: string
-): { command: OfficeCommand; values: Record<string, string>; replaced: number } | undefined {
+): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
   const needle = find.trim().toLowerCase();
   if (!needle) return;
   const changed: Record<string, string> = {};
+  const commands: OfficeCommand[] = [];
   let replaced = 0;
   for (const [address, cell] of cells) {
     if (cell.formula) continue;
@@ -261,38 +262,11 @@ export function sheetReplaceValues(
     const next = text.replaceAll(new RegExp(escapeRegExp(needle), 'giu'), () => replacement);
     if (next === text || [...next].length > 32767) continue;
     changed[`cell:${sheetId}:${address}`] = next;
+    commands.push({ type: 'setRangeValues', sheetId, range: address, values: [[next]] });
     replaced += 1;
   }
   if (!replaced) return;
-  // setRangeValues takes one rectangle, so build it from the hits' bounds and
-  // leave the cells between them untouched.
-  const hits = Object.keys(changed)
-    .map((key) => key.slice(`cell:${sheetId}:`.length))
-    .map((address) => sheetCellPosition(address)!)
-    .sort((left, right) =>
-      left.row !== right.row ? left.row - right.row : left.column - right.column
-    );
-  const top = Math.min(...hits.map((hit) => hit.row));
-  const bottom = Math.max(...hits.map((hit) => hit.row));
-  const left = Math.min(...hits.map((hit) => hit.column));
-  const right = Math.max(...hits.map((hit) => hit.column));
-  const data: string[][] = [];
-  for (let row = top; row <= bottom; row += 1) {
-    const line: string[] = [];
-    for (let column = left; column <= right; column += 1)
-      line.push(changed[`cell:${sheetId}:${sheetColumnName(column)}${row}`] ?? '');
-    data.push(line);
-  }
-  return {
-    command: {
-      type: 'setRangeValues',
-      sheetId,
-      range: `${sheetColumnName(left)}${top}:${sheetColumnName(right)}${bottom}`,
-      values: data
-    },
-    values: changed,
-    replaced
-  };
+  return { commands, values: changed, replaced };
 }
 
 function escapeRegExp(value: string): string {

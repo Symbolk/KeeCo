@@ -1,6 +1,6 @@
 {
-  "release": "keeco-f767a7d5260b",
-  "sourceDigest": "f767a7d5260bdc2e36e1f4f6e8ce47da148845aa84a9b667cfce33aad321c1e8",
+  "release": "keeco-e7bb71265aa2",
+  "sourceDigest": "e7bb71265aa239b7c6e95113b8dc15ae761b6ed9ae76f24e4f4872a88b36d81b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4540,7 +4540,7 @@
     },
     {
       "file": "packages/agent-context/README.md",
-      "sha256": "61fa4915d81ccce7bf06d087c2477f9bd7bda8bf5148bab30d003b418a8a09e8"
+      "sha256": "124c0a73d2be117435d5779bdc40b69691f8e4c979dd69cf7f2198d3864239cb"
     },
     {
       "file": "packages/agent-context/package.json",
@@ -7744,7 +7744,7 @@
     },
     {
       "file": "packages/harness/src/runtime/tools.ts",
-      "sha256": "2126064a19ac2a35b3fc592fb24d8bde0e0687f3b95a0cacd92c9d55b5e98102"
+      "sha256": "c4df435902fbff46ee3718da810bfda4f8f5c079729b5908b9a1409cda5b0a42"
     },
     {
       "file": "packages/harness/src/runtime/types.ts",
@@ -9796,19 +9796,19 @@
     },
     {
       "file": "packages/plugins/documentation/agent-context/README.md",
-      "sha256": "dc8e6bf97723db8f1aba7610e00bb827b09ab779ab557223339a0547540721dd"
+      "sha256": "175631916df0f8e4c6063310bc1a85c884f7d6fc40042ed1f5b96e20a9822cf6"
     },
     {
       "file": "packages/plugins/documentation/agent-context/configuration.md",
-      "sha256": "f56d5736bc8648db6f0baa3865b0b221cd0319cdb2f2aa89396b3da94059a5ac"
+      "sha256": "2d38ca01f3e4cdecccfff570ab0a28dbb23e2f850eb631c731459fc71a60b9e2"
     },
     {
       "file": "packages/plugins/documentation/agent-context/en/README.md",
-      "sha256": "153ac2c44d8e58ab150e3bbd0d40f96980fa19c63403271a918a15ede8108d90"
+      "sha256": "3dcf0501fa46818f1c291efb87ae2cf7802f722d69e16a3cf1c2e53cdef2dee4"
     },
     {
       "file": "packages/plugins/documentation/agent-context/en/configuration.md",
-      "sha256": "07ab3ae66f684c1e28d2d3221dbc7bf7ce7d2edd72210c72007d663035e432d0"
+      "sha256": "da97beed9e617116580d4381ce1bfa940187b1c684619c69a0eede0a3f151a08"
     },
     {
       "file": "packages/plugins/documentation/agent-driver/README.md",
@@ -17460,7 +17460,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "5d9e6984707c29ef440bd9c546fa1e1d269496ea7e0ab36ecab1a3814827f8b8"
+      "sha256": "1760e40c4e0145f51a235d7a9eb5063b8655f3e581e21d75923df3a388ede135"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7da4ca2d881e",
-  "sourceDigest": "7da4ca2d881ef192acb73cdfdaa67137424a546e5fabff4547773a15d2aaab94",
+  "release": "keeco-a98c7106a834",
+  "sourceDigest": "a98c7106a834068750cdf9674068efa7412b9bba3c5e8d5578354005ff28c9b4",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -21372,11 +21372,11 @@
     },
     {
       "file": "src/client/admin/pages/tenant/ModelDetailPage.test.tsx",
-      "sha256": "a46d2476997c6d58b8ac85e854855aad7fefa82c8f6071d9999ddbc0bde14981"
+      "sha256": "6d2e127c7b22a31a5571c89e135937606a56567894238f2db42fcdf4bd4951c0"
     },
     {
       "file": "src/client/admin/pages/tenant/ModelDetailPage.tsx",
-      "sha256": "4aef6679ba595f8caaa000c7d7f1d3099cf6eb79c41f41977ad1c8f908f5d210"
+      "sha256": "3b27830ae8c0af065bcdfae1166832e5eaaec123737f483e60282c354093d99c"
     },
     {
       "file": "src/client/admin/pages/tenant/ModelProviderCells.css",

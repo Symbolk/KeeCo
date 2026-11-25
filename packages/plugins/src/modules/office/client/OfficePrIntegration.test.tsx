@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { OfficeViewActive } from './officeViewState';
@@ -7,7 +7,7 @@ import type { XlsxSheet } from '@keeco/shared/api/types/office';
 import { applyWordFormatChange, wordParagraphStyle } from './OfficeWordStyle';
 
 afterEach(cleanup);
-function mountSheet(extra: Partial<XlsxSheet> = {}) {
+function mountSheet(extra: Partial<XlsxSheet> = {}, run = vi.fn()) {
   const session = {
     document: {
       documentId: 'integration-sheet',
@@ -36,13 +36,16 @@ function mountSheet(extra: Partial<XlsxSheet> = {}) {
     },
     capabilities: {
       formatCapabilities: [
-        { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setColumnHidden'] }
+        {
+          format: 'xlsx',
+          commands: ['setCellStyle', 'setRangeStyle', 'setColumnHidden', 'setRangeValues']
+        }
       ]
     },
     staged: {},
     values: {},
     stage: vi.fn(),
-    run: vi.fn(),
+    run,
     busy: '',
     dirty: false
   } as unknown as OfficeSession;
@@ -136,4 +139,38 @@ it('moves keyboard focus to a visible cell when the active column becomes hidden
   const next = screen.getByRole('gridcell', { name: 'Sheet1 B1 单元格' });
   await waitFor(() => expect(document.activeElement).toBe(next));
   expect(next.tabIndex).toBe(0);
+});
+
+it('reports replacement success only after the transaction succeeds', async () => {
+  let resolvePending!: (saved: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => {
+    resolvePending = resolve;
+  });
+  const run = vi.fn().mockReturnValue(pending);
+  mountSheet({}, run);
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '查找内容' }), {
+    target: { value: 'found' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '替换为' }), {
+    target: { value: 'updated' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '全部替换' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'C1', values: [['updated']] }]
+  });
+  expect(screen.queryByText('已替换 1 个单元格')).toBeNull();
+  await act(async () => resolvePending(true));
+  expect(screen.getByText('已替换 1 个单元格')).toBeTruthy();
+
+  // A later failed transaction must also clear the previous success message.
+  let resolveFailed!: (saved: boolean) => void;
+  const failed = new Promise<boolean>((resolve) => {
+    resolveFailed = resolve;
+  });
+  run.mockReturnValue(failed);
+  fireEvent.click(screen.getByRole('button', { name: '全部替换' }));
+  expect(screen.queryByText('已替换 1 个单元格')).toBeNull();
+  await act(async () => resolveFailed(false));
+  expect(screen.queryByText('已替换 1 个单元格')).toBeNull();
 });

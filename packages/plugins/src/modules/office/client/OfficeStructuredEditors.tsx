@@ -3346,15 +3346,16 @@ export function OfficeSheetEditor({
     selectCell(found);
   };
   /** Replace every hit in the loaded cells, then report how many changed. */
-  const replaceAllCells = () => {
+  const replaceAllCells = async () => {
     if (locked || !xlsxCommands?.includes('setRangeValues')) return;
     const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
     if (!replaced) {
       setFindMessage(interfaceCopy('未找到匹配的单元格'));
       return;
     }
-    setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
-    void session.run('transact', { commands: replaced.commands });
+    setFindMessage('');
+    const saved = await session.run('transact', { commands: replaced.commands });
+    if (saved) setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
   };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);

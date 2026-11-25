@@ -1,6 +1,6 @@
 {
-  "release": "keeco-d2bb178d6783",
-  "sourceDigest": "d2bb178d67837d3572e05223f8f070ef0b899920aeb41d03f475fe42e0b732bc",
+  "release": "keeco-1cf89194a260",
+  "sourceDigest": "1cf89194a26073c7bd077e2951f73c6c09286c04f96c9e848194275ededd724b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -128,7 +128,7 @@
     },
     {
       "file": "apps/api/src/app.ts",
-      "sha256": "b9d464cf68fe733747de0a8546361534c3cb94e89fcde54f1b37588878ec4fd2"
+      "sha256": "b9eb8621183f8af26fbb0ec33b7e3ac80c0c404c47a04436f01010be2f2e5b94"
     },
     {
       "file": "apps/api/src/application-host-speech.ts",
@@ -2160,7 +2160,7 @@
     },
     {
       "file": "apps/cli/src/acp-runtime.ts",
-      "sha256": "998bbaaa2c1c208c178d62c4d783acf113f2af06664536689481114138efec2d"
+      "sha256": "1a822d89f9b2a1e70f7d16cc34b305cd53f4bc53b1ea27776fb73c3e91752138"
     },
     {
       "file": "apps/cli/src/acp-session.ts",
@@ -2208,7 +2208,7 @@
     },
     {
       "file": "apps/cli/src/worker.ts",
-      "sha256": "252b1b7cd498d60f19eb893d2ce852a302fd4f06de1d45c175d46ef47e26ac05"
+      "sha256": "c0e53963c8e6c7aee1792e10dcbe595f06dce03e6162dfe7871246e32e733e00"
     },
     {
       "file": "apps/cli/tsconfig.json",
@@ -6860,7 +6860,7 @@
     },
     {
       "file": "packages/execution-plane/src/harness/index.ts",
-      "sha256": "283881f33708f536d1f0b02a1e405744bea55877ae4c774737e78f5aba67ec21"
+      "sha256": "4b618b0a41393df197849d98d018b95f4aa3ade665d509b9f714ae042a7d5bf4"
     },
     {
       "file": "packages/execution-plane/src/harness/invocation.ts",
@@ -6924,7 +6924,7 @@
     },
     {
       "file": "packages/execution-plane/src/harness/recovery-scan.ts",
-      "sha256": "46450d839f8eea595cbf3c106afa10b6417ecde43a4e192ee0fd1414e4caadcc"
+      "sha256": "87a2c98bfc6118a159c313a3aebd2d0043052acbb7de1d7237e461c65538b69e"
     },
     {
       "file": "packages/execution-plane/src/harness/run-compaction.ts",
@@ -6940,7 +6940,7 @@
     },
     {
       "file": "packages/execution-plane/src/harness/runs.ts",
-      "sha256": "2d4a70c4ddde91585d325ccd23e093c3eda52518d2e32c0e4808a0a547993adf"
+      "sha256": "2d29310e3e02a58e15267d20c0439421fbbcb223ce04e91ad1fc4de8cfde0de6"
     },
     {
       "file": "packages/execution-plane/src/harness/runtime-diagnostics.ts",

@@ -519,6 +519,7 @@ import {
   projectWorkspaceContributor,
   recordSessionDecisions,
   recordSessionSkillAdoption,
+  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   sessionModelDeltaToPreviewFrame,
   skillPublicationResolver,
@@ -2448,10 +2449,18 @@ async function buildAppCore(
     const generation = runtime.harness.activeGeneration;
     if (!apiRouteRun || !pool || !generation || !runtime.harness.activeSessionPersistence()) return;
     try {
-      const recoverable = await scanBridgeRecoverableRuns(pool, generation.publicationId);
-      for (const entry of recoverable) {
-        await apiRouteRun({ id: entry.runId, tenantId: entry.tenantId });
-      }
+      await adoptBridgeRecoverableRuns({
+        scan: () => scanBridgeRecoverableRuns(pool!, generation.publicationId),
+        route: (entry) => apiRouteRun!({ id: entry.runId, tenantId: entry.tenantId }),
+        onFailed: (entry, error) =>
+          monitor.record({
+            layer: 'L4',
+            level: 'warn',
+            component: 'agent-runs',
+            name: 'harness.api_adoption_run_failed',
+            message: `run ${entry.runId} could not be adopted; the remaining runs are still adopted: ${String(error)}`
+          })
+      });
     } catch (error) {
       monitor.record({
         layer: 'L4',

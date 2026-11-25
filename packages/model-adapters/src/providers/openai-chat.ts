@@ -9,9 +9,9 @@ import { versionedBase } from './http.js';
 import {
   asArray,
   asRecord,
-  callIdFrom,
   classifyFinishReason,
   settleTurn,
+  toolCallIds,
   usageFromUnknown
 } from './parse.js';
 import { parseJsonData } from './sse.js';
@@ -29,8 +29,9 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
-// OpenAI-compatible servers that send no call id still need one: the run ledger
-// keys a tool dispatch by it for the whole run, and the next request replays it.
+// OpenAI-compatible servers may send no call id, or the same one on every
+// response: the run ledger keys a tool dispatch by it for the whole run, and the
+// next request replays it.
 const newCallId = () => `call_${newEntityId()}`;
 
 /** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
@@ -48,6 +49,7 @@ function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 
 function parseOpenAiResponse(
   body: Record<string, unknown>,
+  callId: (wireId: unknown) => string,
   restoreToolName: (wireName: string) => string = (name) => name,
   wireBody?: Record<string, unknown>
 ): ProviderTurn {
@@ -76,7 +78,7 @@ function parseOpenAiResponse(
     if (!call || typeof fn?.['name'] !== 'string') return [];
     return [
       {
-        id: callIdFrom(call['id'], newCallId),
+        id: callId(call['id']),
         name: restoreToolName(fn['name'] as string),
         arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
       }
@@ -112,7 +114,8 @@ function parseOpenAiResponse(
 
 async function consumeOpenAiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta'],
+  onDelta: AdapterGenerateRequest['onDelta'],
+  callId: (wireId: unknown) => string,
   restoreToolName: (wireName: string) => string = (name) => name,
   wireBody?: Record<string, unknown>,
   onMediaProgress?: () => void
@@ -183,10 +186,10 @@ async function consumeOpenAiSse(
         const call = asRecord(rawCall);
         const fn = asRecord(call?.['function']);
         const index = typeof call?.['index'] === 'number' ? (call['index'] as number) : 0;
-        const current = calls.get(index) ?? { id: newCallId(), name: '', arguments: '' };
+        const current = calls.get(index) ?? { id: callId(undefined), name: '', arguments: '' };
         // Argument-only continuation chunks may repeat an empty id or name. Neither
         // replaces what the first chunk established; a wire id, whenever it arrives, wins.
-        if (typeof call?.['id'] === 'string' && call['id']) current.id = call['id'];
+        if (typeof call?.['id'] === 'string' && call['id']) current.id = callId(call['id']);
         if (typeof fn?.['name'] === 'string' && fn['name'])
           current.name = restoreToolName(fn['name']);
         if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
@@ -272,6 +275,7 @@ export class OpenAIChatModelAdapter implements ModelClient {
     // Serializers sanitize on the way out; this map restores the original ids
     // in the vendor's tool_calls so dispatch routes them correctly.
     const restoreToolName = openAiToolNameRestorer(request.tools, request.transcript);
+    const callId = toolCallIds(rendered.transcript, newCallId);
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages,
@@ -286,9 +290,10 @@ export class OpenAIChatModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: (response, wireBody) => parseOpenAiResponse(response, restoreToolName, wireBody),
+      parseJson: (response, wireBody) =>
+        parseOpenAiResponse(response, callId, restoreToolName, wireBody),
       consumeSse: (frames, onDelta, wireBody, onMediaProgress) =>
-        consumeOpenAiSse(frames, onDelta, restoreToolName, wireBody, onMediaProgress)
+        consumeOpenAiSse(frames, onDelta, callId, restoreToolName, wireBody, onMediaProgress)
     });
   }
 }

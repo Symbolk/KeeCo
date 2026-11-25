@@ -7,11 +7,11 @@ import { classifyHttpStatus, versionedBase } from './http.js';
 import {
   asArray,
   asRecord,
-  callIdFrom,
   classifyFinishReason,
   hasObjectArguments,
   mergeUsage,
   settleTurn,
+  toolCallIds,
   usageFromUnknown
 } from './parse.js';
 import { parseJsonData } from './sse.js';
@@ -24,11 +24,15 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
-// Anthropic-compatible servers that send no tool_use id still need one: the run
-// ledger keys a tool dispatch by it for the whole run, and tool_result replays it.
+// Messages-compatible servers may send no tool_use id, or the same one on every
+// response: the run ledger keys a tool dispatch by it for the whole run, and
+// tool_result replays it.
 const newToolUseId = () => `toolu_${newEntityId()}`;
 
-function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
+function parseAnthropicBody(
+  body: Record<string, unknown>,
+  callId: (wireId: unknown) => string
+): ProviderTurn {
   const content = asArray(body['content']);
   if (!content)
     throw new ProviderHttpError(
@@ -54,7 +58,7 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
     if (!block || block['type'] !== 'tool_use' || typeof block['name'] !== 'string') return [];
     return [
       {
-        id: callIdFrom(block['id'], newToolUseId),
+        id: callId(block['id']),
         name: block['name'] as string,
         arguments: JSON.stringify(block['input'] ?? {})
       }
@@ -74,7 +78,8 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
 
 async function consumeAnthropicSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta']
+  onDelta: AdapterGenerateRequest['onDelta'],
+  callId: (wireId: unknown) => string
 ): Promise<ProviderTurn> {
   let text = '';
   let reasoningSummary = '';
@@ -144,7 +149,7 @@ async function consumeAnthropicSse(
         payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
       const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
-        id: block?.['type'] === 'tool_use' ? callIdFrom(block['id'], newToolUseId) : '',
+        id: block?.['type'] === 'tool_use' ? callId(block['id']) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
         hasInput: !!asRecord(block?.['input']),
@@ -264,6 +269,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
+    const callId = toolCallIds(rendered.transcript, newToolUseId);
     const body: Record<string, unknown> = {
       ...anthropicInput(rendered, this.options.model),
       stream: request.stream === true
@@ -289,8 +295,8 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: parseAnthropicBody,
-      consumeSse: consumeAnthropicSse
+      parseJson: (response) => parseAnthropicBody(response, callId),
+      consumeSse: (frames, onDelta) => consumeAnthropicSse(frames, onDelta, callId)
     });
   }
 }

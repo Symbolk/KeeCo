@@ -1,6 +1,6 @@
 {
-  "release": "keeco-b73a2ab642d6",
-  "sourceDigest": "b73a2ab642d6d354684981446931a01d9df862f3163ec60d0baa0c9c40716e04",
+  "release": "keeco-4fa9397a0508",
+  "sourceDigest": "4fa9397a0508a7d0dbcc1e36dd4a5c2d99080ef11d90b81576c66124d882b792",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4524,11 +4524,11 @@
     },
     {
       "file": "package-lock.json",
-      "sha256": "cdccb4083567c8ad30d8e0a32645cc9fa82b4099fc518e2117370e2a9c3cfc61"
+      "sha256": "6d5d052328cdf63292df601c1411ea2582c456fad0ecc71e29b61062cd585cc0"
     },
     {
       "file": "package.json",
-      "sha256": "df064da23b02d16bc0934d2a404abb02bde0df74df0276546753498241832406"
+      "sha256": "57ff1fd3ae49166cb43a5477acfd7e671a28cd6c53a6549b9420cb6a687b86ed"
     },
     {
       "file": "packages/agent-context/README.md",
@@ -23208,7 +23208,7 @@
     },
     {
       "file": "src/client/app/pages/PersonalModelSettings.test.tsx",
-      "sha256": "1246191ec6df77749ae165e0cd73c0fa9378fe65c90d9533ea076cde138dce37"
+      "sha256": "5d19917607b6db38a6e1d21db241e02be0b77619be23a231cbc685c57cd36ec3"
     },
     {
       "file": "src/client/app/pages/PersonalModelSettings.tsx",

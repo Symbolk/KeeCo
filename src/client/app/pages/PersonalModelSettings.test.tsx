@@ -256,7 +256,9 @@ it('opens a connected service in the connection panel and keeps the service list
   expect(screen.getByRole('switch', { name: '启用 qwen-plus' }).getAttribute('aria-checked')).toBe(
     'true'
   );
-  fireEvent.click(screen.getByRole('button', { name: '删除服务' }));
+  const deleteService = screen.getByRole('button', { name: '删除服务' }) as HTMLButtonElement;
+  await waitFor(() => expect(deleteService.disabled).toBe(false));
+  fireEvent.click(deleteService);
   expect(state.remove).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: '删除服务' })).toBeTruthy();
   expect(screen.getByText(/删除“我的服务”及其 1 个模型后/)).toBeTruthy();

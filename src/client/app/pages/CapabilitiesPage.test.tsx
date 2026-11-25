@@ -247,9 +247,12 @@ it('opens authorization records from the details menu and manages the permission
   const levels = levelsHeading.closest('section')!;
   const cards = within(levels).getAllByRole('listitem');
   const defaultCard = () => within(levels).getByText('默认').closest('li');
-  expect(
-    cards.map((item) => item.querySelector('strong')?.textContent)
-  ).toEqual(['始终询问', '变更前确认', '自动审查', '完全访问']);
+  expect(cards.map((item) => item.querySelector('strong')?.textContent)).toEqual([
+    '始终询问',
+    '变更前确认',
+    '自动审查',
+    '完全访问'
+  ]);
   expect(defaultCard()).toBe(cards[2]);
   expect(defaultCard()?.hasAttribute('data-default')).toBe(true);
   expect(within(levels).queryByText('默认执行权限')).toBeNull();

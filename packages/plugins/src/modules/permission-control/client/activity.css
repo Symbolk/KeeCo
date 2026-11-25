@@ -17,6 +17,12 @@
   line-height: var(--keeco-leading-section);
   font-weight: var(--keeco-weight-regular);
 }
+.permission-grant-section > p {
+  margin: 0 0 var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
 .permission-grant-list {
   list-style: none;
   margin: 0;
@@ -36,59 +42,56 @@
   overflow-wrap: anywhere;
 }
 .permission-grant-copy > small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
 }
 
-/* One conversation per row; each held operation is a chip that can be released on its own. */
-/* Operations follow the conversation name and wrap only once the row is full. */
-.permission-grant-task {
+.permission-grant-task + .permission-grant-task {
+  margin-block-start: var(--keeco-space-4);
+}
+.permission-grant-task-header {
   display: flex;
-  flex-flow: row wrap;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--keeco-space-2) var(--keeco-space-3);
-}
-.permission-grant-chips {
-  display: contents;
-}
-.permission-grant-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-height: var(--keeco-space-8);
-  padding-inline-start: var(--keeco-space-3);
-  border: 1px solid transparent;
+  padding: var(--keeco-space-2) var(--keeco-space-3);
   border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
 }
-.permission-grant-chip[data-state='inactive'] {
-  border-color: var(--keeco-color-border);
-  background: transparent;
-  color: var(--keeco-color-text-tertiary);
+.permission-grant-task-header > h3 {
+  margin: 0;
+  min-width: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
 }
-.permission-grant-chip[data-state='active'] .permission-grant-chip-remove {
-  color: var(--keeco-color-text-tertiary);
-}
-.permission-grant-state {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
+.permission-grant-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
 }
 .permission-grant-open {
-  display: grid;
-  place-items: center;
-  width: var(--keeco-space-8);
-  height: var(--keeco-space-8);
-  color: var(--keeco-color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--keeco-space-8);
+  padding-inline: var(--keeco-space-2);
   border-radius: var(--keeco-radius-sm);
 }
 .permission-grant-open:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
+}
+.permission-grant-operation {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .permission-revoke-list {
   margin: 0 0 var(--keeco-space-2);

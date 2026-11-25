@@ -31,7 +31,7 @@ const access = {
       runId: 'run-1',
       sessionId: 'A',
       sourceCallId: 'call-1',
-      status: 'succeeded',
+      status: 'running',
       revokedAt: '2026-11-24T02:00:00.000Z',
       expiresAt: null
     },
@@ -64,7 +64,7 @@ const access = {
       runId: 'run-2',
       sessionId: 'B',
       sourceCallId: 'call-4',
-      status: 'succeeded',
+      status: 'running',
       revokedAt: null,
       expiresAt: '2026-01-01T00:00:00.000Z'
     },
@@ -224,44 +224,68 @@ const rowOf = (text: string | HTMLElement) =>
     'tr, .keeco-list-row'
   ) as HTMLElement;
 
-it('groups task grants by conversation and keeps what has lapsed out of the held view', async () => {
+it('groups only active permissions under their conversation with explicit actions', async () => {
   mount('/permission-control');
-  await screen.findByRole('heading', { name: '任务授权' });
+  await screen.findByRole('heading', { name: '会话中的任务授权' });
+  expect(
+    screen.getByText('这些操作只在获准的任务运行期间可用，任务结束后授权自动失效。')
+  ).toBeTruthy();
 
-  const first = rowOf('RuoYi目录权限验证');
-  const second = rowOf('验证项目读取授权');
-  expect(within(first).getByText('按模式查找项目文件')).toBeTruthy();
-  expect(within(first).queryByText('浏览器 · 读取网页')).toBeNull();
-  expect(within(second).getByText('交给本次选定的能力处理')).toBeTruthy();
-  // An authorization of a task that has ended is not in effect any more.
-  expect(within(second).queryByText('读取技能说明')).toBeNull();
+  const first = within(screen.getByRole('heading', { name: 'RuoYi目录权限验证' }).closest('li')!);
+  const second = within(screen.getByRole('heading', { name: '验证项目读取授权' }).closest('li')!);
+  expect(first.getAllByText('按模式查找项目文件')).toHaveLength(1);
+  expect(first.getByRole('button', { name: '撤销授权：按模式查找项目文件' })).toBeTruthy();
+  expect(
+    first.getByRole('link', { name: '打开会话「RuoYi目录权限验证」' }).getAttribute('href')
+  ).toBe('/session/A');
+  expect(second.getByText('交给本次选定的能力处理')).toBeTruthy();
+  expect(screen.queryByText('浏览器 · 读取网页')).toBeNull();
+  expect(screen.queryByText('读取技能说明')).toBeNull();
+  expect(screen.queryByText('插件操作')).toBeNull();
   expect(screen.queryByText('长期授权')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: '授权状态' })).toBeNull();
+});
 
-  // An operation whose definition is gone keeps a readable name, never its identifier.
-  expect(document.body.textContent).not.toContain('list-wiki-spaces');
-
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '授权状态' }));
-  fireEvent.click(
-    await screen.findByText('不再生效 3', { selector: '.ant-select-item-option-content' })
+it('offers operation records when all task authorizations have lapsed', async () => {
+  const resolveQuery = query.getMockImplementation()!;
+  query.mockImplementation(async (path: string, options?: unknown) =>
+    path.endsWith('/capability-authorizations')
+      ? {
+          ...access,
+          taskDelegations: access.taskDelegations.map((grant) => ({
+            ...grant,
+            status: 'succeeded'
+          }))
+        }
+      : resolveQuery(path, options)
   );
-  const lapsedFirst = rowOf('RuoYi目录权限验证');
-  const lapsedSecond = rowOf('验证项目读取授权');
-  expect(within(lapsedFirst).getByText('浏览器 · 读取网页').getAttribute('title')).toBe('已撤销');
-  expect(within(lapsedFirst).queryByText('按模式查找项目文件')).toBeNull();
-  expect(within(lapsedSecond).getByText('插件操作').getAttribute('title')).toBe('已到期');
-  expect(within(lapsedSecond).getByText('读取技能说明').getAttribute('title')).toBe('已随任务结束');
-  // Nothing is left to release once the task is over; the conversation stays reachable.
-  for (const row of [lapsedFirst, lapsedSecond]) {
-    expect(within(row).queryByRole('button', { name: /^撤销「/ })).toBeNull();
-    expect(within(row).queryByRole('button', { name: '更多操作' })).toBeNull();
-    expect(within(row).getByRole('link', { name: '打开会话' })).toBeTruthy();
-  }
+  mount('/permission-control');
+  await screen.findByRole('heading', { name: '当前没有生效中的授权' });
+  expect(screen.queryByText('RuoYi目录权限验证')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '查看记录' }));
+  await screen.findByRole('columnheader', { name: '会话' });
+  expect(screen.getByRole('tab', { name: '记录', selected: true })).toBe(document.activeElement);
+  expect(await screen.findByText('浏览器 · 读取网页')).toBeTruthy();
 });
 
 it('releases one held operation only after the reader confirms it', async () => {
+  const resolveQuery = query.getMockImplementation()!;
+  command.mockImplementationOnce(async () => {
+    query.mockImplementation(async (path: string, options?: unknown) =>
+      path.endsWith('/capability-authorizations')
+        ? {
+            ...access,
+            taskDelegations: access.taskDelegations.map((grant) =>
+              grant.id === 'd2' ? { ...grant, revokedAt: '2026-11-24T14:00:00.000Z' } : grant
+            )
+          }
+        : resolveQuery(path, options)
+    );
+    return { ok: true };
+  });
   mount('/permission-control');
-  fireEvent.click(await screen.findByRole('button', { name: '撤销「按模式查找项目文件」' }));
-  await screen.findByText('撤销「按模式查找项目文件」？');
+  fireEvent.click(await screen.findByRole('button', { name: '撤销授权：按模式查找项目文件' }));
+  await screen.findByText('撤销「按模式查找项目文件」的授权？');
   expect(command).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '撤销授权' }));
   await waitFor(() =>
@@ -271,15 +295,15 @@ it('releases one held operation only after the reader confirms it', async () => 
   );
   // The same operation held by an earlier, ended task of that conversation is left alone.
   await waitFor(() => expect(command).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(screen.queryByRole('heading', { name: 'RuoYi目录权限验证' })).toBeNull()
+  );
 });
 
-it('releases every held operation of a conversation from its overflow menu', async () => {
+it('releases every active operation of a conversation with one confirmation', async () => {
   mount('/permission-control');
-  const row = within(rowOf(await screen.findByText('验证项目读取授权')));
-  // A conversation holding one operation offers no bulk release.
-  expect(within(rowOf('RuoYi目录权限验证')).queryByRole('button', { name: '更多操作' })).toBeNull();
-  fireEvent.click(row.getByRole('button', { name: '更多操作' }));
-  fireEvent.click(await screen.findByText('撤销全部授权'));
+  fireEvent.click(await screen.findByRole('button', { name: '撤销全部授权：验证项目读取授权' }));
+  expect(screen.queryByRole('button', { name: '撤销全部授权：RuoYi目录权限验证' })).toBeNull();
   const dialog = await screen.findByText('撤销「验证项目读取授权」的全部授权？');
   expect(command).not.toHaveBeenCalled();
   // The lapsed operation is listed in the dialog nowhere.
@@ -460,13 +484,13 @@ it('returns to the conversation it was opened from', async () => {
 
 it('returns to the previous page, or to the catalog listing the plugin when opened directly', async () => {
   mount(['/market/plugins', '/permission-control']);
-  await screen.findByRole('heading', { name: '任务授权' });
+  await screen.findByRole('heading', { name: '会话中的任务授权' });
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/market/plugins'));
   cleanup();
 
   mount('/permission-control');
-  await screen.findByRole('heading', { name: '任务授权' });
+  await screen.findByRole('heading', { name: '会话中的任务授权' });
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
   await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/market/plugins'));
 });
@@ -514,7 +538,7 @@ it('returns to the plugin detail it was opened from', async () => {
     pathname: '/permission-control',
     state: { marketReturnTo: { pathname: '/market/plugins', search: '?plugin=x', state: null } }
   });
-  await screen.findByRole('heading', { name: '任务授权' });
+  await screen.findByRole('heading', { name: '会话中的任务授权' });
   fireEvent.click(screen.getByRole('button', { name: '返回目录' }));
   await waitFor(() =>
     expect(screen.getByTestId('where').textContent).toBe('/market/plugins?plugin=x')

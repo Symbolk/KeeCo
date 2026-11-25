@@ -1,6 +1,6 @@
 {
-  "release": "keeco-990fbf1dd5b0",
-  "sourceDigest": "990fbf1dd5b0273d1ab73297a95379c515a1f926b14b39ae685742a1d169529e",
+  "release": "keeco-98f7f2039c00",
+  "sourceDigest": "98f7f2039c0001eb51c4274cc48470a703f4fd68738c1461757ea4eea55fcfeb",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17540,11 +17540,11 @@
     },
     {
       "file": "packages/plugins/src/modules/permission-control/client/PermissionActivity.test.tsx",
-      "sha256": "a5e57188b19bbe4252d14ce585ec6e5bdc3f9edb78462a632dd2dcf2f34a8fb2"
+      "sha256": "1bf02fe4cd3e37f8fb3dedc8c1f50729b6ac467b25e56b697f0ef958b25fb1dd"
     },
     {
       "file": "packages/plugins/src/modules/permission-control/client/PermissionActivity.tsx",
-      "sha256": "593d42ae3b9779b7d8298a22993032e20f4f15956343fb8716af934a0e003394"
+      "sha256": "906ae62b864e63774265df39762927980f5c207cbef71e38689a8149b7fce1b2"
     },
     {
       "file": "packages/plugins/src/modules/permission-control/client/PermissionLevel.tsx",
@@ -17568,7 +17568,7 @@
     },
     {
       "file": "packages/plugins/src/modules/permission-control/client/activity.css",
-      "sha256": "71920fcc91bebbfe799e3ae5d089527b401b4e255fb619166ecce071a1aeb534"
+      "sha256": "64f8939d6670529e3c90f773da372771347015b0675b5341c4f1aef5a6c1c2de"
     },
     {
       "file": "packages/plugins/src/modules/permission-control/client/index.tsx",
@@ -23020,7 +23020,7 @@
     },
     {
       "file": "src/client/app/pages/CapabilitiesPage.test.tsx",
-      "sha256": "ff4abfdbf1367324043394d4acca1e78a0cec0a0efb14ec868e36c6095aa68ea"
+      "sha256": "34b225b1c512a6e3cdc64d008bb092f417a683dcfb31293a6ac943e1857b7164"
     },
     {
       "file": "src/client/app/pages/CapabilitiesPage.tsx",
@@ -30412,11 +30412,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "ef1dc7048a4811ac3aafc3da0316369fce6f889c0108cdd408cd7df989bdbbe9"
+      "sha256": "96c23811e13f286386d48288cef12ca015fc2d04761191d4607a29e0b05db5a9"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "6fa8e3d48450bd4be5079d3328e8fa58db7d4367a665caaa628a69c74e22e8dc"
+      "sha256": "d564ddfa2153e2e5d0526599a3734029621ae95cbde8e0b1edf51bfcdfa5ab56"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

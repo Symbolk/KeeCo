@@ -155,6 +155,10 @@ export function parseFeishuCalendarEvents(raw: Record<string, unknown>, observed
       endsAt: instant(item.end_time),
       revisionAt: new Date(observedAt).toISOString(),
       allDay: !!item.start_time.date,
+      // Date-only boundaries must not shift with the viewing timezone.
+      ...(item.start_time.date && item.end_time.date
+        ? { calendarDates: { start: item.start_time.date, end: item.end_time.date } }
+        : {}),
       status: item.status === 'cancelled' ? 'cancelled' : 'scheduled'
     })
   );

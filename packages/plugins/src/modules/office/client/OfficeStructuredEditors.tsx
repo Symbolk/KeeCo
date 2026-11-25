@@ -56,6 +56,7 @@ import {
   Sparkles,
   Table2,
   Grid2X2,
+  Compass,
   Underline,
   WrapText,
   AlignVerticalJustifyEnd,
@@ -63,7 +64,12 @@ import {
   ArrowDownToLine,
   Percent,
   ALargeSmall,
-  Search
+  Search,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  X
 } from 'lucide-react';
 import {
   useContext,
@@ -74,6 +80,7 @@ import {
   useState,
   type CSSProperties
 } from 'react';
+import { createPortal } from 'react-dom';
 import { z } from 'zod';
 import type {
   DocxBlock,
@@ -100,12 +107,16 @@ import {
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
+  sheetFindMatches,
+  sheetNumberFormatOptions,
+  sheetReplaceValues,
   sheetPaste,
   sheetRange,
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -295,7 +306,11 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
-  useEffect(() => setRecentWordColors([]), [session.document?.documentId]);
+  const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  useEffect(() => {
+    setRecentWordColors([]);
+    setRecentWordShading([]);
+  }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
   const toolbarSelection = useRef<Range | null>(null);
@@ -1233,7 +1248,7 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt'].includes(key)
+        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
       )
     ) {
       setRun(change);
@@ -1793,7 +1808,22 @@ export function OfficeTextEditor({
           </TextButton>
         }
       />
-      <OfficeWordColorTool kind="shading" />
+      <OfficeWordColorTool
+        kind="shading"
+        value={format.shading}
+        recent={recentWordShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordShading((previous) =>
+              [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
+                0,
+                10
+              )
+            );
+          setFormat({ shading: color });
+        }}
+      />
       <OfficeWordColorTool
         kind="text"
         value={format.textColor}
@@ -2860,8 +2890,15 @@ export function OfficeSheetEditor({
   onDeleteAnnotation,
   onReferenceSelection,
   onReferenceSelections,
-  focusRequest
-}: Props) {
+  focusRequest,
+  statusContainers
+}: Props & {
+  statusContainers?: {
+    formula: HTMLElement | null;
+    navigation: HTMLElement | null;
+    tabs: HTMLElement | null;
+  };
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
@@ -2909,6 +2946,9 @@ export function OfficeSheetEditor({
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const rangeTrigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const [replaceText, setReplaceText] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const [findMessage, setFindMessage] = useState('');
   const inspect = session.document?.result?.inspect;
@@ -2986,8 +3026,12 @@ export function OfficeSheetEditor({
     columns
   );
   const hiddenColumns = new Set(sheetWindow.sheet?.hiddenColumns ?? sheet?.hiddenColumns ?? []);
+  const hiddenRows = new Set(sheetWindow.sheet?.hiddenRows ?? sheet?.hiddenRows ?? []);
   const visibleColumns = Array.from({ length: columns }, (_, column) => column).filter(
     (column) => !hiddenColumns.has(columnName(columnStart + column))
+  );
+  const visibleRows = Array.from({ length: rows }, (_, index) => start + index + 1).filter(
+    (row) => !hiddenRows.has(row)
   );
   const sheetScrollRestored = useOfficeScrollRestore(
     gridScroll,
@@ -3321,6 +3365,18 @@ export function OfficeSheetEditor({
     setFindMessage('');
     selectCell(found);
   };
+  /** Replace every hit in the loaded cells, then report how many changed. */
+  const replaceAllCells = async () => {
+    if (locked || !xlsxCommands?.includes('setRangeValues')) return;
+    const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
+    if (!replaced) {
+      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      return;
+    }
+    setFindMessage('');
+    const saved = await session.run('transact', { commands: replaced.commands });
+    if (saved) setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -3399,8 +3455,10 @@ export function OfficeSheetEditor({
     if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
+  const findCount = sheetFindMatches(cells, findText).length;
   const findAction = (
     <Popover
+      classNames={{ root: 'office-sheet-find-popover' }}
       trigger={['click']}
       open={findOpen}
       onOpenChange={(open) => {
@@ -3415,23 +3473,50 @@ export function OfficeSheetEditor({
             findNextCell();
           }}
         >
-          <TextInput
-            autoFocus
-            aria-label={interfaceCopy('查找内容')}
-            placeholder={interfaceCopy('在当前工作表已加载的单元格中查找')}
-            value={findText}
-            onChange={(event) => {
-              setFindText(event.target.value);
-              setFindMessage('');
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setFindOpen(false);
-            }}
-          />
-          <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
-            {interfaceCopy('查找下一个')}
-          </TextButton>
-          {findMessage ? <span role="status">{findMessage}</span> : null}
+          <div className="office-sheet-find-row">
+            <TextInput
+              autoFocus
+              aria-label={interfaceCopy('查找内容')}
+              placeholder={interfaceCopy('在当前工作表已加载的单元格中查找')}
+              value={findText}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setFindMessage('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setFindOpen(false);
+              }}
+            />
+            <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
+              {interfaceCopy('查找下一个')}
+            </TextButton>
+            <span role="status">
+              {findText.trim() ? interfaceCopy('找到 {{v0}} 个单元格', { v0: findCount }) : null}
+            </span>
+          </div>
+          <div className="office-sheet-find-row">
+            <TextInput
+              aria-label={interfaceCopy('替换为')}
+              placeholder={interfaceCopy('替换为')}
+              value={replaceText}
+              onChange={(event) => {
+                setReplaceText(event.target.value);
+                setFindMessage('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setFindOpen(false);
+              }}
+            />
+            <TextButton
+              type="text"
+              size="small"
+              disabled={!findText.trim() || locked || !xlsxCommands?.includes('setRangeValues')}
+              onClick={replaceAllCells}
+            >
+              {interfaceCopy('全部替换')}
+            </TextButton>
+            {findMessage ? <span role="status">{findMessage}</span> : null}
+          </div>
         </form>
       }
     >
@@ -3444,6 +3529,84 @@ export function OfficeSheetEditor({
         <Search size={14} />
       </TextButton>
     </Popover>
+  );
+  const sheetTabs = (
+    <div
+      className="office-sheet-tabs tm-option-switch"
+      role="tablist"
+      aria-label={interfaceCopy('工作表')}
+    >
+      {sheets.map((item) => (
+        <Dropdown
+          key={item.sheetId}
+          trigger={['contextMenu']}
+          destroyOnHidden
+          menu={{
+            items: [
+              {
+                key: 'rename',
+                label: interfaceCopy('重命名工作表'),
+                disabled: locked || structureLocked,
+                onClick: () => {
+                  setRenameError('');
+                  setRenamingSheet({ sheetId: item.sheetId, name: item.name });
+                }
+              },
+              {
+                key: 'delete',
+                label: interfaceCopy('删除工作表'),
+                danger: true,
+                disabled: locked || structureLocked || sheets.length <= 1,
+                title:
+                  sheets.length <= 1 ? interfaceCopy('删除工作表 · 至少保留一张工作表') : undefined,
+                onClick: () => {
+                  if (sheets.length <= 1) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'deleteSheet', sheetId: item.sheetId }]
+                  });
+                }
+              }
+            ]
+          }}
+        >
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            role="tab"
+            aria-selected={item.sheetId === sheet.sheetId}
+            onClick={() => {
+              setActiveSheet(item.sheetId);
+              onSelection({ sheetId: item.sheetId, label: item.name });
+            }}
+            type="text"
+          >
+            {item.name}
+          </TextButton>
+        </Dropdown>
+      ))}
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('添加工作表')}
+        title={interfaceCopy('新增空白工作表')}
+        disabled={locked || session.dirty}
+        onClick={() => {
+          let number = sheets.length + 1;
+          while (sheets.some((item) => item.name.toLowerCase() === `Sheet${number}`.toLowerCase()))
+            number++;
+          void session
+            .run('transact', {
+              commands: [{ type: 'addSheet', name: `Sheet${number}` }]
+            })
+            .then((saved) => {
+              if (saved) setPendingSheetName(`Sheet${number}`);
+            });
+        }}
+        type="text"
+      >
+        <Plus size={14} />
+      </TextButton>
+    </div>
   );
   return (
     <div
@@ -3465,6 +3628,9 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        format={format}
+        onFormat={setFormat}
+        structureLocked={cellLocked || styleLocked}
         zoom={sheetZoom}
         onZoom={setSheetZoom}
         gridlines={gridlines}
@@ -3712,6 +3878,7 @@ export function OfficeSheetEditor({
           <TextButton
             type="text"
             aria-label={interfaceCopy('单元格自动换行')}
+            title={interfaceCopy('自动换行')}
             aria-pressed={Boolean(format.wrapText)}
             disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ wrapText: !format.wrapText })}
@@ -3788,23 +3955,12 @@ export function OfficeSheetEditor({
             value={String(numberFormat)}
             disabled={cellLocked || styleLocked}
             onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
-            options={[
-              { value: '', label: <>{interfaceCopy('常规')}</> },
-              { value: '0', label: <>{interfaceCopy('整数')}</> },
-              { value: '0.00', label: <>{interfaceCopy('两位小数')}</> },
-              { value: '0%', label: <>{interfaceCopy('百分比')}</> },
-              { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
-              { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
-              { value: '#,##0.00', label: <>{interfaceCopy('千位分隔 · 两位小数')}</> },
-              { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
-              ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', '#,##0.00', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
-                  ? { value: String(numberFormat), label: <>{numberFormat}</> }
-                  : null
-              ].filter((option) => option !== null)
-            ]}
+            options={sheetNumberFormatOptions(String(numberFormat)).map((option) => ({
+              value: option.value,
+              label: (
+                <>{option.value === option.label ? option.label : interfaceCopy(option.label)}</>
+              )
+            }))}
           />
         }
         percentAction={
@@ -3838,109 +3994,6 @@ export function OfficeSheetEditor({
           </TextButton>
         }
       />
-      <div className="office-formula-bar office-context-actions office-hover-actions">
-        <form
-          style={{ flexBasis: `${Math.min(18, Math.max(10, address.length + 3))}ch` }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const selectedAddress = sheetReferenceRange(address);
-            if (selectedAddress && address.includes(':')) {
-              const cell = selectedAddress.address.split(':')[0]!;
-              const position = sheetCellPosition(cell)!;
-              navigate(
-                Math.floor((position.row - 1) / 50) * 50,
-                Math.floor((position.column - 1) / 20) * 20,
-                cell,
-                selectedAddress.address
-              );
-              return;
-            }
-            const position = sheetCellPosition(address);
-            if (!position) {
-              setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
-              return;
-            }
-            navigate(
-              Math.floor((position.row - 1) / 50) * 50,
-              Math.floor((position.column - 1) / 20) * 20,
-              address.trim().toUpperCase()
-            );
-          }}
-        >
-          <TextInput
-            aria-label={interfaceCopy('跳转到单元格')}
-            title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-          />
-        </form>
-        <span aria-hidden>fx</span>
-        <MultilineInput
-          aria-label={interfaceCopy('单元格值或公式')}
-          autoSize={{ minRows: 1, maxRows: 3 }}
-          value={valueOf(activeCell)}
-          disabled={cellLocked}
-          onKeyDown={(event) => {
-            if (
-              event.key === 'Enter' &&
-              !event.shiftKey &&
-              !event.altKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              gridRoot.current
-                ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
-                ?.focus({ preventScroll: true });
-            }
-          }}
-          onChange={(event) => change(activeCell, event.target.value)}
-        />
-        {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
-          <TextButton
-            type="text"
-            aria-label={interfaceCopy('引用选中单元格')}
-            title={interfaceCopy('引用 {{v0}}{{v1}}', {
-              v0: range?.address ?? interfaceCopy('选区'),
-              v1:
-                selectedCellCount > 1
-                  ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
-                  : ''
-            })}
-            disabled={locked || !range}
-            onClick={() => void referenceSelectedCells()}
-          >
-            <Link2 size={14} aria-hidden />
-            {interfaceCopy('引用选区')}
-          </TextButton>
-        ) : null}
-        {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
-          <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
-        ) : null}
-        <OfficeAnnotationChrome
-          active={active && hasCellSelection}
-          onReturnFocus={() =>
-            gridRoot.current
-              ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
-              ?.focus({ preventScroll: true })
-          }
-          disabled={!hasCellSelection || !range}
-          target={selectionForTarget?.({
-            sheetId: sheet.sheetId,
-            ...(range && selectedCellCount > 1 ? { range: range.address } : { cell: activeCell }),
-            label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
-          })}
-          annotations={annotations}
-          submittedAnnotationIds={submittedAnnotationIds}
-          proposalReviewScopes={proposalReviewScopes}
-          locked={locked || session.dirty}
-          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
-          onAdd={onAddAnnotation}
-          onUpdate={onUpdateAnnotation}
-          onRebind={onRebindAnnotation}
-          onDelete={onDeleteAnnotation}
-          onReference={onReferenceSelection}
-        />
-      </div>
       {clipboard.state.kind !== 'idle' ? (
         <StatusNotice
           as="div"
@@ -4045,6 +4098,22 @@ export function OfficeSheetEditor({
           }}
         >
           <table
+            style={{
+              width:
+                44 +
+                visibleColumns.reduce(
+                  (total, column) =>
+                    total +
+                    Math.max(
+                      40,
+                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+                        8.54) *
+                        7 +
+                        5
+                    ),
+                  0
+                )
+            }}
             className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
             role="grid"
             aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
@@ -4080,8 +4149,7 @@ export function OfficeSheetEditor({
               </tr>
             </thead>
             <tbody>
-              {Array.from({ length: rows }, (_, index) => {
-                const row = start + index + 1;
+              {visibleRows.map((row) => {
                 return (
                   <tr
                     key={row}
@@ -4106,7 +4174,10 @@ export function OfficeSheetEditor({
                     {visibleColumns.map((column) => {
                       const cell = `${columnName(columnStart + column)}${row}`,
                         value = cells.get(cell);
-                      const style = cellFormat(cell);
+                      const style = {
+                        ...sheetTableCellFormat(sheetWindow.sheet?.tables ?? sheet.tables, cell),
+                        ...cellFormat(cell)
+                      };
                       const cellKey = `cell:${sheet.sheetId}:${cell}`;
                       const merge = merged.find((area) => inRange(cell, area));
                       const fullMerge =
@@ -4388,140 +4459,216 @@ export function OfficeSheetEditor({
           />
         </div>
       </div>
-      <div
-        className="office-sheet-tabs tm-option-switch"
-        role="tablist"
-        aria-label={interfaceCopy('工作表')}
-      >
-        {sheets.map((item) => (
-          <Dropdown
-            key={item.sheetId}
-            trigger={['contextMenu']}
-            destroyOnHidden
-            menu={{
-              items: [
-                {
-                  key: 'rename',
-                  label: interfaceCopy('重命名工作表'),
-                  disabled: locked || structureLocked,
-                  onClick: () => {
-                    setRenameError('');
-                    setRenamingSheet({ sheetId: item.sheetId, name: item.name });
+      {statusContainers?.formula
+        ? createPortal(
+            <div className="office-formula-bar office-sheet-status-formula">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const selectedAddress = sheetReferenceRange(address);
+                  if (selectedAddress && address.includes(':')) {
+                    const cell = selectedAddress.address.split(':')[0]!;
+                    const position = sheetCellPosition(cell)!;
+                    navigate(
+                      Math.floor((position.row - 1) / 50) * 50,
+                      Math.floor((position.column - 1) / 20) * 20,
+                      cell,
+                      selectedAddress.address
+                    );
+                    return;
                   }
-                },
-                {
-                  key: 'delete',
-                  label: interfaceCopy('删除工作表'),
-                  danger: true,
-                  disabled: locked || structureLocked || sheets.length <= 1,
-                  title:
-                    sheets.length <= 1
-                      ? interfaceCopy('删除工作表 · 至少保留一张工作表')
-                      : undefined,
-                  onClick: () => {
-                    if (sheets.length <= 1) return;
-                    void session.run('transact', {
-                      commands: [{ type: 'deleteSheet', sheetId: item.sheetId }]
-                    });
+                  const position = sheetCellPosition(address);
+                  if (!position) {
+                    setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
+                    return;
                   }
+                  navigate(
+                    Math.floor((position.row - 1) / 50) * 50,
+                    Math.floor((position.column - 1) / 20) * 20,
+                    address.trim().toUpperCase()
+                  );
+                }}
+              >
+                <TextInput
+                  aria-label={interfaceCopy('跳转到单元格')}
+                  title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+              </form>
+              <span aria-hidden>fx</span>
+              <MultilineInput
+                aria-label={interfaceCopy('单元格值或公式')}
+                className="office-sheet-formula-value"
+                autoSize={{ minRows: 1, maxRows: 1 }}
+                value={valueOf(activeCell)}
+                disabled={cellLocked}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !event.altKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    gridRoot.current
+                      ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+                      ?.focus({ preventScroll: true });
+                  }
+                }}
+                onChange={(event) => change(activeCell, event.target.value)}
+              />
+              {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
+                <TextButton
+                  type="text"
+                  aria-label={interfaceCopy('引用选中单元格')}
+                  title={interfaceCopy('引用 {{v0}}{{v1}}', {
+                    v0: range?.address ?? interfaceCopy('选区'),
+                    v1:
+                      selectedCellCount > 1
+                        ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
+                        : ''
+                  })}
+                  disabled={locked || !range}
+                  onClick={() => void referenceSelectedCells()}
+                >
+                  <Link2 size={14} aria-hidden />
+                  {interfaceCopy('引用选区')}
+                </TextButton>
+              ) : null}
+              {cells.get(activeCell)?.formula &&
+              cells.get(activeCell)?.calculation === 'deferred' ? (
+                <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
+              ) : null}
+              <OfficeAnnotationChrome
+                active={active && hasCellSelection}
+                onReturnFocus={() =>
+                  gridRoot.current
+                    ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+                    ?.focus({ preventScroll: true })
                 }
-              ]
-            }}
-          >
-            <TextButton
-              autoInsertSpace={false}
-              htmlType="button"
-              role="tab"
-              aria-selected={item.sheetId === sheet.sheetId}
-              onClick={() => {
-                setActiveSheet(item.sheetId);
-                onSelection({ sheetId: item.sheetId, label: item.name });
-              }}
-              type="text"
+                disabled={!hasCellSelection || !range}
+                target={selectionForTarget?.({
+                  sheetId: sheet.sheetId,
+                  ...(range && selectedCellCount > 1
+                    ? { range: range.address }
+                    : { cell: activeCell }),
+                  label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
+                })}
+                annotations={annotations}
+                submittedAnnotationIds={submittedAnnotationIds}
+                proposalReviewScopes={proposalReviewScopes}
+                locked={locked || session.dirty}
+                blockedReason={
+                  session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined
+                }
+                onAdd={onAddAnnotation}
+                onUpdate={onUpdateAnnotation}
+                onRebind={onRebindAnnotation}
+                onDelete={onDeleteAnnotation}
+                onReference={onReferenceSelection}
+              />
+            </div>,
+            statusContainers.formula
+          )
+        : null}
+      {statusContainers?.tabs ? createPortal(sheetTabs, statusContainers.tabs) : sheetTabs}
+      {statusContainers?.navigation
+        ? createPortal(
+            <OfficeToolbarPopover
+              placement="topLeft"
+              open={rangeOpen}
+              onOpenChange={setRangeOpen}
+              trigger={(open) => (
+                <TextButton
+                  type="text"
+                  htmlType="button"
+                  ref={rangeTrigger}
+                  aria-label={interfaceCopy('导航')}
+                  title={interfaceCopy('导航')}
+                  aria-expanded={open}
+                >
+                  <Compass size={14} aria-hidden />
+                  {interfaceCopy('导航')}
+                </TextButton>
+              )}
             >
-              {item.name}
-            </TextButton>
-          </Dropdown>
-        ))}
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label={interfaceCopy('添加工作表')}
-          title={interfaceCopy('新增空白工作表')}
-          disabled={locked || session.dirty}
-          onClick={() => {
-            let number = sheets.length + 1;
-            while (
-              sheets.some((item) => item.name.toLowerCase() === `Sheet${number}`.toLowerCase())
-            )
-              number++;
-            void session
-              .run('transact', {
-                commands: [{ type: 'addSheet', name: `Sheet${number}` }]
-              })
-              .then((saved) => {
-                if (saved) setPendingSheetName(`Sheet${number}`);
-              });
-          }}
-          type="text"
-        >
-          <Plus size={14} />
-        </TextButton>
-      </div>
-      <div className="office-grid-pages office-context-actions office-hover-actions">
-        {start > 0 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={!start}
-            onClick={() => navigate(Math.max(0, start - 50), columnStart)}
-            type="text"
-          >
-            {interfaceCopy('上一段')}
-          </TextButton>
-        ) : null}
-        <span>
-          {start + 1}–{start + rows}
-          {interfaceCopy(' 行')}
-        </span>
-        {start + 50 < 1048576 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={start + 50 >= 1048576}
-            onClick={() => navigate(start + 50, columnStart)}
-            type="text"
-          >
-            {interfaceCopy('下一段')}
-          </TextButton>
-        ) : null}
-        {columnStart > 0 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={!columnStart}
-            onClick={() => navigate(start, Math.max(0, columnStart - 20))}
-            type="text"
-          >
-            {interfaceCopy('前一组列')}
-          </TextButton>
-        ) : null}
-        <span>
-          {columnName(columnStart)}–{columnName(columnStart + columns - 1)}
-          {interfaceCopy(' 列')}
-        </span>
-        {columnStart + 20 < 16384 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={columnStart + 20 >= 16384}
-            onClick={() => navigate(start, columnStart + 20)}
-            type="text"
-          >
-            {interfaceCopy('后一组列')}
-          </TextButton>
-        ) : null}
-      </div>
+              <div
+                className="office-sheet-range-navigation"
+                role="group"
+                aria-label={interfaceCopy('范围导航')}
+              >
+                <header className="office-grid-pages" aria-label={interfaceCopy('当前范围')}>
+                  <strong>
+                    {interfaceCopy('当前显示范围：{{v0}}', {
+                      v0: `${columnName(columnStart)}${start + 1}:${columnName(columnStart + columns - 1)}${start + rows}`
+                    })}
+                  </strong>
+                  <TextButton
+                    htmlType="button"
+                    type="text"
+                    aria-label={interfaceCopy('关闭范围')}
+                    title={interfaceCopy('关闭范围 · Esc')}
+                    onClick={() => {
+                      setRangeOpen(false);
+                      rangeTrigger.current?.focus();
+                    }}
+                  >
+                    <X size={16} aria-hidden />
+                  </TextButton>
+                </header>
+                <small className="office-sheet-range-step">
+                  {interfaceCopy('行步长：50，列步长：20')}
+                </small>
+                <TextButton
+                  className="office-sheet-range-up"
+                  aria-label={interfaceCopy('上一段')}
+                  title={interfaceCopy('上一段')}
+                  type="text"
+                  disabled={!start}
+                  onClick={() => navigate(Math.max(0, start - 50), columnStart)}
+                >
+                  <ArrowUp size={16} aria-hidden />
+                  {interfaceCopy('上一段')}
+                </TextButton>
+                <TextButton
+                  className="office-sheet-range-down"
+                  aria-label={interfaceCopy('下一段')}
+                  title={interfaceCopy('下一段')}
+                  type="text"
+                  disabled={start + 50 >= 1048576}
+                  onClick={() => navigate(start + 50, columnStart)}
+                >
+                  <ArrowDown size={16} aria-hidden />
+                  {interfaceCopy('下一段')}
+                </TextButton>
+                <TextButton
+                  className="office-sheet-range-left"
+                  aria-label={interfaceCopy('前一组列')}
+                  title={interfaceCopy('前一组列')}
+                  type="text"
+                  disabled={!columnStart}
+                  onClick={() => navigate(start, Math.max(0, columnStart - 20))}
+                >
+                  <ArrowLeft size={16} aria-hidden />
+                  {interfaceCopy('前一组列')}
+                </TextButton>
+                <TextButton
+                  className="office-sheet-range-right"
+                  aria-label={interfaceCopy('后一组列')}
+                  title={interfaceCopy('后一组列')}
+                  type="text"
+                  disabled={columnStart + 20 >= 16384}
+                  onClick={() => navigate(start, columnStart + 20)}
+                >
+                  <ArrowRight size={16} aria-hidden />
+                  {interfaceCopy('后一组列')}
+                </TextButton>
+              </div>
+            </OfficeToolbarPopover>,
+            statusContainers.navigation
+          )
+        : null}
       {renamingSheet ? (
         <Modal
           title={interfaceCopy('重命名工作表')}

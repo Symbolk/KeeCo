@@ -2561,6 +2561,10 @@
   padding: 0;
 }
 
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-attachments {
+  padding-inline: var(--keeco-space-2);
+}
+
 .agent-input-composer[data-layout='single']:not([data-mobile])
   .agent-home-composer
   :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
@@ -2678,13 +2682,18 @@
   align-items: center;
   gap: var(--keeco-space-2);
   width: auto;
+  max-width: 100%;
   height: auto;
   padding: var(--keeco-space-2);
   overflow: visible;
   color: var(--keeco-color-text-secondary);
   background: var(--keeco-color-bg-fill);
   border: 0;
-  border-radius: var(--keeco-radius-sm);
+  border-radius: var(--keeco-radius-md);
+}
+
+.agent-home-attachment.is-reference > svg {
+  flex: none;
 }
 
 .agent-home-attachment.is-reference .agent-home-attachment-name {
@@ -2705,11 +2714,26 @@
 
 .agent-home-attachment.is-reference .agent-home-attachment-remove {
   position: static;
+  flex: none;
   width: 16px;
   height: 16px;
   color: inherit;
   background: transparent;
   opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .agent-home-attachment.is-reference .agent-home-attachment-remove {
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .agent-home-attachment.is-reference:hover .agent-home-attachment-remove,
+  .agent-home-attachment.is-reference .agent-home-attachment-remove:focus-visible {
+    pointer-events: auto;
+    opacity: 1;
+  }
 }
 
 /* Empty conversations keep their introduction in the scrollable content area. */

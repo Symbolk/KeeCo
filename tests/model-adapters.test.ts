@@ -1936,6 +1936,31 @@ describe('streaming SSE per protocol', () => {
     });
   });
 
+  it('keeps Gemini stream chunks that repeat the text already received', async () => {
+    // Gemini streams deltas: a repeated token starts with the text so far.
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        '{"candidates":[{"content":{"parts":[{"text":"恭喜"}],"role":"model"},"index":0}]}',
+        '{"candidates":[{"content":{"parts":[{"text":"恭喜"}],"role":"model"},"index":0}]}',
+        '{"candidates":[{"content":{"parts":[{"text":"！"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":3,"totalTokenCount":7}}'
+      ])
+    );
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'gemini-test',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(deltas.map((delta) => delta.text).filter(Boolean)).toEqual(['恭喜', '恭喜', '！']);
+    expect(result).toMatchObject({ content: '恭喜恭喜！', toolCalls: [], finishReason: 'stop' });
+  });
+
   it('assembles OpenAI Responses deltas and the completed payload', async () => {
     const mock = await mockServer((_request, response) =>
       respondSse(response, [

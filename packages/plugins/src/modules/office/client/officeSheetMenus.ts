@@ -42,8 +42,7 @@ const chartTypes: Array<[SheetChartType, string]> = [
 export function officeSheetInsertItems(
   range: string,
   quick = false,
-  insertChart?: (chartType: SheetChartType) => void,
-  insertTable?: () => void
+  insertChart?: (chartType: SheetChartType) => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -77,11 +76,6 @@ export function officeSheetInsertItems(
         }))
       }
     : pending('insert-chart', interfaceCopy('图表'));
-  // An Excel table needs a header row plus at least one data row.
-  const tableItem =
-    insertTable && selected && selected.bottom > selected.top
-      ? { key: 'insert-table', label: interfaceCopy('表格'), onClick: insertTable }
-      : pending('insert-table', interfaceCopy('表格'));
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
@@ -111,7 +105,6 @@ export function officeSheetInsertItems(
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
     return [
-      tableItem,
       {
         key: 'insert-image',
         label: interfaceCopy('图片'),
@@ -125,7 +118,6 @@ export function officeSheetInsertItems(
       cells
     ];
   return [
-    tableItem,
     pivot,
     rowItems,
     cells,
@@ -133,6 +125,16 @@ export function officeSheetInsertItems(
     pending('insert-floating-image', interfaceCopy('浮动图片'))
   ];
 }
+
+/** Built-in Excel table styles the engine accepts without a workbook definition. */
+export const SHEET_TABLE_STYLES = [
+  'TableStyleMedium2',
+  'TableStyleMedium4',
+  'TableStyleMedium9',
+  'TableStyleMedium11',
+  'TableStyleLight1',
+  'TableStyleDark1'
+] as const;
 
 const commonFunctions = [
   ['SUM', '求和'],
@@ -273,7 +275,8 @@ export function officeSheetQuickDataItems(
   ];
 }
 
-export type SheetResizeKind = 'row' | 'column' | 'defaultWidth' | 'autoWidth';
+export type SheetResizeKind =
+  'row' | 'column' | 'defaultWidth' | 'autoWidth' | 'autoHeight' | 'autoBoth';
 export type SheetResizeDisabled = boolean | ((kind: SheetResizeKind) => boolean);
 
 export function sheetResizeDisabled(
@@ -294,6 +297,10 @@ export function officeSheetSizeItems(
 ): Items {
   const isDisabled = (kind: SheetResizeKind) =>
     typeof disabled === 'function' ? disabled(kind) : disabled;
+  // Auto height reads column widths, auto width never needs row heights, and
+  // 自动调整 needs both commands.
+  const autoDisabled = (kind: 'autoHeight' | 'autoBoth') =>
+    isDisabled('row') || (kind === 'autoBoth' && isDisabled('column'));
   const pendingAuto = (key: string, label: string) => pending(key, label);
   const real = (key: string, label: string, kind: SheetResizeKind) =>
     resize
@@ -316,13 +323,32 @@ export function officeSheetSizeItems(
         onClick: () => resize('autoWidth')
       }
     : pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽'));
+  // Auto height wraps at each column's current width, so it needs the same
+  // measurement path as auto width and the engine's row-height command.
+  const autoRow = resize
+    ? {
+        key: 'view-size:auto-row',
+        label: interfaceCopy('自动设置行高'),
+        disabled: autoDisabled('autoHeight'),
+        title: interfaceCopy('自动设置行高'),
+        onClick: () => resize('autoHeight')
+      }
+    : pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高'));
   return [
     real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
-    pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高')),
+    autoRow,
     real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
     real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
     autoColumn,
-    pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
+    resize
+      ? {
+          key: 'view-size:auto-both',
+          label: interfaceCopy('自动调整行高与列宽'),
+          disabled: autoDisabled('autoBoth'),
+          title: interfaceCopy('自动调整行高与列宽'),
+          onClick: () => resize('autoBoth')
+        }
+      : pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
   ];
 }
 
@@ -333,6 +359,15 @@ export function officeSheetZoomItems(onZoom?: (zoom: number) => void, current?: 
     disabled: !onZoom,
     onClick: onZoom ? () => onZoom(value) : undefined
   }));
+}
+
+/** True when every row in the selected range is already hidden. */
+export function officeSheetRowsHidden(range: string, hiddenRows: number[] = []): boolean {
+  const selected = sheetRange(range);
+  if (!selected || hiddenRows.length === 0) return false;
+  const hidden = new Set(hiddenRows);
+  for (let row = selected.top; row <= selected.bottom; row += 1) if (!hidden.has(row)) return false;
+  return true;
 }
 
 /** True when every column in the selected range is already hidden. */
@@ -356,6 +391,12 @@ export function officeSheetViewItems(
   zoom?: { current?: number; onZoom?: (zoom: number) => void },
   grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
   hideColumns?: {
+    hidden: boolean;
+    onToggle: () => void;
+    disabled?: boolean;
+    onShowAll?: () => void;
+  },
+  hideRows?: {
     hidden: boolean;
     onToggle: () => void;
     disabled?: boolean;
@@ -407,6 +448,26 @@ export function officeSheetViewItems(
       label: interfaceCopy('显示此区域的隐藏列'),
       disabled: !hideColumns?.onShowAll,
       onClick: hideColumns?.onShowAll
+    },
+    {
+      key: 'view-hide-rows',
+      label: hideRows?.hidden ? interfaceCopy('显示行') : interfaceCopy('隐藏行'),
+      disabled: !hideRows || hideRows.disabled === true,
+      get title() {
+        if (!hideRows) return undefined;
+        return hideRows.disabled
+          ? interfaceCopy('{{v0}} · 请先选择可编辑表格的行', {
+              v0: hideRows.hidden ? interfaceCopy('显示行') : interfaceCopy('隐藏行')
+            })
+          : undefined;
+      },
+      onClick: () => hideRows?.onToggle()
+    },
+    {
+      key: 'view-show-rows',
+      label: interfaceCopy('显示此区域的隐藏行'),
+      disabled: !hideRows?.onShowAll,
+      onClick: hideRows?.onShowAll
     },
     {
       key: 'view-zoom',

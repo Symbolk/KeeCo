@@ -194,3 +194,112 @@ test('hides only gridlines while preserving headers, the active ring and explici
     await context.close();
   }
 }, 30000);
+
+test.each(['', '?wide=1', '?wide=1&styled=1'])(
+  'auto width reveals the previously clipped text inside the cell %s',
+  async (query) => {
+    const context = await browser.newContext({
+      viewport: { width: 1000, height: 700 },
+      deviceScaleFactor: 1
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(origin + query);
+      const cell = page.locator('[data-focus-cell="A1"]');
+      const input = cell.locator('input');
+      await input.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const initial = await input.boundingBox();
+      expect(initial).not.toBeNull();
+      expect(await input.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      await page.locator('[data-control="sheet-menu"]').click();
+      await page.getByRole('menuitem', { name: '视图', exact: true }).click();
+      await page.getByRole('menuitem', { name: '行高列宽', exact: true }).click();
+      await page.getByRole('menuitem', { name: '自动设置列宽', exact: true }).click();
+      await page.mouse.click(990, 690);
+      await expect.poll(async () => (await cell.boundingBox())!.width).toBeGreaterThan(250);
+      const bounds = (await cell.boundingBox())!;
+      const inputBounds = (await input.boundingBox())!;
+      expect(inputBounds.width).toBeGreaterThan(initial!.width * 2);
+      expect(Math.abs(inputBounds.width - bounds.width)).toBeLessThan(2);
+      expect(await input.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      // The widened portion must contain painted glyphs, not just an expanded empty cell.
+      const png = await cell.screenshot();
+      const tailInk = await page.evaluate(async (base64) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        let ink = 0;
+        for (let y = 5; y < canvas.height - 5; y++)
+          for (let x = 150; x < canvas.width - 10; x++) {
+            const i = (y * canvas.width + x) * 4;
+            if (data[i]! < 100 && data[i + 1]! < 100 && data[i + 2]! < 100) ink++;
+          }
+        return ink;
+      }, png.toString('base64'));
+      expect(tailInk).toBeGreaterThan(50);
+    } finally {
+      await context.close();
+    }
+  },
+  30000
+);
+
+test('wrapping and auto row height preserve the column width and paint multiple lines', async () => {
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 700 },
+    deviceScaleFactor: 1
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(origin);
+    const cell = page.locator('[data-focus-cell="A1"]');
+    await cell.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const before = (await cell.boundingBox())!;
+    await page.getByRole('button', { name: '更多表格工具', exact: true }).click();
+    await page.getByRole('button', { name: '单元格自动换行', exact: true }).click();
+    await page.mouse.click(990, 690);
+    await page.locator('[data-control="sheet-menu"]').click();
+    await page.getByRole('menuitem', { name: '视图', exact: true }).click();
+    await page.getByRole('menuitem', { name: '行高列宽', exact: true }).click();
+    await page.getByRole('menuitem', { name: '自动设置行高', exact: true }).click();
+    await page.mouse.click(990, 690);
+    await expect
+      .poll(async () => (await cell.boundingBox())!.height)
+      .toBeGreaterThan(before.height * 2);
+    const after = (await cell.boundingBox())!;
+    expect(Math.abs(after.width - before.width)).toBeLessThan(1);
+    const textarea = cell.locator('textarea');
+    expect(await textarea.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(await textarea.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
+    const png = await cell.screenshot();
+    const lowerInk = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${base64}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let ink = 0;
+      for (let y = 30; y < canvas.height - 5; y++)
+        for (let x = 5; x < canvas.width - 5; x++) {
+          const i = (y * canvas.width + x) * 4;
+          if (data[i]! < 100 && data[i + 1]! < 100 && data[i + 2]! < 100) ink++;
+        }
+      return ink;
+    }, png.toString('base64'));
+    expect(lowerInk).toBeGreaterThan(50);
+  } finally {
+    await context.close();
+  }
+}, 30000);

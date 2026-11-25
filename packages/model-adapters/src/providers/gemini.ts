@@ -90,13 +90,10 @@ async function consumeGeminiSse(
       media.push(...emitted);
       if (emitted.length) onMediaProgress?.();
       if (parsed.content) {
-        const piece = parsed.content.startsWith(text)
-          ? parsed.content.slice(text.length)
-          : parsed.content;
-        if (piece) {
-          text = parsed.content.startsWith(text) ? parsed.content : text + piece;
-          onDelta?.({ text: piece });
-        } else text = parsed.content;
+        // Chunks are deltas. One may start with the text received so far when a
+        // token repeats, so appending is the only reading that never drops text.
+        text += parsed.content;
+        onDelta?.({ text: parsed.content });
       }
       for (const call of parsed.toolCalls) {
         const previous = callsById.get(call.id);

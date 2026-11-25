@@ -1846,6 +1846,100 @@ describe('XLSX worksheet structure edits', () => {
     expect(archive.has('xl/worksheets/sheet1.xml')).toBe(false);
   });
 
+  /** Data (s5, sheet9.xml) + OtherData (s6, sheet1.xml) + Prior Data (s7,
+   * sheet2.xml): names that share a suffix with the edit target. Formulas live
+   * in `Prior Data` so the target sheet is never the one being scanned. */
+  function overlappingWorkbook(): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'OtherData' },
+      { type: 'addSheet', name: 'Prior Data' }
+    ]);
+    const withFormulas = engine.apply(added.document, [
+      {
+        type: 'setCellFormula',
+        sheetId: 's7',
+        cell: 'A1',
+        formula: 'OtherData!A1+Data!A1+data!A2'
+      },
+      {
+        type: 'setCellFormula',
+        sheetId: 's7',
+        cell: 'A2',
+        formula: `'Prior Data'!A1+SUM(OtherData!A1:A3)+IF(Data!A1="OtherData!",1,2)`
+      },
+      { type: 'setCellFormula', sheetId: 's7', cell: 'A3', formula: 'SUM(Data:OtherData!A1)' }
+    ]);
+    const archive = new OoxmlPackage(withFormulas.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    return archive.replaceParts({
+      'xl/workbook.xml': bytes(
+        workbook.replace(
+          '</sheets>',
+          '</sheets><definedNames><definedName name="Target">Data!$A$1</definedName><definedName name="Unrelated">OtherData!$A$1</definedName><definedName name="Quoted">\'Prior Data\'!$A$1</definedName></definedNames>'
+        )
+      )
+    });
+  }
+
+  /** Decoded `<f>` bodies of one worksheet part, in document order. */
+  function formulasOf(document: Uint8Array, part: string): string[] {
+    const xml = new TextDecoder().decode(new OoxmlPackage(document).part(part));
+    return [...xml.matchAll(/<f>([^<]*)<\/f>/g)].map((match) =>
+      match[1]!.replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+    );
+  }
+
+  test('renaming a worksheet leaves longer names that end with it untouched', () => {
+    const engine = new XlsxFormatEngine();
+    const result = engine.apply(overlappingWorkbook(), [
+      { type: 'renameSheet', sheetId: 's5', name: 'Report' }
+    ]);
+    expect(result.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's5', name: 'Report' },
+        { sheetId: 's6', name: 'OtherData' },
+        { sheetId: 's7', name: 'Prior Data' }
+      ]
+    });
+    // `OtherData` and `'Prior Data'` merely end with the old name; only whole
+    // references to `Data` follow the rename, including one end of the 3D
+    // reference. The `"OtherData!"` string literal keeps its text.
+    expect(formulasOf(result.document, 'xl/worksheets/sheet2.xml')).toEqual([
+      'OtherData!A1+Report!A1+Report!A2',
+      `'Prior Data'!A1+SUM(OtherData!A1:A3)+IF(Report!A1="OtherData!",1,2)`,
+      'SUM(Report:OtherData!A1)'
+    ]);
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain('<definedName name="Target">Report!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="Unrelated">OtherData!$A$1</definedName>');
+    expect(workbook).toContain(`<definedName name="Quoted">'Prior Data'!$A$1</definedName>`);
+  });
+
+  test('deleting a worksheet leaves longer names that end with it untouched', () => {
+    const engine = new XlsxFormatEngine();
+    const result = engine.apply(overlappingWorkbook(), [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's6', name: 'OtherData' },
+        { sheetId: 's7', name: 'Prior Data' }
+      ]
+    });
+    expect(formulasOf(result.document, 'xl/worksheets/sheet2.xml')).toEqual([
+      'OtherData!A1+#REF!A1+#REF!A2',
+      `'Prior Data'!A1+SUM(OtherData!A1:A3)+IF(#REF!A1="OtherData!",1,2)`,
+      'SUM(#REF!A1)'
+    ]);
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain('<definedName name="Target">#REF!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="Unrelated">OtherData!$A$1</definedName>');
+    expect(workbook).not.toContain('Report');
+  });
+
   /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) with cross-sheet formula
    * references, defined names (global, sheet-scoped, later index) and a calc
    * chain: the shape real Excel uploads arrive in. */

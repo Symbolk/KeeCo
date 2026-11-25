@@ -742,6 +742,20 @@ describe('XLSX read computation', () => {
     });
   });
 
+  test('reports text cells by their text in value and keeps rawValue as stored', () => {
+    const engine = new XlsxFormatEngine();
+    const { sheets } = engine.inspect(fixture()).metadata as {
+      sheets: Array<{ cells: Array<Record<string, unknown>> }>;
+    };
+    expect(sheets[0]!.cells).toEqual(
+      expect.arrayContaining([
+        // rawValue is the shared-string index, or '' for inline text.
+        expect.objectContaining({ cell: 'A1', value: 'Hello', rawValue: '0' }),
+        expect.objectContaining({ cell: 'C1', value: 'Inline', rawValue: '' })
+      ])
+    );
+  });
+
   test('resolves workbook relationships, shared strings, formulas and a bounded window', () => {
     const content = fixture();
     const engine = new XlsxFormatEngine();

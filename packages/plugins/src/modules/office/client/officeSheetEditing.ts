@@ -402,7 +402,8 @@ export function sheetSplitValues(
   for (let row = area.top; row <= area.bottom; row += 1) {
     const cell = cells.get(`${sheetColumnName(area.left)}${row}`);
     if (!known(row, area.left) || cell?.formula || cell?.truncated) return;
-    const text = cell?.rawValue ?? cell?.value ?? '';
+    // rawValue is the shared-string index, or '' for inline text; value holds the text.
+    const text = cell?.value ?? cell?.rawValue ?? '';
     const parts = text.split(separator);
     width = Math.max(width, parts.length);
     rows.push(parts);
@@ -418,7 +419,7 @@ export function sheetSplitValues(
         !known(row, column) ||
         existing?.formula ||
         existing?.truncated ||
-        (existing?.rawValue ?? existing?.value ?? existing?.displayValue ?? '') !== ''
+        (existing?.value ?? existing?.rawValue ?? existing?.displayValue ?? '') !== ''
       )
         return;
     }

@@ -114,6 +114,7 @@ import {
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -4090,7 +4091,10 @@ export function OfficeSheetEditor({
                     {visibleColumns.map((column) => {
                       const cell = `${columnName(columnStart + column)}${row}`,
                         value = cells.get(cell);
-                      const style = cellFormat(cell);
+                      const style = {
+                        ...sheetTableCellFormat(sheetWindow.sheet?.tables ?? sheet.tables, cell),
+                        ...cellFormat(cell)
+                      };
                       const cellKey = `cell:${sheet.sheetId}:${cell}`;
                       const merge = merged.find((area) => inRange(cell, area));
                       const fullMerge =

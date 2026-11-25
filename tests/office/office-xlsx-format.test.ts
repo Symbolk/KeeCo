@@ -2283,6 +2283,86 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/Spreadsheet row visibility/);
   });
 
+  test('restyles an existing table without touching its range or columns', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12],
+          ['成本', 5]
+        ]
+      }
+    ]).document;
+    const tabled = engine.apply(filled, [
+      { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '汇总表' }
+    ]).document;
+    const restyled = engine.apply(tabled, [
+      { type: 'setTableStyle', sheetId: 's1', tableName: '汇总表', styleName: 'TableStyleLight1' }
+    ]);
+    expect(partText(restyled.document, 'xl/tables/table1.xml')).toContain(
+      'name="TableStyleLight1"'
+    );
+    // The range and the column titles survive a style swap.
+    expect(restyled.metadata).toMatchObject({
+      sheets: [{ tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleLight1' }] }]
+    });
+    expect(partText(restyled.document, 'xl/tables/table1.xml')).toContain('name="金额"');
+    // Unknown tables and styles are refused instead of writing a broken part.
+    expect(() =>
+      engine.apply(tabled, [
+        { type: 'setTableStyle', sheetId: 's1', tableName: '不存在', styleName: 'TableStyleLight1' }
+      ])
+    ).toThrow(/找不到表格/);
+    expect(() =>
+      engine.apply(tabled, [
+        { type: 'setTableStyle', sheetId: 's1', tableName: '汇总表', styleName: '没有这种样式' }
+      ])
+    ).toThrow(/不在这份工作簿里/);
+    expect(() =>
+      engine.apply(created, [
+        { type: 'setTableStyle', sheetId: 's1', tableName: '汇总表', styleName: 'TableStyleLight1' }
+      ])
+    ).toThrow(/还没有表格/);
+  });
+
+  test.each([
+    '<tableStyleInfo showRowStripes="1"/>',
+    '<tableStyleInfo name="TableStyleMedium2" showRowStripes="1"></tableStyleInfo>',
+    ''
+  ])('restyles tables with optional or paired style markup: %s', (styleMarkup) => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const tabled = engine.apply(created, [
+      { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '汇总表' }
+    ]).document;
+    const archive = new OoxmlPackage(tabled);
+    const tablePart = 'xl/tables/table1.xml';
+    const sourceXml = partText(tabled, tablePart);
+    const source = archive.replace(
+      tablePart,
+      bytes(sourceXml.replace(/<tableStyleInfo\b[^>]*\/>/, styleMarkup))
+    );
+    const saved = engine.apply(source, [
+      { type: 'setTableStyle', sheetId: 's1', tableName: '汇总表', styleName: 'TableStyleLight1' }
+    ]);
+    const root = parseXml(new OoxmlPackage(saved.document).part(tablePart));
+    const styles = directChildren(root, SHEET, 'tableStyleInfo');
+    expect(styles).toHaveLength(1);
+    expect(attr(styles[0]!, 'name')).toBe('TableStyleLight1');
+    expect(attr(styles[0]!, 'showRowStripes')).toBe(styleMarkup ? '1' : '0');
+    expect(attr(root, 'ref')).toBe('A1:B3');
+    expect(directChildren(root, SHEET, 'tableColumns')).toHaveLength(1);
+  });
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

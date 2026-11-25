@@ -100,6 +100,7 @@ type CellEdit =
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
+  | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
@@ -145,6 +146,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRangeStyle',
         'setColumnWidth',
         'setColumnHidden',
+        'setRowHidden',
         'setRowHeight',
         'mergeCells',
         'unmergeCells',
@@ -367,6 +369,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet column visibility is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setRowHidden') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'row', 'hidden'].includes(key)) ||
+        typeof command['row'] !== 'string' ||
+        rowBounds(command['row']) === null ||
+        typeof command['hidden'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet row visibility is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setRowHeight') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'row', 'height'].includes(key)) ||
@@ -481,6 +493,20 @@ function columnBounds(value: string): { left: number; right: number } | null {
   const right = columnPosition(parts[1] ?? parts[0] ?? '');
   if (left === null || right === null || right < left) return null;
   return { left, right };
+}
+
+/** `3` or `3:7`, the same address shape setColumnHidden uses for columns. */
+function rowBounds(value: string): { top: number; bottom: number } | null {
+  const parts = value.split(':');
+  if (parts.length > 2) return null;
+  const parse = (text: string | undefined) => {
+    if (text === undefined || !/^[1-9]\d{0,6}$/.test(text)) return null;
+    return boundedInteger(Number(text), 1, 1_048_576);
+  };
+  const top = parse(parts[0]);
+  const bottom = parse(parts[1] ?? parts[0]);
+  if (top === null || bottom === null || bottom < top) return null;
+  return { top, bottom };
 }
 
 interface RangeBounds {
@@ -1062,6 +1088,7 @@ function dimensionView(
   columnWidths: Record<string, number>;
   rowHeights: Record<number, number>;
   hiddenColumns?: string[];
+  hiddenRows?: number[];
 } {
   const root = parseXml(source);
   const defaults = child(root, 'sheetFormatPr');
@@ -1073,6 +1100,7 @@ function dimensionView(
   const columnWidths: Record<string, number> = {};
   const rowHeights: Record<number, number> = {};
   const hiddenColumns: string[] = [];
+  const hiddenRows: number[] = [];
   for (
     let column = window.columnStart;
     column < window.columnStart + window.columnCount;
@@ -1100,10 +1128,16 @@ function dimensionView(
     if (!Number.isFinite(height) || height < 0 || height > 409)
       throw new OfficeError('packageInvalid', 'Worksheet row height is invalid.');
     heights.set(number, height);
+    if (['1', 'true'].includes(attr(row, 'hidden') ?? '')) hiddenRows.push(number);
   }
   for (let row = window.rowStart; row < window.rowStart + window.rowCount; row += 1)
     rowHeights[row] = heights.get(row) ?? defaultRow;
-  return { columnWidths, rowHeights, ...(hiddenColumns.length ? { hiddenColumns } : {}) };
+  return {
+    columnWidths,
+    rowHeights,
+    ...(hiddenColumns.length ? { hiddenColumns } : {}),
+    ...(hiddenRows.length ? { hiddenRows } : {})
+  };
 }
 
 function patchColumnWidth(
@@ -1286,6 +1320,58 @@ function patchRowHeight(source: Uint8Array, rowNumber: number, height: number): 
   return applyBytePatches(source, [{ start: offset, end: offset, bytes: encode(markup) }]);
 }
 
+/**
+ * Hide or show a run of rows. An existing row keeps every other attribute, so a
+ * custom height or style stays; a row that has no element yet is created right
+ * before the next one, which is where OOXML expects a missing row.
+ */
+function patchRowHidden(
+  source: Uint8Array,
+  rows: { top: number; bottom: number },
+  hidden: boolean
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const name = data.prefix ? `${data.prefix}:row` : 'row';
+  const existing = new Map<number, XmlElement>();
+  let previous = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previous + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previous || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previous = number;
+    existing.set(number, row);
+  }
+  // Patch every row that already exists; they may carry heights and styles.
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (let number = rows.top; number <= rows.bottom; number += 1) {
+    const row = existing.get(number);
+    if (!row) continue;
+    patches.push({
+      start: row.start,
+      end: row.openEnd,
+      bytes: encode(openMarkup(row, { r: String(number), hidden: hidden ? '1' : '0' }))
+    });
+  }
+  // Rows with no element have nothing to inherit, so only hidden ones need one.
+  const missing: number[] = [];
+  if (hidden)
+    for (let number = rows.top; number <= rows.bottom; number += 1)
+      if (!existing.has(number)) missing.push(number);
+  for (const number of missing) {
+    const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
+    const offset = next === undefined ? data.closeStart : existing.get(next)!.start;
+    patches.push({
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} r="${number}" hidden="1"/>`)
+    });
+  }
+  return applyBytePatches(source, patches);
+}
+
 const WORKSHEET_CHILD_ORDER = [
   'sheetPr',
   'dimension',
@@ -1393,8 +1479,7 @@ function patchMergeCells(
     )
   )
     throw new OfficeError('operationUnsupported', 'Merge group has unsupported content.');
-  let matching: XmlElement | undefined;
-  for (const merge of existing) {
+  const entries = existing.map((merge) => {
     const current = attr(merge, 'ref');
     const other = current ? rangeBounds(current) : null;
     if (!other)
@@ -1404,25 +1489,25 @@ function patchMergeCells(
       );
     if (merge.children.length > 0)
       throw new OfficeError('operationUnsupported', 'Merge entry has unsupported content.');
-    if (
-      bounds.left <= other.right &&
-      bounds.right >= other.left &&
-      bounds.top <= other.bottom &&
-      bounds.bottom >= other.top
-    ) {
-      if (
-        command.type !== 'unmergeCells' ||
-        bounds.left !== other.left ||
-        bounds.right !== other.right ||
-        bounds.top !== other.top ||
-        bounds.bottom !== other.bottom
-      )
-        throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
-      matching = merge;
-    }
-  }
+    return { merge, other };
+  });
+  const intersects = (other: { top: number; bottom: number; left: number; right: number }) =>
+    bounds.left <= other.right &&
+    bounds.right >= other.left &&
+    bounds.top <= other.bottom &&
+    bounds.bottom >= other.top;
   if (command.type === 'unmergeCells') {
-    if (!matching || !container) return source;
+    const exact = entries.find(
+      ({ other }) =>
+        intersects(other) &&
+        bounds.left === other.left &&
+        bounds.right === other.right &&
+        bounds.top === other.top &&
+        bounds.bottom === other.bottom
+    );
+    if (entries.some(({ other }) => intersects(other) && other !== exact?.other))
+      throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+    if (!exact || !container) return source;
     if (existing.length === 1)
       return applyBytePatches(source, [
         { start: container.start, end: container.end, bytes: new Uint8Array() }
@@ -1435,7 +1520,7 @@ function patchMergeCells(
           openMarkup(container, { count: String(existing.length - 1) })
         )
       },
-      { start: matching.start, end: matching.end, bytes: new Uint8Array() }
+      { start: exact.merge.start, end: exact.merge.end, bytes: new Uint8Array() }
     ]);
   }
   for (const cell of parsed.cells) {
@@ -1448,7 +1533,10 @@ function patchMergeCells(
     )
       continue;
     if (cell.value !== '' || cell.formula !== '')
-      throw new OfficeError('operationInvalid', 'Merging would overwrite cell content.');
+      throw new OfficeError(
+        'operationInvalid',
+        `无法合并 ${command.range}：单元格 ${cell.cell} 含有内容或公式。合并只保留左上角单元格的内容，请先移走或清空其他单元格的内容后重试。`
+      );
   }
   const ref = `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`;
   const prefix = container?.prefix ?? root.prefix;
@@ -1463,24 +1551,30 @@ function patchMergeCells(
       `<${group} count="1">${markup}</${group}>`
     );
   }
-  if (container.end === container.openEnd)
-    return applyBytePatches(source, [
-      {
-        start: container.start,
-        end: container.end,
-        bytes: encode(
-          `${openMarkup(container, { count: '1' }).slice(0, -2)}>${markup}</${container.rawName}>`
-        )
-      }
-    ]);
-  return applyBytePatches(source, [
-    {
+  // Excel absorbs the merged blocks a new range covers instead of rejecting the
+  // edit: drop every intersecting entry and record the new range (#259).
+  const absorbed = entries.filter(({ other }) => intersects(other));
+  const remaining = existing.filter((merge) => !absorbed.some(({ merge: gone }) => gone === merge));
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = absorbed.map(
+    ({ merge }) => ({ start: merge.start, end: merge.end, bytes: new Uint8Array() })
+  );
+  if (container.end === container.openEnd) {
+    patches.push({
+      start: container.start,
+      end: container.end,
+      bytes: encode(
+        `${openMarkup(container, { count: '1' }).slice(0, -2)}>${markup}</${container.rawName}>`
+      )
+    });
+  } else {
+    patches.push({
       start: container.start,
       end: container.openEnd,
-      bytes: encode(openMarkup(container, { count: String(existing.length + 1) }))
-    },
-    { start: container.closeStart, end: container.closeStart, bytes: encode(markup) }
-  ]);
+      bytes: encode(openMarkup(container, { count: String(remaining.length + 1) }))
+    });
+    patches.push({ start: container.closeStart, end: container.closeStart, bytes: encode(markup) });
+  }
+  return applyBytePatches(source, patches);
 }
 
 function patchFrozenPanes(
@@ -1566,12 +1660,13 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new Uint8Array() }
     ]);
   }
+  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
+  if (existing && attr(existing, 'ref') === ref) return source;
   if (existing && existing.children.length > 0)
     throw new OfficeError(
       'operationUnsupported',
       'Existing filter criteria cannot be silently replaced.'
     );
-  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
   const markup = childMarkup(existing?.prefix ?? root.prefix, 'autoFilter', { ref });
   if (existing)
     return applyBytePatches(source, [
@@ -3321,6 +3416,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       hidden: { type: 'boolean' }
     }
   },
+  setRowHidden: {
+    type: 'object',
+    required: ['type', 'sheetId', 'row', 'hidden'],
+    additionalProperties: false,
+    description:
+      'Show or hide one row or a contiguous run, using row "3" or "3:7". Other row attributes (height, style) are preserved, and hidden rows keep their cell values.',
+    properties: {
+      type: { const: 'setRowHidden' },
+      sheetId: { type: 'string' },
+      row: { type: 'string' },
+      hidden: { type: 'boolean' }
+    }
+  },
   setTable: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -3392,6 +3500,7 @@ export class XlsxFormatEngine {
         'setRangeValues',
         'setColumnWidth',
         'setColumnHidden',
+        'setRowHidden',
         'setRowHeight',
         'mergeCells',
         'unmergeCells',
@@ -3872,15 +3981,32 @@ export class XlsxFormatEngine {
         command.type === 'setCellStyle' ||
         command.type === 'setRangeStyle' ||
         command.type === 'setColumnWidth' ||
+        command.type === 'setColumnHidden' ||
+        command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
         command.type === 'setTable' ||
         command.type === 'insertChart' ||
         command.type === 'moveChart' ||
         command.type === 'deleteChart';
+      // Merge patches preserve chart parts and drawing anchors. Tables still
+      // require separate range checks before their cells can be merged safely.
+      const chartMerge =
+        (command.type === 'mergeCells' || command.type === 'unmergeCells') &&
+        tableOrChartOnly &&
+        !archive.names().some((name) => name.startsWith('xl/tables/'));
+      // Worksheet filters do not modify chart parts or drawing anchors. Keep
+      // table, pivot and external-link workbooks behind their existing guard.
+      const chartFilter =
+        command.type === 'setAutoFilter' &&
+        tableOrChartOnly &&
+        !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
         safety.protected ||
         archive.has('xl/calcChain.xml') ||
-        (safety.packageConstraint && !(tableOrChartOnly && tableEdit))
+        (safety.packageConstraint &&
+          !(tableOrChartOnly && tableEdit) &&
+          !chartMerge &&
+          !chartFilter)
       )
         throw new OfficeError(
           'operationUnsupported',
@@ -4005,6 +4131,12 @@ export class XlsxFormatEngine {
         replacement = patchColumnHidden(
           archive.part(entry.part),
           columnBounds(command.column)!,
+          command.hidden
+        );
+      } else if (command.type === 'setRowHidden') {
+        replacement = patchRowHidden(
+          archive.part(entry.part),
+          rowBounds(command.row)!,
           command.hidden
         );
       } else if (command.type === 'setRowHeight') {

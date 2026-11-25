@@ -4619,6 +4619,8 @@
   "升序": "Ascending",
   "降序": "Descending",
   "{{v0}}，以首行为表头": "{{v0}}, with first row as header",
+  "取消保留表头": "Include first row in sort",
+  "保留首行为表头": "Keep first row as header",
   "自定义排序": "Custom sort",
   "自定义排序 · 此功能暂未接入": "Custom sort · Not available yet",
   "求和更多选项": "More sum options",
@@ -10699,6 +10701,10 @@
   "无法分列：请选择完整加载且不含公式的文字列，并确保右侧目标区域为空。": "Cannot split: select fully loaded text without formulas and ensure the destination cells on the right are empty.",
   "饼图需要一列分类和一列数值": "A pie chart requires one category column and one value column",
   "显示此区域的隐藏列": "Show hidden columns in this area",
+  "货币 · 两位小数": "Currency · 2 decimals",
+  "会计专用 · 两位小数": "Accounting · 2 decimals",
+  "科学计数": "Scientific",
+  "日期和时间": "Date and time",
   "工作流图": "Workflow graph",
   "工作流执行": "Workflow run",
   "等待你在原网页填写": "Waiting for you to fill in the original page",
@@ -10710,5 +10716,11 @@
   "已完成 {{v0}}/{{v1}}": "Completed {{v0}}/{{v1}}",
   "节点状态": "Node status",
   "回读": "Readback",
-  "已完成，跳过 {{v0}} 个节点": "Completed, {{v0}} skipped"
+  "已完成，跳过 {{v0}} 个节点": "Completed, {{v0}} skipped",
+  "隐藏行": "Hide rows",
+  "显示行": "Show rows",
+  "显示此区域的隐藏行": "Show hidden rows in this area",
+  "{{v0}} · 请先选择可编辑表格的行": "{{v0}} · select editable sheet rows first",
+  "在 GitHub「Settings → Developer settings → Personal access tokens」创建一个具备 repo 权限的令牌。": "Create a token with repo scope in GitHub under Settings → Developer settings → Personal access tokens.",
+  "在 Gitee「设置 → 私人令牌」创建一个具备项目读取权限的令牌。": "Create a token with project read access in Gitee under Settings → Private Tokens."
 }

@@ -396,3 +396,37 @@ export function sheetSplitValues(
     range: address
   };
 }
+
+/**
+ * Number formats offered in the format menu. The first group is what most
+ * sheets need; the rest mirror Excel's own built-ins. The label is the
+ * translator key, the value is the OOXML format code the engine stores — any
+ * code works, so this table is the only place to add one.
+ */
+export const SHEET_NUMBER_FORMAT_OPTIONS: ReadonlyArray<{ code: string; label: string }> = [
+  { code: '', label: '常规' },
+  { code: '0', label: '整数' },
+  { code: '0.00', label: '两位小数' },
+  { code: '0%', label: '百分比' },
+  { code: '0.00%', label: '百分比 · 两位小数' },
+  { code: '#,##0.##', label: '千位分隔' },
+  { code: '#,##0.00', label: '千位分隔 · 两位小数' },
+  { code: '¥#,##0.00', label: '货币 · 两位小数' },
+  { code: '#,##0.00_);[Red](#,##0.00)', label: '会计专用 · 两位小数' },
+  { code: '0.00E+00', label: '科学计数' },
+  { code: 'yyyy-mm-dd', label: '日期' },
+  { code: 'yyyy-mm-dd hh:mm', label: '日期和时间' },
+  { code: 'hh:mm:ss', label: '时间' },
+  { code: '@', label: '文本' }
+];
+
+/**
+ * Menu entries for the format dropdown. A format the sheet already carries but
+ * the table does not list is appended so the select never shows a blank label.
+ */
+export function sheetNumberFormatOptions(current: string): Array<{ value: string; label: string }> {
+  const options = SHEET_NUMBER_FORMAT_OPTIONS.map(({ code, label }) => ({ value: code, label }));
+  if (!SHEET_NUMBER_FORMAT_OPTIONS.some(({ code }) => code === current))
+    options.push({ value: current, label: current });
+  return options;
+}

@@ -335,6 +335,15 @@ export function officeSheetZoomItems(onZoom?: (zoom: number) => void, current?: 
   }));
 }
 
+/** True when every row in the selected range is already hidden. */
+export function officeSheetRowsHidden(range: string, hiddenRows: number[] = []): boolean {
+  const selected = sheetRange(range);
+  if (!selected || hiddenRows.length === 0) return false;
+  const hidden = new Set(hiddenRows);
+  for (let row = selected.top; row <= selected.bottom; row += 1) if (!hidden.has(row)) return false;
+  return true;
+}
+
 /** True when every column in the selected range is already hidden. */
 export function officeSheetRangeHidden(range: string, hiddenColumns: string[] = []): boolean {
   const selected = sheetRange(range);
@@ -356,6 +365,12 @@ export function officeSheetViewItems(
   zoom?: { current?: number; onZoom?: (zoom: number) => void },
   grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
   hideColumns?: {
+    hidden: boolean;
+    onToggle: () => void;
+    disabled?: boolean;
+    onShowAll?: () => void;
+  },
+  hideRows?: {
     hidden: boolean;
     onToggle: () => void;
     disabled?: boolean;
@@ -407,6 +422,26 @@ export function officeSheetViewItems(
       label: interfaceCopy('显示此区域的隐藏列'),
       disabled: !hideColumns?.onShowAll,
       onClick: hideColumns?.onShowAll
+    },
+    {
+      key: 'view-hide-rows',
+      label: hideRows?.hidden ? interfaceCopy('显示行') : interfaceCopy('隐藏行'),
+      disabled: !hideRows || hideRows.disabled === true,
+      get title() {
+        if (!hideRows) return undefined;
+        return hideRows.disabled
+          ? interfaceCopy('{{v0}} · 请先选择可编辑表格的行', {
+              v0: hideRows.hidden ? interfaceCopy('显示行') : interfaceCopy('隐藏行')
+            })
+          : undefined;
+      },
+      onClick: () => hideRows?.onToggle()
+    },
+    {
+      key: 'view-show-rows',
+      label: interfaceCopy('显示此区域的隐藏行'),
+      disabled: !hideRows?.onShowAll,
+      onClick: hideRows?.onShowAll
     },
     {
       key: 'view-zoom',

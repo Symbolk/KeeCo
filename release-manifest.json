@@ -1,6 +1,6 @@
 {
-  "release": "keeco-0e56ddad1977",
-  "sourceDigest": "0e56ddad1977a18f47aa1cf4743ebced2a8d928ac7eadd5d856eb333da3990d5",
+  "release": "keeco-0833abd891da",
+  "sourceDigest": "0833abd891da7f14cdf2e8d41ca6d10157fcec92c1e2026d42dae177a5eb23a7",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -8968,7 +8968,7 @@
     },
     {
       "file": "packages/model-adapters/src/providers/gemini.ts",
-      "sha256": "77b4b6a9634f7499856bb7dc4bcee2c3ee3fbd8fb16deb3ec42178053e6932f2"
+      "sha256": "b96b898b7e6ac514752a11b0f63d28af3441cfa2a19b68d5f2d109ce60af3544"
     },
     {
       "file": "packages/model-adapters/src/providers/generation-parameters.ts",

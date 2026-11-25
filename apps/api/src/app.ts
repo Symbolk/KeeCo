@@ -261,6 +261,7 @@ import {
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
+import { readCatalogOnce } from './catalog-read-once.js';
 import { declaredBundleAccess } from './declared-bundle-access.js';
 import {
   PgDocumentCollaboration,
@@ -1987,8 +1988,14 @@ async function buildAppCore(
         }
       }
     : null;
-  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) =>
-    sessionPluginComposition(
+  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) => {
+    // Every entry in one composition resolves against the same actor-scoped
+    // catalog, and the projection is a full directory recompute per call.
+    // Read it once per composition load: the memo lives and dies with this
+    // run's binding, so admission revalidation on later runs still sees
+    // fresh install/config/version state.
+    const readCompositionCatalog = readCatalogOnce(readCordisCatalog);
+    return sessionPluginComposition(
       binding,
       targets,
       nativeRunResolver,
@@ -2013,7 +2020,7 @@ async function buildAppCore(
           composition,
           nativeTextOptions
         );
-        const documents = await readCordisCatalog({
+        const documents = await readCompositionCatalog({
           tenantId: binding.principal.tenantId,
           userId: binding.principal.subject.id
         });
@@ -2031,6 +2038,7 @@ async function buildAppCore(
         return authority.withBindingCommitGuard(sealed, task, options);
       }
     );
+  };
   const graphSessionCompositions = new GraphSessionCompositions({
     owner: runtime.context,
     plugins: loadSessionComposition,

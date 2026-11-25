@@ -225,6 +225,23 @@ test('reads line colors and widths from a:ln', () => {
   expect(svg).not.toContain('stroke="#FFFFFF" stroke-width="1.5"');
 });
 
+test('renders per-point pie labels and per-point overrides', () => {
+  const point = (index: number) =>
+    `<c:dLbl><c:idx val="${index}"/><c:showVal val="0"/><c:showCatName val="0"/><c:showPercent val="1"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:dLbl>`;
+  const chart = parseChart(
+    chartXml(
+      `<c:pieChart><c:varyColors val="1"/>${series([35, 28, 22, 15], ['A', 'B', 'C', 'D'])}<c:dLbls>${point(0)}${point(1)}${point(2)}${point(3)}</c:dLbls><c:dLbls><c:showCatName val="1"/><c:showPercent val="1"/></c:dLbls></c:pieChart>`
+    )
+  )!;
+  expect(chart.pointLabels?.[0]).toMatchObject({
+    showPercent: true,
+    showCategoryName: false
+  });
+  const svg = renderChart(chart);
+  for (const label of ['35%', '28%', '22%', '15%']) expect(svg).toContain(`>${label}</text>`);
+  expect(svg).not.toContain('A ·');
+});
+
 test('reads chart text styles for axis and category labels', () => {
   const styledValueAxis = `<c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="7000"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="888888"/></a:solidFill></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:valAx>`;
   const styledCategoryAxis = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:catAx>`;
@@ -246,4 +263,35 @@ test('reads chart text styles for axis and category labels', () => {
   expect(svg).toContain('fill="#64748B"');
   expect(svg).toContain('font-family="Arial, sans-serif"');
   expect(svg).toContain('stroke="#888888"');
+});
+
+test('uses the declared gap width for clustered bars', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 5800, 6500])}${series([2800, 3150, 3450, 3650])}<c:gapWidth val="150"/><c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  expect(chart.gapWidth).toBe(150);
+  const svg = renderChart(chart);
+  const widths = [
+    ...svg.matchAll(/<rect x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="[\d.]+"/g)
+  ].map((match) => Number(match[1]));
+  expect(widths.length).toBeGreaterThan(0);
+  expect(widths[0]!).toBeGreaterThan(30);
+  expect(widths[0]!).toBeLessThan(45);
+});
+
+test('rounds and shadows chart areas that request rounded corners', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([1, 2])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}${valueAxis}`,
+      '',
+      '<c:roundedCorners val="1"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></c:spPr>'
+    )
+  )!;
+  expect(chart.roundedCorners).toBe(true);
+  chart.background = '#FFFFFF';
+  const svg = renderChart(chart);
+  expect(svg).toContain('rx="');
+  expect(svg).toContain('feDropShadow');
 });

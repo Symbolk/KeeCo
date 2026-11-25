@@ -121,7 +121,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           chart.series.flatMap((series) => series.values),
           chart.valueAxis
         );
-  const anyValueLabels = chart.showValues === true;
+  const anyValueLabels =
+    chart.showValues === true ||
+    Object.values(chart.pointLabels ?? {}).some((point) => point.showValues === true);
   const geometry = chartLayout(
     item.width,
     item.height,
@@ -188,8 +190,26 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const categoryAxisStrokeWidth =
     ((chart.categoryAxisLineWidth ?? chart.axisLineWidth ?? 1) * 4) / 3;
   const gridStrokeWidth = ((chart.gridlineWidth ?? 0.5) * 4) / 3;
-  let body = `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background ?? 'none'}"/>`;
-  const areaSuffix = '';
+  const areaId = `chart-area-${Math.round(item.x)}-${Math.round(item.y)}-${Math.round(item.width)}-${Math.round(item.height)}`;
+  const areaRadius = chart.roundedCorners
+    ? Math.min(8, Math.min(item.width, item.height) * 0.06)
+    : 0;
+  const hasArea =
+    !!chart.background && chart.background !== 'none' && chart.background !== 'transparent';
+  let body = '';
+  let areaSuffix = '';
+  if (hasArea) {
+    if (areaRadius > 0) {
+      body +=
+        `<defs><clipPath id="${areaId}-clip"><rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" rx="${areaRadius}"/></clipPath>` +
+        `<filter id="${areaId}-shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="1" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.10"/></filter></defs>` +
+        `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" rx="${areaRadius}" fill="${chart.background}" stroke="#E2E8F0" stroke-width="0.5" filter="url(#${areaId}-shadow)"/>` +
+        `<g clip-path="url(#${areaId}-clip)">`;
+      areaSuffix = '</g>';
+    } else {
+      body += `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background}"/>`;
+    }
+  }
   geometry.titles.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}" font-weight="${chart.titleStyle?.bold ? 700 : 400}" fill="${titleColor}">${escape(line)}</text>`;
   });
@@ -264,6 +284,9 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       cy = y + h / 2,
       r = Math.min(w, h) / 2 - 2;
     const inner = chart.kind === 'doughnut' ? r * 0.45 : 0;
+    const border = chart.borderColor
+      ? ` stroke="${chart.borderColor}" stroke-width="${(((chart.borderWidth ?? 0.75) * 4) / 3).toFixed(2)}" stroke-linejoin="round"`
+      : '';
     values.forEach((value, index) => {
       const sweep = (Math.max(0, value) / total) * Math.PI * 2;
       const next = angle + sweep;
@@ -277,13 +300,20 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         (inner
           ? `L${(cx + inner * Math.cos(next)).toFixed(2)},${(cy + inner * Math.sin(next)).toFixed(2)}A${inner},${inner} 0 ${large} 0 ${(cx + inner * Math.cos(angle)).toFixed(2)},${(cy + inner * Math.sin(angle)).toFixed(2)}Z`
           : `L${cx},${cy}Z`);
-      body += `<path d="${path}" fill="${color}"/>`;
-      if (chart.showValues || chart.showPercent || chart.showCategoryName || chart.showSeriesName) {
+      body += `<path d="${path}" fill="${color}"${border}/>`;
+      const point = chart.pointLabels?.[index];
+      const showValues = point ? point.showValues === true : chart.showValues === true;
+      const showPercent = point ? point.showPercent === true : chart.showPercent === true;
+      const showCategoryName = point
+        ? point.showCategoryName === true
+        : chart.showCategoryName === true;
+      const showSeriesName = point ? point.showSeriesName === true : chart.showSeriesName === true;
+      if (showValues || showPercent || showCategoryName || showSeriesName) {
         const middle = angle + sweep / 2;
         const labelRadius = inner ? inner + (r - inner) / 2 : r * 0.62;
         const labelX = cx + labelRadius * Math.cos(middle);
         const labelY = cy + labelRadius * Math.sin(middle);
-        const style = chart.dataLabelStyle;
+        const style = point?.style ?? chart.dataLabelStyle;
         const size = ((style?.fontSizePt ?? 10) * 4) / 3;
         const colorText = style?.color ?? dataColor;
         const family = cssFontFamily(
@@ -291,13 +321,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
         );
         const parts: string[] = [];
-        if (chart.showValues) parts.push(String(value));
-        if (chart.showPercent) {
+        if (showValues) parts.push(String(value));
+        if (showPercent) {
           const percent = total ? (Math.max(0, value) / total) * 100 : 0;
           parts.push(`${Number.isInteger(percent) ? percent : Number(percent.toFixed(1))}%`);
         }
-        if (chart.showCategoryName) parts.push(chart.categories[index] ?? '');
-        if (chart.showSeriesName) parts.push(chart.series[0]?.name ?? '');
+        if (showCategoryName) parts.push(chart.categories[index] ?? '');
+        if (showSeriesName) parts.push(chart.series[0]?.name ?? '');
         if (parts.length) {
           body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${colorText}">${escape(parts.join(' · '))}</text>`;
         }
@@ -314,22 +344,29 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   }
   const groups = chart.categories.length || 1;
   const seriesCount = Math.max(1, chart.series.length);
+  const gap = Math.max(0, chart.gapWidth ?? 150) / 100;
+  const overlap = chart.overlap ?? 0;
+  const groupFactor = Math.max(0.1, seriesCount - overlap / 100 + gap);
   if (chart.kind === 'bar') {
-    const slot = h / groups,
-      barH = slot / (seriesCount + 0.6);
+    const slot = h / groups;
+    const barH = slot / groupFactor;
+    const groupHeight = barH * (seriesCount - overlap / 100);
     chart.categories.forEach((_label, index) => {
+      const groupTop = y + index * slot + (slot - groupHeight) / 2;
       chart.series.forEach((series, seriesIndex) => {
         const value = series.values[index] ?? 0;
         const end = x + fraction(value) * w;
         const width = Math.abs(end - zeroX);
-        const top = y + index * slot + barH * seriesIndex;
+        const top = groupTop + seriesIndex * barH * (1 - overlap / 100);
         body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
-        if (chart.showValues) {
+        const point = chart.pointLabels?.[index];
+        if (point ? point.showValues === true : chart.showValues === true) {
           body += valueLabel(
             value,
             end + (value < 0 ? -3 : 3),
             top + barH / 2 + geometry.dataPx * 0.35,
-            value < 0 ? 'end' : 'start'
+            value < 0 ? 'end' : 'start',
+            point?.style
           );
         }
       });
@@ -359,16 +396,25 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     });
     return body + areaSuffix;
   }
-  const barW = slot / (seriesCount + 0.6);
+  const barW = slot / groupFactor;
+  const groupWidth = barW * (seriesCount - overlap / 100);
   chart.categories.forEach((_label, index) => {
+    const groupLeft = x + index * slot + (slot - groupWidth) / 2;
     chart.series.forEach((series, seriesIndex) => {
       const value = series.values[index] ?? 0;
       const end = y + h * (1 - fraction(value));
       const height = Math.abs(end - zeroY);
-      const left = x + index * slot + barW * seriesIndex;
+      const left = groupLeft + seriesIndex * barW * (1 - overlap / 100);
       body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
-      if (chart.showValues) {
-        body += valueLabel(value, left + barW / 2, end + (value < 0 ? 12 : -3), 'middle');
+      const point = chart.pointLabels?.[index];
+      if (point ? point.showValues === true : chart.showValues === true) {
+        body += valueLabel(
+          value,
+          left + barW / 2,
+          end + (value < 0 ? 12 : -3),
+          'middle',
+          point?.style
+        );
       }
     });
   });

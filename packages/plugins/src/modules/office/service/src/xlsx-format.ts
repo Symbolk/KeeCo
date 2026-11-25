@@ -2024,45 +2024,21 @@ function nextCopyName(source: string, catalog: SheetEntry[]): string {
 
 /** Insert a new `<sheet>` right after the entry at `after`, so a copy lands
  * beside its source instead of at the end of the workbook. */
-function insertWorkbookSheetAfter(
-  source: Uint8Array,
-  after: number,
-  sheetId: string,
-  name: string,
-  relationId: string
-): Uint8Array {
-  const root = parseXml(source);
-  if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
-  const groups = directChildren(root, SHEET, 'sheets');
-  if (groups.length !== 1)
-    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
-  const group = groups[0]!;
-  const entries = directChildren(group, SHEET, 'sheet');
-  const anchor = entries[after];
-  if (!anchor) throw new OfficeError('packageInvalid', 'Workbook sheet list changed unexpectedly.');
-  const relationAttribute = anchor.attrs.find(
-    (item) => item.ns === REL && item.localName === 'id'
-  )?.rawName;
-  if (!relationAttribute)
-    throw new OfficeError('packageInvalid', 'Workbook sheet relationship is invalid.');
-  const prefix = anchor.prefix ? `${anchor.prefix}:` : '';
-  const markup = `<${prefix}sheet name="${xmlAttribute(name)}" sheetId="${sheetId}" ${relationAttribute}="${xmlAttribute(relationId)}"/>`;
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
-    { start: anchor.end, end: anchor.end, bytes: new TextEncoder().encode(markup) }
-  ];
-  // A workbook view whose activeTab/firstSheet sits after the insertion point
-  // must shift so it keeps pointing at the same tab.
-  const views = child(root, 'bookViews');
-  for (const view of views ? directChildren(views, SHEET, 'workbookView') : []) {
+function workbookViewPatches(
+  root: XmlElement,
+  count: number,
+  remap: (index: number) => number
+) {
+  const group = child(root, 'bookViews');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const view of group ? directChildren(group, SHEET, 'workbookView') : []) {
     const changes: Record<string, string> = {};
     for (const field of ['activeTab', 'firstSheet'] as const) {
-      const current = attr(view, field);
-      if (current === undefined) continue;
-      const value = Number(current);
-      if (!Number.isInteger(value) || value < 0 || value >= entries.length)
+      const index = Number(attr(view, field) ?? 0);
+      if (!Number.isInteger(index) || index < 0 || index >= count)
         throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
-      if (value > after) changes[field] = String(value + 1);
+      const next = remap(index);
+      if (next !== index) changes[field] = String(next);
     }
     if (Object.keys(changes).length > 0)
       patches.push({
@@ -2071,23 +2047,86 @@ function insertWorkbookSheetAfter(
         bytes: new TextEncoder().encode(openMarkup(view, changes))
       });
   }
-  // Every filter name after the insertion point keeps its sheet, so its
-  // positional localSheetId moves down by one.
-  const names = child(root, 'definedNames');
-  for (const name of names ? directChildren(names, SHEET, 'definedName') : []) {
-    const local = attr(name, 'localSheetId');
+  return patches;
+}
+
+function insertDuplicateWorkbookSheet(
+  source: Uint8Array,
+  after: number,
+  sheetId: string,
+  name: string,
+  relationId: string
+): Uint8Array {
+  const root = parseXml(source);
+  const group = child(root, 'sheets');
+  const entries = group ? directChildren(group, SHEET, 'sheet') : [];
+  const anchor = entries[after];
+  const prefix = group?.prefix ? `${group.prefix}:` : '';
+  const rel = group?.prefix === 'r' ? 'rel' : 'r';
+  const originalName = anchor && attr(anchor, 'name');
+  if (!anchor || !originalName)
+    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  const encode = new TextEncoder();
+  const sheet = `<${prefix}sheet name="${xmlAttribute(name)}" sheetId="${sheetId}" xmlns:${rel}="${REL}" ${rel}:id="${xmlAttribute(relationId)}"/>`;
+  const patches = [
+    { start: anchor.end, end: anchor.end, bytes: encode.encode(sheet) },
+    ...workbookViewPatches(root, entries.length, (index) => (index > after ? index + 1 : index))
+  ];
+  const parent = child(root, 'definedNames');
+  const copies: string[] = [];
+  const matchesOriginal = (referenced: string) =>
+    referenced.toLocaleLowerCase('en-US') === originalName.toLocaleLowerCase('en-US')
+      ? name
+      : undefined;
+  for (const definition of parent ? directChildren(parent, SHEET, 'definedName') : []) {
+    const local = attr(definition, 'localSheetId');
     if (local === undefined) continue;
-    const position = Number(local);
-    if (!Number.isInteger(position) || position < 0 || position >= entries.length)
+    const index = Number(local);
+    if (!Number.isInteger(index) || index < 0 || index >= entries.length)
       throw new OfficeError('packageInvalid', 'Workbook name sheet index is invalid.');
-    if (position > after)
+    const opening = openMarkup(definition, { localSheetId: String(index + 1) });
+    if (index > after) {
       patches.push({
-        start: name.start,
-        end: name.openEnd,
-        bytes: new TextEncoder().encode(openMarkup(name, { localSheetId: String(position + 1) }))
+        start: definition.start,
+        end: definition.openEnd,
+        bytes: encode.encode(opening)
       });
+    } else if (index === after) {
+      if (definition.children.some((node) => node.kind === 'element' || node.kind === 'other'))
+        throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+      const formula = text(definition);
+      if (formula.length > 4096)
+        throw new OfficeError('operationUnsupported', 'Defined name exceeds the safe edit limit.');
+      copies.push(
+        definition.end === definition.openEnd
+          ? opening
+          : opening +
+              escapeXmlText(rewriteFormulaSheetReferences(formula, matchesOriginal)) +
+              `</${definition.rawName}>`
+      );
+    }
   }
+  if (parent && copies.length > 0)
+    patches.push({
+      start: parent.closeStart,
+      end: parent.closeStart,
+      bytes: encode.encode(copies.join(''))
+    });
   return applyBytePatches(source, patches);
+}
+
+function deselectWorksheet(source: Uint8Array): Uint8Array {
+  const views = child(parseXml(source), 'sheetViews');
+  if (!views) return source;
+  const encode = new TextEncoder();
+  const patches = directChildren(views, SHEET, 'sheetView')
+    .filter((view) => ['1', 'true'].includes(attr(view, 'tabSelected') ?? ''))
+    .map((view) => ({
+      start: view.start,
+      end: view.openEnd,
+      bytes: encode.encode(openMarkup(view, { tabSelected: '0' }))
+    }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 function appendWorkbookSheet(
@@ -2456,6 +2495,14 @@ function deleteWorkbookRelationship(source: Uint8Array, id: string): Uint8Array 
   return applyBytePatches(source, [
     { start: matches[0]!.start, end: matches[0]!.end, bytes: new Uint8Array() }
   ]);
+}
+
+function removeCalculationChainRelationship(source: Uint8Array): Uint8Array {
+  const root = parseXml(source);
+  const patches = directChildren(root, PACKAGE_REL, 'Relationship')
+    .filter((item) => attr(item, 'Type')?.endsWith('/calcChain'))
+    .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 function deleteWorksheetContentType(source: Uint8Array, part: string): Uint8Array {
@@ -4770,64 +4817,54 @@ export class XlsxFormatEngine {
         }
         if (command.type === 'duplicateSheet') {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
-          if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
-          const source = catalog[index]!;
-          const name = command.name ?? nextCopyName(source.name, catalog);
-          if (
-            catalog.some(
-              (sheet) => sheet.name.toLocaleLowerCase('en-US') === name.toLocaleLowerCase('en-US')
-            )
-          )
+          const original = catalog[index];
+          if (!original) throw new OfficeError('targetMissing', 'Worksheet not found.');
+          const relationPart = posix.join(
+            original.part.slice(0, original.part.lastIndexOf('/')),
+            '_rels',
+            `${posix.basename(original.part)}.rels`
+          );
+          if (archive.has(relationPart))
+            throw new OfficeError(
+              'operationUnsupported',
+              'Worksheet has related parts that cannot be safely copied.'
+            );
+          const name = command.name ?? nextCopyName(original.name, catalog);
+          if (catalog.some((sheet) => sheet.name.toLowerCase() === name.toLowerCase()))
             throw new OfficeError('operationInvalid', 'Worksheet name already exists.');
           const identity = nextWorksheetIdentity(archive, catalog);
           const relationship = appendWorksheetRelationship(
             archive.part('xl/_rels/workbook.xml.rels'),
             identity.part
           );
-          // The copied worksheet part is byte-identical to the source, so the
-          // cell values, styles, merges and layout all survive untouched.
-          const replacements: Record<string, Uint8Array> = {
-            'xl/workbook.xml': insertWorkbookSheetAfter(
-              archive.part('xl/workbook.xml'),
-              index,
-              identity.sheetId,
-              name,
-              relationship.relationId
-            ),
-            'xl/_rels/workbook.xml.rels': relationship.document,
-            '[Content_Types].xml': appendWorksheetContentType(
-              archive.part('[Content_Types].xml'),
-              identity.part
-            ),
-            [identity.part]: archive.part(source.part)
-          };
-          // A sheet-level rels part carries tables, charts and hyperlinks that
-          // point at parts already in the package; a copy cannot share them, so
-          // refuse rather than write a duplicate that resolves to the source.
-          const relationPart = posix.join(
-            'xl/worksheets/_rels',
-            `${posix.basename(source.part)}.rels`
+          let workbook = insertDuplicateWorkbookSheet(
+            archive.part('xl/workbook.xml'),
+            index,
+            identity.sheetId,
+            name,
+            relationship.relationId
           );
-          if (archive.has(relationPart))
-            throw new OfficeError(
-              'operationUnsupported',
-              'Worksheet has related parts that cannot be copied safely.'
-            );
-          // Copy the auto-filter's defined name too: its localSheetId must point
-          // at the new position, not the source.
-          const parsed = sheetData(archive, source, sharedStrings(archive));
-          if (parsed.autoFilter) {
-            const bounds = rangeBounds(parsed.autoFilter);
-            if (bounds)
-              replacements['xl/workbook.xml'] = patchFilterName(
-                replacements['xl/workbook.xml']!,
-                index + 1,
-                name,
-                bounds,
-                true
-              );
-          }
-          updated = archive.replaceParts(replacements);
+          const filter = child(parseXml(archive.part(original.part)), 'autoFilter');
+          const bounds = filter && rangeBounds(attr(filter, 'ref') ?? '');
+          if (bounds) workbook = patchFilterName(workbook, index + 1, name, bounds, true);
+
+          const calcChain = 'xl/calcChain.xml';
+          const dropCalcChain = archive.has(calcChain);
+          const types = appendWorksheetContentType(
+            archive.part('[Content_Types].xml'),
+            identity.part
+          );
+          updated = archive.replaceParts({
+            'xl/workbook.xml': workbook,
+            'xl/_rels/workbook.xml.rels': dropCalcChain
+              ? removeCalculationChainRelationship(relationship.document)
+              : relationship.document,
+            '[Content_Types].xml': dropCalcChain
+              ? removeOptionalContentTypeOverride(types, calcChain)
+              : types,
+            [identity.part]: deselectWorksheet(archive.part(original.part))
+          });
+          if (dropCalcChain) updated = new OoxmlPackage(updated).removeParts([calcChain]);
           continue;
         }
         if (

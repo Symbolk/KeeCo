@@ -1,6 +1,6 @@
 {
-  "release": "keeco-e396f6b9d962",
-  "sourceDigest": "e396f6b9d962c38ca8326a652fde92033bfb563db88329859a024483553e3521",
+  "release": "keeco-07f5b03de985",
+  "sourceDigest": "07f5b03de985bf844841f51b8cfb79b1bca3ad1666bb3dab2f022900b9fe9990",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17468,7 +17468,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "439c876628f981900d04227ec1e2a62a6366905fb9c72f4fb1c7de5016335051"
+      "sha256": "d727ef763cbe143b267fa2fa77e2dff7e2136b11645ba73f151ee16648595b1c"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",

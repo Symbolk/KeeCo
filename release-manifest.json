@@ -1,6 +1,6 @@
 {
-  "release": "keeco-cf0f7a2767f5",
-  "sourceDigest": "cf0f7a2767f54cb5f88d0192bfe4646a29260a95008805495e282f6f166cae24",
+  "release": "keeco-a098331adaf8",
+  "sourceDigest": "a098331adaf8531b6d13c7784f4f02e673d22578fd1c880be1ee3fbddb360a86",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -22176,7 +22176,7 @@
     },
     {
       "file": "src/client/app/desktop/DesktopHome.test.tsx",
-      "sha256": "158b5c5ccded5e83718362405badfad85442db2fce148e630e913f262dec4657"
+      "sha256": "3a8299357325013d6b55f3b6f143b8992d2bafd2ca4ed3824120235419e9f8c9"
     },
     {
       "file": "src/client/app/desktop/DesktopHome.tsx",
@@ -24968,7 +24968,7 @@
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.test.tsx",
-      "sha256": "d47b33f2fd8cc3250abeff2df6ebd8927b45f82e10537c65ba9c1b9250119792"
+      "sha256": "ffceac48e23176cde1a698b6104846166580ac52e666a39e799a97c5b6794c60"
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.tsx",
@@ -25139,8 +25139,12 @@
       "sha256": "3408d6bb94fbc846627354a76f9379b5ee1c69511d8718166c29067c144b1b3f"
     },
     {
+      "file": "src/client/app/session/SessionUserBubble.test.tsx",
+      "sha256": "1ab70432bef955505015fca77403cdbb870f87775ce80e73460894ae023a82a2"
+    },
+    {
       "file": "src/client/app/session/SessionUserBubble.tsx",
-      "sha256": "6431ab4bf8201d6c64571823944aeea98f6d05c56a300b8f621e9f614ce6e0a4"
+      "sha256": "3a2c5e5c2f74774dde653e59aa77f68105ab025ceb02120dfe126978af25a322"
     },
     {
       "file": "src/client/app/session/SkillUpgradeItem.test.tsx",
@@ -25368,7 +25372,7 @@
     },
     {
       "file": "src/client/app/session/session.css",
-      "sha256": "d261e2349d81a7249745cad60fdc8181fb87a58e7a17fb1a192ce589d559efee"
+      "sha256": "f77653d9777b286952130501270db387ab016ac00200619613eb9352345b6e37"
     },
     {
       "file": "src/client/app/session/sessionApi.ts",

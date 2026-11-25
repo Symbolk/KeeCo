@@ -1789,10 +1789,10 @@ export function OfficeTextEditor({
         onChange={(color) => {
           if (color !== 'none')
             setRecentWordShading((previous) =>
-              [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
-                0,
-                10
-              )
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
             );
           setFormat({ shading: color });
         }}
@@ -2937,6 +2937,7 @@ export function OfficeSheetEditor({
   // Tab order is independent of the reference checks that guard rename/delete,
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
+  const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
@@ -3549,6 +3550,16 @@ export function OfficeSheetEditor({
                   if (position >= sheets.length - 1) return;
                   void session.run('transact', {
                     commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position + 1 }]
+                  });
+                }
+              },
+              {
+                key: 'duplicate',
+                label: interfaceCopy('复制工作表'),
+                disabled: locked || duplicateLocked,
+                onClick: () => {
+                  void session.run('transact', {
+                    commands: [{ type: 'duplicateSheet', sheetId: item.sheetId }]
                   });
                 }
               },

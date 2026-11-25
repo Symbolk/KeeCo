@@ -1992,6 +1992,45 @@ describe('XLSX worksheet structure edits', () => {
     });
   }
 
+  test('copies scoped names and remaps workbook indexes without changing the original sheets', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(
+      fixture(`<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><f>LocalInput*2</f><v>14</v></c></row></sheetData></worksheet>`),
+      [{ type: 'addSheet', name: 'Summary' }]
+    );
+    const source = new OoxmlPackage(added.document);
+    const before = new TextDecoder().decode(source.part('xl/workbook.xml'));
+    const named = source.replaceParts({
+      'xl/workbook.xml': bytes(
+        before
+          .replace('<sheets>', '<bookViews><workbookView activeTab="1" firstSheet="1"/></bookViews><sheets>')
+          .replace(
+            '</sheets>',
+            '</sheets><definedNames><definedName name="GlobalInput">Data!$A$1</definedName><definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName><definedName name="OtherLocal" localSheetId="1">Summary!$A$1</definedName></definedNames>'
+          )
+      )
+    });
+    const result = engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's7', name: 'Data (2)' },
+        { sheetId: 's6', name: 'Summary' }
+      ]
+    });
+    const archive = new OoxmlPackage(result.document);
+    const decode = (part: string) => new TextDecoder().decode(archive.part(part));
+    const workbook = decode('xl/workbook.xml');
+    expect(workbook).toContain('activeTab="2" firstSheet="2"');
+    expect(workbook).toContain('<definedName name="GlobalInput">Data!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="LocalInput" localSheetId="1">\'Data (2)\'!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="OtherLocal" localSheetId="2">Summary!$A$1</definedName>');
+    expect(decode('xl/worksheets/sheet2.xml')).toContain('<f>LocalInput*2</f><v>14</v>');
+    expect(decode('xl/worksheets/sheet2.xml')).toContain('tabSelected="0"');
+    expect(archive.part('xl/worksheets/sheet9.xml')).toEqual(source.part('xl/worksheets/sheet9.xml'));
+  });
+
   test('renames a referenced worksheet and rewrites formulas and defined names', () => {
     const engine = new XlsxFormatEngine();
     const source = referencedWorkbook();
@@ -2624,6 +2663,57 @@ describe('XLSX worksheet structure edits', () => {
       expect(() => engine.apply(protectedSheet, reset)).toThrow(/Protected worksheet/);
     }
   );
+
+
+  test('copies a worksheet beside its source with the cells intact', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B2',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12]
+        ]
+      }
+    ]).document;
+    const styled = engine.apply(filled, [
+      { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true, fillColor: '#FFE699' }
+    ]).document;
+
+    const copied = engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's1' }]);
+    const sheets = (copied.metadata as { sheets: { sheetId: string; name: string; cells: { cell: string; value: string }[] }[] }).sheets;
+    expect(sheets.map((sheet) => sheet.name)).toEqual(['数据', '数据 (2)']);
+    // The copy sits right after its source, not at the end of the workbook.
+    expect(sheets[1]!.sheetId).toBe('s2');
+    const copyCells = sheets[1]!.cells;
+    expect(copyCells.find((cell) => cell.cell === 'A1')?.value).toBe('项目');
+    expect(copyCells.find((cell) => cell.cell === 'B2')?.value).toBe('12');
+    // The worksheet part is byte-identical, so styles come along.
+    expect(partText(copied.document, 'xl/worksheets/sheet2.xml')).toBe(
+      partText(styled, 'xl/worksheets/sheet1.xml')
+    );
+
+    // An explicit name is honoured, and a taken name is refused.
+    const named = engine.apply(styled, [
+      { type: 'duplicateSheet', sheetId: 's1', name: '副本' }
+    ]).document;
+    expect(
+      (engine.inspect(named).metadata as { sheets: { name: string }[] }).sheets.map(
+        (sheet) => sheet.name
+      )
+    ).toEqual(['数据', '副本']);
+    expect(() =>
+      engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's1', name: '副本' }])
+    ).toThrow(/name already exists/);
+    expect(() =>
+      engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's9' }])
+    ).toThrow(/Worksheet not found/);
+  });
 
   test('hides and shows a run of rows while keeping their values and heights', () => {
     const engine = new XlsxFormatEngine();

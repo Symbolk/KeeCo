@@ -902,6 +902,7 @@
   "右移工作表": "Move worksheet right",
   "移动工作表": "Move worksheet",
   "删除工作表": "Delete worksheet",
+  "复制工作表": "Duplicate worksheet",
   "工作表名称": "Worksheet name",
   "工作表名称不能为空": "Worksheet name cannot be empty",
   "工作表名称已存在": "Worksheet name already exists",

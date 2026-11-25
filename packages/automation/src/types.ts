@@ -49,7 +49,9 @@ export function automationSessionProjection(row: {
     scheduledAt: row.scheduled_at,
     ...(row.title_source == null &&
     row.entry_prompt &&
-    row.title === truncateText(row.entry_prompt, 120)
+    // Older sessions persisted slice-based titles, including split surrogate pairs.
+    (row.title === truncateText(row.entry_prompt, 120) ||
+      row.title === row.entry_prompt.slice(0, 120))
       ? { title: truncateText(row.task_name, 120) }
       : {})
   };

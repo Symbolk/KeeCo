@@ -113,6 +113,7 @@ import {
   LlmDispatchBlockedError,
   LlmInputRefreshRequired,
   LlmContextRecoveryRequired,
+  resolveRetryPolicy,
   markAgentLoopRequest
 } from './models.js';
 import type { AssistantStreamRecord, LlmCallConfig, PreparedLlmCall } from './models.js';
@@ -446,7 +447,7 @@ export class SystemPromptProjection {
 /** Tracks the last retained runtime-context snapshot without owning its commit. */
 export class RuntimeContextProjection {
   /** `undefined` means no snapshot ever existed; `null` means none is retained. */
-  private retained: { seq: SessionSeq; text: string | undefined } | null | undefined;
+  private retained: { seq: SessionSeq; message: UserMessage } | null | undefined;
 
   /**
    * Restore projection state once, then follow authoritative session events.
@@ -459,7 +460,7 @@ export class RuntimeContextProjection {
       if (event.type !== 'user/message' || !isOwned(event.data)) continue;
       this.retained ??= null;
       if (surface.has(event.seq)) {
-        this.retained = { seq: event.seq, text: textOf(event.data) };
+        this.retained = { seq: event.seq, message: event.data };
         break;
       }
     }
@@ -467,7 +468,7 @@ export class RuntimeContextProjection {
     ctx.on('session/event', (subject, event) => {
       if (subject !== session) return;
       if (event.type === 'user/message' && isOwned(event.data)) {
-        this.retained = { seq: event.seq, text: textOf(event.data) };
+        this.retained = { seq: event.seq, message: event.data };
       } else if (
         this.retained &&
         isReplacementSurfaceEvent(event) &&
@@ -487,7 +488,19 @@ export class RuntimeContextProjection {
   project(current: string, sections: readonly ContextSnapshotSection[]): UserMessage | undefined {
     if (this.retained === undefined && current.length === 0) return;
     const snapshot = current.length === 0 ? CLEARED : current;
-    if (this.retained?.text === snapshot) return;
+    const previous = this.retained?.message;
+    if (previous && textOf(previous) === snapshot) {
+      // Section identity can change the model roles even when the joined bytes match.
+      const source = previous.source;
+      const prior = source.kind === SOURCE && source.form === 'snapshot' ? source.sections : [];
+      if (
+        prior.length === sections.length &&
+        prior.every(
+          (section, i) => section.name === sections[i]!.name && section.text === sections[i]!.text
+        )
+      )
+        return;
+    }
     return createUserMessage({
       content: [{ type: 'text' as const, text: snapshot }],
       // The cleared marker has no contributions left to attribute.
@@ -2007,7 +2020,12 @@ export class ReactLoopAgent implements Agent {
             () => Promise.resolve<RequestErrorAction>(undefined)
           );
           signal.throwIfAborted();
-          if (action?.kind !== 'retry')
+          const retryPolicy =
+            preparedCall?.retryPolicy ?? resolveRetryPolicy(undefined, 'agent/request-error');
+          if (
+            action?.kind !== 'retry' ||
+            (retryPolicy.mode === 'normal' && recoveryAttempt >= retryPolicy.maxRetries)
+          )
             throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
           const recovery = await decideLoopBoundary(
             this.loopCtx,

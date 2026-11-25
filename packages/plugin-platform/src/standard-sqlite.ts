@@ -68,6 +68,10 @@ function updateStandardState(
  * all service instances share its coordination locks. Owner IO never holds a SQL transaction. */
 export class SqliteStandardPluginStore implements StandardPluginStore {
   readonly standardDurability = 'sqlite' as const;
+  private readonly standardStateCache = new Map<
+    string,
+    { tenantId: string; revision: number; state: StandardState }
+  >();
   private constructor(
     private readonly db: SqliteDatabase,
     readonly ownerOf: (tenantId: string) => Promise<PluginOwner>
@@ -248,21 +252,110 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       return result;
     });
   }
-  async installationScope(tenantId: string, installationId: string) {
+  /** Read-only snapshot. The revision cache avoids reparsing the owner document; every
+   * mutation advances the stored revision inside its own transaction. */
+  async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
+    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
+    const meta = (
+      await this.db.query('SELECT revision FROM standard_plugin_state WHERE owner_key=?', [ownerKey])
+    ).rows[0];
+    if (!meta) return structuredClone(read(emptyStandardState()));
+    const cached = this.standardStateCache.get(ownerKey);
+    if (cached && cached.tenantId === tenantId && cached.revision === Number(meta.revision))
+      return structuredClone(read(cached.state));
+    const row = (
+      await this.db.query(
+        'SELECT owner,tenant_id,revision,state FROM standard_plugin_state WHERE owner_key=?',
+        [ownerKey]
+      )
+    ).rows[0];
+    if (!row) return structuredClone(read(emptyStandardState()));
+    if (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
+      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+    const state: StandardState = JSON.parse(String(row.state));
+    this.standardStateCache.set(ownerKey, {
+      tenantId,
+      revision: Number(row.revision),
+      state
+    });
+    return structuredClone(read(state));
+  }
+  /** Owner and parsed state for authorization lookups. Only the revision counter is read
+   * while the parsed owner document is cached. */
+  private async authorizationState(
+    tenantId: string
+  ): Promise<{ owner: PluginOwner; state: StandardState } | null> {
     const owner = await this.ownerOf(tenantId);
-    const { rows } = await this.db.query(
-      `SELECT json_extract(i.value,'$.scopeKind') AS kind, json_extract(i.value,'$.scopeId') AS id
-         FROM standard_plugin_state s, json_each(s.state,'$.installations') i
-         WHERE s.owner_key=? AND s.tenant_id=? AND json_extract(i.value,'$.id')=?
-           AND json_extract(i.value,'$.tenantId')=s.tenant_id
-           AND json_extract(s.owner,'$.kind')=? AND json_extract(s.owner,'$.id')=?
-           AND json_extract(i.value,'$.owner.kind')=json_extract(s.owner,'$.kind')
-           AND json_extract(i.value,'$.owner.id')=json_extract(s.owner,'$.id')`,
-      [pluginOwnerKey(owner), tenantId, installationId, owner.kind, owner.id]
+    const ownerKey = pluginOwnerKey(owner);
+    const meta = (
+      await this.db.query('SELECT revision FROM standard_plugin_state WHERE owner_key=?', [ownerKey])
+    ).rows[0];
+    if (!meta) return null;
+    const cached = this.standardStateCache.get(ownerKey);
+    if (cached && cached.tenantId === tenantId && cached.revision === Number(meta.revision))
+      return { owner, state: cached.state };
+    const row = (
+      await this.db.query(
+        'SELECT owner,tenant_id,revision,state FROM standard_plugin_state WHERE owner_key=?',
+        [ownerKey]
+      )
+    ).rows[0];
+    if (!row) return null;
+    if (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
+      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+    const state: StandardState = JSON.parse(String(row.state));
+    this.standardStateCache.set(ownerKey, {
+      tenantId,
+      revision: Number(row.revision),
+      state
+    });
+    return { owner, state };
+  }
+  /** Row filters mirror the serving projection predicate. */
+  private installationScopeOf(
+    owner: PluginOwner,
+    state: StandardState,
+    tenantId: string,
+    installationId: string
+  ) {
+    const matches = state.installations.filter(
+      (installation) =>
+        installation.id === installationId &&
+        installation.tenantId === tenantId &&
+        installation.owner?.kind === owner.kind &&
+        installation.owner?.id === owner.id &&
+        typeof installation.scopeKind === 'string'
     );
-    const row = rows[0];
-    if (rows.length !== 1 || !row || typeof row.kind !== 'string') return null;
-    return { scopeKind: row.kind, scopeId: row.id === null ? null : String(row.id) };
+    if (matches.length !== 1) return null;
+    const installation = matches[0];
+    if (!installation) return null;
+    return {
+      scopeKind: installation.scopeKind,
+      scopeId: installation.scopeId === null ? null : String(installation.scopeId)
+    };
+  }
+  /** Scope lookup for authorization. */
+  async installationScope(tenantId: string, installationId: string) {
+    const snapshot = await this.authorizationState(tenantId);
+    if (!snapshot) return null;
+    return this.installationScopeOf(snapshot.owner, snapshot.state, tenantId, installationId);
+  }
+  /** Batch scope lookup: one owner/revision read serves every installation id. */
+  async installationScopes(tenantId: string, installationIds: readonly string[]) {
+    const scopes = new Map<string, { scopeKind: string; scopeId: string | null }>();
+    if (!installationIds.length) return scopes;
+    const snapshot = await this.authorizationState(tenantId);
+    if (!snapshot) return scopes;
+    for (const installationId of new Set(installationIds)) {
+      const scope = this.installationScopeOf(
+        snapshot.owner,
+        snapshot.state,
+        tenantId,
+        installationId
+      );
+      if (scope) scopes.set(installationId, scope);
+    }
+    return scopes;
   }
   /** Repeated by the original domain DB at each read/write and before disclosure.
    * A management request may revoke intent while a consumer awaits network IO. */
@@ -296,9 +389,10 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
     subjectId: string,
     packageKey: string,
     componentId: string,
-    installationId?: string
+    installationId?: string,
+    owner?: PluginOwner
   ): Promise<{ binding: PluginComponentBinding; assets: StandardAssetRecord[] } | null> {
-    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
+    const ownerKey = pluginOwnerKey(owner ?? (await this.ownerOf(tenantId)));
     const rows = (
       await this.db.query(
         `SELECT a.installation_id AS installationId,a.package_id AS packageId,

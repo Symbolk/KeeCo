@@ -14,7 +14,7 @@ import {
   rm,
   writeFile
 } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import yaml from 'js-yaml';
@@ -72,10 +72,14 @@ export async function materializeWorkspaceLinks(root, lock) {
     for (const path of await files(source)) {
       const rel = relative(source, path);
       if (rel === 'package.json' || rel.split(sep).includes('node_modules')) continue;
-      if (!/\.(js|mjs|json)$/.test(rel)) continue;
+      const isJavaScript = /\.(js|mjs)$/.test(rel);
+      // Consumers resolve asset exports and read plugin files relative to the manifest URL.
+      const isAsset =
+        rel.endsWith('.json') || ['keeco.yaml', 'icon.svg', 'SKILL.md'].includes(basename(rel));
+      if (!isJavaScript && !isAsset) continue;
       const target = join(destination, rel);
       await mkdir(dirname(target), { recursive: true });
-      if (rel.endsWith('.json')) {
+      if (!isJavaScript) {
         await copyFile(path, target);
         continue;
       }

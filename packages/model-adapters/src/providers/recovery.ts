@@ -6,19 +6,16 @@ import type {
 } from '@keeco/agent-protocol';
 import { providerError, isProviderHttpError } from './errors.js';
 
-const TRANSIENT_HTTP_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504, 529]);
+const TRANSIENT_HTTP_STATUSES: ReadonlySet<number> = new Set([429, 503, 529]);
 // Device-model peers fold the same upstream refusals into these transport-owned codes.
-const TRANSIENT_PEER_CODES: ReadonlySet<string> = new Set([
-  'provider_rate_limited',
-  'provider_service_unavailable'
-]);
+const TRANSIENT_PEER_CODE = 'provider_rate_limited';
 
 /** Only refusals that reported no inference: a timeout, cut stream or unreachable provider may still have been billed. */
 export function isTransientProviderRefusal(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const { code, status, usage } = error as { code?: unknown; status?: unknown; usage?: unknown };
   if (usage !== undefined) return false;
-  if (typeof code === 'string' && TRANSIENT_PEER_CODES.has(code)) return true;
+  if (code === TRANSIENT_PEER_CODE) return true;
   return (
     isProviderHttpError(error) &&
     code === 'provider_http_error' &&
@@ -113,7 +110,11 @@ export async function generateWithEmptyCompletionRetry(
         !toolDeltas.length &&
         attempt < (policy?.transientHttpRetries ?? 0) &&
         !request.signal?.aborted &&
-        isTransientProviderRefusal(error)
+        (isTransientProviderRefusal(error) ||
+          (isProviderHttpError(error) &&
+            error.code === 'provider_http_error' &&
+            (error.status === 502 || error.status === 504) &&
+            error.usage === undefined))
       ) {
         if (wait) await wait(attempt + 1, request.signal);
         else await transientRetryDelay(attempt, request.signal);

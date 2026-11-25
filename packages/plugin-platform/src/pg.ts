@@ -1,4 +1,4 @@
-import { standardPgTransaction } from './standard-pg.js';
+import { standardPgRead, standardPgTransaction } from './standard-pg.js';
 import { pluginOwnerSchema, type PluginOwner } from '@keeco/contracts';
 import {
   StandardPluginError,
@@ -151,6 +151,9 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
 
   async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
     return standardPgTransaction(this.pool, tenantId, await this.ownerOf(tenantId), mutate);
+  }
+  async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
+    return standardPgRead(this.pool, tenantId, await this.ownerOf(tenantId), read);
   }
   async pendingStandardTransitions(
     limit: number,

@@ -113,6 +113,8 @@ function discoveryPayload(models: readonly DiscoveredModel[]): {
     ownedBy: model.ownedBy,
     contextLength: model.contextLength ?? null,
     ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
+    ...(model.vision ? { vision: true } : {}),
+    ...(model.reasoning ? { reasoning: true } : {}),
     createdAt: null
   }));
   return {

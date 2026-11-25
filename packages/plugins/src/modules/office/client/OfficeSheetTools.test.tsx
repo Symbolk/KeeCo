@@ -770,7 +770,7 @@ it('unmerges every merged block a selection spans', async () => {
   });
 });
 
-it('turns the selection into an Excel table from the insert menu', async () => {
+it('omits the table command from the nested insert menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -802,10 +802,8 @@ it('turns the selection into an Excel table from the insert menu', async () => {
   );
   fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '表格' }));
-  expect(run).toHaveBeenCalledWith('transact', {
-    commands: [{ type: 'setTable', sheetId: 's1', range: 'A1:B3' }]
-  });
+  expect(screen.queryByRole('menuitem', { name: '表格' })).toBeNull();
+  expect(run).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
 
@@ -1084,11 +1082,7 @@ it('creates a styled table directly from a plain selection and converts a select
       commands: [{ type: 'removeTable', sheetId: 's1', tableName: 'Sales' }]
     });
     fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
-    expect(
-      (await screen.findByRole('menuitem', { name: '表格' })).getAttribute(
-        'aria-disabled'
-      )
-    ).toBe('true');
+    expect(screen.queryByRole('menuitem', { name: '表格' })).toBeNull();
   } finally {
     vi.unstubAllGlobals();
   }

@@ -330,12 +330,6 @@ export function OfficeSheetTools({
     selected.bottom === selected.top ||
     selectedTables.length > 0
   );
-  const insertTable = () => {
-    if (tableDisabled || !selected || selectedTable) return;
-    void session.run('transact', {
-      commands: [{ type: 'setTable', sheetId: sheet.sheetId, range: selected.address }]
-    });
-  };
   // A custom sort names the header cell of each column so the reader can pick
   // the key without counting offsets; the index is relative to the selection.
   // The entries stay flat because a third menu level is hard to reach with a
@@ -605,8 +599,7 @@ export function OfficeSheetTools({
                 children: officeSheetInsertItems(
                   range,
                   false,
-                  chartDisabled ? undefined : insertChart,
-                  tableDisabled ? undefined : insertTable
+                  chartDisabled ? undefined : insertChart
                 )
               },
               {
@@ -763,7 +756,6 @@ export function OfficeSheetTools({
         <OfficeSheetInsertMenu
           range={range}
           insertChart={chartDisabled ? undefined : insertChart}
-          insertTable={tableDisabled ? undefined : insertTable}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -897,12 +889,10 @@ export function OfficeSheetTools({
 
 function OfficeSheetInsertMenu({
   range,
-  insertChart,
-  insertTable
+  insertChart
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType) => void;
-  insertTable?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -914,7 +904,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart, insertTable),
+        items: officeSheetInsertItems(range, true, insertChart),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

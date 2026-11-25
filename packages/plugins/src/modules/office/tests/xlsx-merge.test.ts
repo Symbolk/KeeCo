@@ -4,7 +4,8 @@ import { XlsxFormatEngine } from '../service/src/xlsx-format';
 function workbook() {
   const engine = new XlsxFormatEngine();
   const { document } = engine.create('merge') as { document: Uint8Array };
-  const sheetId = engine.inspect(document).metadata.sheets[0]!.sheetId;
+  const { sheets } = engine.inspect(document).metadata as { sheets: { sheetId: string }[] };
+  const sheetId = sheets[0]!.sheetId;
   const apply = (source: Uint8Array, commands: unknown[]) =>
     engine.apply(source, commands as never) as {
       document: Uint8Array;

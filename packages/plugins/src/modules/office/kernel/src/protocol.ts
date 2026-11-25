@@ -199,6 +199,23 @@ export interface SetTransformCommand {
   cyEmu: number;
 }
 
+export interface DuplicateElementCommand {
+  type: 'duplicateElement';
+  elementId: string;
+  clientRef: string;
+  name?: string;
+  xEmu?: number;
+  yEmu?: number;
+  cxEmu?: number;
+  cyEmu?: number;
+}
+
+export type TableRowCommand = {
+  elementId: string;
+  /** Zero-based row after which to insert, or which to remove. */
+  row: number;
+} & ({ type: 'insertTableRow'; sourceRow?: number } | { type: 'deleteTableRow' });
+
 export interface SetTableCellCommand {
   type: 'setTableCell';
   elementId: string;
@@ -396,6 +413,8 @@ export type DocumentCommand =
   | InsertChartCommand
   | SetChartDataCommand
   | SetTransformCommand
+  | DuplicateElementCommand
+  | TableRowCommand
   | SetTableCellCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
@@ -468,6 +487,20 @@ export const COMMAND_REGISTRY: Record<
       'Update the selected native chart type, title, categories and series while preserving its slide geometry.'
   },
   setTransform: { edit: true, description: 'Set element geometry in EMU.' },
+  duplicateElement: {
+    edit: true,
+    description:
+      'Clone one ungrouped shape, table or picture immediately above its source in z-order. Supply elementId, clientRef, optional name and optional complete EMU frame. Use clientRef for subsequent commands in the same batch.'
+  },
+  insertTableRow: {
+    edit: true,
+    description:
+      'Insert an empty row after zero-based row on a native table, inheriting cell styles and height from sourceRow (defaults to row).'
+  },
+  deleteTableRow: {
+    edit: true,
+    description: 'Delete zero-based row from a native table that has at least two rows.'
+  },
   setTableCell: { edit: true, description: 'Set one native table cell.' },
   setElementStyle: {
     edit: true,

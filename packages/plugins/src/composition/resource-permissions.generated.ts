@@ -232,6 +232,15 @@ export const shippedResourcePermissions = {
   agenda: ['agenda.events.create', 'agenda.events.read', 'agenda.events.update'],
   meeting: ['meeting.capture', 'meeting.organize', 'meeting.read', 'meeting.research'],
   notifications: ['notifications.markRead', 'notifications.read'],
+  documents: [
+    'documents.create',
+    'documents.defaults',
+    'documents.edit',
+    'documents.export',
+    'documents.read',
+    'documents.review',
+    'documents.templates'
+  ],
   todos: ['todos.create', 'todos.delete', 'todos.read', 'todos.update'],
   projects: [
     'projects.create',

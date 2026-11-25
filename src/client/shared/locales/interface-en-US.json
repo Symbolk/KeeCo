@@ -10856,5 +10856,9 @@
   "插件声明": "Plugin declaration",
   "已随任务结束": "Ended with the task",
   "不再生效": "No longer in effect",
-  "没有不再生效的授权": "No authorizations have stopped being in effect"
+  "没有不再生效的授权": "No authorizations have stopped being in effect",
+  "撤回到生成前？": "Restore the version from before generation?",
+  "撤回到生成前": "Restore pre-generation version",
+  "整份文档将恢复到第 {{v0}} 版，生成开始后的手动修改也会一并撤回。": "The entire document will return to version {{v0}}, including the reversal of manual edits made since generation began.",
+  "未完成": "Incomplete"
 }

@@ -118,6 +118,7 @@ export function scopeCoversRevision(scope: ReviewScope, document: DocumentRevisi
   return scopeMatchesRevision(scope, document);
 }
 
+// Commands on a selected element must not create a sibling outside that selection.
 const PPTX_ELEMENT_COMMANDS = new Set([
   'setTextBody',
   'replaceText',
@@ -127,6 +128,8 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setParagraphProps',
   'setTransform',
   'deleteElement',
+  'insertTableRow',
+  'deleteTableRow',
   'setTableCell',
   'setChartData'
 ]);

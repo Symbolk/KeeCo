@@ -525,6 +525,7 @@ export interface OfficeGenerationPage {
   steps?: OfficeGenerationStep[] | undefined;
 }
 export interface OfficeGeneration {
+  baseVersion?: number | undefined;
   id: string;
   title: string;
   format: DocumentFormat;

@@ -1430,7 +1430,11 @@ function EditableOfficeDocument({
       ) : null}
       {document?.generation && (!tabHosted || document.generation.status !== 'completed') ? (
         <OfficeGenerationProgress
+          key={document.generation.id + document.version}
           generation={document.generation}
+          onRestore={
+            locked ? undefined : (version) => session.run('undo', { targetVersion: version })
+          }
           compact
           onEditOutline={() => setEditingOutline(true)}
           onOpenPage={(page) => {

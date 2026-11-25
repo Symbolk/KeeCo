@@ -1,7 +1,8 @@
 import {
   isOnDemandSessionTool,
   SESSION_TOOL_USE_GUIDANCE,
-  sessionContextDisplaySections
+  renderHistoryTranscript,
+  sessionContextTranscript
 } from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
@@ -68,7 +69,7 @@ const isDeepStrictEqual = (left: unknown, right: unknown) =>
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
-import { nativeReferenceRevisionSource } from './context.js';
+import { nativeReferenceRevisionSource, SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
   canIssueRoutineLookup,
@@ -1144,7 +1145,10 @@ export class AgentRunBridge {
           if (!prompt) throw new Error('Session context requires the native prompt registry');
           const snapshot = input.sessionContext;
           prompt.context({
-            name: `keeco-session:${snapshot.digest}`,
+            name:
+              (!input.historyContext || input.historyContext.format === 'transcript'
+                ? SESSION_TRANSCRIPT_SECTION_PREFIX
+                : 'keeco-session:') + snapshot.digest,
             order: 400,
             interpolate: false,
             text: async (assembly) => {
@@ -1169,7 +1173,7 @@ export class AgentRunBridge {
                     })),
                     ...(assembly.signal ? { signal: assembly.signal } : {})
                   })
-                : JSON.stringify(sessionContextDisplaySections(snapshot.sections));
+                : renderHistoryTranscript(sessionContextTranscript(snapshot.sections));
             }
           });
         }

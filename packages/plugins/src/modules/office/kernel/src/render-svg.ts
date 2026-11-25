@@ -1,7 +1,7 @@
 import { parseChart } from './render-chart.js';
 import { parseXml } from './xml.js';
 import { renderText } from './text-svg.js';
-import { chartLayout } from './chart-layout.js';
+import { chartAxisScale, chartLayout, formatChartAxisValue } from './chart-layout.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
 
@@ -114,6 +114,13 @@ function croppedImage(
 
 function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const ink = chart.ink ?? '#272727';
+  const axisScale =
+    chart.kind === 'pie' || chart.kind === 'doughnut'
+      ? undefined
+      : chartAxisScale(
+          chart.series.flatMap((series) => series.values),
+          chart.valueAxis
+        );
   const geometry = chartLayout(
     item.width,
     item.height,
@@ -122,18 +129,21 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.categories,
     chart.series,
     chart.showValues === true,
-    chart.showLegend
+    chart.showLegend,
+    axisScale
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
   const w = geometry.plotWidth,
     h = geometry.plotHeight;
-  let min = 0,
-    max = 0;
-  for (const series of chart.series) {
-    for (const value of series.values) {
-      min = Math.min(min, value);
-      max = Math.max(max, value);
+  let min = axisScale?.min ?? 0;
+  let max = axisScale?.max ?? 0;
+  if (!axisScale) {
+    for (const series of chart.series) {
+      for (const value of series.values) {
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
     }
   }
   // Normalize before subtracting to keep mixed extremes such as ±1e308 finite.
@@ -167,6 +177,34 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       body += `<text x="${labelX}" y="${labelY}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="12" fill="${ink}">${escape(line)}</text>`;
     })
   );
+  if (axisScale) {
+    const horizontal = chart.kind === 'bar';
+    for (const tick of axisScale.ticks) {
+      if (horizontal) {
+        const px = x + fraction(tick) * w;
+        if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#E2E8F0"/>`;
+        }
+        if (chart.valueAxis?.visible !== false) {
+          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="#94A3B8"/><text x="${px.toFixed(2)}" y="${(y + h + 15).toFixed(2)}" text-anchor="middle" font-size="11" fill="${ink}">${formatChartAxisValue(tick)}</text>`;
+        }
+      } else {
+        const py = y + h * (1 - fraction(tick));
+        if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="#E2E8F0"/>`;
+        }
+        if (chart.valueAxis?.visible !== false) {
+          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="#94A3B8"/><text x="${(x - 6).toFixed(2)}" y="${(py + 4).toFixed(2)}" text-anchor="end" font-size="11" fill="${ink}">${formatChartAxisValue(tick)}</text>`;
+        }
+      }
+    }
+    if (chart.valueAxis?.visible !== false) {
+      body +=
+        chart.kind === 'bar'
+          ? `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/><line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/>`
+          : `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/><line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/>`;
+    }
+  }
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
@@ -224,15 +262,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const slot = w / groups;
   if (chart.kind === 'line' || chart.kind === 'area') {
     chart.series.forEach((series) => {
-      const points = series.values.map((value, index) => {
-        const px = x + slot * (index + 0.5);
-        const py = y + h - fraction(value) * h;
-        return `${px.toFixed(2)},${py.toFixed(2)}`;
-      });
+      const points = series.values.map((value, index) => ({
+        x: x + slot * (index + 0.5),
+        y: y + h - fraction(value) * h
+      }));
+      const pointString = points
+        .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+        .join(' ');
       if (chart.kind === 'area') {
-        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${points.join(' ')} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
+        body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
       }
-      body += `<polyline points="${points.join(' ')}" fill="none" stroke="${series.color}" stroke-width="2"/>`;
+      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="2"/>`;
     });
     return body;
   }

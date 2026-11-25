@@ -11,6 +11,15 @@ export interface DisplayChart {
   ink?: string | undefined;
   pointColors?: Record<number, string>;
   showLegend?: boolean;
+  valueAxis?:
+    | {
+        min?: number | undefined;
+        max?: number | undefined;
+        majorUnit?: number | undefined;
+        visible: boolean;
+        showGridlines: boolean;
+      }
+    | undefined;
   categories: string[];
   series: Array<{ name: string; values: number[]; color: string }>;
 }
@@ -36,6 +45,13 @@ function cacheValues(host: XmlElement | undefined, tag: 'v'): string[] {
   return elementsByNs(host, NS.chart, 'pt').map((point) =>
     xmlText(directChildren(point, NS.chart, tag)[0])
   );
+}
+
+function numberValue(node: XmlElement | undefined): number | undefined {
+  const raw = node && attr(node, 'val');
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 type ResolveColor = (fill: XmlElement | undefined) => string | undefined;
@@ -138,6 +154,14 @@ export function parseChart(
   }
   const props = directChildren(chartRoot, NS.chart, 'spPr')[0];
   const textProps = directChildren(chartRoot, NS.chart, 'txPr')[0];
+  const valueAxisNode = elementsByNs(plot, NS.chart, 'valAx')[0];
+  const axisScaling = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'scaling')[0];
+  const axisDelete = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'delete')[0];
+  const axisTick = valueAxisNode && directChildren(valueAxisNode, NS.chart, 'tickLblPos')[0];
+  const axisDeleted = axisDelete ? !['0', 'false'].includes(attr(axisDelete, 'val') ?? '') : false;
+  const tickLabelsVisible = !axisTick || attr(axisTick, 'val') !== 'none';
+  const majorGridlines =
+    valueAxisNode && elementsByNs(valueAxisNode, NS.chart, 'majorGridlines')[0];
   return {
     kind,
     title,
@@ -147,6 +171,15 @@ export function parseChart(
     background: props && resolveColor?.(directChildren(props, NS.drawing, 'solidFill')[0]),
     ink: textProps && resolveColor?.(elementsByNs(textProps, NS.drawing, 'solidFill')[0]),
     showValues: !!valueFlag && ['1', 'true'].includes(attr(valueFlag, 'val') ?? '1'),
+    valueAxis: valueAxisNode
+      ? {
+          min: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'min')[0]),
+          max: numberValue(axisScaling && directChildren(axisScaling, NS.chart, 'max')[0]),
+          majorUnit: numberValue(directChildren(valueAxisNode, NS.chart, 'majorUnit')[0]),
+          visible: !axisDeleted && tickLabelsVisible,
+          showGridlines: !!majorGridlines
+        }
+      : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
     series: series.map((item) => ({
       ...item,

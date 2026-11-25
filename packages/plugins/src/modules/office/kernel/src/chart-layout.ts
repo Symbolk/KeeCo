@@ -12,6 +12,61 @@ export function compactBarLabels(kind: ChartKind, series: OfficeChartSeries[]): 
   );
 }
 
+export interface ChartAxisScale {
+  min: number;
+  max: number;
+  ticks: number[];
+}
+
+function niceAxisStep(range: number): number {
+  if (!Number.isFinite(range) || range <= 0) return 1;
+  const exponent = Math.floor(Math.log10(range));
+  const fraction = range / 10 ** exponent;
+  const niceFraction = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
+  return niceFraction * 10 ** exponent;
+}
+
+export function chartAxisScale(
+  values: number[],
+  axis?: { min?: number | undefined; max?: number | undefined; majorUnit?: number | undefined }
+): ChartAxisScale {
+  let dataMin = 0;
+  let dataMax = 0;
+  for (const value of values) {
+    dataMin = Math.min(dataMin, value);
+    dataMax = Math.max(dataMax, value);
+  }
+  let min = axis?.min ?? dataMin;
+  let max = axis?.max ?? dataMax;
+  if (!Number.isFinite(min)) min = 0;
+  if (!Number.isFinite(max)) max = min + 1;
+  if (min === max) max = min + 1;
+  const magnitude = Math.max(Math.abs(min), Math.abs(max)) || 1;
+  const span = max - min;
+  const autoStep = Number.isFinite(span)
+    ? niceAxisStep(Math.max(1e-6, span / 4))
+    : niceAxisStep(Math.max(1e-6, (max / magnitude - min / magnitude) / 4)) * magnitude;
+  let step = axis?.majorUnit && axis.majorUnit > 0 ? axis.majorUnit : autoStep;
+  if (!Number.isFinite(step) || step <= 0) step = autoStep;
+  if (axis?.min === undefined) min = Math.floor(min / step) * step;
+  if (axis?.max === undefined) max = Math.ceil(max / step) * step;
+  if (max <= min) max = min + step;
+  // Guard against a hostile majorUnit that would emit millions of SVG nodes.
+  if (!Number.isFinite((max - min) / step) || (max - min) / step > 200) step = autoStep;
+  if (!Number.isFinite((max - min) / step) || (max - min) / step > 200)
+    step = Math.max(magnitude / 200, 1e-6);
+  const ticks: number[] = [];
+  for (let value = min; value <= max + step * 1e-6 && ticks.length < 200; value += step) {
+    ticks.push(Number(value.toFixed(6)));
+  }
+  if (ticks.length < 200 && ticks.at(-1)! < max - 1e-6) ticks.push(Number(max.toFixed(6)));
+  return { min, max, ticks };
+}
+
+export function formatChartAxisValue(value: number): string {
+  return String(Number(value.toFixed(6)));
+}
+
 /** Shared write/preview admission: preserve every label at readable size and
  * reserve real plotting area. Counts alone are not a layout limit. */
 export function chartLayout(
@@ -22,7 +77,8 @@ export function chartLayout(
   categories: string[],
   series: OfficeChartSeries[],
   showValues = compactBarLabels(kind, series),
-  showLegend = series.length > 1 || kind === 'pie' || kind === 'doughnut'
+  showLegend = series.length > 1 || kind === 'pie' || kind === 'doughnut',
+  axisScale?: ChartAxisScale
 ) {
   const wrap = (text: string, available: number, size: number) =>
     wrapParagraph(
@@ -49,7 +105,12 @@ export function chartLayout(
       0
     );
   const categoryGutter = kind === 'bar' ? Math.min(width * 0.35, 140) : 28;
-  const left = categoryGutter + (kind === 'bar' ? labelSpace(false) : 0);
+  const axisLabels = circular ? [] : (axisScale?.ticks.map(formatChartAxisValue) ?? []);
+  const axisLabelWidth = axisLabels.reduce((max, label) => Math.max(max, label.length * 7 + 6), 0);
+  const left =
+    kind === 'bar'
+      ? categoryGutter + labelSpace(false)
+      : Math.max(categoryGutter, axisLabelWidth + 12);
   const right = 10 + (kind === 'bar' ? labelSpace(true) : 0);
   const categoryWidth =
     kind === 'bar' ? categoryGutter - 8 : (width - left - right) / Math.max(1, categories.length);
@@ -59,7 +120,7 @@ export function chartLayout(
   const bottom =
     8 +
     legends.length * 14 +
-    (kind === 'bar' ? 0 : labelHeight + 4) +
+    (kind === 'bar' ? (axisLabels.length ? 16 : 0) : labelHeight + 4) +
     (kind === 'column' && labelSpace(false) ? 14 : 0);
   const plotHeight = height - top - bottom,
     plotWidth = width - left - right;

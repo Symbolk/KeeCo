@@ -1,0 +1,144 @@
+import { expect, test } from 'vitest';
+import { utf8Encode } from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
+import {
+  chartAxisScale,
+  chartLayout
+} from '../../packages/plugins/src/modules/office/kernel/src/chart-layout.js';
+import {
+  parseChart,
+  type DisplayChart
+} from '../../packages/plugins/src/modules/office/kernel/src/render-chart.js';
+import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render-svg.js';
+import type { DisplayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
+import { parseXml } from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+
+function chartXml(plot: string, chart = '') {
+  return parseXml(
+    utf8Encode(
+      `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart>${chart}<c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`
+    )
+  );
+}
+
+const series = (values: number[], categories = ['Q1', 'Q2', 'Q3', 'Q4']) => {
+  const cats = categories
+    .map((category, index) => `<c:pt idx="${index}"><c:v>${category}</c:v></c:pt>`)
+    .join('');
+  const vals = values
+    .map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`)
+    .join('');
+  return `<c:ser><c:tx><c:v>系列 1</c:v></c:tx><c:cat><c:strRef><c:strCache>${cats}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache>${vals}</c:numCache></c:numRef></c:val></c:ser>`;
+};
+
+const valueAxis = `<c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="8000"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:majorUnit val="2000"/></c:valAx>`;
+const categoryAxis = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/></c:catAx>`;
+
+function renderChart(chart: DisplayChart, width = 600, height = 360): string {
+  const list: DisplayList = {
+    slideId: 'chart',
+    width,
+    height,
+    profile: 'high-fidelity-vector',
+    coverage: { total: 1, rendered: 1, missing: [] },
+    unsupportedVisuals: [],
+    items: [
+      {
+        elementId: 'chart',
+        kind: 'graphicFrame',
+        name: 'Chart 1',
+        x: 0,
+        y: 0,
+        width,
+        height,
+        chartView: chart
+      }
+    ]
+  };
+  return renderSvg(list);
+}
+
+test('parses axis scale and gridlines from chart XML', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 6300, 6300])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  expect(chart.showValues).toBe(false);
+  expect(chart.valueAxis).toMatchObject({
+    min: 0,
+    max: 8000,
+    majorUnit: 2000,
+    visible: true,
+    showGridlines: true
+  });
+});
+
+test('derives nice axis ticks from values and explicit bounds', () => {
+  expect(chartAxisScale([4200, 5100, 6300]).ticks).toEqual([0, 2000, 4000, 6000, 8000]);
+  expect(chartAxisScale([-4, 2, 0]).ticks).toEqual([-4, -2, 0, 2]);
+  expect(chartAxisScale([5], { min: 0, max: 100, majorUnit: 25 }).ticks).toEqual([
+    0, 25, 50, 75, 100
+  ]);
+  const guarded = chartAxisScale([100], { min: 0, max: 100, majorUnit: 1e-9 });
+  expect(guarded.ticks.length).toBeLessThanOrEqual(201);
+});
+
+test('renders value-axis labels and gridlines for column charts', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 6300, 6300])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  const svg = renderChart(chart);
+  for (const label of ['0', '2000', '4000', '6000', '8000']) {
+    expect(svg).toContain(`>${label}</text>`);
+  }
+  expect(svg.match(/stroke="#E2E8F0"/g)).toHaveLength(4);
+  expect(svg).toContain('stroke="#94A3B8"');
+});
+
+test('renders value-axis labels for horizontal bar charts', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="bar"/>${series([-4, 2, 0], ['甲', '乙', '丙'])}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:tickLblPos val="nextTo"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorGridlines/><c:tickLblPos val="nextTo"/></c:valAx>`
+    )
+  )!;
+  const svg = renderChart(chart);
+  for (const label of ['-4', '-2', '0', '2']) expect(svg).toContain(`>${label}</text>`);
+  expect(svg).toContain('stroke="#E2E8F0"');
+});
+
+test('hides value-axis labels for a deleted axis and omits undeclared gridlines', () => {
+  const deleted = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 6300, 6300])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}<c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="8000"/></c:scaling><c:delete val="1"/><c:axPos val="l"/><c:majorGridlines/><c:tickLblPos val="none"/><c:majorUnit val="2000"/></c:valAx>`
+    )
+  )!;
+  const svg = renderChart(deleted);
+  expect(svg).not.toContain('>8000</text>');
+  expect(svg).toContain('stroke="#E2E8F0"');
+  const plain = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 6300, 6300])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}<c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="8000"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:tickLblPos val="nextTo"/><c:majorUnit val="2000"/></c:valAx>`
+    )
+  )!;
+  expect(plain.valueAxis?.showGridlines).toBe(false);
+  expect(renderChart(plain)).not.toContain('stroke="#E2E8F0"');
+});
+
+test('reserves space for horizontal value-axis labels', () => {
+  const scale = chartAxisScale([1, 2]);
+  const layout = chartLayout(
+    400,
+    200,
+    'bar',
+    undefined,
+    ['甲', '乙'],
+    [{ name: '系列 1', values: [1, 2] }],
+    false,
+    false,
+    scale
+  );
+  expect(layout.bottom).toBeGreaterThanOrEqual(24);
+  expect(layout.plotHeight).toBeLessThan(176);
+});

@@ -3,6 +3,7 @@ import {
   sheetFormatPatch,
   sheetSplitValues,
   sheetFindCell,
+  sheetFindMatches,
   sheetAutoColumnWidths,
   sheetSortValues,
   sheetNumberFormatOptions,
@@ -176,13 +177,19 @@ it('finds the next matching cell in row-major order and wraps to the top', () =>
   expect(sheetFindCell(sheet, '   ')).toBeUndefined();
 });
 
-it('matches cell formulas by their source text', () => {
+it('skips both formula source text and computed values when finding and counting', () => {
   const sheet = new Map([
-    ['A1', { cell: 'A1', value: '6', formula: '3*2' }],
-    ['A2', { cell: 'A2', value: '10', formula: 'SUM(A1:A1)' }]
+    ['A1', { value: '6', formula: '3*2' }],
+    ['A2', { value: '10', formula: 'SUM(A1:A1)' }],
+    ['A3', { value: 'sum sum' }],
+    ['B3', { value: 'SUM' }]
   ]);
-  expect(sheetFindCell(sheet, 'sum')).toBe('A2');
-  expect(sheetFindCell(sheet, '=3*2')).toBe('A1');
+  expect(sheetFindCell(sheet, '=3*2')).toBeUndefined();
+  expect(sheetFindCell(sheet, '10')).toBeUndefined();
+  expect(sheetFindCell(sheet, 'sum')).toBe('A3');
+  expect(sheetFindCell(sheet, 'sum', 'B3')).toBe('A3');
+  expect(sheetFindMatches(sheet, ' SUM ')).toEqual(['A3', 'B3']);
+  expect(sheetFindMatches(sheet, '   ')).toEqual([]);
 });
 
 it('splits the leftmost column on the chosen delimiter and keeps empty fields', () => {
@@ -319,21 +326,20 @@ it('appends an unlisted format the sheet already uses', () => {
   );
 });
 
-it('replaces every hit in the loaded cells and writes one rectangle', () => {
-  const replaced = sheetReplaceValues(
-    cells({ A1: '苹果 派', B2: '香蕉', A3: '苹果汁' }),
-    's1',
-    '苹果',
-    '橘子'
-  );
-  expect(replaced?.replaced).toBe(2);
-  expect(replaced?.command).toMatchObject({
-    type: 'setRangeValues',
-    sheetId: 's1',
-    // Only column A has hits, so the rectangle stops there; B2 keeps its value.
-    range: 'A1:A3',
-    values: [['橘子 派'], [''], ['橘子汁']]
+it('writes only matching cells, preserving intervening values and formulas', () => {
+  const source: Parameters<typeof sheetReplaceValues>[0] = cells({
+    A1: '苹果 派',
+    A2: '保留',
+    B2: '香蕉',
+    A4: '苹果汁'
   });
+  source.set('A3', { value: '苹果', formula: '"苹果"' });
+  const replaced = sheetReplaceValues(source, 's1', '苹果', '橘子');
+  expect(replaced?.replaced).toBe(2);
+  expect(replaced?.commands).toEqual([
+    { type: 'setRangeValues', sheetId: 's1', range: 'A1', values: [['橘子 派']] },
+    { type: 'setRangeValues', sheetId: 's1', range: 'A4', values: [['橘子汁']] }
+  ]);
 });
 
 it('matches case-insensitively, keeps the surrounding text and treats the needle literally', () => {

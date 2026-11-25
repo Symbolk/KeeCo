@@ -886,6 +886,58 @@ it('fits the selected columns to their loaded text through setColumnWidth', asyn
   vi.unstubAllGlobals();
 });
 
+it('restores every selected column immediately without opening a dialog', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'A2', value: '苹果' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:B2"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '恢复默认列宽' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      { type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 8.43 },
+      { type: 'setColumnWidth', sheetId: 's1', column: 'B', width: 8.43 }
+    ]
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
 it('splits the selected column on the chosen delimiter from the data menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',

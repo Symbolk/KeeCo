@@ -114,7 +114,7 @@ export function OfficeSheetTools({
 }) {
   useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [resize, setResize] = useState<SheetResizeKind>();
+  const [resize, setResize] = useState<'row' | 'column'>();
   const [splitError, setSplitError] = useState('');
   const [sortHasHeader, setSortHasHeader] = useState(true);
   const active = useContext(OfficeViewActive);
@@ -265,16 +265,25 @@ export function OfficeSheetTools({
       ]
     });
   };
-  // Auto width writes one command per column; every other resize opens the
-  // size dialog so the reader can enter an exact value.
-  // Automatic sizing measures the loaded text instead of asking the reader for
-  // a number, so these run at once; the exact-value kinds open the dialog.
+  // Custom sizes ask for a value; restoring defaults and automatic sizes apply immediately.
   const runResize = (kind: SheetResizeKind) => {
-    if (kind !== 'autoWidth' && kind !== 'autoHeight' && kind !== 'autoBoth') {
+    if (kind === 'row' || kind === 'column') {
       setResize(kind);
       return;
     }
     if (!selected || locked) return;
+    if (kind === 'defaultWidth' && !commands.includes('setColumnWidth')) return;
+    if (kind === 'defaultWidth') {
+      void session.run('transact', {
+        commands: Array.from({ length: selected.right - selected.left + 1 }, (_, index) => ({
+          type: 'setColumnWidth' as const,
+          sheetId: sheet.sheetId,
+          column: sheetColumnName(selected.left + index),
+          width: 8.43
+        }))
+      });
+      return;
+    }
     // Automatic sizing must measure the formatting currently visible in the editor,
     // including wrap/font changes that have not yet been saved.
     const measuredCells = new Map(

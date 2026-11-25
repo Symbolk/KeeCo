@@ -1,6 +1,6 @@
 {
-  "release": "keeco-e7bb71265aa2",
-  "sourceDigest": "e7bb71265aa239b7c6e95113b8dc15ae761b6ed9ae76f24e4f4872a88b36d81b",
+  "release": "keeco-854c21f4b0e7",
+  "sourceDigest": "854c21f4b0e7e68e5495d831c2f8d39b2a5609b22e72ff5b75d47392923c21cd",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -22476,11 +22476,11 @@
     },
     {
       "file": "src/client/app/kee/KeeSharedGuidance.test.tsx",
-      "sha256": "a7214d31911d51a0d054524484fbe8add95f4f9efe271d79e600f9a9bf6541a1"
+      "sha256": "f6002d880262f436a1f13af85a6aa03f7c778fa13ce0fb3291c849a4a04d6f5c"
     },
     {
       "file": "src/client/app/kee/KeeSharedGuidance.tsx",
-      "sha256": "8b040620b4dd3204653e3b30cfc7297800b074889d3c60590d859f754704ff40"
+      "sha256": "b374577458c3365b9a18333e53bdb16580860a4c0d18ac30f3e523346adf9081"
     },
     {
       "file": "src/client/app/kee/KeeSharedMemory.tsx",

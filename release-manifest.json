@@ -1,6 +1,6 @@
 {
-  "release": "keeco-a71393d1f58f",
-  "sourceDigest": "a71393d1f58fc71280675bc0ca7a3e11ed4be46e31628bc9fe22d5739596a5a0",
+  "release": "keeco-12f752703c74",
+  "sourceDigest": "12f752703c74e09cb829c9a316972612be90983cc568744da46033a3a2ff0a66",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17460,7 +17460,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "462627516a894c662799ec62ead7ce73206746d2e9b9dbedf15bc34bacdeb8dc"
+      "sha256": "e5f716f374459a82097c0cc78b10365cb9ce4985792a5b5bb8d33dac69c537bd"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -26392,7 +26392,7 @@
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.css",
-      "sha256": "837e97d553cf11e0e476783eacc2b524616a6e71ebc820e96af35ed3453c87df"
+      "sha256": "087ac0366e9e013eb5b1935884a123994dd8eec52a34c1b64c34f255397f30b1"
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.mobile.test.tsx",
@@ -26400,11 +26400,11 @@
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.singleAction.test.tsx",
-      "sha256": "9b5eb2bc7d090d0b18dc4ad864b66ea761090d9801bd34c3b7f2b9bcbf7f36fd"
+      "sha256": "fd7aa9d02796cffdc092352d78ac3c46631312ef7d713319c2e6cff25ed6d279"
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.styles.test.ts",
-      "sha256": "f4b5d49ec89a1641fa378edaa5d0ac49855377715934ab734fac07bedda63b46"
+      "sha256": "e2a8a361a00519fe8dfd0f1d05f94f4000b9367d270c4a66e5b9aac82f28725e"
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.test.tsx",
@@ -26412,7 +26412,7 @@
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.tsx",
-      "sha256": "8e823fb4db84e161e038acb36f970c31b8389f16161effc4a90469db97033784"
+      "sha256": "65d1a21bc6a45973524af117f1fcf8f4331d2e051c3fa705ca8cbc31dd62271a"
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.voice.test.tsx",

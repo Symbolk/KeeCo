@@ -1922,8 +1922,18 @@ export function OfficeTextEditor({
   );
   const compactParagraphTools = (
     <>
-      <OfficeWordListMenu kind="bullet" />
-      <OfficeWordListMenu kind="number" />
+      <OfficeWordListMenu
+        kind="bullet"
+        style={format.style ?? selectedBlock?.style}
+        disabled={formatLocked || !selectedBlock}
+        onToggle={(style) => setFormat({ style })}
+      />
+      <OfficeWordListMenu
+        kind="number"
+        style={format.style ?? selectedBlock?.style}
+        disabled={formatLocked || !selectedBlock}
+        onToggle={(style) => setFormat({ style })}
+      />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton
         autoInsertSpace={false}

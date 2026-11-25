@@ -2,8 +2,14 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: knowledge-subscription
+  version: 0.6.0
   icon: icon.svg
   displayName: 知识订阅
+  references:
+    - label: tech-news-crawler · Gitee
+      url: https://gitee.com/gaozibo/tech-news-crawler
+    - label: video-agent-content · Gitee
+      url: https://gitee.com/WEB-05/video-agent-content
   summary: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
   purpose: content
   section: builtin
@@ -19,6 +25,9 @@ metadata:
       - Subscriptions
       - News briefs
 spec:
+  contains:
+    skills:
+      - knowledge-subscription
   operations:
     knowledge.brief:
       kind: session
@@ -212,3 +221,12 @@ spec:
       operations:
         - knowledge.brief
         - knowledge.video
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: knowledge-subscription
+  displayName: 科技新闻订阅
+  summary: 获取近期科技新闻并将带来源的简报或视频交付到会话。
+spec:
+  path: skills/knowledge-subscription/SKILL.md

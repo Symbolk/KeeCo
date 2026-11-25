@@ -86,7 +86,7 @@ import {
   type SessionExecutionOptions,
   type SessionPresetId
 } from '@keeco/contracts';
-import { Crosshair, FolderOpen, SlidersHorizontal, X } from 'lucide-react';
+import { Crosshair, FolderOpen, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import {
@@ -148,7 +148,28 @@ import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import { taskModeName } from '../../components/advanced/TaskModeControl';
-import { hasPendingSessionInput } from './sessionReducer';
+import { canAppendToSession, hasPendingSessionInput } from './sessionReducer';
+
+/** How one send leaves the composer while a task is already running. */
+type QueueDelivery = 'now' | 'queue';
+
+/** ⌘/Ctrl held: the send key offers the opposite delivery for one message. */
+function usePrimaryModifierPressed(): boolean {
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => {
+    const sync = (event: KeyboardEvent) => setPressed(event.metaKey || event.ctrlKey);
+    const clear = () => setPressed(false);
+    window.addEventListener('keydown', sync);
+    window.addEventListener('keyup', sync);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('keydown', sync);
+      window.removeEventListener('keyup', sync);
+      window.removeEventListener('blur', clear);
+    };
+  }, []);
+  return pressed;
+}
 
 const GOAL_CONTROL_STATUS = {
   pause: { from: ['active'], to: 'paused' },
@@ -237,6 +258,10 @@ interface SessionComposerAdapterProps {
   onRemoveAnnotation?: (index: number) => void;
   /** 本次补充已携带标注发送成功：宿主清空待发列表。 */
   onAnnotationsSent?: () => void;
+  /** A queued message to edit here; sending replaces it where it is queued. */
+  queueEditRequest?: { inputId: string; key: number };
+  /** The edit saved, was cancelled, or its message left the queue. */
+  onQueueEditSettled?: () => void;
 }
 
 export default function SessionComposerAdapter({
@@ -262,6 +287,8 @@ export default function SessionComposerAdapter({
   pendingAnnotations,
   onRemoveAnnotation,
   onAnnotationsSent,
+  queueEditRequest,
+  onQueueEditSettled,
   projectContext,
   onNavigationGuard,
   commands,
@@ -498,6 +525,7 @@ export default function SessionComposerAdapter({
     SessionSkillSelection & { scope: string }
   >();
   const [appendMode] = useMessageAppendMode(userId);
+  const [stopPending, setStopPending] = useState(false);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
   const commandCatalog = useComposerCommandCatalog();
@@ -516,7 +544,12 @@ export default function SessionComposerAdapter({
     previous: SessionTaskMode;
     override: SessionTaskMode | undefined;
   }>();
-  const sendMode =
+  const canAppend =
+    !stopPending &&
+    !agentId?.startsWith('external:') &&
+    !session.state.session?.externalAgent &&
+    !resourceReferences.length &&
+    !documentReferences.length &&
     !goalMode &&
     !isSessionCommand &&
     !modeSwitch &&
@@ -528,11 +561,15 @@ export default function SessionComposerAdapter({
           pin.revisionId === installedForNextTurn.revisionId
       )
     ) &&
-    session.state.liveRun &&
-    !session.state.session?.dispatchPaused &&
-    appendMode === 'immediate'
-      ? 'steer'
-      : 'advance';
+    canAppendToSession(session.state);
+  const sendMode = canAppend && appendMode === 'immediate' ? 'steer' : 'advance';
+  // The modifier reverses the configured delivery for one send.
+  const reverseDelivery = canAppendToSession(session.state)
+    ? appendMode === 'immediate'
+      ? 'queue'
+      : 'now'
+    : undefined;
+  const modifierPressed = usePrimaryModifierPressed();
   const [taskDefaults] = useUserTaskDefaults();
   // Persist only explicit composer overrides. Unselected controls continue to
   // inherit settings, including while the home composer stays mounted.
@@ -568,7 +605,6 @@ export default function SessionComposerAdapter({
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
   const [submitFailure, setSubmitFailure] = useState<string>();
-  const [stopPending, setStopPending] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
   const contributionCreation = useRef<
@@ -976,6 +1012,47 @@ export default function SessionComposerAdapter({
     skillLaunchAttempt
   ]);
 
+  // Editing a queued message loads it here in place of the draft; sending
+  // replaces the queued text without changing its position or attachments.
+  const [queueEdit, setQueueEdit] = useState<{
+    inputId: string;
+    key: number;
+    stash: string;
+  }>();
+  const lastQueueEditKey = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!queueEditRequest || queueEditRequest.key === lastQueueEditKey.current) return;
+    lastQueueEditKey.current = queueEditRequest.key;
+    const queued = session.state.inputs.find((input) => input.id === queueEditRequest.inputId);
+    if (!queued || queued.status !== 'queued' || queued.text === undefined) {
+      onQueueEditSettled?.();
+      return;
+    }
+    setQueueEdit({ inputId: queued.id, key: queueEditRequest.key, stash: valueRef.current });
+    valueRef.current = queued.text;
+    setValue(queued.text);
+    persist(queued.text);
+    composerInput.current?.focus();
+  }, [queueEditRequest]);
+  // A message that left the queue releases the editor; its text stays as a plain draft.
+  const editingQueued =
+    queueEdit &&
+    session.state.inputs.some(
+      (input) => input.id === queueEdit.inputId && input.status === 'queued'
+    )
+      ? queueEdit
+      : undefined;
+  useEffect(() => {
+    if (queueEdit && !editingQueued) {
+      setQueueEdit(undefined);
+      onQueueEditSettled?.();
+    }
+  }, [queueEdit, editingQueued]);
+  const settleQueueEdit = () => {
+    setQueueEdit(undefined);
+    onQueueEditSettled?.();
+  };
+
   const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
   const skillSourceUnavailable = (selection: SessionSkillSelection) => {
     if (!skillsCatalog.unavailable) return false;
@@ -1203,6 +1280,7 @@ export default function SessionComposerAdapter({
           name: skill.name,
           enterpriseProvided: skill.enterpriseProvided,
           icon: skill.icon,
+          userInvocable: skill.userInvocable,
           description:
             selection &&
             !skill.availableRevisionIds &&
@@ -1259,6 +1337,7 @@ export default function SessionComposerAdapter({
             ).find((skill) => skill.skillId === selection.skillId)?.name ??
             interfaceCopy('已选择技能'),
           selected: true,
+          userInvocable: false,
           warning: skillSourceUnavailable(selection)
             ? interfaceCopy('技能目录读取失败')
             : skillsCatalog.data
@@ -1637,7 +1716,33 @@ export default function SessionComposerAdapter({
   );
 
   const handleSubmit = useCallback(
-    async (reviewedPlan?: SessionPlanReference) => {
+    async (reviewedPlan?: SessionPlanReference, delivery?: QueueDelivery) => {
+      // Sent now is still an advance input; it only jumps the queue.
+      const mode = delivery ? 'advance' : sendMode;
+      if (locked || stopPending) return;
+      if (editingQueued) {
+        const text = value.trim();
+        if (!text || session.submitting) return;
+        setSubmitFailure(undefined);
+        try {
+          await session.editQueued(editingQueued.inputId, text);
+        } catch (error) {
+          setSubmitFailure(
+            error instanceof Error && error.message
+              ? error.message
+              : interfaceCopy('发送失败，草稿已保留')
+          );
+          return;
+        }
+        if (activeScope.current !== operationScope) return;
+        if (valueRef.current === value) {
+          valueRef.current = '';
+          setValue('');
+          persist('');
+        }
+        settleQueueEdit();
+        return;
+      }
       if (pickingFolder) return false;
       if (leading?.type === 'goal' && leading.control && !reviewedPlan) {
         await applyGoalControl(leading.control);
@@ -1656,7 +1761,7 @@ export default function SessionComposerAdapter({
           documentReferences.length ||
           goalMode ||
           isSessionCommand ||
-          sendMode !== 'advance' ||
+          mode !== 'advance' ||
           executionOptions.taskMode === 'plan')
       ) {
         setNotice(interfaceCopy('请使用默认助手的执行模式起草，移除其他插件或编辑选区后发送。'));
@@ -1682,22 +1787,23 @@ export default function SessionComposerAdapter({
         const result = await session.submit({
           text,
           attachments: submitRefs,
-          kind: sendMode,
-          ...(sendMode === 'advance' && standingTaskMode !== 'execute'
+          kind: mode,
+          ...(mode === 'advance' && standingTaskMode !== 'execute'
             ? { executionOptions: { taskMode: standingTaskMode } }
             : {})
         });
+        if (activeScope.current !== operationScope) return;
         if (!result.ok) {
           setSubmitFailure(result.error ?? interfaceCopy('发送失败，草稿已保留'));
           return;
         }
         if (goalMode) setGoalMode(false);
-        if (activeScope.current === operationScope && valueRef.current === draft) {
+        if (valueRef.current === draft) {
           valueRef.current = '';
           setValue('');
           persist('');
-          removeMany(sentAttachments);
         }
+        removeMany(sentAttachments);
         onSubmitted?.();
         return;
       }
@@ -1706,7 +1812,7 @@ export default function SessionComposerAdapter({
         requestLogin('manual');
         return;
       }
-      if (reviewedPlan && (sendMode !== 'advance' || externalProvider || agentId)) {
+      if (reviewedPlan && (mode !== 'advance' || externalProvider || agentId)) {
         setNotice(interfaceCopy('请使用默认助手，在当前任务结束后执行已审阅方案。'));
         return;
       }
@@ -1741,11 +1847,11 @@ export default function SessionComposerAdapter({
         // Skills ride advance inputs only; a steer always needs the user's own
         // words (an attachment alone is not a mid-run instruction). Marked
         // targets are the exception: an annotation-only steer is a real input.
-        (sendMode !== 'steer' && selectedSkills.length && submitRefs.length
+        (mode !== 'steer' && selectedSkills.length && submitRefs.length
           ? '请根据所选技能处理这些材料。'
           : '') ||
-        (sendMode === 'advance' ? sessionPlugins.control.selectionPrompt : '');
-      const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
+        (mode === 'advance' ? sessionPlugins.control.selectionPrompt : '');
+      const annotationsAttached = mode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
       if (
         (!text && !annotationsAttached) ||
         session.submitting ||
@@ -1813,7 +1919,7 @@ export default function SessionComposerAdapter({
         setNotice(interfaceCopy('请先处理未就绪的附件。'));
         return;
       }
-      if (sendMode === 'steer' && (resourceReferences.length || documentReferences.length)) {
+      if (mode === 'steer' && (resourceReferences.length || documentReferences.length)) {
         setNotice(interfaceCopy('带文件引用的内容请排入下一轮。'));
         return;
       }
@@ -1839,7 +1945,7 @@ export default function SessionComposerAdapter({
           return;
         }
         if (
-          sendMode === 'steer' ||
+          mode === 'steer' ||
           externalBlockedCommand ||
           attachments.length ||
           selectedSkills.length ||
@@ -1865,7 +1971,7 @@ export default function SessionComposerAdapter({
       }
       let submittedPlugins = currentPlugins;
       const websiteResourceIds: string[] = [];
-      if (sendMode === 'advance' && currentPlugins.length) {
+      if (mode === 'advance' && currentPlugins.length) {
         try {
           submittedPlugins = await sessionPlugins.validate((id) => websiteResourceIds.push(id));
         } catch (error) {
@@ -1873,21 +1979,21 @@ export default function SessionComposerAdapter({
           return;
         }
       }
-      if (sendMode === 'advance' && skillCompositionChanged) return;
-      if (sendMode === 'advance' && selectedSkillSourceUnavailable) {
+      if (mode === 'advance' && skillCompositionChanged) return;
+      if (mode === 'advance' && selectedSkillSourceUnavailable) {
         setNotice(interfaceCopy('部分技能加载失败'));
         return;
       }
-      if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
+      if (mode === 'advance' && submittedAgentId && selectedSkills.length) {
         setNotice(interfaceCopy('智能体发布自带技能，不能追加技能选择。'));
         return;
       }
-      if (sendMode === 'advance' && pendingSkillSelections.current.size) {
+      if (mode === 'advance' && pendingSkillSelections.current.size) {
         setNotice(interfaceCopy('正在读取技能安装，请稍后发送。'));
         return;
       }
       if (
-        sendMode === 'advance' &&
+        mode === 'advance' &&
         selectedSkills.some((skill) =>
           skill.storeInstallationId
             ? !appStoreSessionSelectionSchema.safeParse({ skills: [skill] }).success
@@ -1912,7 +2018,7 @@ export default function SessionComposerAdapter({
         !attachments.length &&
         !resourceReferences.length &&
         !documentReferences.length &&
-        sendMode === 'advance'
+        mode === 'advance'
       ) {
         setCreatorDeciding(true);
         try {
@@ -2031,9 +2137,9 @@ export default function SessionComposerAdapter({
                 [...submitRefs, ...(prepared?.attachments ?? [])].map((file) => [file.fileId, file])
               ).values()
             ],
-        kind: sendMode,
+        kind: mode,
         ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
-        ...(sendMode === 'advance'
+        ...(mode === 'advance'
           ? {
               plugins: submittedPlugins,
               executionOptions:
@@ -2052,37 +2158,48 @@ export default function SessionComposerAdapter({
                   : submittedExecutionOptions
             }
           : {}),
-        ...(sendMode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
+        ...(mode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
         ...(externalProvider ? { externalAgent: externalProvider } : {}),
         ...(externalProvider &&
         externalProject?.provider === externalProvider &&
         externalProject.grant.state === 'active'
           ? { externalProjectGrantId: externalProject.grant.id }
           : {}),
-        ...(sendMode === 'advance' && submittedAgentId
+        ...(mode === 'advance' && submittedAgentId
           ? {
               agentId: submittedAgentId,
               ...(agentInstallationId ? { agentInstallationId } : {}),
               ...(agentInstallationRevisionId ? { agentInstallationRevisionId } : {})
             }
           : {}),
-        ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
+        ...(mode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
         ...(prepared ? { documentReferences: prepared.references } : {}),
-        ...(!reviewedPlan && sendMode === 'advance' && documentReferences.length
+        ...(!reviewedPlan && mode === 'advance' && documentReferences.length
           ? { documentReferences }
           : {}),
-        ...(!reviewedPlan && sendMode === 'advance' && resourceReferences.length
+        ...(!reviewedPlan && mode === 'advance' && resourceReferences.length
           ? { resourceReferences }
           : {}),
-        ...(sendMode === 'advance' && !externalProvider && !submittedAgentId && modelId !== 'auto'
+        ...(mode === 'advance' && !externalProvider && !submittedAgentId && modelId !== 'auto'
           ? { modelId }
           : {}),
-        ...(sendMode === 'advance' && runtimeModeSelection
-          ? { runtimeMode: runtimeModeSelection }
-          : {})
+        ...(mode === 'advance' && runtimeModeSelection ? { runtimeMode: runtimeModeSelection } : {})
       });
-      if (result.ok && sendMode === 'advance' && activeScope.current === operationScope)
+      if (result.ok && mode === 'advance' && activeScope.current === operationScope)
         setInstalledForNextTurn(undefined);
+      let yieldFailed = false;
+      if (
+        delivery === 'now' &&
+        result.ok &&
+        result.inputId !== undefined &&
+        activeScope.current === operationScope
+      ) {
+        // The draft is durably queued already; it only waits for the task to yield.
+        yieldFailed = await session.sendQueued(result.inputId).then(
+          () => false,
+          () => true
+        );
+      }
       if (materialDraft && result.ok && loadMaterialDraft(userId, scope)?.key === materialDraft.key)
         saveMaterialDraft(userId, scope);
       if (activeScope.current !== operationScope) return;
@@ -2121,6 +2238,8 @@ export default function SessionComposerAdapter({
         );
         saveSessionDocumentReferences(userId, scope, []);
         setSubmitFailure(undefined);
+        // Nothing is left to retry: the message waits in the queue.
+        if (yieldFailed) setNotice(interfaceCopy('消息已排队，当前任务未能停止。'));
         return true;
       }
       if (!reviewedPlan && !result.recoverySessionId && documentReferences.length) {
@@ -2139,6 +2258,9 @@ export default function SessionComposerAdapter({
       // Refused/failed admission keeps the content for editing and retry.
     },
     [
+      locked,
+      stopPending,
+      editingQueued,
       pickingFolder,
       preparingFresh,
       draftModelUnavailable,
@@ -2359,6 +2481,12 @@ export default function SessionComposerAdapter({
   const busy = session.state.liveRun != null;
   const waitingToStart =
     !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
+  const hasSendableContent = Boolean(
+    value.trim() ||
+    (sendMode === 'steer'
+      ? pendingAnnotations?.length
+      : (selectedSkills.length && submitRefs.length) || sessionPlugins.control.selectionPrompt)
+  );
 
   // The typed leading command is what gets sent, so a menu choice rewrites it instead of racing it.
   const retypeLeadingCommand = (command: 'ask' | 'plan' | 'execute' | 'goal') => {
@@ -2679,7 +2807,9 @@ export default function SessionComposerAdapter({
                   {interfaceCopy(
                     modeSwitch
                       ? '目标标注保存在这里，随下一次补充发送。'
-                      : '暂无运行中任务；目标标注保存在这里，随下一次补充发送。'
+                      : canAppendToSession(session.state)
+                        ? '目标标注仅随追加发送，当前保留在输入区。'
+                        : '暂无可追加的任务；目标标注保存在这里，随下一次补充发送。'
                   )}
                 </StatusNotice>
               ) : null}
@@ -2896,6 +3026,7 @@ export default function SessionComposerAdapter({
             </StatusNotice>
           ) : null}
           <SessionComposerInput
+            hasAdditionalContent={sendMode === 'steer' && Boolean(pendingAnnotations?.length)}
             remote={Boolean(remoteSession)}
             remoteAttachments={remoteAttachmentsAllowed}
             features={{
@@ -3010,6 +3141,30 @@ export default function SessionComposerAdapter({
             }}
             inputContext={
               <>
+                {editingQueued ? (
+                  <div className="sess-queue-edit-bar" role="status">
+                    <Pencil size={14} aria-hidden />
+                    <span className="sess-queue-edit-label">
+                      {interfaceCopy('正在编辑排队消息')}
+                    </span>
+                    <ControlButton
+                      htmlType="button"
+                      size="small"
+                      aria-label={interfaceCopy('取消编辑排队消息')}
+                      disabled={session.submitting}
+                      onClick={() => {
+                        // Cancelling hands back the draft that was set aside.
+                        valueRef.current = editingQueued.stash;
+                        setValue(editingQueued.stash);
+                        persist(editingQueued.stash);
+                        settleQueueEdit();
+                        composerInput.current?.focus();
+                      }}
+                    >
+                      {interfaceCopy('取消')}
+                    </ControlButton>
+                  </div>
+                ) : null}
                 <SessionDocumentReferences
                   references={documentReferences}
                   disabled={session.submitting}
@@ -3142,15 +3297,28 @@ export default function SessionComposerAdapter({
                     : goalMode
                       ? interfaceCopy('写下要达成的目标…')
                       : sendMode === 'steer'
-                        ? interfaceCopy('补充当前任务…')
-                        : interfaceCopy('输入消息或任务…')
+                        ? interfaceCopy('继续输入以追加到当前任务')
+                        : busy || waitingToStart
+                          ? interfaceCopy('继续输入以排队后续修改')
+                          : interfaceCopy('输入消息或任务…')
             }
             submitLabel={
-              busy || waitingToStart
-                ? sendMode === 'steer'
-                  ? interfaceCopy('立即执行')
-                  : interfaceCopy('排队')
-                : interfaceCopy('发送')
+              reverseDelivery && modifierPressed
+                ? reverseDelivery === 'now'
+                  ? interfaceCopy('立即发送')
+                  : interfaceCopy('加入队列')
+                : busy || waitingToStart
+                  ? sendMode === 'steer'
+                    ? interfaceCopy('追加到当前任务')
+                    : interfaceCopy('加入队列')
+                  : interfaceCopy('发送')
+            }
+            onModifiedSubmit={
+              reverseDelivery
+                ? () => {
+                    void handleSubmit(undefined, reverseDelivery);
+                  }
+                : undefined
             }
             commands={
               draftAdvice
@@ -3189,15 +3357,19 @@ export default function SessionComposerAdapter({
             }}
             submitPending={session.submitting || draftPreparing || creatorDeciding}
             submitDisabled={
-              pickingFolder ||
-              draftModelUnavailable ||
-              (sendMode === 'advance' && fixedModelExpired) ||
-              skillLaunchBlocked ||
-              (sendMode === 'advance' && skillCompositionChanged) ||
-              compaction.pending ||
-              Boolean(locked) ||
-              (externalProject?.provider === externalProvider &&
-                externalProject?.grant.state === 'pending')
+              editingQueued
+                ? !value.trim() || session.submitting || Boolean(locked)
+                : !hasSendableContent ||
+                  stopPending ||
+                  pickingFolder ||
+                  draftModelUnavailable ||
+                  (sendMode === 'advance' && fixedModelExpired) ||
+                  skillLaunchBlocked ||
+                  (sendMode === 'advance' && skillCompositionChanged) ||
+                  compaction.pending ||
+                  Boolean(locked) ||
+                  (externalProject?.provider === externalProvider &&
+                    externalProject?.grant.state === 'pending')
             }
             models={models.data ?? []}
             modelsLoading={models.isFetching}
@@ -3220,9 +3392,17 @@ export default function SessionComposerAdapter({
               externalProvider ? interfaceCopy('沿用智能体模型') : defaultModel.label
             }
             defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
+            defaultModelPending={defaultModel.isLoading}
             defaultModelOrigin={defaultModel.data?.modelOrigin}
             modelId={modelId}
             onModelChange={setModelId}
+            permissionSessionId={session.state.session?.id}
+            permissionRunId={permissionRunId}
+            permissionStatus={
+              permissionRunId && runPermission?.runId !== permissionRunId
+                ? 'unconfirmed'
+                : undefined
+            }
             permission={executionOptions.approvalMode}
             taskMode={{
               value: session.state.session?.agentDraftTarget

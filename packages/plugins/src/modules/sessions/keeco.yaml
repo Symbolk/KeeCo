@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: sessions
+  version: 1.0.0
   icon: icon.svg
   displayName: 会话
   summary: 维护会话、输入队列与执行记录，供已授权的会话插件使用。

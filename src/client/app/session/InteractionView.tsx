@@ -22,6 +22,7 @@ import {
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { BrowserPageTab, HumanDragAction } from '@keeco/contracts/interaction';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
+import { useBrowserPreferences } from '@keeco/shared/browserPreferences';
 import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays';
 import {
   InteractionLaneClient,
@@ -179,7 +180,8 @@ export function InteractionView({
   const [handback, setHandback] = useState<{ resourceId: string; fence: number } | null>(null);
   const [address, setAddress] = useState(initialAddress ?? '');
   const [pageTabs, setPageTabs] = useState<BrowserPageTab[]>([]);
-  const [originalSizeResource, setOriginalSizeResource] = useState<string | null>(null);
+  const { preferences: browserPreferences, update: updateBrowserPreferences } =
+    useBrowserPreferences();
   const [frameNotice, setFrameNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!frameNotice) return;
@@ -287,7 +289,6 @@ export function InteractionView({
     // It is display-only until the newly negotiated lane supplies a fresh frame.
     if (frameResource.current !== resourceId) {
       frameResource.current = resourceId;
-      setOriginalSizeResource(null);
       setFrameNotice(null);
       paintedFrame.current = null;
       setFrame(null);
@@ -1493,6 +1494,7 @@ export function InteractionView({
       ? selectedPage?.activity
       : undefined;
   const activityLabel =
+    browserPreferences.showAgentActivity &&
     activity &&
     {
       read: '正在读取网页',
@@ -1518,26 +1520,26 @@ export function InteractionView({
     !!frame &&
     frame.logicalWidth > 0 &&
     frame.logicalHeight > 0;
-  const originalSize = canChangeSize && originalSizeResource === resourceId;
+  const originalSize = canChangeSize && browserPreferences.viewMode === 'original';
   useLayoutEffect(() => {
     const canvas = surfaceCanvas.current;
     if (!canvas) return;
     canvas.scrollLeft = originalSize ? (canvas.scrollWidth - canvas.clientWidth) / 2 : 0;
-    canvas.scrollTop = originalSize ? (canvas.scrollHeight - canvas.clientHeight) / 2 : 0;
+    canvas.scrollTop = 0;
   }, [originalSize]);
   const browserControlLabel = interfaceCopy(
     handoffPending || transferring.current
       ? '正在交接'
       : humanMode
         ? '你已接管'
-        : (activityLabel ??
+        : activityLabel ||
           (facts?.waitingOn === 'agent_step'
             ? '智能体操作中'
             : facts?.agentHasControl
               ? '智能体控制中'
               : facts?.controlMode === 'human'
                 ? '人工控制中'
-                : '待操作'))
+                : '待操作')
   );
   const frameDrag = useBrowserFrameDrag(
     browserWorkspace &&
@@ -1648,36 +1650,27 @@ export function InteractionView({
     } else advance();
   }
 
+  const browserControlMode =
+    handoffPending || transferring.current
+      ? 'pending'
+      : humanMode
+        ? 'human'
+        : activity || facts?.agentHasControl || facts?.waitingOn === 'agent_step'
+          ? 'agent'
+          : 'idle';
   const resourceControls = (
     <>
-      {browserWorkspace && (
-        <>
-          <StatusNotice
-            as="span"
-            tone="info"
-            role="status"
-            className="browser-control-owner"
-            data-mode={
-              handoffPending
-                ? 'pending'
-                : humanMode
-                  ? 'human'
-                  : activity || facts?.agentHasControl || facts?.waitingOn === 'agent_step'
-                    ? 'agent'
-                    : 'idle'
-            }
-            title={browserControlLabel}
-          >
-            <i aria-hidden="true" />
-            <span>{browserControlLabel}</span>
-          </StatusNotice>
-          <BrowserPageSwitcher
-            tabs={pageTabs}
-            disabled={pageControlDisabled}
-            onAction={handleSubmit}
-          />
-        </>
-      )}
+      {browserWorkspace && browserControlMode !== 'human' ? (
+        <span
+          role="status"
+          className="browser-control-owner"
+          data-mode={browserControlMode}
+          title={browserControlLabel}
+        >
+          <i aria-hidden="true" />
+          <span>{browserControlLabel}</span>
+        </span>
+      ) : null}
       {!controllerToken && !stopped && facts ? (
         <ControlButton
           variant="text"
@@ -1694,17 +1687,14 @@ export function InteractionView({
       ) : null}
       {browserWorkspace && humanMode ? (
         <ControlButton
-          size="small"
           variant="text"
           disabled={handoffPending || transferring.current}
           className="workspace-browser-handoff"
           aria-label={interfaceCopy('交还给智能体')}
           title={interfaceCopy('交还给智能体')}
-          icon={<Bot size={16} />}
+          icon={<Bot size={18} />}
           onClick={() => void handleResume()}
-        >
-          <span className="workspace-browser-handoff-label">{interfaceCopy('交还给智能体')}</span>
-        </ControlButton>
+        />
       ) : null}
       {!browserWorkspace && !stopped ? (
         <Dropdown
@@ -1761,7 +1751,12 @@ export function InteractionView({
                     canChangeSize,
                     canReload: !pageControlDisabled && !selectedPage?.dialog,
                     busy: busy || handoffPending,
-                    onToggleSize: () => setOriginalSizeResource(originalSize ? null : resourceId),
+                    onToggleSize: () => {
+                      if (
+                        !updateBrowserPreferences({ viewMode: originalSize ? 'fit' : 'original' })
+                      )
+                        setFrameNotice(interfaceCopy('浏览器设置未保存，请检查本地存储。'));
+                    },
                     onReload: () => void navigateBrowser('reload'),
                     onReconnect: () => {
                       reconnectAttempts.current = 0;
@@ -1781,7 +1776,13 @@ export function InteractionView({
             disabled={busy || pageClosed || denied || restoring || Boolean(selectedPage?.dialog)}
             readOnly={!controllerToken || handoffPending}
           >
-            {!pageClosed && !denied && facts ? resourceControls : null}
+            {!pageClosed && !denied && facts ? (
+              <BrowserPageSwitcher
+                tabs={pageTabs}
+                disabled={pageControlDisabled}
+                onAction={handleSubmit}
+              />
+            ) : null}
           </BrowserToolbar>
         ) : (
           <div className="ix-surface-chrome">{resourceControls}</div>
@@ -1845,6 +1846,18 @@ export function InteractionView({
                 )}
             </StatusNotice>
           )}
+        {browserWorkspace && !pageClosed && !denied && facts ? (
+          <div className="browser-control-anchor">
+            <div
+              className="browser-control-card"
+              role="group"
+              aria-label={interfaceCopy('浏览器控制')}
+              data-mode={browserControlMode}
+            >
+              {resourceControls}
+            </div>
+          </div>
+        ) : null}
         <div
           ref={surfaceCanvas}
           className="ix-surface-canvas"
@@ -1862,6 +1875,7 @@ export function InteractionView({
           aria-label={interfaceCopy('画面')}
         >
           {browserWorkspace &&
+          browserPreferences.showAgentPointer &&
           !denied &&
           !pageClosed &&
           point &&

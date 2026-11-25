@@ -10,6 +10,28 @@ import { useSlotSignal } from '@keeco/client-ui';
 afterEach(cleanup);
 const owner = { project: { id: 'project-a', active: true } };
 
+it.each(['session.composer.permission-level', 'session.approval-card'] as const)(
+  'keeps %s out of both installable plugin registration APIs',
+  (name) => {
+    const root = new Context();
+    const registry = new UISurfaceRegistry(root);
+    const load = vi.fn(async () => () => null);
+    const source = {
+      installationId: 'fake',
+      moduleId: 'permission-control',
+      version: '0.1.0',
+      generation: 'first'
+    };
+    expect(() => registry.registerSlot(root, source, { name }, load)).toThrow(
+      'Reserved permission slot'
+    );
+    expect(() =>
+      registry.register(root, { slot: name } as Parameters<typeof registry.register>[1])
+    ).toThrow('Reserved permission slot');
+    expect(load).not.toHaveBeenCalled();
+    expect(registry.core.snapshot()).toEqual([]);
+  }
+);
 it('validates native candidate identities even when a JavaScript plugin bypasses TypeScript', () => {
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
@@ -35,6 +57,58 @@ it('validates native candidate identities even when a JavaScript plugin bypasses
       async () => () => null
     )
   ).toThrow('contract');
+  expect(registry.core.snapshot()).toEqual([]);
+});
+
+it('validates presentation without running plugin code: home panels need it, other positions refuse it', () => {
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  const source = {
+    bundledPluginKey: 'keeco.example',
+    moduleId: 'example',
+    version: '1.0.0',
+    generation: 'first'
+  };
+  for (const presentation of [
+    { title: 7 },
+    { title: '  ' },
+    {},
+    { title: '面板', icon: 'x' },
+    null
+  ]) {
+    expect(() =>
+      registry.registerSlot(
+        root,
+        source,
+        {
+          name: 'home.panel',
+          id: 'example.panel',
+          presentation
+        } as unknown as SlotRegistration<'home.panel'>,
+        async () => () => null
+      )
+    ).toThrow('contract');
+  }
+  expect(() =>
+    registry.registerSlot(
+      root,
+      source,
+      { name: 'home.panel', id: 'example.panel' } as SlotRegistration<'home.panel'>,
+      async () => () => null
+    )
+  ).toThrow('requires presentation');
+  expect(() =>
+    registry.registerSlot(
+      root,
+      source,
+      {
+        name: 'project.panel',
+        id: 'example.panel',
+        presentation: { title: '面板' }
+      } as unknown as SlotRegistration<'project.panel'>,
+      async () => () => null
+    )
+  ).toThrow('does not accept presentation');
   expect(registry.core.snapshot()).toEqual([]);
 });
 

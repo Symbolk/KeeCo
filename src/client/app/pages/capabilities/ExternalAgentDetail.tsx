@@ -1,7 +1,8 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
+import { SettingsRow, SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import type { ExternalAgentAvailability } from '@keeco/contracts';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
@@ -11,7 +12,10 @@ import {
   PluginDetailLayout,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
+import {
+  externalAgentDisplay,
+  agentStateLabels
+} from '../../permissions/externalAgentPresentation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -21,6 +25,7 @@ import { ExternalAgentModelSource } from '../../permissions/ExternalAgentModelSo
 export function ExternalAgentDetail({
   agent,
   management,
+  hostControl,
   checking,
   error,
   onBack,
@@ -32,6 +37,7 @@ export function ExternalAgentDetail({
 }: {
   agent: ExternalAgentAvailability;
   management: boolean;
+  hostControl?: ReactNode;
   checking: boolean;
   error?: string;
   onBack(): void;
@@ -54,7 +60,7 @@ export function ExternalAgentDetail({
   const endpoint = `/api/v1/external-agents/${agent.provider}/enabled`;
   const key = ['external-agent-enabled', authSubjectId(user), agent.provider];
   const canEnable =
-    agent.installed && agent.state !== 'unsupported' && agent.state !== 'not-installed';
+    agent.installed && !['unsupported', 'disabled', 'not-installed'].includes(agent.state);
   const setting = useQuery({
     queryKey: key,
     enabled: canEnable,
@@ -79,6 +85,7 @@ export function ExternalAgentDetail({
               {agent.message}
             </StatusNotice>
           )}
+          {hostControl && <SettingsRow label={copy('宿主插件')}>{hostControl}</SettingsRow>}
           {modelProvider && (
             <SettingsSection title={copy('模型设置')}>
               <ExternalAgentModelSource
@@ -90,17 +97,13 @@ export function ExternalAgentDetail({
           )}
           {(setting.isError || toggle.isError) && (
             <SettingsSection>
-              <ContentState
-                tone="error"
-                title={copy('智能体设置更新失败')}
-                actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
-              />
+              <LoadFailure title={copy('智能体设置更新失败')} onRetry={setting.refetch} />
             </SettingsSection>
           )}
         </>
       )
     });
-  else if (agent.installed)
+  else if (agent.installed && agent.state !== 'disabled')
     sections.push({
       key: 'history',
       children: (
@@ -116,10 +119,10 @@ export function ExternalAgentDetail({
         onBack={onBack}
         backLabel={copy(management ? '智能体设置' : '返回智能体目录')}
         backInlineLabel={copy(management ? '智能体设置' : '智能体')}
-        name={agent.name}
+        name={externalAgentDisplay(agent).name}
         publisher={copy('本机外部智能体')}
-        description={copy(agentDescriptions[agent.provider])}
-        icon={<img src={externalAgentIcons[agent.provider]} alt="" />}
+        description={externalAgentDisplay(agent).description}
+        icon={<img src={agent.icon ?? externalAgentIcons[agent.provider]} alt="" />}
         actions={
           <>
             {canEnable && (
@@ -157,6 +160,7 @@ export function ExternalAgentDetail({
         }
         sections={sections}
         factsHeading={copy('关于')}
+        references={agent.references}
         facts={[
           { label: copy('运行位置'), value: copy('本机') },
           ...(agent.connectionProtocol

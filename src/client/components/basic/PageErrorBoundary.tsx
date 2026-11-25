@@ -2,8 +2,10 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
-import { Fragment, Component, type ErrorInfo, type ReactNode } from 'react';
+import { LoadFailureScope } from './LoadFailure';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { reportFrontendError } from '../../shared/telemetry/rum';
+import { isModuleLoadError } from './moduleLoadError';
 
 interface PageErrorBoundaryProps {
   children: ReactNode;
@@ -20,9 +22,7 @@ interface PageErrorBoundaryState {
 }
 
 export function isPageModuleLoadError(error: Error): boolean {
-  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading (?:CSS )?chunk .+ failed|error loading dynamically imported module|Unable to preload CSS for /i.test(
-    error.message
-  );
+  return isModuleLoadError(error);
 }
 
 /**
@@ -68,7 +68,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
   render(): ReactNode {
     const { error, retryKey } = this.state;
     if (!error) {
-      return <Fragment key={retryKey}>{this.props.children}</Fragment>;
+      return <LoadFailureScope key={retryKey}>{this.props.children}</LoadFailureScope>;
     }
     const subtitle = this.props.pageLabel
       ? interfaceCopy('{{v0}} 发生异常。请重试，或联系管理员查看服务状态。', {

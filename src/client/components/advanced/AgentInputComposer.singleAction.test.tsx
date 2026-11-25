@@ -17,6 +17,8 @@ const base: AgentInputComposerProps = {
 };
 
 it.each<Partial<AgentInputComposerProps>>([
+  { hasAdditionalContent: true },
+  { pluginControl: { count: 1, onOpen: vi.fn(), selectionPrompt: '处理所选插件内容' } },
   {
     attachments: [
       {
@@ -116,6 +118,21 @@ it('uses one control for empty, sendable, submitting, interruptible and stopping
   expect(action().dataset.actionState).toBe('disabled');
   fireEvent.click(action());
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the stopping control disabled when content is typed during cancellation', () => {
+  const submit = vi.fn();
+  render(
+    composer({
+      value: '停止后处理这条',
+      onSubmit: submit,
+      execution: { busy: true, stop: { onAction: vi.fn(), pending: true } }
+    })
+  );
+  expect(screen.getByRole('button', { name: '正在停止' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: '发送消息' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('does not submit an empty, blocked, or uploading draft through Enter', () => {
@@ -334,8 +351,9 @@ it('offers model replacement from the bar when the selected model is unavailable
 it('keeps selectors on the shared toolbar and omits the plugin control', () => {
   const { container } = render(composer({ pluginControl: { count: 2, onOpen: vi.fn() } }));
   const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
-  expect(model.querySelector('.agent-home-model-config-name')?.textContent).toBe('跟随默认模型');
-  expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('帮我批准');
+  expect(model.querySelector('.agent-home-model-config-name')?.textContent).toBe('模型');
+  expect(model.querySelector('.model-origin-mark')).toBeNull();
+  expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('变更前确认');
   expect(container.querySelector('[data-layout="single"]')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /应用/ })).toBeNull();
 });
@@ -396,4 +414,19 @@ it('updates model recovery actions when the language changes without losing a dr
   } finally {
     await act(() => i18n.changeLanguage('zh-CN'));
   }
+});
+
+it('shows four levels, marks the default, and supports keyboard navigation', () => {
+  const onPermissionChange = vi.fn();
+  render(composer({ permission: 'on_risk', onPermissionChange }));
+  fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
+  const choices = screen.getAllByRole('menuitemradio');
+  expect(choices).toHaveLength(4);
+  expect(choices[2]?.getAttribute('aria-checked')).toBe('true');
+  expect(choices[2]?.textContent).toContain('默认');
+  choices[0]!.focus();
+  fireEvent.keyDown(choices[0]!, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(choices[1]);
+  fireEvent.click(choices[2]!);
+  expect(onPermissionChange).toHaveBeenCalledWith('on_risk');
 });

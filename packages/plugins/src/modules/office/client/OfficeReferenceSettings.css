@@ -64,19 +64,9 @@
   color: var(--keeco-color-text-secondary);
   overflow-wrap: anywhere;
 }
-.office-document-operation-settings,
-.office-document-operation-settings > label {
-  display: grid;
-  gap: var(--keeco-space-2);
-  min-width: 0;
-}
+/* The setting is a shared appearance row: its own width decides the label / control layout. */
 .office-reference-card .office-document-operation-settings {
   padding-top: var(--keeco-space-3);
-}
-.office-document-operation-settings p {
-  margin: 0;
-  font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
 }
 .office-document-operation-settings [role='alert'] {
   color: var(--keeco-color-error);

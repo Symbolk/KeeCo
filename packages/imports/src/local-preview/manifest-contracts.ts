@@ -51,6 +51,7 @@ export function manifestResourceDisplay(metadata: ManifestResource['metadata']) 
     ...(metadata.developer ? { developer: metadata.developer } : {}),
     ...(metadata.source ? { source: metadata.source } : {}),
     ...(metadata.icon ? { icon: metadata.icon } : {}),
+    ...(metadata.references ? { references: metadata.references } : {}),
     ...(locales.size
       ? {
           i18n: normalizeAssetI18n({
@@ -169,7 +170,7 @@ export function manifestContract(resource: ManifestResource, readJson: (path: st
     summary: metadata.summary ?? metadata.displayName ?? metadata.name,
     ...(metadata.developer ? { developer: metadata.developer } : {}),
     ...(metadata.source ? { source: metadata.source } : {}),
-    purpose: metadata.purpose ?? 'other',
+    purpose: metadata.purpose ?? (resource.kind === 'Agent' ? 'agents' : 'other'),
     ...(metadata.section ? { section: metadata.section } : {}),
     ...(metadata.i18n ? { translations: metadata.i18n } : {}),
     ...(metadata.tags

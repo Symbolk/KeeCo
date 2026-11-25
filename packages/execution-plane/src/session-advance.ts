@@ -821,9 +821,10 @@ export class SessionAdvance {
     }
     // 3. Queue claim: only when no live mainline holds the slot (F03). The
     //    service's claim+deliver re-checks atomically, so a raced run binding
-    //    re-queues rather than forcing a second mainline.
+    //    re-queues rather than forcing a second mainline. A held queue releases
+    //    only a message the user sent now; the service checks that itself.
     let resumed = false;
-    if (!session.dispatchPaused && !(await this.admission.liveRootRun(scope, sessionId))) {
+    if (!(await this.admission.liveRootRun(scope, sessionId))) {
       resumed = await this.service.resumeSession(scope, sessionId);
     }
     return { projected, steersDelivered, resumed };
@@ -1180,7 +1181,11 @@ export class SessionAdvance {
     )) {
       // Bridge settlement records execution bookkeeping, not another model
       // request. Projecting it after the answer makes the UI bury that answer.
-      if (call.providerOrTool === 'bridge-settlement') continue;
+      if (
+        call.providerOrTool === 'bridge-settlement' ||
+        (call.kind === 'model' && call.modelInput?.request.purpose === 'tool-review')
+      )
+        continue;
       const approval = run.nativeApprovals?.find(
         (candidate) =>
           `tool:${candidate.callId}` === call.callId || candidate.callId === call.callId

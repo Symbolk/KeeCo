@@ -127,7 +127,11 @@ import { ApiError } from '@keeco/shared/api';
 
 import SessionComposerAdapter from './SessionComposerAdapter';
 import { usePluginWebsite } from './usePluginWebsite';
-import { memberStatusLabel } from './CollaborationActivity';
+import { CollaborationTasks, memberActivityRows, memberStatusLabel } from './CollaborationActivity';
+import { collaborationActivities } from './collaborationTasks';
+import { SessionStatusRow } from './SessionStatusRow';
+import { planStatus } from './sessionStatusModel';
+import { liveRootRunId } from './timelinePresentation';
 import { sessionAgentMembers, coordinatorView, memberConversation } from './memberConversation';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
@@ -156,6 +160,7 @@ import {
   artifactItems,
   hasPendingSessionInput,
   inputQueuePresentation,
+  pendingSteers,
   openQuestions,
   orderedItems,
   queuedInputs
@@ -235,7 +240,8 @@ function SessionPageContent() {
     (ready: boolean) => setReadyProject(ready ? projectId : null),
     [projectId]
   );
-  const showStart = !sessionId && !projectId && Boolean(user) && !office.officePreviewOpen;
+  // A project draft is a start view too: its start area holds the composer at the bottom.
+  const showStart = !sessionId && Boolean(user) && !office.officePreviewOpen;
 
   const documentQuery = new URLSearchParams(location.search);
   const requestedDocumentId = remoteSession ? '' : documentQuery.get('documentId') || '';
@@ -857,6 +863,8 @@ function SessionPageContent() {
     sessionId: string;
     attachmentIds: string[];
   }>();
+  // A queued message the composer is editing in place.
+  const [queueEdit, setQueueEdit] = useState<{ inputId: string; key: number }>();
   useEffect(() => {
     if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined);
   }, [creatorPrefill, artifactPrefill]);
@@ -919,6 +927,42 @@ function SessionPageContent() {
   const [chosenAttempts, setChosenAttempts] = useState<Record<string, string>>({});
   const members = useMemo(() => sessionAgentMembers(Object.values(state.items)), [state.items]);
   const mainConversation = useMemo(() => coordinatorView(state, members), [state, members]);
+  const mainItems = useMemo(() => orderedItems(mainConversation), [mainConversation]);
+  const liveRunId = liveRootRunId(state);
+  // The status row summarizes the main conversation: its current checklist and its members.
+  const statusPlan = useMemo(() => planStatus(mainItems, liveRunId), [mainItems, liveRunId]);
+  const statusMembers = useMemo(
+    () => memberActivityRows(members, state, user),
+    [members, state, user, i18n.language]
+  );
+  const statusTasks = useMemo(() => collaborationActivities(mainItems), [mainItems, i18n.language]);
+  // The task tab lists every delegation, the members' included, with what each one waits for.
+  const allItems = useMemo(() => orderedItems(state), [state]);
+  const statusDelegations = useMemo(
+    () => collaborationActivities(allItems).length,
+    [allItems, i18n.language]
+  );
+  const canOpenMembers =
+    members.length > 0 && state.session?.id === sessionId && state.connection !== 'revoked';
+  const openMember = useCallback(
+    (memberKey: string, title: string) => {
+      const previous = tabs.tabs.find(
+        (t) =>
+          t.kind === 'session-agent' &&
+          members.some((m) => m.item.itemId === t.memberKey && m.participantKey === memberKey)
+      );
+      tabs.open(
+        previous ?? {
+          key: 'session-agent:' + memberKey,
+          kind: 'session-agent',
+          memberKey,
+          title
+        },
+        { full: mobile }
+      );
+    },
+    [tabs.tabs, tabs.open, members, mobile]
+  );
   // Titles also change by agent or by another member; the history list follows.
   const shownTitle = useRef<{ id: string; title: string; historyRequested: boolean } | null>(null);
   const observedSessionId = state.session?.id;
@@ -1016,6 +1060,24 @@ function SessionPageContent() {
   };
   const workflowExecutionId = workflowExecutionOf(state);
   const queuePresentation = useMemo(() => inputQueuePresentation(state), [state]);
+  // Appended messages wait for the running task; a paused task can no longer take them.
+  const appendedInputs = useMemo(
+    () => (state.session?.dispatchPaused ? [] : pendingSteers(state)),
+    [state]
+  );
+  const rejectedInputs = useMemo(
+    () => state.inputs.filter((input) => input.status === 'rejected'),
+    [state.inputs]
+  );
+  const queueWritable =
+    !remoteSession &&
+    state.session?.lifecycle === 'open' &&
+    ['owner', 'editor'].includes(state.role ?? '');
+  const queueVisible =
+    queuePresentation.queued.length > 0 ||
+    appendedInputs.length > 0 ||
+    rejectedInputs.length > 0 ||
+    Boolean(state.session?.dispatchPaused && queuePresentation.continuationPending);
   const artifacts = useMemo(() => artifactItems(state), [state]);
   const questions = useMemo(() => openQuestions(state), [state]);
   const waitingDecision = Object.values(state.items).some((item) => {
@@ -1253,6 +1315,7 @@ function SessionPageContent() {
           ) : null}
           <SessionTimeline
             key={member.item.itemId}
+            connectionRequests={connectionRequests.requests}
             sessionKey={member.item.itemId}
             draft={false}
             state={memberConversation(state, member)}
@@ -1269,6 +1332,13 @@ function SessionPageContent() {
         </div>
       );
     }
+    if (tab.kind === 'collaboration')
+      // Every delegation with its prerequisites; the status row's capsule opens it.
+      return (
+        <div className="sess-side-content">
+          <CollaborationTasks items={allItems} hasOlder={session.hasOlder} />
+        </div>
+      );
     if (tab.kind === 'kee')
       return keeSession && state.session && sessionId ? (
         user?.kind !== 'local-owner' ? (
@@ -1867,6 +1937,7 @@ function SessionPageContent() {
                       <SessionTimeline
                         backgroundRunIds={contributionUI.backgroundRunIds}
                         callExtensions={!!user && !remoteSession && state.connection !== 'revoked'}
+                        connectionRequests={connectionRequests.requests}
                         agentProfile={
                           state.session?.externalAgent
                             ? externalAgentProfile(state.session.externalAgent.provider)
@@ -1905,35 +1976,8 @@ function SessionPageContent() {
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
                         state={mainConversation}
-                        collaboration={
-                          members.length &&
-                          state.session?.id === sessionId &&
-                          state.connection !== 'revoked'
-                            ? {
-                                members,
-                                onOpen: (memberKey, title) => {
-                                  const previous = tabs.tabs.find(
-                                    (t) =>
-                                      t.kind === 'session-agent' &&
-                                      members.some(
-                                        (m) =>
-                                          m.item.itemId === t.memberKey &&
-                                          m.participantKey === memberKey
-                                      )
-                                  );
-                                  tabs.open(
-                                    previous ?? {
-                                      key: 'session-agent:' + memberKey,
-                                      kind: 'session-agent',
-                                      memberKey,
-                                      title
-                                    },
-                                    { full: mobile }
-                                  );
-                                }
-                              }
-                            : undefined
-                        }
+                        hoistLivePlan
+                        collaboration={canOpenMembers ? { members, onOpen: openMember } : undefined}
                         draft={!sessionId}
                         inheritedMessages={
                           state.session?.nativeHistory?.state === 'ready'
@@ -2002,6 +2046,21 @@ function SessionPageContent() {
                         onOpenSession={
                           remoteSession ? undefined : (id) => navigate(`/session/${id}`)
                         }
+                        tail={
+                          <SessionStatusRow
+                            plan={statusPlan}
+                            members={canOpenMembers ? statusMembers : undefined}
+                            tasks={statusTasks}
+                            taskCount={statusDelegations}
+                            onOpenMember={openMember}
+                            onOpenTasks={() => openTool('collaboration', { full: mobile })}
+                            onLoadOlder={
+                              session.hasOlder && !session.loadingOlder
+                                ? () => void session.loadOlder()
+                                : undefined
+                            }
+                          />
+                        }
                       >
                         {!remoteSession &&
                         user &&
@@ -2033,45 +2092,6 @@ function SessionPageContent() {
                       </SessionTimeline>
                     )}
                     <div className="sess-composer-context">
-                      <InputQueue
-                        readOnly={Boolean(remoteSession)}
-                        queued={queuePresentation.queued}
-                        continuationPending={queuePresentation.continuationPending}
-                        rejected={state.inputs.filter((input) => input.status === 'rejected')}
-                        onRetry={
-                          !remoteSession ||
-                          state.session?.remoteAccess?.actions.includes('input.submit')
-                            ? (input) => {
-                                if (sessionId)
-                                  setRetryPrefill({
-                                    text: input.text ?? '',
-                                    key: ++highlightNoticeSeq.current,
-                                    sessionId,
-                                    attachmentIds: input.attachmentVersionIds ?? []
-                                  });
-                              }
-                            : undefined
-                        }
-                        onWithdraw={session.withdraw}
-                        onEdit={session.editQueued}
-                        paused={state.session?.dispatchPaused}
-                        running={!!state.liveRun}
-                        onPause={
-                          !remoteSession &&
-                          state.session?.lifecycle === 'open' &&
-                          ['owner', 'editor'].includes(state.role ?? '')
-                            ? session.pause
-                            : undefined
-                        }
-                        onResume={
-                          (!remoteSession ||
-                            state.session?.remoteAccess?.actions.includes('control.stop')) &&
-                          state.session?.lifecycle === 'open' &&
-                          ['owner', 'editor'].includes(state.role ?? '')
-                            ? session.resume
-                            : undefined
-                        }
-                      />
                       {session.controlError || branchError ? (
                         <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                           {session.controlError ?? branchError}
@@ -2195,13 +2215,65 @@ function SessionPageContent() {
                         setPendingAnnotations((prior) => prior.filter((_, i) => i !== index))
                       }
                       onAnnotationsSent={() => setPendingAnnotations([])}
+                      queueEditRequest={queueEdit}
+                      onQueueEditSettled={() => setQueueEdit(undefined)}
                       attachedTop={
-                        user &&
-                        state.connection !== 'revoked' &&
-                        sessionId &&
-                        !remoteSession &&
-                        (connectionRequests.requests.length > 0 || !!connectionRequests.error) ? (
+                        queueVisible ||
+                        (user &&
+                          state.connection !== 'revoked' &&
+                          sessionId &&
+                          !remoteSession &&
+                          (connectionRequests.requests.length > 0 ||
+                            !!connectionRequests.error)) ? (
                           <>
+                            {queueVisible ? (
+                              <InputQueue
+                                key={remoteSession ? remoteSessionKey(remoteSession) : sessionId}
+                                readOnly={
+                                  Boolean(remoteSession) ||
+                                  state.session?.lifecycle !== 'open' ||
+                                  !['owner', 'editor'].includes(state.role ?? '')
+                                }
+                                queued={queuePresentation.queued}
+                                pending={appendedInputs}
+                                continuationPending={queuePresentation.continuationPending}
+                                rejected={rejectedInputs}
+                                paused={state.session?.dispatchPaused}
+                                editingInputId={queueEdit?.inputId}
+                                onEdit={(inputId) =>
+                                  setQueueEdit({ inputId, key: ++highlightNoticeSeq.current })
+                                }
+                                onSendNow={queueWritable ? session.sendQueued : undefined}
+                                onMove={queueWritable ? session.reorderQueued : undefined}
+                                onWithdraw={session.withdraw}
+                                onResume={
+                                  (!remoteSession ||
+                                    state.session?.remoteAccess?.actions.includes(
+                                      'control.stop'
+                                    )) &&
+                                  state.session?.lifecycle === 'open' &&
+                                  ['owner', 'editor'].includes(state.role ?? '')
+                                    ? session.resume
+                                    : undefined
+                                }
+                                onRetry={
+                                  state.session?.lifecycle === 'open' &&
+                                  ['owner', 'editor'].includes(state.role ?? '') &&
+                                  (!remoteSession ||
+                                    state.session?.remoteAccess?.actions.includes('input.submit'))
+                                    ? (input) => {
+                                        if (sessionId)
+                                          setRetryPrefill({
+                                            text: input.text ?? '',
+                                            key: ++highlightNoticeSeq.current,
+                                            sessionId,
+                                            attachmentIds: input.attachmentVersionIds ?? []
+                                          });
+                                      }
+                                    : undefined
+                                }
+                              />
+                            ) : null}
                             {connectionRequests.error && (
                               <ContentState
                                 tone="error"

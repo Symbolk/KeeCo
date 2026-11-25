@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { releasePluginReferences } from '@keeco/contracts';
 import {
   importManifestPackage,
   parseAgentPluginPackage,
@@ -43,10 +44,24 @@ export const previousLinkeeMemDigest =
 
 const previousDigests = new Set([
   previousLinkeeMemDigest,
+  // Last release before the root manifest declared the package version.
+  'sha256:1f8b0e7ba4a7158304b57e8df3298167831fc90db4684abc517d84e92993ce4b',
   'sha256:7cceb95810cc423e9581819d09fa6a6b1c4a31f9244b8b4d3bd84f0403ee8efa',
   // The Agent Plugins release shipped immediately before the KeeCo manifest.
-  'sha256:134d02d215f1cf344bc62aebe6afe74ca16308a570e57a39ff2b9c0b63aa55a0'
+  'sha256:134d02d215f1cf344bc62aebe6afe74ca16308a570e57a39ff2b9c0b63aa55a0',
+  // The KeeCo manifest before it declared project references.
+  'sha256:27dfc3432310a7b88d0fe44d126705febf1adf6763f328433f3ac8db4487b49f'
 ]);
+
+export function archivedLinkeeMemReferences(
+  revision: Pick<StandardRevision, 'packageKey' | 'digest'>
+) {
+  if (
+    revision.packageKey === linkeeMemOffer.agentPlugin.packageKey &&
+    previousDigests.has(revision.digest)
+  )
+    return releasePluginReferences(linkeeMemOffer.agentPlugin).root;
+}
 
 export function isShippedLinkeeMemDigest(digest: string) {
   return digest === linkeeMemOffer.agentPlugin.digest || previousDigests.has(digest);

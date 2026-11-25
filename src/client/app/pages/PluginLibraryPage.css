@@ -231,22 +231,12 @@
   min-width: 0;
   container: plugin-directory / inline-size;
 }
-.plugin-catalog-view-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(7rem, 26%, 15rem);
+.plugin-catalog-tags {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--keeco-space-3);
-  margin-block-end: var(--keeco-space-4);
-  border-block-end: 1px solid var(--keeco-color-split);
-}
-.plugin-catalog-view-bar > .catalog-view-links {
-  align-self: stretch;
-  margin: 0;
-  border: 0;
-}
-.plugin-catalog-view-bar > .application-search {
-  width: 100%;
-  padding-block-end: var(--keeco-space-2);
+  gap: var(--keeco-space-2) var(--keeco-space-6);
+  min-width: 0;
 }
 @container plugin-directory (max-width: 32rem) {
   .plugin-catalog-tag-bar > .keeco-list-filters {

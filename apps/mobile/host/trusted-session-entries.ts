@@ -819,6 +819,8 @@ export function buildTrustedSessionEntries(
             ...(model.maxOutputTokens === undefined
               ? {}
               : { maxOutputTokens: model.maxOutputTokens }),
+            ...(model.vision ? { vision: true } : {}),
+            ...(model.reasoning ? { reasoning: true } : {}),
             createdAt: null
           }))
         };

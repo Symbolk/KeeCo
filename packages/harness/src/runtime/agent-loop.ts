@@ -51,15 +51,10 @@ import z from '@keeco/schemastery';
 import { agentEvents, assembleContextFor } from './agent.js';
 import { nativeModelBoundary } from '../model-input.js';
 import {
-  AGENT_RECOVERY_DECISION,
   DecisionBlockedError,
   DecisionWaitingError,
-  decideLoopBoundary,
-  applyLoopDecision,
-  reviewAgentCompletion,
   reviewAgentToolFailures
 } from './decision-loop.js';
-import type { DecisionRecord } from './decision.js';
 import type {
   Agent,
   AssistantStreamFrame,
@@ -1761,9 +1756,6 @@ export class ReactLoopAgent implements Agent {
           await this.dispatch.serial('agent/turn-stopping', { turn, signal });
           signal.throwIfAborted();
         }
-        if (turnEnds?.kind === 'completed' && this.inbox.nextStep.length === 0) {
-          await reviewAgentCompletion(this, this.loopCtx, { turn, step }, signal);
-        }
         if (turnEnds && this.inbox.nextStep.length === 0) break;
         target = 'next-step';
       }
@@ -2027,26 +2019,7 @@ export class ReactLoopAgent implements Agent {
             (retryPolicy.mode === 'normal' && recoveryAttempt >= retryPolicy.maxRetries)
           )
             throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
-          const recovery = await decideLoopBoundary(
-            this.loopCtx,
-            this.session,
-            {
-              point: AGENT_RECOVERY_DECISION,
-              turn,
-              step,
-              occurrence: `turn:${turn}:step:${step}:model-failure:${++recoveryAttempt}`,
-              state: snapshotJsonValue({ source: 'model', failure: finish.failure })!,
-              // Host retry policy remains authoritative; a decision cannot introduce a forbidden retry.
-              candidates: ['retry', 'propagate', 'block'],
-              fallback: 'retry'
-            },
-            signal
-          );
-          signal.throwIfAborted();
-          await this.recordDecisionApplied(recovery.record, recovery.choice);
-          if (recovery.choice !== 'retry') {
-            throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
-          }
+          recoveryAttempt++;
           continue;
         }
 
@@ -2101,13 +2074,6 @@ export class ReactLoopAgent implements Agent {
         throw error;
       }
     }
-  }
-
-  private async recordDecisionApplied(
-    record: DecisionRecord | undefined,
-    choice: string
-  ): Promise<void> {
-    await applyLoopDecision(this.loopCtx, this.session, record, choice);
   }
 
   /** Resolve request config and bind its adapter before admitting model-visible input. */

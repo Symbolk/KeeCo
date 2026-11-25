@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-permission-control
+      name: '@keeco/plugins/permission-control'

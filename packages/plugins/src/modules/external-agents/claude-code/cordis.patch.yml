@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-claude-code-connection
+      name: '@keeco/plugins/claude-code'

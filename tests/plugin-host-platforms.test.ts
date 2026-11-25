@@ -20,6 +20,20 @@ it('rejects a native mobile OS identity outside the ABI vocabulary', () => {
   });
 });
 
+it('offers system calendars only on hosts with a native calendar implementation', async () => {
+  const bundle = await readHostBundle('calendar');
+  expect(['macos', 'ios', 'android'].map((os) => supportsHostPlatform(bundle, os))).toEqual([
+    true,
+    true,
+    true
+  ]);
+  expect(['windows', 'linux', 'web'].map((os) => supportsHostPlatform(bundle, os))).toEqual([
+    false,
+    false,
+    false
+  ]);
+});
+
 it('admits only manifest-declared mobile systems, independently of the mobile runtime entry', async () => {
   const device = await readHostBundle('computer');
   expect(releasePluginDeclaration(device.supply)).toMatchObject({ platforms: ['android'] });

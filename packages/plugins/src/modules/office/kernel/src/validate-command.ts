@@ -82,6 +82,9 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   setChartData: ['elementId', 'chartType', 'highlightCategory', 'title', 'categories', 'series'],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  insertTableRow: ['elementId', 'row', 'sourceRow'],
+  deleteTableRow: ['elementId', 'row'],
   setTableCell: ['elementId', 'row', 'column', 'text'],
   setElementStyle: [
     'elementId',
@@ -162,6 +165,7 @@ const paragraphFields = [
 ];
 const optional = new Set([
   'picture',
+  'sourceRow',
   'sharePlaceholder',
   'cells',
   'paragraphId',
@@ -259,7 +263,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         continue;
       if (
-        (command.type === 'insertImage' ||
+        (command.type === 'duplicateElement' ||
+          command.type === 'insertImage' ||
           command.type === 'insertChart' ||
           command.type === 'insertTable') &&
         ['xEmu', 'yEmu', 'cxEmu', 'cyEmu'].includes(field) &&
@@ -300,8 +305,23 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (paragraphFields.includes(field)) continue;
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
-      if (['xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'row', 'column', 'rows', 'columns'].includes(field)) {
-        if (!integer(item) || (['cxEmu', 'cyEmu', 'row', 'column'].includes(field) && item < 0))
+      if (
+        [
+          'xEmu',
+          'yEmu',
+          'cxEmu',
+          'cyEmu',
+          'row',
+          'sourceRow',
+          'column',
+          'rows',
+          'columns'
+        ].includes(field)
+      ) {
+        if (
+          !integer(item) ||
+          (['cxEmu', 'cyEmu', 'row', 'sourceRow', 'column'].includes(field) && item < 0)
+        )
           invalid();
       } else if (!text(item)) invalid();
       if (
@@ -323,6 +343,17 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     if (command.clientRef) {
       if (refs.has(command.clientRef)) invalid();
       refs.add(command.clientRef);
+    }
+    if (command.type === 'duplicateElement') {
+      const frame = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
+      if (
+        frame.some((value) => value !== undefined) &&
+        (!frame.every(integer) || command.cxEmu <= 0 || command.cyEmu <= 0)
+      )
+        invalid(
+          'duplicateElement requires a complete positive-size frame when positioning the copy'
+        );
+      if (command.name !== undefined && !command.name.trim()) invalid('name must be nonempty');
     }
     if (command.type === 'insertSlide') {
       if (

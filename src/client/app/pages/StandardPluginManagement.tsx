@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
@@ -185,12 +186,7 @@ export function StandardPluginManagement({
     );
   if (state.isError && !state.data)
     return (
-      <StatusNotice as="p" tone="warning" role="alert">
-        {interfaceCopy('无法读取插件管理。')}
-        <Button type="text" onClick={() => void state.refetch()}>
-          {interfaceCopy('重试')}
-        </Button>
-      </StatusNotice>
+      <LoadFailure title={interfaceCopy('无法读取插件管理。')} onRetry={state.refetch} />
     );
   const connectionOnly =
     singleConnection &&
@@ -273,12 +269,7 @@ export function StandardPluginManagement({
             const approval = currentApproval(component);
             if (approvals.isError)
               return (
-                <StatusNotice as="p" tone="warning" role="alert" key={component.id}>
-                  {interfaceCopy('无法读取连接配置')}{' '}
-                  <Button type="text" onClick={() => void approvals.refetch()}>
-                    {interfaceCopy('重试')}
-                  </Button>
-                </StatusNotice>
+                <LoadFailure title={interfaceCopy('无法读取连接配置')} onRetry={approvals.refetch} />
               );
             if (approvals.isPending)
               return (

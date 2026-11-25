@@ -1,6 +1,7 @@
 import { requireDefaultSessionsHash } from './platform-hash.js';
 import type { SessionPlanReview } from '@keeco/contracts';
 import type { SessionActorRef, SessionAdmissionStore, SessionInputRecord } from './admission.js';
+import { sentNowPosition } from './admission.js';
 import type { SessionExecutionPort } from './service.js';
 import type { SessionStore } from './ports.js';
 import { effectiveRole, roleAllows } from './domain.js';
@@ -75,7 +76,7 @@ export async function readPlanForReview(
 ): Promise<SessionPlanReview | null> {
   if (actor.type !== 'human') return null;
   const session = await deps.store.getSession(scope, sessionId);
-  if (!session || session.lifecycle !== 'open' || session.dispatchPaused) return null;
+  if (!session || session.lifecycle !== 'open') return null;
   const members = await deps.store.listMemberships(scope, sessionId);
   const role = effectiveRole(members, actor.type, actor.id);
   const position = readingPositionOf(session, members, actor.type, actor.id);
@@ -94,6 +95,8 @@ export async function readPlanForReview(
     return null;
   const turn = await turnRootOf(deps, scope, input, position.historyFromInputSeq);
   if (!turn || !contentVisible(position, 'members', turn.inputSeq)) return null;
+  // A held queue still lets the person review the plan of the message they sent now.
+  if (session.dispatchPaused && !sentNowPosition(turn)) return null;
   const ceiling = turn.authorityCeiling as {
     executionOptions?: { taskMode?: string };
     planningProjectId?: unknown;

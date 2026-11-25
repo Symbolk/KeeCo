@@ -22,7 +22,19 @@ import {
 } from '@keeco/contracts';
 import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
 import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
-import { bundleStandardMembers } from '@keeco/imports/local-preview';
+import {
+  ensureManifestBinding,
+  pinManifestRelease,
+  recordManifestOrigin,
+  restoreManifestIndex
+} from './standard-manifest.js';
+import type { ManifestOrigin } from './standard-types.js';
+import {
+  bundleStandardMembers,
+  manifestPackageSupply,
+  manifestInstallIndex,
+  assembleManifestPackage
+} from '@keeco/imports/local-preview';
 import { newEntityId } from '@keeco/ids';
 import type { PluginInstallationRecord, PluginScopeKind } from './types.js';
 import type {
@@ -44,6 +56,7 @@ import type {
 import type { StandardComponent } from './standard-types.js';
 import {
   standardInstallationInScope,
+  readStandardState,
   StandardPluginError,
   StandardResourceDrainPending
 } from './standard-types.js';
@@ -54,10 +67,17 @@ const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
 function assertCurrentPackageName(name: string) {
+  if (name === 'keeco-command-permission')
+    fail(
+      'invalid_package',
+      'The /permission command is now provided by the Permission control plugin.'
+    );
   if (isWithdrawnBuiltinPackage(name))
     fail(
       'invalid_package',
-      'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
+      name === 'appweave-mcp'
+        ? 'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
+        : 'The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service.'
     );
   const current = storedBuiltinPackageName(name);
   if (name !== current)
@@ -200,6 +220,9 @@ export class StandardPluginService {
   ): Promise<void> {
     return this.authorize(actor, action, target);
   }
+  private read<T>(tenantId: string, select: (state: StandardState) => T): Promise<T> {
+    return readStandardState(this.store, tenantId, select);
+  }
   /** Trust is a digest-bound operator decision, independent of import/install/enable. */
   async setCodeApproval(
     actor: StandardActor,
@@ -316,7 +339,7 @@ export class StandardPluginService {
     // Copy before the first await: a caller cannot mutate uploaded bytes/descriptors mid-import.
     const supply = structuredClone(supplied);
     assertCurrentPackageName(supply.packageKey);
-    this.validateSupply(supply);
+    const manifestIndex = this.validateSupply(supply);
     if (!idempotencyKey || idempotencyKey.length > 200)
       fail('invalid_package', 'Invalid idempotency key');
     await this.authorize(actor, 'import', { packageKey: supply.packageKey });
@@ -357,6 +380,10 @@ export class StandardPluginService {
       );
       await this.checkAssets(actor, existing.assets);
       await this.authorize(actor, 'import', { packageKey: supply.packageKey });
+      if (manifestIndex && !existing.manifestIndex)
+        return this.store.transactStandard(actor.tenantId, (state) =>
+          restoreManifestIndex(state, revision(state, existing.packageId), manifestIndex)
+        );
       return existing;
     }
     try {
@@ -403,7 +430,7 @@ export class StandardPluginService {
         const same = state.revisions.find(
           (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
         );
-        let result = same;
+        let result = same && restoreManifestIndex(state, same, manifestIndex);
         if (!result) {
           const head = state.revisions
             .filter((row) => row.packageKey === supply.packageKey)
@@ -418,6 +445,8 @@ export class StandardPluginService {
             packageKey: supply.packageKey,
             digest: supply.digest,
             sequence: (head?.sequence ?? 0) + 1,
+            format: supply.format,
+            ...(manifestIndex ? { manifestIndex } : {}),
             originalVersion: supply.originalVersion,
             originalManifest: supply.originalManifest,
             directories: supply.directories,
@@ -469,7 +498,8 @@ export class StandardPluginService {
       throw error;
     }
   }
-  private validateSupply(supply: StandardPackageSupply): void {
+  private validateSupply(supply: StandardPackageSupply) {
+    let manifestIndex: StandardRevision['manifestIndex'];
     const pathOk = (path: string): boolean =>
       path.length > 0 &&
       path.length <= 1024 &&
@@ -483,7 +513,7 @@ export class StandardPluginService {
       path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
     if (
       !supply.packageKey ||
-      !['bundle', 'agent-plugins'].includes(supply.format) ||
+      !['bundle', 'agent-plugins', 'keeco-manifest'].includes(supply.format) ||
       supply.files.length > 4096 ||
       supply.directories.length > 4096
     )
@@ -504,7 +534,13 @@ export class StandardPluginService {
     }
     if (
       total > 64 * 1024 * 1024 ||
-      !paths.has(supply.format === 'bundle' ? 'package.json' : 'plugin.json')
+      !paths.has(
+        supply.format === 'keeco-manifest'
+          ? 'keeco.yaml'
+          : supply.format === 'bundle'
+            ? 'package.json'
+            : 'plugin.json'
+      )
     )
       fail('invalid_package', 'Invalid package size or manifest');
     if (
@@ -521,6 +557,41 @@ export class StandardPluginService {
       })
     );
     if (digest !== supply.digest) fail('invalid_package', 'Package digest mismatch');
+    if (
+      supply.format !== 'keeco-manifest' &&
+      (supply.manifestIndex || (supply.format === 'bundle' && paths.has('keeco.yaml')))
+    ) {
+      const assembly = assembleManifestPackage(supply.files, { directories: supply.directories });
+      const verified = manifestPackageSupply(supply.files, assembly, supply.directories);
+      if (
+        verified.format !== supply.format ||
+        verified.digest !== supply.digest ||
+        verified.packageKey !== supply.packageKey ||
+        verified.originalVersion !== supply.originalVersion
+      )
+        throw new StandardPluginError(
+          'invalid_package',
+          'Package projection differs from keeco.yaml'
+        );
+      manifestIndex = manifestInstallIndex(assembly);
+    }
+    if (supply.format === 'keeco-manifest') {
+      const assembly = assembleManifestPackage(supply.files, { directories: supply.directories });
+      const verified = manifestPackageSupply(supply.files, assembly, supply.directories);
+      if (
+        verified.format !== 'keeco-manifest' ||
+        supply.digest !== verified.digest ||
+        supply.packageKey !== verified.packageKey ||
+        supply.originalVersion !== verified.originalVersion
+      )
+        throw new StandardPluginError(
+          'invalid_package',
+          'Manifest release does not match its files'
+        );
+      supply.components = verified.components;
+      supply.originalManifest = verified.originalManifest;
+      manifestIndex = verified.manifestIndex;
+    }
     if (supply.format === 'bundle') {
       const manifest = supply.files.find((file) => file.path === 'package.json')!;
       try {
@@ -636,21 +707,36 @@ export class StandardPluginService {
           'trusted-service',
           'session-command',
           'client-module',
-          'bundle-host'
+          'bundle-host',
+          ...(supply.format === 'keeco-manifest' ? ['manifest-member'] : [])
         ].includes(component.kind) ||
         component.assetPaths.some((path) => !paths.has(path))
       )
         fail('invalid_package', 'Invalid component mapping');
       ids.add(component.id);
     }
+    return manifestIndex;
+  }
+  private async visibleManifestProviders(actor: StandardActor, target: StandardRevision) {
+    const visible = new Map<string, string>();
+    if (target.manifestIndex && Object.keys(target.manifestIndex.dependencies).length) {
+      for (const { installation } of await this.listInstallations(actor))
+        visible.set(installation.id, installation.packageId);
+    }
+    return visible;
   }
   async install(
     actor: StandardActor,
-    input: StandardInstallInput
+    input: StandardInstallInput,
+    verifiedOrigin?: ManifestOrigin
   ): Promise<PluginInstallationRecord> {
-    return (await this.installWithRevision(actor, input)).installation;
+    return (await this.installWithRevision(actor, input, verifiedOrigin)).installation;
   }
-  async installWithRevision(actor: StandardActor, input: StandardInstallInput) {
+  async installWithRevision(
+    actor: StandardActor,
+    input: StandardInstallInput,
+    verifiedOrigin?: ManifestOrigin
+  ) {
     const scopeKind = input.scopeKind ?? 'tenant';
     const scopeId = scopeKind === 'tenant' ? null : (input.scopeId ?? null);
     if (
@@ -671,6 +757,8 @@ export class StandardPluginService {
     await this.authorize(actor, 'install', authorizationTarget);
     assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
+    await this.authorize(actor, 'install', authorizationTarget);
+    const visible = await this.visibleManifestProviders(actor, target);
     const record = await this.store.transactStandard(actor.tenantId, (state) => {
       const old = state.installations.find((row) => row.idempotencyKey === input.idempotencyKey);
       if (old) {
@@ -680,6 +768,8 @@ export class StandardPluginService {
           old.scopeId !== scopeId
         )
           fail('conflict', 'Installation key belongs to a different request');
+        ensureManifestBinding(state, target, old, visible);
+        recordManifestOrigin(state, old, verifiedOrigin);
         return old;
       }
       const sibling = state.installations.find(
@@ -690,7 +780,11 @@ export class StandardPluginService {
           storedBuiltinPackageName(revision(state, row.packageId).packageKey) === target.packageKey
       );
       if (sibling) {
-        if (sibling.packageId === target.packageId) return sibling;
+        if (sibling.packageId === target.packageId) {
+          ensureManifestBinding(state, target, sibling, visible);
+          recordManifestOrigin(state, sibling, verifiedOrigin);
+          return sibling;
+        }
         fail('conflict', 'Explicit upgrade required');
       }
       const now = this.now().toISOString();
@@ -723,6 +817,8 @@ export class StandardPluginService {
         acquisitions: [],
         reason: null
       });
+      ensureManifestBinding(state, target, row, visible);
+      recordManifestOrigin(state, row, verifiedOrigin);
       this.audit(state, actor, 'install', row);
       return row;
     });
@@ -998,6 +1094,35 @@ export class StandardPluginService {
     });
     return [...packages].sort();
   }
+  /** Scoped discovery facts only: no permission decision, resource acquisition or execution grant. */
+  async installationContext(actor: StandardActor, componentKind?: StandardComponent['kind']) {
+    return await this.readStandard(actor.tenantId, (state) =>
+      state.installations.flatMap((row) => {
+        const installed = revision(state, row.packageId);
+        if (
+          isWithdrawnBuiltinPackage(installed.packageKey) ||
+          !standardInstallationInScope(row, actor, this.options.workspaceId)
+        )
+          return [];
+        if (
+          componentKind &&
+          !installed.components.some((component) => component.kind === componentKind)
+        )
+          return [];
+        const control =
+          state.controls.find((value) => value.installationId === row.id) ??
+          fail('not_found', 'Standard control not found');
+        return [
+          structuredClone({
+            installation: row,
+            control,
+            revision: installed,
+            codeApproved: codeDecision(state, installed) === 'code_approved'
+          })
+        ];
+      })
+    );
+  }
   async listInstallations(
     actor: StandardActor,
     componentKind?: StandardComponent['kind']
@@ -1239,7 +1364,7 @@ export class StandardPluginService {
     await this.checkAssets(
       actor,
       snapshot.revision.assets.filter((asset) =>
-        ['plugin.json', 'package.json'].includes(asset.path)
+        ['plugin.json', 'package.json', 'keeco.yaml'].includes(asset.path)
       )
     );
     // An unavailable owner affects its contributions, not other independent components.
@@ -1395,7 +1520,7 @@ export class StandardPluginService {
       await this.checkAssets(
         actor,
         snapshot.revision.assets.filter((asset) =>
-          ['plugin.json', 'package.json'].includes(asset.path)
+          ['plugin.json', 'package.json', 'keeco.yaml'].includes(asset.path)
         )
       );
       await this.authorize(actor, 'enable', { installationId: id });
@@ -1485,11 +1610,13 @@ export class StandardPluginService {
     shippedDigest?: string
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, operation, { installationId: id });
+    let visible = new Map<string, string>();
     if (targetPackageId) {
       const rev = await this.readStandard(actor.tenantId, (state) =>
         revision(state, targetPackageId)
       );
       assertCurrentBundleFormat(rev);
+      visible = await this.visibleManifestProviders(actor, rev);
       if (shippedDigest !== undefined) {
         if (rev.digest !== shippedDigest) fail('conflict', 'Shipped bundle digest changed');
         await this.authorize(actor, 'trust', { packageId: targetPackageId });
@@ -1516,6 +1643,16 @@ export class StandardPluginService {
           revision(state, targetPackageId).components.some((part) => part.kind === 'bundle-host');
         if (previous !== next && !renamed)
           fail('conflict', 'Upgrade must preserve package identity');
+        const historical = control.manifestBindings?.find((b) => b.packageId === targetPackageId);
+        const permitted = historical
+          ? new Map(
+              Object.values(historical.providers)
+                .filter((p) => visible.get(p.installationId) === p.packageId)
+                .map((p) => [p.installationId, p.packageId])
+            )
+          : visible;
+        const bound = pinManifestRelease(state, revision(state, targetPackageId), row, permitted);
+        if (bound) control.pendingManifestBinding = bound;
       }
       const keepEnabled =
         shippedDigest !== undefined &&
@@ -1651,7 +1788,16 @@ export class StandardPluginService {
           control.acquisitions.some((value) => !value.released)
         )
           fail('cas_conflict', 'Release not confirmed');
-        if (control.operation === 'upgrade') row.packageId = control.targetPackageId!;
+        if (control.operation === 'upgrade') {
+          row.packageId = control.targetPackageId!;
+          const binding = control.pendingManifestBinding;
+          if (
+            binding &&
+            !(control.manifestBindings ??= []).some((b) => b.packageId === binding.packageId)
+          )
+            control.manifestBindings.push(binding);
+          delete control.pendingManifestBinding;
+        }
         if (control.operation === 'revoke') {
           row.observedState = 'tombstoned';
           row.revokedAt = this.now().toISOString();
@@ -1855,24 +2001,27 @@ export class StandardPluginService {
     expected: number,
     digest: string
   ): Promise<StandardResourceContext> {
-    const context = await this.readStandard(actor.tenantId, (state) => {
-      const { row, control } = installation(state, id);
-      cas(row, expected);
-      const rev = revision(state, row.packageId);
-      if (
-        row.desiredState !== 'enabled' ||
-        !['active', 'partially_active'].includes(row.observedState) ||
-        control.phase !== 'idle' ||
-        rev.digest !== digest
-      )
-        fail('conflict', 'Component is not executable at this revision');
-      assertCurrentBundleFormat(rev);
-      const acquisition =
-        control.acquisitions.find(
-          (value) => value.componentId === componentId && !value.released && value.resourceId
-        ) ?? fail('not_found', 'Active component not found');
-      return this.context(actor, id, acquisition, rev);
-    });
+    await this.authorize(actor, 'invoke', { installationId: id, componentId });
+    const read = () =>
+      this.readStandard(actor.tenantId, (state) => {
+        const { row, control } = installation(state, id);
+        cas(row, expected);
+        const rev = revision(state, row.packageId);
+        if (
+          row.desiredState !== 'enabled' ||
+          !['active', 'partially_active'].includes(row.observedState) ||
+          control.phase !== 'idle' ||
+          rev.digest !== digest
+        )
+          fail('conflict', 'Component is not executable at this revision');
+        assertCurrentBundleFormat(rev);
+        const acquisition =
+          control.acquisitions.find(
+            (value) => value.componentId === componentId && !value.released && value.resourceId
+          ) ?? fail('not_found', 'Active component not found');
+        return this.context(actor, id, acquisition, rev);
+      });
+    const context = await read();
     await this.checkAssets(actor, context.assets);
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
     return context;

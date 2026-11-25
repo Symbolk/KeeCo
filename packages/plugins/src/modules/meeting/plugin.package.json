@@ -44,6 +44,7 @@
     "@keeco/authoring-guidance": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "@keeco/identity": "0.1.0",
+    "@keeco/imports": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/plugin-metadata": "0.1.0",
     "@keeco/session": "0.1.0",

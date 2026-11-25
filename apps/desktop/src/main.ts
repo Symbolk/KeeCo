@@ -1,4 +1,3 @@
-import { CompanionWindow } from './companion-window.js';
 import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
 import { CompanionSystemNotifications } from './companion-notifications.js';
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
@@ -170,7 +169,6 @@ class DesktopHost {
   private caches: DesktopCacheMaintenance | undefined;
   private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
-  private companionWindow: CompanionWindow | null = null;
   private companionPreferences = desktopCompanionPreferencesSchema.parse({});
   private companionNotifications: CompanionSystemNotifications | null = null;
   private window: BrowserWindow | null = null;
@@ -326,28 +324,6 @@ class DesktopHost {
       await this.loadRenderer();
       if (this.quitting) return;
       this.log('desktop_window_ready');
-      this.companionWindow = new CompanionWindow(this.companionPreferences, {
-        language: () => this.language,
-        origin: this.origin!,
-        preload: join(HERE, 'preload.cjs'),
-        save: async (companion) => {
-          await this.saveSettings({ companion });
-          this.companionPreferences = companion;
-        },
-        changed: (state) => {
-          if (state.quiet) this.companionNotifications?.clear();
-          if (this.window && !this.window.isDestroyed())
-            this.window.webContents.send(HOST_IPC.companionChanged, state);
-        },
-        open: (route) => {
-          this.pendingCompanionRoute = route;
-          this.show();
-          this.flushCompanionNavigation();
-        },
-        failed: () => this.log('companion_window_unavailable')
-      });
-      // An optional presentation failure must not take down the main application.
-      await this.companionWindow.start().catch(() => this.log('companion_window_unavailable'));
       this.updates.start();
     } catch (error) {
       this.reportFatal(error);
@@ -469,14 +445,10 @@ class DesktopHost {
     const companionNotifications = new CompanionSystemNotifications({
       legacyQuiet: () => this.companionPreferences.quiet,
       consumeLegacyQuiet: async () => {
-        if (this.companionWindow) await this.companionWindow.consumeLegacyQuiet();
-        else {
-          const companion = { ...this.companionPreferences, quiet: false };
-          await this.saveSettings({ companion });
-          this.companionPreferences = companion;
-        }
+        const companion = { ...this.companionPreferences, quiet: false };
+        await this.saveSettings({ companion });
+        this.companionPreferences = companion;
       },
-      policyChanged: (quiet) => this.companionWindow?.applyNotificationPolicy(quiet),
       supported: () => Notification.isSupported(),
       create: (options) => new Notification(options),
       open: (route) => {
@@ -860,14 +832,6 @@ class DesktopHost {
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
-          {
-            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
-            click: () => {
-              void this.companionWindow
-                ?.command({ action: 'show' })
-                .catch(() => this.log('companion_window_unavailable'));
-            }
-          },
           { type: 'separator' },
           { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -1166,31 +1130,6 @@ class DesktopHost {
     );
     app.once('will-quit', releaseCaptureWakeLocks);
 
-    const companionGuard = createSenderGuard(
-      () => this.companionWindow?.window ?? null,
-      () => this.origin
-    );
-    const presentationGuard = (event: IpcMainInvokeEvent) => guard(event) || companionGuard(event);
-    ipcMain.handle(HOST_IPC.getCompanion, (event: IpcMainInvokeEvent) => {
-      this.assertSender(presentationGuard(event));
-      return this.companionWindow?.snapshot() ?? { ...this.companionPreferences };
-    });
-    ipcMain.handle(HOST_IPC.controlCompanion, (event: IpcMainInvokeEvent, value: unknown) => {
-      this.assertSender(presentationGuard(event));
-      if (!this.companionWindow) throw new Error('companion_window_unavailable');
-      return this.companionWindow.command(value);
-    });
-    ipcMain.handle(HOST_IPC.setCompanionHitRegions, (event: IpcMainInvokeEvent, value: unknown) => {
-      this.assertSender(companionGuard(event));
-      if (!this.companionWindow) throw new Error('companion_window_unavailable');
-      this.companionWindow.setHitRegions(value);
-    });
-    ipcMain.handle(HOST_IPC.showCompanionMenu, (event: IpcMainInvokeEvent) => {
-      this.assertSender(companionGuard(event));
-      if (!this.companionWindow) throw new Error('companion_window_unavailable');
-      return this.companionWindow.showMenu();
-    });
-
     for (const [channel, action] of [
       [HOST_IPC.getUpdate, 'snapshot'],
       [HOST_IPC.checkUpdate, 'check'],
@@ -1204,7 +1143,7 @@ class DesktopHost {
     }
 
     ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
-      this.assertSender(presentationGuard(event));
+      this.assertSender(guard(event));
       return this.language;
     });
     ipcMain.handle(HOST_IPC.setLanguage, async (event: IpcMainInvokeEvent, language: unknown) => {
@@ -1217,14 +1156,6 @@ class DesktopHost {
       this.tray?.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', language), click: () => this.show() },
-          {
-            label: this.language === 'en-US' ? 'Show KeeCo' : '显示KeeCo浮窗',
-            click: () => {
-              void this.companionWindow
-                ?.command({ action: 'show' })
-                .catch(() => this.log('companion_window_unavailable'));
-            }
-          },
           { type: 'separator' },
           { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -1266,7 +1197,7 @@ class DesktopHost {
       return this.caches!.clear();
     });
     ipcMain.handle(HOST_IPC.getStatus, (event: IpcMainInvokeEvent) => {
-      this.assertSender(presentationGuard(event));
+      this.assertSender(guard(event));
       return this.lastStatus ?? this.buildStatus();
     });
     ipcMain.handle(
@@ -1435,7 +1366,6 @@ class DesktopHost {
   private publishStatus(): void {
     const status = this.buildStatus();
     this.lastStatus = status;
-    this.companionWindow?.window?.webContents.send(HOST_IPC.statusChanged, status);
     const window = this.window;
     if (window !== null && !window.isDestroyed()) {
       window.webContents.send(HOST_IPC.statusChanged, status);
@@ -1523,7 +1453,7 @@ class DesktopHost {
   private async closeRenderersForQuit(): Promise<void> {
     const main = this.window;
     const closed = Promise.all(
-      [main, this.companionWindow?.window].map(async (window) => {
+      [main].map(async (window) => {
         if (!window || window.isDestroyed()) return;
         const contents = window.webContents;
         await Promise.all([
@@ -1532,7 +1462,6 @@ class DesktopHost {
         ]);
       })
     );
-    this.companionWindow?.dispose();
 
     let closeTimeout: ReturnType<typeof setTimeout> | undefined;
     try {

@@ -27,9 +27,18 @@ export const feishuCalendarOperations: ConnectorDefinition['operations'] = [
     inputSchema: {
       type: 'object',
       properties: {
-        calendarId: { type: 'string', minLength: 1, maxLength: 1024 },
-        from: { type: 'string', format: 'date-time' },
-        to: { type: 'string', format: 'date-time' }
+        calendarId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 1024,
+          description: '日历 ID，来自 list-calendars 返回的日历列表。'
+        },
+        from: { type: 'string', format: 'date-time', description: '起始时间（含）。' },
+        to: {
+          type: 'string',
+          format: 'date-time',
+          description: '结束时间（不含）；必须晚于 from，且跨度不超过 31 天。'
+        }
       },
       required: ['calendarId', 'from', 'to'],
       additionalProperties: false
@@ -58,7 +67,8 @@ export async function invokeFeishuCalendar(
       .refine(
         (item) =>
           Date.parse(item.to) > Date.parse(item.from) &&
-          Date.parse(item.to) - Date.parse(item.from) <= 31 * 86400000
+          Date.parse(item.to) - Date.parse(item.from) <= 31 * 86400000,
+        { message: 'to 必须晚于 from，且查询跨度不超过 31 天。' }
       )
       .parse(input);
     await protocol.revalidate?.();

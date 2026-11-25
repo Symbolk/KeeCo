@@ -135,7 +135,12 @@ async function lifecycle(world: World) {
     const { packages, builtins } = (await request('/api/v1/standard-plugins/packages')).json();
     expect(
       packages.filter((row: { hostKey?: string }) => row.hostKey === 'appweave')
-    ).toMatchObject([{ name: { 'zh-CN': '灵玑•织语' } }]);
+    ).toMatchObject([
+      {
+        name: '灵玑•织语',
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Lingji AppWeave' } } }
+      }
+    ]);
     // The retired MCP edition is not offered beside the shipped producer.
     expect(
       builtins.filter(

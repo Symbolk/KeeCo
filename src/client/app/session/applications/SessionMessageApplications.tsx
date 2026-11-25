@@ -87,7 +87,7 @@ export function SessionMessagePluginText({ value, text }: { value: unknown; text
     if (!ranges.some((range) => range.index === index))
       content.push(
         <Fragment key={'prefix' + index}>
-          {mention(index, row.name.startsWith('@') ? row.name : '@' + row.name)}{' '}
+          {mention(index, row.name)}{' '}
         </Fragment>
       );
   });

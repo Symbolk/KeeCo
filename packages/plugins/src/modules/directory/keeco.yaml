@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: directory
+  version: 1.0.0
   icon: icon.svg
   displayName: 通讯录
   summary: 查询和维护本机所有者的联系人。

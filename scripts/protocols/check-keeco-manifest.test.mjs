@@ -23,6 +23,36 @@ test('independent skill and complete Feishu resource tree', () => {
   assert.deepEqual(checkManifest(encode(readSample().reverse())), checkManifest(sample));
 });
 
+test('namespaces scope resource identities, ownership and short references', () => {
+  const root = {
+    apiVersion: skill.apiVersion,
+    kind: 'Agent',
+    metadata: { namespace: 'red', name: 'editor' },
+    spec: {
+      contains: { skills: { brief: {}, other: { namespace: 'blue', name: 'brief' } } },
+      uses: { skills: ['brief'] }
+    }
+  };
+  const red = { ...skill, metadata: { name: 'brief', namespace: 'red' } };
+  const blue = { ...skill, metadata: { name: 'brief', namespace: 'blue' } };
+  const { root: key, owners } = parseManifest(encode([blue, root, red]));
+  assert.equal(key, 'Agent/red/editor');
+  assert.equal(owners.get('Skill/blue/brief'), key);
+  assert.equal(owners.get('Skill/red/brief'), key);
+  assert.throws(() => parseManifest(encode([root, blue, skill])), /missing Skill\/red\/brief/);
+  assert.throws(() => parseManifest(encode([root, red, red])), /duplicate resource/);
+  const explicit = { ...skill, metadata: { ...skill.metadata, namespace: 'default' } };
+  assert.equal(checkManifest(encode([explicit])).root, 'Skill/brief');
+  assert.throws(() => parseManifest(encode([skill, explicit])), /duplicate resource/);
+  for (const namespace of ['', '-red', 'red-', 'red.blue', 'Red', 'a'.repeat(64), null])
+    assert.throws(
+      () => checkManifest(encode([{ ...skill, metadata: { name: 'brief', namespace } }])),
+      /namespace/
+    );
+  const invalidRef = { ...root, spec: { uses: { skills: { brief: { namespace: 'Red' } } } } };
+  assert.throws(() => checkManifest(encode([invalidRef])), /uses/);
+});
+
 test('validates resource icon references without resolving package files or making requests', () => {
   const manifest = (icon) => encode([{ ...skill, metadata: { ...skill.metadata, icon } }]);
   for (const icon of [
@@ -48,6 +78,31 @@ test('validates resource icon references without resolving package files or maki
     'readme.md'
   ])
     assert.throws(() => checkManifest(manifest(icon)), /icon/);
+});
+
+test('preserves ordered reference labels and accepts only navigable web URLs', () => {
+  const read = (references) =>
+    parseManifest(
+      encode([{ ...skill, metadata: { ...skill.metadata, source: 'Community', references } }])
+    ).resources.get('Skill/brief').metadata;
+  const repo = { label: 'GitHub', url: 'https://github.com/example/project' };
+  const docs = 'http://docs.example/guide?lang=en#install';
+  assert.deepEqual(read([repo, docs]), {
+    ...skill.metadata,
+    source: 'Community',
+    references: [repo, { url: docs }]
+  });
+  for (const entry of [
+    '../guide',
+    '//example.org',
+    'file:///guide',
+    'javascript:void(0)',
+    'https://user:pass@host/docs',
+    'https://example.org:bad',
+    { url: docs, label: ' ' },
+    { label: 'Guide' }
+  ])
+    assert.throws(() => read([entry]), /references/);
 });
 
 test('LinkeeMem dependencies select the actual version and its two named members', () => {
@@ -109,7 +164,7 @@ test('validates connection scopes, authentication methods and endpoint origins i
   }, /unknown scope missing/i);
 });
 
-test('only Plugin can declare contains and members is an unknown field', () => {
+test('file-only resources reject contains and members is an unknown field', () => {
   const contains = { skills: ['brief'] };
   const plugin = { apiVersion: skill.apiVersion, kind: 'Plugin', metadata: { name: 'kit' } };
   for (const spec of [{ members: contains }, { contains, members: contains }]) {
@@ -452,4 +507,37 @@ test('name lists match keyed sets, including nested schemas and ordered operatio
   assert.throws(parseRoot);
   root.spec.operations.primary.permissions = { read: { resourceType: 'calendar' } };
   assert.throws(parseRoot, /action/);
+});
+
+test('normalizes manifest dependencies and rejects ambiguous source locations', () => {
+  const lookup = (dependency) => {
+    const agent = {
+      apiVersion: skill.apiVersion,
+      kind: 'Agent',
+      metadata: { name: 'review' },
+      spec: { dependencies: { codex: dependency }, uses: { agents: ['codex'] } }
+    };
+    return parseManifest(encode([agent])).resources.get('Agent/review').spec;
+  };
+  for (const manifest of [
+    'keeco://plugins/codex/keeco.yaml',
+    'https://plugins.example/releases/codex/keeco.yaml'
+  ]) {
+    assert.deepEqual(lookup(manifest).dependencies.codex, { manifest });
+    assert.deepEqual(lookup(manifest).uses.agents.codex, { dependency: 'codex' });
+  }
+  for (const invalid of [
+    '../keeco.yaml',
+    'file:///tmp/keeco.yaml',
+    'http://example.org/keeco.yaml',
+    'https://name:pass@example.org/keeco.yaml',
+    'https://plugins.example/a/../keeco.yaml',
+    'keeco://plugins/../keeco.yaml',
+    'keeco://plugins/codex/keeco.yaml#part'
+  ])
+    assert.throws(() => lookup(invalid));
+  assert.throws(
+    () => lookup({ manifest: 'keeco://plugins/codex/keeco.yaml', version: 'latest' }),
+    /version/
+  );
 });

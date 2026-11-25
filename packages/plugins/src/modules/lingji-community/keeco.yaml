@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: lingji-community
+  version: 1.0.0
   icon: icon.svg
   displayName: 灵玑社区
   summary: 在灵玑社区发现开发者分享的 AI 技能、插件和智能体，也可以投稿自己的作品。

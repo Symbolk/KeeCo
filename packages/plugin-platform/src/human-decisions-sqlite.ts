@@ -10,8 +10,7 @@ import {
   decisionRequestDigest,
   AGENT_COMPLETION_DECISION,
   AGENT_RECOVERY_DECISION,
-  type HumanDecisionProvider,
-  type DecisionPolicy
+  type HumanDecisionProvider
 } from '@keeco/harness/portable';
 import type { HumanDecisionView, HumanDecisionPreferences } from '@keeco/contracts';
 import { sqliteRunCoordinateKey } from './run-ledger-sqlite.js';
@@ -298,29 +297,8 @@ export class HumanDecisions {
     );
   }
 
-  async setup(agent: Agent, runId: string): Promise<void> {
-    const candidate = await this.runs.getRun(runId);
-    if (!candidate?.input.sessionContext || candidate.input.principal?.subject.kind !== 'user')
-      return;
-    const run = await this.activeRun(runId);
-    const sessionId = run.input.sessionContext?.sessionId;
-    if (!sessionId) return;
-    const preferences = await this.preferences(sessionId);
-    const policies: Record<string, DecisionPolicy> = {};
-    for (const [point, mode] of [
-      [AGENT_COMPLETION_DECISION, preferences.completion],
-      [AGENT_RECOVERY_DECISION, preferences.recovery]
-    ])
-      if (mode === 'human')
-        policies[point!] = {
-          version: `human-${preferences.revision}`,
-          provider: { id: this.provider.id, version: this.provider.version },
-          mode: 'enforce',
-          timeoutMs: 5000,
-          maxContinuations: 10
-        };
-    agent.ctx.get('decision')?.configureSession(agent.session, policies);
-  }
+  /** Retired preferences never configure new runs. Historical waits remain recoverable. */
+  async setup(_agent: Agent, _runId: string): Promise<void> {}
 
   private async inputSeq(runId: string): Promise<number> {
     return Number(

@@ -185,6 +185,7 @@ export async function openLocalPluginHost(options: {
     (bundle) => bundle.supply.packageKey === '@keeco/plugins/feishu'
   );
   registerStandardPluginRoutes(options.app, {
+    platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
     ...(options.native?.access ? { connections: options.native.access.connections } : {}),
     documents: artifacts,
     ...(options.cordisInventory ? { cordisInventory: options.cordisInventory } : {}),
@@ -208,10 +209,10 @@ export async function openLocalPluginHost(options: {
             'github',
             'gitee',
             'lingji-community',
-            'http-request',
             'tencent-meeting',
             'enterprise-link',
-            'device-link'
+            'device-link',
+            'permission-control'
           ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)
         )
         .map((bundle) => ({
@@ -238,6 +239,7 @@ export async function openLocalPluginHost(options: {
   });
   registerPluginMarketRoutes(options.app, {
     community: options.community,
+    hostBundles: options.hostBundles?.bundles,
     service,
     resolveActor: options.resolveActor,
     hostPeers: options.native?.hostPeers ?? []

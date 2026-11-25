@@ -4,11 +4,7 @@ import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
-import CollaborationActivity, {
-  memberActivityRows,
-  MemberJoinCard,
-  CollaborationTasks
-} from './CollaborationActivity';
+import { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
 import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
@@ -24,7 +20,6 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
-import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import {
@@ -46,6 +41,7 @@ import {
  */
 
 import type { JSX, ReactNode } from 'react';
+import type { ConnectionInteractionView } from '@keeco/contracts';
 
 import {
   Fragment,
@@ -120,7 +116,6 @@ import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
-import { resolveBrandingAsset, useBranding } from '../../shared/branding';
 import type {
   SessionForkOriginView,
   SessionItemView,
@@ -142,8 +137,11 @@ interface SessionTimelineProps {
   collaboration?:
     | { members: readonly SessionAgentMember[]; onOpen: (key: string, name: string) => void }
     | undefined;
+  /** The host summarizes the running checklist in its status row, so a turn omits it. */
+  hoistLivePlan?: boolean;
   /** An existing task that continues alongside the conversation; presentation only. */
   backgroundRunIds?: readonly string[];
+  connectionRequests?: readonly ConnectionInteractionView[];
   supplementalEntries?: readonly SessionTimelineEntry[];
   processDefinitions?: readonly ConversationDefinition[];
   renderInteraction?: (itemId: string) => ReactNode;
@@ -151,6 +149,8 @@ interface SessionTimelineProps {
   callExtensions?: boolean;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
+  /** Floats over the end of the transcript, just above the composer: the status capsules. */
+  tail?: ReactNode;
   state: SessionViewState;
   draft: boolean;
   sessionKey?: string;
@@ -699,23 +699,6 @@ function ForkOrigin({
   );
 }
 
-function AgentHeading({
-  profile
-}: { profile?: { name: string; avatarUrl?: string } } = {}): JSX.Element {
-  useInterfaceLanguage();
-  const { profile: branding } = useBranding();
-  return (
-    <div className="sess-turn-head">
-      <img
-        className="sess-turn-mark"
-        src={profile?.avatarUrl || resolveBrandingAsset(branding, 'logo_mark')}
-        alt=""
-      />
-      <span className="sess-turn-name">{profile?.name || 'KeeCo'}</span>
-    </div>
-  );
-}
-
 /** Animate only this bubble while the conversation and the reader's scroll position stay stable. */
 const StreamingAgentMessage = memo(function StreamingAgentMessage({
   text,
@@ -1056,7 +1039,7 @@ function PlanItem({
   );
 }
 
-/** One author and one ordered process per turn, followed by its final answer. */
+/** One ordered process per turn, followed by its final answer. */
 function AgentTurn({
   turn,
   renderEntry,
@@ -1065,10 +1048,12 @@ function AgentTurn({
   actions,
   profile,
   background = false,
-  compact = false
+  compact = false,
+  hoistLivePlan = false
 }: {
   compact?: boolean;
   background?: boolean;
+  hoistLivePlan?: boolean;
   profile?: { name: string; avatarUrl?: string };
   turn: TurnEntry;
   renderEntry: (entry: TimelineEntry) => JSX.Element | null;
@@ -1080,12 +1065,15 @@ function AgentTurn({
   const incomplete = turn.incomplete;
   const renderStep = (entry: TimelineEntry) =>
     entry.kind === 'item' && entry.item.kind === 'plan' ? (
-      <PlanItem
-        key={entry.item.itemId}
-        item={entry.item}
-        live={entry === turn.plan}
-        completedOnly={!!incomplete}
-      />
+      // Only the running checklist moves to the status row; a settled one stays as the record.
+      hoistLivePlan && entry === turn.plan ? null : (
+        <PlanItem
+          key={entry.item.itemId}
+          item={entry.item}
+          live={entry === turn.plan}
+          completedOnly={!!incomplete}
+        />
+      )
     ) : (
       renderEntry(entry)
     );
@@ -1135,7 +1123,6 @@ function AgentTurn({
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
     >
-      {!compact && !turn.continuesHeading && <AgentHeading profile={profile} />}
       {incomplete ? (
         <ConversationProcessFlow
           sessionId={state.session?.id}
@@ -1199,7 +1186,9 @@ function AgentTurn({
 export default function SessionTimeline({
   presentation = 'full',
   collaboration,
+  hoistLivePlan = false,
   backgroundRunIds = [],
+  connectionRequests = [],
   state,
   agentProfile,
   supplementalEntries = [],
@@ -1223,7 +1212,8 @@ export default function SessionTimeline({
   restoring,
   restoreDisabled,
   onOpenSession,
-  children
+  children,
+  tail
 }: SessionTimelineProps): JSX.Element {
   const remoteSession = useRemoteSession();
   const viewer = useContext(AuthContext)?.user;
@@ -1362,11 +1352,11 @@ export default function SessionTimeline({
   const entries = useMemo(
     () =>
       withMemberArrivals(
-        presentationEntries(state, conversation, failureCards.kinds),
+        presentationEntries(state, conversation, failureCards.kinds, connectionRequests),
         collaboration?.members ?? [],
         state
       ),
-    [state, conversation, failureCards, collaboration?.members]
+    [state, conversation, failureCards, collaboration?.members, connectionRequests]
   );
   const parallel = useMemo(() => parallelDelegations(items), [items]);
   // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
@@ -1503,7 +1493,7 @@ export default function SessionTimeline({
 
   const streamingItemIds = Object.keys(state.previews);
   const lastEntry = entries.at(-1);
-  // Between sending and the first visible step, the reply still has an author.
+  // Keep progress visible between admission and the first execution step.
   const awaitingReply =
     lastEntry?.kind === 'item' &&
     lastEntry.item.kind === 'user_message' &&
@@ -1522,9 +1512,6 @@ export default function SessionTimeline({
     ? {
         kind: 'turn',
         key: 'awaiting',
-        continuesHeading:
-          !!awaitingRunId &&
-          entries.some((entry) => entry.kind === 'turn' && entry.runIds?.includes(awaitingRunId)),
         ...(awaitingRunId ? { runIds: [awaitingRunId] } : {}),
         inline: [],
         surfaces: [],
@@ -1742,8 +1729,7 @@ export default function SessionTimeline({
     if (presentation === 'assistant') return null;
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, modelOrigin, enterpriseProvided, inputTokens, outputTokens } =
-      turnRuntimeInfo(items, turn.runIds ?? []);
+    const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
     const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
     const usage = hasUsage ? (
       <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
@@ -1780,7 +1766,6 @@ export default function SessionTimeline({
           : null}
         {modelName ? (
           <span className="sess-turn-usage" aria-label={interfaceCopy('所用模型')}>
-            <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />
             <span className="sess-live-model">{modelName}</span>
           </span>
         ) : null}
@@ -1810,6 +1795,7 @@ export default function SessionTimeline({
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
+          hoistLivePlan={hoistLivePlan}
           background={
             entry.background ||
             (!entry.foregroundContinuation &&
@@ -2238,7 +2224,6 @@ export default function SessionTimeline({
           }}
         >
           <div className="sess-chat-projection">
-            <CollaborationTasks items={items} hasOlder={hasOlder} />
             {state.session?.nativeHistory?.state === 'unavailable' && (
               <StatusNotice as="p" tone="info" className="sess-muted" role="status">
                 {interfaceCopy('历史暂未加载，请刷新重试。')}
@@ -2289,8 +2274,12 @@ export default function SessionTimeline({
                     }
                   >
                     {round.replies.length > 0 && (
-                      <article className="sess-turn">
-                        <AgentHeading profile={agentProfile} />
+                      <article
+                        className="sess-turn"
+                        aria-label={interfaceCopy('{{v0}} 的回复', {
+                          v0: agentProfile?.name || 'KeeCo'
+                        })}
+                      >
                         {round.replies.map((message) => (
                           <div className="sess-inherited-reply" key={message.index}>
                             <AgentMessageItem text={message.text} />
@@ -2340,6 +2329,7 @@ export default function SessionTimeline({
                     {awaitingTurn && round.key === rounds.at(-1)?.key ? (
                       <AgentTurn
                         compact={presentation === 'assistant'}
+                        hoistLivePlan={hoistLivePlan}
                         turn={awaitingTurn}
                         profile={turnAgentProfile(awaitingTurn, items) ?? agentProfile}
                         renderEntry={renderEntry}
@@ -2358,31 +2348,27 @@ export default function SessionTimeline({
               ))}
           </div>
           {children}
-          {collaboration && memberRows.length > 0 && (
-            <CollaborationActivity
-              rows={memberRows}
-              onOpen={collaboration.onOpen}
-              onLoadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
-            />
-          )}
         </div>
-        {!pinned ? (
-          <ConversationContentButton
-            kind="scroll-hint"
-            className="sess-new-content"
-            data-new={newContent || undefined}
-            aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
-            title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
-            onClick={() => {
-              setFollowing(true);
-              followBottom();
-              setNewContent(false);
-            }}
-          >
-            <ArrowDown size={15} aria-hidden />
-            {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
-          </ConversationContentButton>
-        ) : null}
+        <div className="sess-scroll-tail">
+          {!pinned ? (
+            <ConversationContentButton
+              kind="scroll-hint"
+              className="sess-new-content"
+              data-new={newContent || undefined}
+              aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
+              title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
+              onClick={() => {
+                setFollowing(true);
+                followBottom();
+                setNewContent(false);
+              }}
+            >
+              <ArrowDown size={15} aria-hidden />
+              {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
+            </ConversationContentButton>
+          ) : null}
+          {tail}
+        </div>
       </div>
     </div>
   );

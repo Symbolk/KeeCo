@@ -5,7 +5,7 @@ import type { ComponentProps } from 'react';
 import type SessionComposerAdapter from '../session/SessionComposerAdapter';
 import type { SessionLayoutContext } from '../session/SessionLayout';
 import DesktopHome from './DesktopHome';
-import { setHomeApplications } from '../../shared/systemAppearance/homeApplications';
+import { setHomeFavorites } from '../../shared/systemAppearance/homeFavorites';
 
 // The shell delegates all editing and submission to the real session adapter.
 // Its upload, capability, approval and send contracts are exercised in
@@ -205,7 +205,13 @@ it.each([false, true])('defaults to a welcome without app content (compact: %s)'
 });
 it.each([false, true])('opens selected applications from home (compact: %s)', (compact) => {
   mocks.compact = compact;
-  setHomeApplications(['files', 'knowledge'], 'account');
+  setHomeFavorites(
+    [
+      { packageKey: 'files', name: '资料', href: '/files', applicationId: 'files' },
+      { packageKey: 'knowledge', name: '知识库', href: '/knowledge', applicationId: 'knowledge' }
+    ],
+    'account'
+  );
   setup();
   const shortcuts = screen.getByRole('navigation', { name: '首页应用' });
   expect(within(shortcuts).getAllByRole('link')).toHaveLength(2);
@@ -213,7 +219,7 @@ it.each([false, true])('opens selected applications from home (compact: %s)', (c
   expect(screen.getByLabelText('目标地址').textContent).toBe('/knowledge');
 });
 
-it('shows KeeCo with navigation and inline search above the existing composer', () => {
+it('shows KeeCo with navigation and global search above the existing composer', () => {
   mocks.compact = true;
   mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
   const { container } = setup();
@@ -221,7 +227,7 @@ it('shows KeeCo with navigation and inline search above the existing composer', 
   expect(within(header).getByRole('heading', { name: 'KeeCo' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
   expect(mocks.overview).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
@@ -255,22 +261,22 @@ it('hides the history entry when no shared session layout context exists', () =>
   expect(within(header).queryByRole('button', { name: '展开导航' })).toBeNull();
   // Search and fresh conversation stay reachable without the layout context.
   expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '搜索会话' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
 });
-it('keeps the composer mounted while searching and restores search focus', async () => {
+it('opens global search without a separate mobile session search or hiding the composer', () => {
   mocks.compact = true;
-  mocks.searchClose = true;
-  const { container } = setup();
-  fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
-  expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(true);
-  expect(container.querySelector('.mobile-home-overview')?.hasAttribute('hidden')).toBe(true);
-  expect(container.querySelectorAll('[aria-label="共享会话输入区"]')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: '搜索会话' }))
-  );
-  expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
-  expect(container.querySelector('.mobile-home-overview')?.hasAttribute('hidden')).toBe(false);
+  const open = vi.fn();
+  window.addEventListener('keeco:open-search', open);
+  try {
+    const { container } = setup();
+    fireEvent.click(screen.getByRole('button', { name: '搜索全部内容' }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(container.querySelector('.mobile-home-composer')?.hasAttribute('hidden')).toBe(false);
+    expect(container.querySelector('.mobile-inline-search')).toBeNull();
+    expect(screen.queryByRole('button', { name: '关闭搜索' })).toBeNull();
+  } finally {
+    window.removeEventListener('keeco:open-search', open);
+  }
 });
 it('keeps the single home composer and its draft across viewport changes', () => {
   mocks.compact = true;
@@ -326,7 +332,10 @@ it.each([false, true])('retains the personal-center entry (dock=%s)', (dock) => 
   expect(screen.getByLabelText('目标地址').textContent).toBe('/profile');
 });
 it('shows the same saved shortcuts on the standalone desktop surface', () => {
-  setHomeApplications(['files'], 'account');
+  setHomeFavorites(
+    [{ packageKey: 'files', name: '资料', href: '/files', applicationId: 'files' }],
+    'account'
+  );
   setup(false);
   fireEvent.click(
     within(screen.getByRole('navigation', { name: '首页应用' })).getByRole('link', { name: '资料' })

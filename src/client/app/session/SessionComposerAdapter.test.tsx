@@ -311,6 +311,10 @@ vi.mock('@keeco/components/advanced', () => ({
     value,
     onValueChange,
     onSubmit,
+    onModifiedSubmit,
+    submitDisabled,
+    submitLabel,
+    hasAdditionalContent,
     placeholder,
     leadingChrome,
     inputContext,
@@ -357,6 +361,10 @@ vi.mock('@keeco/components/advanced', () => ({
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
+    onModifiedSubmit?: () => void | Promise<void>;
+    submitDisabled?: boolean;
+    submitLabel?: string;
+    hasAdditionalContent?: boolean;
     placeholder?: string;
     leadingChrome?: import('react').ReactNode;
     inputContext?: import('react').ReactNode;
@@ -465,7 +473,16 @@ vi.mock('@keeco/components/advanced', () => ({
         placeholder={placeholder}
         onChange={(e) => onValueChange(e.target.value)}
       />
-      <button onClick={onSubmit}>send</button>
+      <output data-testid="submit-label">{submitLabel}</output>
+      <output data-testid="additional-content">{String(Boolean(hasAdditionalContent))}</output>
+      <button disabled={submitDisabled} onClick={onSubmit}>
+        send
+      </button>
+      {onModifiedSubmit ? (
+        <button disabled={submitDisabled} onClick={onModifiedSubmit}>
+          send-modified
+        </button>
+      ) : null}
       {execution?.busy ? (
         <button disabled={execution.stop?.disabled} onClick={execution.stop?.onAction}>
           stop
@@ -984,6 +1001,9 @@ it.each(['accepted', 'attached', 'queued'])(
     fireEvent.click(screen.getByRole('button', { name: 'stop' }));
     expect(session.stop).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充说明' } });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(false)
+    );
     fireEvent.click(screen.getByText('send'));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
@@ -1137,6 +1157,10 @@ function renderWithProps(
     agentInstallationRevisionId?: string;
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
     prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
+    queueEditRequest?: import('react').ComponentProps<
+      typeof SessionComposerAdapter
+    >['queueEditRequest'];
+    onQueueEditSettled?: () => void;
   }
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1162,6 +1186,8 @@ function renderWithProps(
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
             {...(props.prefill ? { prefill: props.prefill } : {})}
+            queueEditRequest={props.queueEditRequest}
+            onQueueEditSettled={props.onQueueEditSettled}
           />
         </MemoryRouter>
       </ConfigProvider>
@@ -1191,6 +1217,8 @@ function renderWithProps(
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
+                queueEditRequest={next.queueEditRequest}
+                onQueueEditSettled={next.onQueueEditSettled}
               />
             </MemoryRouter>
           </ConfigProvider>
@@ -1546,7 +1574,7 @@ describe('unified session composer', () => {
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({
         executionOptions: {
-          approvalMode: 'on_demand',
+          approvalMode: 'on_risk',
           modelParameters: {}
         }
       })
@@ -2064,11 +2092,9 @@ describe('unified session composer', () => {
       prefill: { text: '查看这个版本', key: 'reference', resourceReference }
     });
     act(() => setMessageAppendMode('immediate', 'user'));
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(await screen.findByText('带文件引用的内容请排入下一轮。')).toBeTruthy();
-    expect(submit).not.toHaveBeenCalled();
+    // A reference cannot ride an append, so the draft stays a queued send.
+    expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('查看这个版本');
-    act(() => setMessageAppendMode('queue', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0]).toMatchObject({
@@ -2095,6 +2121,7 @@ describe('unified session composer', () => {
     const submit = okSubmit();
     renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), {});
     expect(await screen.findByText('shot.png:ready')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(true);
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '看这张截图' } });
     act(() => setMessageAppendMode('immediate', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
@@ -2209,7 +2236,7 @@ describe('unified session composer', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0].executionOptions).toMatchObject({
       taskMode: 'plan',
-      approvalMode: 'on_demand'
+      approvalMode: 'on_risk'
     });
   });
 
@@ -2236,7 +2263,7 @@ describe('unified session composer', () => {
       expect(submit.mock.calls[0]![0]).toMatchObject({
         kind: 'advance',
         text: '/goal 修复并验证项目',
-        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+        executionOptions: { taskMode: 'execute', approvalMode: 'on_risk' }
       });
       expect(submit.mock.calls[0]![0]).not.toHaveProperty('goal');
       await waitFor(() => expect(screen.getByTestId('goal-mode').textContent).toBe('single'));
@@ -2679,7 +2706,7 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[0]![0]).toMatchObject({
       reviewedPlan: reference,
       kind: 'advance',
-      executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+      executionOptions: { taskMode: 'execute', approvalMode: 'on_risk' }
     });
     await waitFor(() => expect(screen.getByTestId('task-mode').textContent).toBe('execute'));
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
@@ -3340,6 +3367,29 @@ it('keeps the welcome content outside the bottom composer', () => {
   expect(welcome?.nextElementSibling).toBe(composer);
   expect(composer?.querySelector('.sess-start')).toBeNull();
 });
+it('keeps a project draft on the same welcome area and grounds it in that project', async () => {
+  get.mockImplementation(async (path) =>
+    path === '/api/v1/session-recommendations'
+      ? {
+          recommendations: [
+            { id: 'recommendation', title: '跟进重点', prompt: '梳理项目重点事项', source: '重点' }
+          ]
+        }
+      : { items: [] }
+  );
+  const { container } = renderWithProps(hookWith(okSubmit()), {
+    showStart: true,
+    scope: 'project:target-project',
+    projectContext: { projectId: 'target-project', onChange: vi.fn(), onRestore: vi.fn() }
+  });
+  const welcome = container.querySelector('.agent-conversation-welcome');
+  // The welcome area fills the column, so the composer stays at the bottom.
+  expect(welcome?.nextElementSibling).toBe(container.querySelector('.sess-composer-wrap'));
+  expect(await screen.findByRole('button', { name: /跟进重点/ })).toBeTruthy();
+  expect(get).toHaveBeenCalledWith('/api/v1/session-recommendations', {
+    query: { projectId: 'target-project', sessionId: undefined }
+  });
+});
 // ---- 交互目标标注（§12.3 / WP09 步骤 4）--------------------------------------
 
 const annotationMark = {
@@ -3405,6 +3455,7 @@ it('an annotation-only steer is a valid send without user prose', async () => {
   renderWithAnnotations(hookWith(submit, { liveRun: { runId: 'run-1' } }), [annotationMark], {
     onAnnotationsSent
   });
+  expect(screen.getByTestId('additional-content').textContent).toBe('true');
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
   const call = submit.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -3422,7 +3473,7 @@ it('without a live run the send stays a plain advance: annotations wait, chips r
     onAnnotationsSent
   });
 
-  expect(screen.getByText('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
+  expect(screen.getByText('暂无可追加的任务；目标标注保存在这里，随下一次补充发送。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '移除目标标注' }));
   expect(onRemoveAnnotation).toHaveBeenCalledWith(0);
 
@@ -3954,10 +4005,10 @@ describe('composer placeholder', () => {
     lockedView.unmount();
     cleanup();
     // steer: a live run plus the immediate append mode switches the composer.
+    setMessageAppendMode('immediate', 'user');
     renderComposer(hookWith(okSubmit(), { liveRun: { id: 'run-live-placeholder' } }));
-    act(() => setMessageAppendMode('immediate', 'user'));
-    await waitFor(() =>
-      expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('补充当前任务…')
+    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+      '继续输入以追加到当前任务'
     );
   });
 });
@@ -4264,6 +4315,289 @@ it('opens a review in the originating session and submits the confirmed version 
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'advance', skills: [{ skillId, revisionId }] })
+    )
+  );
+});
+
+it('queues what is typed while a task runs and offers no delivery switch', async () => {
+  const submit = okSubmit();
+  renderComposer(hookWith(submit, { liveRun: { runId: 'running' } }));
+  expect(screen.queryByRole('group', { name: '发送方式' })).toBeNull();
+  expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+    '继续输入以排队后续修改'
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '另一个任务' } });
+  expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '另一个任务', kind: 'advance' })
+    )
+  );
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+  expect(screen.queryByText(/已加入队列/)).toBeNull();
+});
+
+it('follows the immediate append setting and queues one send when the modifier reverses it', async () => {
+  act(() => setMessageAppendMode('immediate', 'user'));
+  const submit = okSubmit();
+  renderComposer(hookWith(submit, { liveRun: { runId: 'running' } }));
+  expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+    '继续输入以追加到当前任务'
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充条件' } });
+  expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '补充条件', kind: 'steer' })
+    )
+  );
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '另一个任务' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: '另一个任务', kind: 'advance' })
+    )
+  );
+});
+
+it('sends a draft now by queueing it first and then moving it ahead of the running task', async () => {
+  const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1', inputId: 'input-now' });
+  const sendQueued = vi.fn().mockResolvedValue(undefined);
+  renderComposer({ ...hookWith(submit, { liveRun: { runId: 'running' } }), sendQueued });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '插队处理' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '插队处理', kind: 'advance' })
+    )
+  );
+  expect(sendQueued).toHaveBeenCalledExactlyOnceWith('input-now');
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+});
+
+it('keeps the message queued and says so when the running task cannot yield to a send-now', async () => {
+  const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1', inputId: 'input-now' });
+  const sendQueued = vi.fn().mockRejectedValue(new Error('任务状态已变化'));
+  renderComposer({ ...hookWith(submit, { liveRun: { runId: 'running' } }), sendQueued });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '插队处理' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
+  expect(await screen.findByText('消息已排队，当前任务未能停止。')).toBeTruthy();
+  expect(sendQueued).toHaveBeenCalledExactlyOnceWith('input-now');
+});
+
+it('offers no reversed delivery without a running task', () => {
+  renderComposer(hookWith(okSubmit()));
+  expect(screen.queryByRole('button', { name: 'send-modified' })).toBeNull();
+  expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('输入消息或任务…');
+});
+
+it.each(['finished', 'canceling', 'paused', 'locked'])(
+  'keeps the draft and returns to an ordinary send when the task becomes %s',
+  async (transition) => {
+    act(() => setMessageAppendMode('immediate', 'user'));
+    const submit = okSubmit();
+    const session = hookWith(submit, { liveRun: { runId: 'run', status: 'running' } });
+    const view = renderWithProps(session, {});
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留这条补充' } });
+    expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+    if (transition === 'finished') session.state = { ...session.state, liveRun: null };
+    if (transition === 'canceling')
+      session.state = { ...session.state, liveRun: { runId: 'run', status: 'canceling' } };
+    if (transition === 'paused')
+      session.state = {
+        ...session.state,
+        session: { id: 's1', dispatchPaused: true } as NonNullable<typeof session.state.session>
+      };
+    view.rerenderWith({ locked: transition === 'locked' });
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这条补充');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    if (transition === 'locked') {
+      expect(submit).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() =>
+        expect(submit).toHaveBeenCalledWith(
+          expect.objectContaining({ text: '保留这条补充', kind: 'advance' })
+        )
+      );
+    }
+  }
+);
+
+it('retains a failed append for retry and does not clear edits made during submission', async () => {
+  act(() => setMessageAppendMode('immediate', 'user'));
+  let finish!: (result: { ok: boolean }) => void;
+  const submit = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, error: '网络不可用，草稿已保留' })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+  const session = hookWith(submit, { liveRun: { runId: 'run', status: 'running' } });
+  const view = renderWithProps(session, {});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '原始补充' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(await screen.findByText('网络不可用，草稿已保留')).toBeTruthy();
+  expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('原始补充');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  session.submitting = true;
+  view.rerenderWith({});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '发送期间的新草稿' } });
+  await act(async () => finish({ ok: true }));
+  session.submitting = false;
+  view.rerenderWith({});
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('发送期间的新草稿');
+  expect(screen.queryByText('网络不可用，草稿已保留')).toBeNull();
+  expect(screen.getByTestId('submit-label').textContent).toBe('追加到当前任务');
+});
+
+it('keeps retained annotations with a queued draft and carries them on an append', () => {
+  // Queue delivery cannot carry annotations: they stay in the composer.
+  act(() => setMessageAppendMode('queue', 'user'));
+  const queued = hookWith(okSubmit(), { liveRun: { runId: 'run' } });
+  renderWithDeliveryAnnotations(queued, [annotationMark]);
+  expect(screen.getByText('目标标注仅随追加发送，当前保留在输入区。')).toBeTruthy();
+  expect(screen.getByTestId('additional-content').textContent).toBe('false');
+  expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(true);
+  cleanup();
+  // An append carries them, even without prose of the user's own.
+  renderWithAnnotations(hookWith(okSubmit(), { liveRun: { runId: 'run' } }), [annotationMark]);
+  expect(screen.queryByText('目标标注仅随追加发送，当前保留在输入区。')).toBeNull();
+  expect(screen.getByTestId('additional-content').textContent).toBe('true');
+  expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(false);
+});
+
+function renderWithDeliveryAnnotations(
+  session: UseSessionViewResult,
+  annotations: (typeof annotationMark)[]
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <SessionComposerAdapter
+            scope="session:s1"
+            session={session}
+            pendingAnnotations={annotations}
+          />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+}
+
+const queuedMessage = {
+  id: 'q1',
+  inputSeq: 2,
+  kind: 'advance',
+  status: 'queued',
+  text: '十点出发',
+  targetRunId: null,
+  claim: null,
+  blockedReason: null,
+  createdAt: ''
+} as const;
+
+it('edits a queued message in the composer and replaces it where it is queued', async () => {
+  const submit = okSubmit();
+  const editQueued = vi.fn().mockResolvedValue(undefined);
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(submit, { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  renderWithProps(session, { queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  const message = screen.getByLabelText('message') as HTMLTextAreaElement;
+  expect(message.value).toBe('十点出发');
+  expect(screen.getByText('正在编辑排队消息')).toBeTruthy();
+  fireEvent.change(message, { target: { value: '十一点出发' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(editQueued).toHaveBeenCalledExactlyOnceWith('q1', '十一点出发'));
+  expect(submit).not.toHaveBeenCalled();
+  expect(onQueueEditSettled).toHaveBeenCalled();
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+});
+
+it('keeps a refused edit in the composer, and a blank one cannot be sent', async () => {
+  const editQueued = vi
+    .fn()
+    .mockRejectedValue(new Error('消息已开始处理，请查看会话中的最新状态。'));
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  renderWithProps(session, {
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled: vi.fn()
+  });
+  const message = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(message, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: 'send' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(message, { target: { value: '改过的内容' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(await screen.findByText('消息已开始处理，请查看会话中的最新状态。')).toBeTruthy();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('改过的内容');
+});
+
+it('hands back the draft that was set aside when a queued edit is cancelled', async () => {
+  const editQueued = vi.fn();
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  const view = renderWithProps(session, {});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '还没发的草稿' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('十点出发');
+  fireEvent.click(screen.getByRole('button', { name: '取消编辑排队消息' }));
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('还没发的草稿');
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+  expect(editQueued).not.toHaveBeenCalled();
+  expect(onQueueEditSettled).toHaveBeenCalled();
+});
+
+it('releases the editor when the message leaves the queue and keeps its text as a plain draft', async () => {
+  const submit = okSubmit();
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(submit, { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued: vi.fn()
+  };
+  const view = renderWithProps(session, {
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled
+  });
+  expect(screen.getByText('正在编辑排队消息')).toBeTruthy();
+  session.state = {
+    ...session.state,
+    inputs: [{ ...queuedMessage, status: 'attached' }]
+  } as typeof session.state;
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  expect(screen.queryByText('正在编辑排队消息')).toBeNull();
+  expect(onQueueEditSettled).toHaveBeenCalled();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('十点出发');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '十点出发', kind: 'advance' })
     )
   );
 });

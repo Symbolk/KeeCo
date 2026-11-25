@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: device-link
+  version: 1.0.0
   icon: icon.svg
   displayName: KeeCo 设备连接
   summary: 配对 KeeCo 设备并管理设备间的连接。

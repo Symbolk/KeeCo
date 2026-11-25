@@ -12,6 +12,7 @@ it('packages workspaces without links while preserving module identity and manif
   try {
     await mkdir(join(root, 'packages/example/dist'), { recursive: true });
     await mkdir(join(root, 'packages/example/assets/skills/demo'), { recursive: true });
+    await mkdir(join(root, 'packages/example/dist/host'), { recursive: true });
     await mkdir(join(root, 'node_modules/@keeco'), { recursive: true });
     await writeFile(
       join(root, 'packages/example/package.json'),
@@ -23,7 +24,8 @@ it('packages workspaces without links while preserving module identity and manif
           '.': './dist/index.js',
           './keeco.yaml': './assets/keeco.yaml',
           './icon.svg': './assets/icon.svg'
-        }
+        },
+        files: ['dist', 'assets', 'dist/host/serve.py', 'dist/host/library.tar.gz']
       })
     );
     await writeFile(
@@ -33,6 +35,8 @@ it('packages workspaces without links while preserving module identity and manif
     await writeFile(join(root, 'packages/example/assets/keeco.yaml'), 'icon: icon.svg');
     await writeFile(join(root, 'packages/example/assets/icon.svg'), '<svg/>');
     await writeFile(join(root, 'packages/example/assets/skills/demo/SKILL.md'), '# Demo');
+    await writeFile(join(root, 'packages/example/dist/host/serve.py'), '# fixture\n');
+    await writeFile(join(root, 'packages/example/dist/host/library.tar.gz'), Buffer.from([1, 2, 3]));
     await symlink('../../packages/example', join(root, 'node_modules/@keeco/example'));
     await materializeWorkspaceLinks(root, {
       packages: {
@@ -55,7 +59,9 @@ it('packages workspaces without links while preserving module identity and manif
        assert.equal(readFileSync(manifest, 'utf8'), 'icon: icon.svg');
        assert.equal(import.meta.resolve('@keeco/example/icon.svg'), new URL('icon.svg', manifest).href);
        assert.equal(readFileSync(new URL('icon.svg', manifest), 'utf8'), '<svg/>');
-       assert.equal(readFileSync(new URL('skills/demo/SKILL.md', manifest), 'utf8'), '# Demo');`
+       assert.equal(readFileSync(new URL('skills/demo/SKILL.md', manifest), 'utf8'), '# Demo');
+       assert.equal(readFileSync(new URL('../dist/host/serve.py', manifest), 'utf8'), '# fixture\\n');
+       assert.deepEqual(readFileSync(new URL('../dist/host/library.tar.gz', manifest)), Buffer.from([1, 2, 3]));`
       ],
       { cwd: root, encoding: 'utf8' }
     );

@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Modal, PickerPopover } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ArrowUpRight, Check, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight, X } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import './SessionPluginReference.css';
@@ -15,15 +15,103 @@ export interface SessionPluginReferenceInfo {
   capabilities: readonly { id: string; name: string; selected?: boolean }[];
 }
 
+export type DraftPluginReference = SessionPluginReferenceInfo & { id: string; onRemove(): void };
+
+const inlinePluginLimit = 2;
+
+export function SessionPluginReferenceStrip({
+  references,
+  readOnly,
+  open,
+  onOpenChange,
+  focusInput
+}: {
+  references: readonly DraftPluginReference[];
+  readOnly: boolean;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  focusInput(): void;
+}) {
+  useInterfaceLanguage();
+  const remaining = references.length - inlinePluginLimit;
+  const showAll = copy('查看全部 {{v0}} 个已选插件', { v0: references.length });
+  return (
+    <div className="session-plugin-reference-strip" role="group" aria-label={copy('本轮插件')}>
+      {references.slice(0, inlinePluginLimit).map((ref) => (
+        <SessionPluginReference
+          key={ref.id}
+          info={ref}
+          onRemove={
+            readOnly
+              ? undefined
+              : () => {
+                  ref.onRemove();
+                  focusInput();
+                }
+          }
+        />
+      ))}
+      {remaining > 0 && (
+        <button
+          type="button"
+          className="session-plugin-reference session-plugin-reference__overflow"
+          aria-label={showAll}
+          title={showAll}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => onOpenChange(true)}
+        >
+          +{remaining}
+        </button>
+      )}
+      <Modal
+        open={open}
+        title={copy('已选插件')}
+        footer={null}
+        destroyOnHidden
+        onCancel={() => onOpenChange(false)}
+        afterClose={() => {
+          if (remaining <= 0) focusInput();
+        }}
+      >
+        <ul className="session-plugin-reference-list">
+          {references.map((ref) => (
+            <li key={ref.id}>
+              <SessionPluginReference info={ref} listItem />
+              {!readOnly && (
+                <Button
+                  type="text"
+                  aria-label={copy('移除 {{v0}}', { v0: ref.name })}
+                  icon={<X size={16} aria-hidden />}
+                  onClick={(event) => {
+                    const row = event.currentTarget.closest('li');
+                    (row?.nextElementSibling ?? row?.previousElementSibling)
+                      ?.querySelector('button')
+                      ?.focus();
+                    ref.onRemove();
+                    if (references.length === 1) focusInput();
+                  }}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    </div>
+  );
+}
+
 /** Read-only presentation shared by catalogue-backed drafts and sealed message snapshots. */
 export function SessionPluginReference({
   info,
   history = false,
+  listItem = false,
   label = info.name,
   onRemove
 }: {
   info: SessionPluginReferenceInfo;
   history?: boolean;
+  listItem?: boolean;
   label?: string;
   onRemove?: () => void;
 }) {
@@ -48,84 +136,102 @@ export function SessionPluginReference({
       </div>
     </div>
   );
+  const chip = (
+    <>
+      <span className="session-plugin-reference__mini" aria-hidden>
+        {info.mark ?? <CapabilityCatalogMark category="plugins" size={16} />}
+      </span>
+      <span>{label.replace(/^@/, '')}</span>
+    </>
+  );
   return (
     <>
-      <PickerPopover
-        open={open && !details}
-        onOpenChange={setOpen}
-        placement={history ? 'bottomRight' : 'topLeft'}
-        trigger={['hover', 'click']}
-        mouseEnterDelay={0.15}
-        mouseLeaveDelay={0.2}
-        destroyOnHidden
-        afterOpenChange={(visible) => {
-          if (visible && keyboard.current) detailAction.current?.focus();
-          keyboard.current = false;
-        }}
-        content={
-          <div
-            role="dialog"
-            aria-label={info.name}
-            className="session-plugin-reference__preview"
-            onBlur={(event) => {
-              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
-                setOpen(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                setOpen(false);
-                trigger.current?.focus();
-              }
-            }}
-          >
-            {identity}
-            {info.summary && <p>{info.summary}</p>}
-            <div className="session-plugin-reference__actions">
-              <Button
-                ref={detailAction}
-                type="text"
-                onClick={() => {
-                  setOpen(false);
-                  setDetails(true);
-                }}
-              >
-                {copy('查看详情')} <ArrowUpRight size={14} aria-hidden />
-              </Button>
-              {onRemove && (
-                <Button type="text" icon={<X size={14} aria-hidden />} onClick={onRemove}>
-                  {copy('移除引用')}
-                </Button>
-              )}
-            </div>
-          </div>
-        }
-      >
+      {listItem ? (
         <button
           type="button"
           ref={trigger}
-          className="session-plugin-reference"
-          data-history={history || undefined}
-          aria-label={copy('插件：{{v0}}', { v0: info.name })}
+          className="session-plugin-reference session-plugin-reference__row"
           aria-haspopup="dialog"
-          aria-expanded={open && !details}
-          onKeyDown={(event) => {
-            if (['Enter', ' ', 'ArrowDown'].includes(event.key)) {
-              event.preventDefault();
-              if (open) detailAction.current?.focus();
-              else {
-                keyboard.current = true;
-                setOpen(true);
-              }
-            } else if (event.key === 'Escape') setOpen(false);
-          }}
+          onClick={() => setDetails(true)}
         >
-          <span className="session-plugin-reference__mini" aria-hidden>
-            {info.mark ?? <CapabilityCatalogMark category="plugins" size={16} />}
-          </span>
-          <span>{label}</span>
+          {chip}
+          <ChevronRight size={14} aria-hidden />
         </button>
-      </PickerPopover>
+      ) : (
+        <PickerPopover
+          open={open && !details}
+          onOpenChange={setOpen}
+          placement={history ? 'bottomRight' : 'topLeft'}
+          trigger={['hover', 'click']}
+          mouseEnterDelay={0.15}
+          mouseLeaveDelay={0.2}
+          destroyOnHidden
+          afterOpenChange={(visible) => {
+            if (visible && keyboard.current) detailAction.current?.focus();
+            keyboard.current = false;
+          }}
+          content={
+            <div
+              role="dialog"
+              aria-label={info.name}
+              className="session-plugin-reference__preview"
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                  setOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  setOpen(false);
+                  trigger.current?.focus();
+                }
+              }}
+            >
+              {identity}
+              {info.summary && <p>{info.summary}</p>}
+              <div className="session-plugin-reference__actions">
+                <Button
+                  ref={detailAction}
+                  type="text"
+                  onClick={() => {
+                    setOpen(false);
+                    setDetails(true);
+                  }}
+                >
+                  {copy('查看详情')} <ArrowUpRight size={14} aria-hidden />
+                </Button>
+                {onRemove && (
+                  <Button type="text" icon={<X size={14} aria-hidden />} onClick={onRemove}>
+                    {copy('移除引用')}
+                  </Button>
+                )}
+              </div>
+            </div>
+          }
+        >
+          <button
+            type="button"
+            ref={trigger}
+            className="session-plugin-reference"
+            data-history={history || undefined}
+            aria-label={copy('插件：{{v0}}', { v0: info.name })}
+            aria-haspopup="dialog"
+            aria-expanded={open && !details}
+            onKeyDown={(event) => {
+              if (['Enter', ' ', 'ArrowDown'].includes(event.key)) {
+                event.preventDefault();
+                if (open) detailAction.current?.focus();
+                else {
+                  keyboard.current = true;
+                  setOpen(true);
+                }
+              } else if (event.key === 'Escape') setOpen(false);
+            }}
+          >
+            {chip}
+          </button>
+        </PickerPopover>
+      )}
       {details && (
         <Modal
           open

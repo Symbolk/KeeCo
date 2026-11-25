@@ -103,25 +103,26 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
     permissions,
     native,
     discover,
+    tool,
     block: () => {
       blocked = true;
     }
   };
 }
 
-it('filters disabled results before search ranking and exact-name loading, including the inventory', async () => {
+it('authorizes only search matches and refuses disabled exact-name loads and inventory entries', async () => {
   const f = await fixture();
   try {
     expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
       loadedTools: ['project.files.read'],
-      hasMore: false
+      hasMore: true
     });
     expect(f.storage.identity).toHaveBeenCalledTimes(1);
     // Discovery reads both executor settings and the shared system policy.
     expect(f.storage.settings).toHaveBeenCalledTimes(2);
     expect(f.storage.settings).toHaveBeenCalledWith(
       'account',
-      ['project.files.read', 'files.read'],
+      ['project.files.read'],
       'system:keeco'
     );
     await expect(f.discover({ names: ['files.read'] })).rejects.toThrow(
@@ -150,6 +151,41 @@ it('accepts purpose text with exact names without broadening authorization or di
     await expect(f.discover({ names: ['files.read'], query: 'read files' })).rejects.toThrow(
       'Only tools currently available'
     );
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('continues searching after a denied best match without authorizing unrelated operations', async () => {
+  const f = await fixture();
+  try {
+    f.definitions.reverse();
+    expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
+      loadedTools: ['project.files.read'],
+      hasMore: false
+    });
+    expect(f.storage.settings).toHaveBeenCalledWith('account', ['files.read'], 'system:keeco');
+    expect(f.storage.settings).toHaveBeenCalledWith(
+      'account',
+      ['project.files.read'],
+      'system:keeco'
+    );
+  } finally {
+    await f.native.close();
+  }
+});
+
+// Regression: a model asking for limit: 40 (as agent.result allows) must not be
+// refused by a tighter tools.load cap; only values beyond the shared 50 cap fail.
+it('accepts discovery limits up to 50 and refuses 51', async () => {
+  const f = await fixture();
+  try {
+    await expect(f.discover({ module: 'project-files', limit: 40 })).resolves.toMatchObject({
+      module: 'project-files',
+      operations: ['project.files.read']
+    });
+    expect(f.tool.schema.safeParse({ module: 'project-files', limit: 50 }).success).toBe(true);
+    expect(f.tool.schema.safeParse({ module: 'project-files', limit: 51 }).success).toBe(false);
   } finally {
     await f.native.close();
   }

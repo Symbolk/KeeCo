@@ -19,6 +19,29 @@ describe('AgentInputComposer add menu', () => {
     expect(sections).toMatch(/position\s*:\s*relative/);
     expect(sections).toMatch(/width\s*:\s*100%/);
   });
+
+  it('separates Add menu groups with whitespace and a title instead of rules', () => {
+    const groups = getRule(
+      '.agent-home-composer-palette.is-add .agent-home-palette-groups > section + section'
+    );
+    expect(groups).toMatch(/border-top\s*:\s*0/);
+    expect(groups).toMatch(/padding-top\s*:\s*0/);
+    expect(getRule('.agent-home-composer-palette.is-add > header')).toMatch(
+      /border-bottom\s*:\s*0/
+    );
+  });
+
+  it('keeps the trigger hints pinned while only the Add menu candidates scroll', () => {
+    expect(getRule('.agent-home-composer-palette.is-cascade.is-add')).toMatch(
+      /grid-template-rows\s*:\s*auto minmax\(0, 1fr\) auto/
+    );
+    const candidates = getRule(
+      '.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups'
+    );
+    expect(candidates).toMatch(/overflow-y\s*:\s*auto/);
+    expect(candidates).toMatch(/min-height\s*:\s*0/);
+    expect(getRule('.agent-home-palette-shortcuts')).toMatch(/flex-wrap\s*:\s*wrap/);
+  });
 });
 
 describe('AgentInputComposer draft queue', () => {
@@ -65,6 +88,26 @@ describe('AgentInputComposer toolbar clusters', () => {
     );
     expect(composerStyles).toMatch(
       /@container agent-composer \(max-width: 52rem\)[\s\S]*\.agent-home-model-config[\s\S]*width\s*:\s*38px/
+    );
+  });
+
+  it('keeps session-layout labels only while the composer is at least 30rem wide', () => {
+    const scope = '@container agent-composer (min-width: 30rem)';
+    const start = composerStyles.indexOf(scope);
+    expect(start, 'Missing the guarded session-layout opt-out').toBeGreaterThan(-1);
+    const guarded = composerStyles.slice(start, composerStyles.indexOf('\n}\n', start));
+
+    expect(guarded).toMatch(
+      /data-layout='single'\]:not\(\[data-mobile\]\) \.agent-home-permission-label[\s\S]*display\s*:\s*inline/
+    );
+    expect(guarded).toMatch(
+      /data-layout='single'\]:not\(\[data-mobile\]\) \.agent-home-model-config\s*\{[^}]*width\s*:\s*auto/
+    );
+    // The permission label can only clip, so the ellipsizing model name yields first.
+    expect(guarded).toMatch(/\.agent-home-permission\s*\{[^}]*flex-shrink\s*:\s*0/);
+    // Unguarded, these (0,4,0) rules beat the (0,1,0) collapse rule at every width.
+    expect(composerStyles).not.toMatch(
+      /\n\.agent-input-composer\[data-layout='single'\]:not\(\[data-mobile\]\) \.agent-home-(?:permission|model-config)[\s\S]{0,80}\{/
     );
   });
 });

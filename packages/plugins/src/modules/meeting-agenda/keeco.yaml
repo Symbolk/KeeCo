@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: agenda
+  version: 1.0.0
   icon: icon.svg
   displayName: 日程
   summary: 同步已连接日历的会议日程，管理提醒与关联会话。

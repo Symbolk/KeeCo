@@ -71,17 +71,9 @@ vi.mock('../session/sessionApi', () => ({
   })
 }));
 vi.mock('../desktop/WorkspaceSearch', () => ({
-  WorkspaceSearch: ({
-    open,
-    onClose,
-    initialCategory
-  }: {
-    open: boolean;
-    onClose: () => void;
-    initialCategory?: string;
-  }) =>
+  WorkspaceSearch: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
     open ? (
-      <div role="dialog" aria-label={initialCategory === 'sessions' ? '搜索会话' : '搜索工作空间'}>
+      <div role="dialog" aria-label="搜索工作空间">
         <button onClick={onClose}>关闭搜索</button>
       </div>
     ) : null
@@ -287,7 +279,7 @@ describe('unified application shell', () => {
     expect(router.state.location.state).toEqual({ newConversation: true });
   });
 
-  it('opens one search dialog from the shortcut, global entry and conversation entry', async () => {
+  it('opens one global search from the shortcut and main entry without a conversation search', async () => {
     setup();
     expect(screen.getAllByRole('link', { name: '收起会话侧栏' })).toHaveLength(1);
     const history = screen.getByRole('navigation', { name: '会话历史' });
@@ -300,8 +292,9 @@ describe('unified application shell', () => {
     expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
-    fireEvent.click(within(history).getByRole('button', { name: '搜索会话' }));
-    expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
+    expect(within(history).queryByRole('button', { name: '搜索会话' })).toBeNull();
+    window.dispatchEvent(new Event('keeco:open-search'));
+    expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 

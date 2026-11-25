@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-opencode-connection
+      name: '@keeco/plugins/opencode'

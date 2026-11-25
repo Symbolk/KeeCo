@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-channel-wechat
+      name: '@keeco/plugins/wechat'

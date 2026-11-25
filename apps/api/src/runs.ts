@@ -1,4 +1,4 @@
-import { permissionSource } from '@keeco/plugins/permissions';
+import { permissionSource } from '@keeco/plugin-permissions';
 import {
   GenuiInteractions,
   type GenuiService,
@@ -122,6 +122,8 @@ export interface RunRoutesOptions {
  * vocabulary has no word for.
  */
 export interface BridgedApprovalRecordView {
+  readonly approvalReason?:
+    'mandatory-confirmation' | 'operation-confirmation' | 'delegation-required';
   readonly callId: string;
   readonly toolName: string;
   readonly argumentsDigest: string;
@@ -587,6 +589,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           legacy.approval.requestDigest !== approvalDigest(run, legacy)
     )
       return { offer: null };
+    if ((record?.approvalReason ?? legacy?.approval?.reason) === 'mandatory-confirmation')
+      return { offer: null, offerDigest: null };
     const args = record
       ? record.argumentsJson
         ? JSON.parse(record.argumentsJson)

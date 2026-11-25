@@ -1,3 +1,4 @@
+import { assertMessagingDispatch } from './authority.js';
 import {
   ConfirmedDeliveryRejection,
   channelContentText,
@@ -25,6 +26,7 @@ export async function channelRequestJson(
   phase: 'token' | 'send' = 'send'
 ): Promise<Record<string, unknown>> {
   try {
+    await assertMessagingDispatch();
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(25_000) });
     if (!response.ok) {
       if (response.status >= 400 && response.status < 500)

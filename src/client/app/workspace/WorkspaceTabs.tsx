@@ -44,6 +44,7 @@ import {
   Plus,
   Target,
   Users,
+  ListTree,
   PanelRightClose
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
@@ -62,6 +63,7 @@ const toolIcons = {
   changes: FileDiff,
   goals: Target,
   participants: Users,
+  collaboration: ListTree,
   fork: GitBranch,
   interaction: AppWindow,
   browser: Globe,

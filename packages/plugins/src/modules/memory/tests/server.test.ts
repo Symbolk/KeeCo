@@ -5,11 +5,20 @@ const owner = { ownerId: 'owner', tenantId: 'tenant', userId: 'user' };
 const actor = { tenantId: owner.tenantId, subjectKind: 'user' as const, subjectId: owner.userId };
 
 it.each([false, true])(
-  'preserves the prior memory state when the listener fails (already enabled: %s)',
+  'preserves the prior memory state when the hosted process fails (already enabled: %s)',
   async (alreadyEnabled) => {
     let revision = 1;
     let enabled = alreadyEnabled;
     let listening = alreadyEnabled;
+    const target = {
+      installation: 'client',
+      tenant: owner.tenantId,
+      subject: owner.userId,
+      url: 'http://127.0.0.1:8123/mcp',
+      requires_auth: 1,
+      client_installation: 'peer',
+      serve_local: Number(alreadyEnabled)
+    };
     const view = async (key: string) => ({
       key,
       revision,
@@ -35,23 +44,33 @@ it.each([false, true])(
       coordinate: (_key, run) => run(),
       target: {
         restore: vi.fn(),
-        select: vi.fn().mockResolvedValue(undefined),
+        select: vi.fn(),
         resolve: vi.fn(),
         clientStatus: vi.fn(),
-        selected: vi.fn(),
-        clientOnly: vi.fn()
+        selected: () => target,
+        clientOnly: () => !target.serve_local,
+        setServing: async (_actor, serving) => {
+          target.serve_local = Number(serving);
+        }
       },
       controls: { view, change },
       listener: {
         status: () => ({ listening, failed: false }),
         start: async () => {
           listening = true;
-          throw new Error('listener_start_failed');
         },
         releaseMemoryListener: async () => {
           listening = false;
         },
         restoreMemoryGrants: vi.fn()
+      },
+      hosted: {
+        start: async () => {
+          throw new Error('hosted_engine_start_failed');
+        },
+        origin: () => undefined,
+        status: async () => undefined,
+        stop: vi.fn()
       },
       scan: vi.fn(),
       existingClient: vi.fn(),
@@ -61,9 +80,12 @@ it.each([false, true])(
       restoreFailed
     });
 
-    await expect(host.start(actor, 'client')).rejects.toThrow('listener_start_failed');
+    await expect(host.start(actor, 'client', undefined, 'server')).rejects.toThrow(
+      'hosted_engine_start_failed'
+    );
     expect(enabled).toBe(alreadyEnabled);
     expect(listening).toBe(alreadyEnabled);
+    expect(target.serve_local).toBe(Number(alreadyEnabled));
     expect(change).toHaveBeenCalledTimes(alreadyEnabled ? 0 : 2);
     expect(restoreFailed).not.toHaveBeenCalled();
   }

@@ -3,6 +3,7 @@ export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';
 export * from './plugin-display.js';
+export * from './plugin-references.js';
 export * from './resource-icon.js';
 export type { PluginDeliveryAttachment } from './plugin-delivery.js';
 export * from './plugin-definition.js';

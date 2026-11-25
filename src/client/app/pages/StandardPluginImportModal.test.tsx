@@ -169,9 +169,34 @@ it('previews a versioned KeeCo resource with a short external use before any ins
   expect(preview.querySelector('header img')?.getAttribute('src')).not.toBe(declaredSource);
   expect(screen.getAllByText('会议简报').length).toBeGreaterThan(0);
   expect(screen.getAllByText('汇总下一场会议的议程。').length).toBeGreaterThan(0);
-  expect(screen.getByText(/支持成员依赖绑定/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '确认导入并安装' })).toBeNull();
+  expect(screen.getByRole('button', { name: '确认导入并安装' })).toBeTruthy();
   expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('matches and installs a declared dependency from a single selected YAML file', async () => {
+  const source = 'keeco://plugins/codex/keeco.yaml';
+  const parentManifest = [
+    'apiVersion: keeco.dev/v1alpha1',
+    'kind: Agent',
+    'metadata: {name: reviewer}',
+    'spec:',
+    '  dependencies: {codex: ' + source + '}',
+    '  uses: {agents: [codex]}'
+  ].join('\n');
+  render(<StandardPluginImportModal onClose={() => {}} onImported={vi.fn()} />);
+  const input = screen.getByLabelText('清单或技能文件') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { files: [new File([parentManifest], 'keeco.yaml')] } });
+  const button = await screen.findByRole('button', { name: '安装依赖' });
+  expect(screen.getByText(source)).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await screen.findByRole('button', { name: '已安装' });
+  expect(apiCommand).toHaveBeenCalledWith(
+    '/api/v1/standard-plugins/manifest-dependencies/installations',
+    expect.objectContaining({ alias: 'codex', source, parentManifest }),
+    expect.anything()
+  );
 });
 
 it('switches names, descriptions and resource-local tags for all five manifest kinds in the open preview', async () => {
@@ -282,7 +307,7 @@ it('imports a standalone SKILL.md through the plugin package endpoint', async ()
     revision: { packageId: 'skill', packageKey: 'notes' }
   });
   render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
-  const input = screen.getByLabelText('技能文件') as HTMLInputElement;
+  const input = screen.getByLabelText('清单或技能文件') as HTMLInputElement;
   await waitFor(() => expect(input.disabled).toBe(false));
   fireEvent.change(input, {
     target: { files: [new File(['---\nname: notes\ndescription: Notes\n---\nNotes'], 'SKILL.md')] }
@@ -338,7 +363,7 @@ it('requires explicit confirmation against the current digest before importing a
     )
     .mockResolvedValueOnce({ revision: { packageId: 'second', packageKey: 'notes' } });
   render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
-  const input = screen.getByLabelText('技能文件') as HTMLInputElement;
+  const input = screen.getByLabelText('清单或技能文件') as HTMLInputElement;
   await waitFor(() => expect(input.disabled).toBe(false));
   fireEvent.change(input, { target: { files: [new File([skillText], 'SKILL.md')] } });
   fireEvent.click(await screen.findByRole('button', { name: '确认导入技能' }));

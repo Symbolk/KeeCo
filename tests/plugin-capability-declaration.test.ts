@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Context, type Plugin } from '@keeco/cordis';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
+  assetLocalization,
   parsePluginPackageMetadata,
   pluginDeclarationDisplay,
   UnsupportedManifestPluginDeclaration,
@@ -152,6 +153,24 @@ it('imports an author-declared catalog section and bilingual tags with the relea
   expect(pluginDeclarationDisplay(supply(declaration))).not.toHaveProperty('section');
   expect(() => supply({ ...declaration, section: 'unknown' })).toThrow();
   expect(() => supply({ ...declaration, tags: [{ en: 'Character counts' }] })).toThrow();
+});
+
+it('projects translated declarations into scalar catalog text and locale metadata', () => {
+  const display = pluginDeclarationDisplay(
+    supply({
+      ...declaration,
+      translations: { en: { displayName: 'Text tools', summary: 'Count text' } }
+    })
+  );
+  expect(display).toMatchObject({
+    name: declaration.displayName,
+    summary: declaration.summary,
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: { en: { name: 'Text tools', summary: 'Count text' } }
+    }
+  });
+  expect(assetLocalization(display).i18n?.translations.en?.name).toBe('Text tools');
 });
 
 it('keeps an existing LinkeeMem installation pinned when another user imports the manifest release', async () => {

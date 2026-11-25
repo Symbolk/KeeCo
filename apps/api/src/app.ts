@@ -1,3 +1,10 @@
+import { webAccountPluginInstallation } from './web-application-installation.js';
+import {
+  createMessagingApplicationRegistrations,
+  messagingApplications,
+  messagingApplicationIds,
+  messagingAccountMigrations
+} from '@keeco/plugins/composition/messaging-applications';
 import { workingSetStrategy } from '@keeco/agent-context';
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
@@ -9,18 +16,20 @@ import {
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import type { AutomationHost } from '@keeco/automation';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
+import { permissionControlProjection } from '@keeco/plugins/permission-control';
 import {
-  CHANNEL_PROVIDERS,
+  channelRoutingIdentity,
+  migrateChannelAccounts,
   ChannelCredentialSource,
   channelRegistryPlugin,
   createChannelAdapterPlugin,
   createChannelsPlugin,
-  createCredentialBackedChannelPlugin,
-  type ChannelProvider
+  createCredentialBackedChannelPlugin
 } from '@keeco/channels';
 import { verifyDriverInstallation } from '@keeco/computer-use-cua';
 import { apiOrigin, configurationDeprecations, selectApplicationStorage } from '@keeco/config';
-import { PEER_RELAY_PROTOCOL, PgEgressAuditStore, RepositorySubmissions } from '@keeco/connections';
+import { PEER_RELAY_PROTOCOL, PgEgressAuditStore } from '@keeco/connections';
+import { RepositorySubmissions } from '@keeco/repository-hosting';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
@@ -395,11 +404,7 @@ import {
 import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { webCompositionPatches } from './web-composition-patches.js';
-import {
-  feishuDirectoryAuthority,
-  webAccountPluginInstallation,
-  webFeishuInstallation
-} from './web-feishu-installation.js';
+import { feishuDirectoryAuthority, webFeishuInstallation } from './web-feishu-installation.js';
 import { searchStandardPlugins } from './workspace-search-plugins.js';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 import { workspaceSkillProvider } from './workspace-skill-provider.js';
@@ -448,10 +453,9 @@ import {
   unwiredChannelIdentities,
   type ChannelAdapter,
   type ChannelAdmissionLimiter,
-  type ChannelCredentialsReader,
   type ChannelIdentityResolver,
   type ConversationStarter,
-  type FeishuBotLinkResolver,
+  type MessagingBotLinkResolver,
   type OutboundCipher,
   type RunLauncher,
   type RunOutcomeReader
@@ -622,14 +626,9 @@ import {
   createOAuthPkceAuthMethod,
   createSecretInputAuthMethod
 } from '@keeco/plugins/connections';
-import { createDingtalkChannelAdapter } from '@keeco/plugins/connections/channels/dingtalk';
-import { createTelegramChannelAdapter } from '@keeco/plugins/connections/channels/telegram';
-import { createWechatChannelAdapter } from '@keeco/plugins/connections/channels/wechat';
-import { createWecomChannelAdapter } from '@keeco/plugins/connections/channels/wecom';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
 import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
   PgSkillHubStore,
@@ -852,6 +851,7 @@ import { registerMatterHistoryRoutes } from './matter-history.js';
 import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
 import {
   browsableMemoryLibraries,
+  memoryLibraryUIBindings,
   registerMemoryLibraryContent
 } from './memory-library-content.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
@@ -1015,25 +1015,6 @@ import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './ses
 import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
 import { registerWebDeviceAccess } from './web-device-access.js';
 
-function createProductionChannelAdapter(
-  provider: ChannelProvider,
-  credentials: ChannelCredentialsReader,
-  captureFeishu: (tenantId: string) => Promise<() => Promise<void>>
-): ChannelAdapter {
-  switch (provider) {
-    case 'feishu':
-      return createFeishuChannelAdapter({ credentials, captureInstallation: captureFeishu });
-    case 'wecom':
-      return createWecomChannelAdapter({ credentials });
-    case 'dingtalk':
-      return createDingtalkChannelAdapter({ credentials });
-    case 'wechat':
-      return createWechatChannelAdapter({ credentials });
-    case 'telegram':
-      return createTelegramChannelAdapter({ credentials });
-  }
-}
-
 /** Status-surface label for the configured artifact byte backend. */
 function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
   if (artifacts === null) return 'unconfigured';
@@ -1047,7 +1028,7 @@ type BuildAppOptions = {
   repositoryHosting?: Partial<
     Record<
       import('@keeco/contracts').RepositoryProvider,
-      import('@keeco/connections').RepositoryHostingOptions
+      import('@keeco/repository-hosting').RepositoryHostingOptions
     >
   >;
   repositoryPushTransport?: import('@keeco/plugins/project-files').RepositoryPushTransportFactory;
@@ -1075,7 +1056,7 @@ type BuildAppOptions = {
   channelBindingIssuer?: {
     issue(actor: { tenantId: string; userId: string }, provider: string): Promise<string>;
   } | null;
-  channelBotLink?: FeishuBotLinkResolver | null;
+  channelBotLink?: MessagingBotLinkResolver | null;
 };
 
 export async function buildApp(config: AppConfig, options: BuildAppOptions = {}) {
@@ -2776,7 +2757,10 @@ async function buildAppCore(
     pool && artifacts && skills && (config.database?.maxConnections ?? 0) >= 2
       ? new StandardSkillOwner(pool, artifacts, skills)
       : null;
-  const commandPlugins = new SessionCommandPlugins(runtime.context);
+  const commandPlugins = new SessionCommandPlugins(
+    runtime.context,
+    (id) => nativeBundleOwner.lifetime('@keeco/plugins/permission-control', id).active
+  );
   const pluginClientAssets = artifacts
     ? new PluginClientAssets({
         artifacts,
@@ -2855,6 +2839,7 @@ async function buildAppCore(
     (
       [
         'device-link',
+        'permission-control',
         'sessions',
         'projects',
         'todos',
@@ -2867,7 +2852,9 @@ async function buildAppCore(
     ).map(readHostBundle)
   );
   const accountBundles = await Promise.all(
-    (['github', 'gitee', 'lingji-community', 'http-request'] as const).map(readHostBundle)
+    (
+      ['github', 'gitee', 'lingji-community', 'wecom', 'wechat', 'dingtalk', 'telegram'] as const
+    ).map(readHostBundle)
   );
   const feishuBundle = await readHostBundle('feishu');
   const nativeBundleOwner = new HostBundleOwner({
@@ -3251,59 +3238,69 @@ async function buildAppCore(
         })
       : undefined;
   let registerDeviceSpeech: (() => void) | undefined;
-  // Channels (P15 batch 3): the provider-neutral messaging backbone. Provider
-  // adapters arrive through the registry seam (channel plugins are the
-  // batch-5 evaluation); identity resolution and conversation/runtime
-  // bridging stay unwired ports until P01/P12 land — admission fails bounded,
-  // never faked.
-  //
-  // Production profile (P19 batches 34-39): the feishu, wecom, wechat and
-  // telegram adapters ARE composed on the database credentials plane
-  // (0070+0071+0072) as fidelity ports of the legacy Go plugins —
-  // signature-verified ingress (telegram verifies nothing, exactly as
-  // legacy) and the real console verification echoes; the dingtalk adapter
-  // is the legacy send-only plugin's outbound port. With no credential row a
-  // provider surface fails closed (channel_event_credentials → 503
-  // channel_event_unavailable for ingress; sender_unavailable for the
-  // outbox), so registering adapters never widens the admitted set. The
-  // test seam (options.channelAdapters) takes precedence unchanged.
-  //
-  // Channel plugins inject ctx.credentials and load <provider>/default on
-  // each receive or send. A sealed grant wins. A historical
-  // channel_credentials row is opened through the same service when that
-  // grant is absent.
+  // Applications contribute verified message protocols through the shared registry.
+  // The host owns identity binding, durable delivery and credential storage; each
+  // application's Cordis lifetime owns its adapter. Missing or ambiguous grants
+  // fail closed. Existing channel rows remain a recovery source when no sealed
+  // credential record exists. Test adapters use the same registration boundary.
   const legacyChannelCredentials = pool ? new PgChannelCredentialsReader(pool) : null;
   const sealedCredentials = pool && secretsBox ? new PgCredentialStore(pool, secretsBox) : null;
   const connectionCoreStore = pool ? new PgConnectionCoreStore(pool, dbSchema) : null;
   const credentialStore = pool
-    ? new ChannelCredentialSource(sealedCredentials, legacyChannelCredentials)
+    ? new ChannelCredentialSource(
+        sealedCredentials,
+        legacyChannelCredentials,
+        messagingApplicationIds
+      )
     : null;
   if (credentialStore) {
     await composition.mount({
-      name: '@keeco/plugins/credentials',
+      name: '@keeco/credentials',
       plugin: createCredentialsPlugin(credentialStore)
     });
   }
   const channelCredentialsReader = credentialStore
     ? new GrantChannelCredentialsReader(credentialStore)
     : null;
+  const captureMessagingInstallation: import('@keeco/channels').CaptureMessagingInstallation =
+    async (provider, tenantId) => {
+      if (!pool) throw new PluginUnavailableError();
+      const owner = await pgPluginOwner(pool, tenantId);
+      const account =
+        owner.kind === 'account' ? await pgAccountPluginContext(pool, owner.id) : null;
+      const check = await captureAccountPlugin(provider, {
+        tenantId,
+        userId: account?.userId ?? ''
+      });
+      if (!check) throw new PluginUnavailableError();
+      return check;
+    };
   const productionChannelPlugins = credentialStore
-    ? CHANNEL_PROVIDERS.map((provider) => ({
-        name: `@keeco/channels/${provider}`,
-        plugin: createCredentialBackedChannelPlugin(provider, (credentials) =>
-          createProductionChannelAdapter(provider, credentials, captureFeishu)
-        )
-      }))
+    ? [
+        ...createMessagingApplicationRegistrations(captureMessagingInstallation),
+        {
+          name: '@keeco/channels/feishu',
+          plugin: createCredentialBackedChannelPlugin(
+            'feishu',
+            (credentials) => createFeishuChannelAdapter({ credentials }),
+            captureMessagingInstallation
+          )
+        }
+      ]
     : [];
   await composition.mount({ name: '@keeco/channels/registry', plugin: channelRegistryPlugin });
   const channelRegistry = runtime.context.channelRegistry.registry;
   const channelPlugins = options.channelAdapters
     ? options.channelAdapters.map((adapter) => ({
-        name: `@keeco/channels/${adapter.provider}`,
+        name:
+          messagingApplications.find((application) => application.id === adapter.provider)
+            ?.packageName ?? `@keeco/channels/${adapter.provider}`,
         plugin: createChannelAdapterPlugin(adapter)
       }))
     : productionChannelPlugins;
-  const feishuChannel = channelPlugins.find((entry) => entry.name === '@keeco/channels/feishu');
+  const feishuChannel = channelPlugins.find(
+    (entry) => entry.name === '@keeco/channels/feishu' || entry.name === '@keeco/plugins/feishu'
+  );
   const channelAdapterFibers = await composition.mountAll(
     channelPlugins.filter((entry) => entry !== feishuChannel)
   );
@@ -3315,10 +3312,16 @@ async function buildAppCore(
           Promise.resolve(Buffer.from(secretsBox.decrypt(ciphertext, aad), 'utf8'))
       }
     : null;
+  if (pool && channelCipher)
+    await migrateChannelAccounts(pool, channelCipher, messagingAccountMigrations);
+  const routingIdentity =
+    pool && channelCipher ? channelRoutingIdentity(pool, channelCipher) : undefined;
   const channelOutboundStore = pool ? new PgOutboundStore(pool) : null;
   const channelOutbound =
     channelOutboundStore && channelCipher
-      ? new OutboundService(channelOutboundStore, channelCipher)
+      ? new OutboundService(channelOutboundStore, channelCipher, {
+          ...(routingIdentity ? { routingIdentity } : {})
+        })
       : null;
   const channelCompletion = channelOutbound ? new OutboundRunCompletion(channelOutbound) : null;
   const channelRouteStore = pool ? new PgRunCompletionRouteStore(pool) : null;
@@ -3534,7 +3537,11 @@ async function buildAppCore(
       channelCredentialsReader && !options.channelAdapters
         ? await unavailableBundledChannels(channelCredentialsReader, actor.tenantId).catch(
             () =>
-              new Set(['wecom-channel', 'wechat-channel', 'dingtalk-channel', 'telegram-channel'])
+              new Set(
+                messagingApplications
+                  .filter((application) => application.requiredForAvailability)
+                  .flatMap((application) => application.catalogKeys)
+              )
           )
         : new Set<string>();
     const release = actor.tenantId === config.runtime.tenantId ? publishedMarketRelease : null;
@@ -3865,6 +3872,8 @@ async function buildAppCore(
   const channelBindingService =
     pool && redisConnection && config.redis
       ? new ChannelBindingService({
+          captureInstallation: captureMessagingInstallation,
+          identityPolicy: (provider) => channelRegistry.application(provider)?.identity ?? null,
           codes: new RedisChannelBindingCodeStore(
             redisConnection,
             new RedisNamespace(config.redis.keyPrefix)
@@ -3887,6 +3896,8 @@ async function buildAppCore(
           try {
             return await resolveChannelActor(
               {
+                identityPolicy: (provider) =>
+                  channelRegistry.application(provider)?.identity ?? null,
                 bindings: new PgExternalIdentityBindingRepository(pool),
                 users: channelBindingUserReader,
                 tenants: {
@@ -3923,8 +3934,22 @@ async function buildAppCore(
     : unwiredChannelIdentities;
   const channelBinder: ChannelHostBinder | null = channelBindingService
     ? {
-        bindChannelIdentity: (provider, providerUserId, displayName, code) =>
-          channelBindingService.bind(provider, providerUserId, displayName, code)
+        bindChannelIdentity: (
+          provider,
+          providerUserId,
+          displayName,
+          code,
+          tenantId,
+          assertActive
+        ) =>
+          channelBindingService.bind(
+            provider,
+            providerUserId,
+            displayName,
+            code,
+            tenantId,
+            assertActive
+          )
       }
     : null;
   // channelInbound is composed after the collaboration service below (P12
@@ -4697,7 +4722,9 @@ async function buildAppCore(
           read
         )
     : undefined;
-  const businessPermissions = pool ? new CapabilityPermissions(pool) : null;
+  const businessPermissions = pool
+    ? new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
+    : null;
   const notificationPolicy: NonNullable<NotificationRouteOptions['withReadPolicy']> = async (
     request,
     capability,
@@ -4736,9 +4763,7 @@ async function buildAppCore(
         if (!authority) throw new Error('application_source_commit_guard_unavailable');
         return authority.withBindingCommitGuard(binding, task, options);
       },
-      ...(pool
-        ? { permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list) }
-        : {}),
+      ...(businessPermissions ? { permissions: businessPermissions } : {}),
       contributions: createBusinessToolContributions({
         services: [...(businessModules?.tools ?? []), ...(webTodos?.tools ?? [])],
         ...(pool && businessPermissions
@@ -4806,8 +4831,9 @@ async function buildAppCore(
               )
           }
         : {}),
-      availableAutomaticTools: (binding) =>
-        executionBinding?.availableAutomaticTools(binding) ?? Promise.resolve(new Set()),
+      availableAutomaticTools: (binding, capabilities) =>
+        executionBinding?.availableAutomaticTools(binding, capabilities) ??
+        Promise.resolve(new Set()),
       runtimeCatalog: (principal, model) =>
         sessionRuntimeSummaries(sessionDelegates, principal, model),
       installedSkillCatalog: async (run) => {
@@ -5196,10 +5222,6 @@ async function buildAppCore(
         runtimePluginControls
       )
     );
-    await composition.mount({
-      name: '@keeco/plugins/http-request',
-      plugin: createHttpRequestProviderPlugin()
-    });
     // §7.1.6 生成作用域的工具目录：按平台事实过滤的连接器操作清单。
     await composition.mount({
       name: '@keeco/connections/tools',
@@ -5264,7 +5286,7 @@ async function buildAppCore(
     }
   ]);
   if (credentialStore) {
-    const repositoryOptions: import('@keeco/connections').RepositoryHostingOptions = {
+    const repositoryOptions: import('@keeco/repository-hosting').RepositoryHostingOptions = {
       ...repositoryDnsOptions(config.repositoryDnsServers),
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
       ...(projectRepositories ? { push: projectRepositories } : {}),
@@ -5888,6 +5910,7 @@ async function buildAppCore(
               message: error instanceof Error ? error.message : 'Channel scan failed'
             }),
           inbound: {
+            ...(routingIdentity ? { routingIdentity } : {}),
             identities: options.channelIdentities ?? channelIdentityResolver,
             conversations: options.channelConversations ?? channelConversationStarter,
             launcher:
@@ -9959,23 +9982,23 @@ async function buildAppCore(
     registerRuntimeModeRoutes(app, {
       resolveReadiness: ({ tenantId, userId }) => runtimeModeReadinessFor(tenantId, userId)
     });
+    const pluginActor = async (request: FastifyRequest): Promise<StandardActor | null> => {
+      const principal = request.sessionPrincipal;
+      if (!principal) return null;
+      let tenantId = principal.user.tenantId;
+      const proof = principal.accountAuthentication;
+      if (
+        pool &&
+        proof?.kind === 'account-session' &&
+        request.headers['x-keeco-credential-audience'] !== 'management' &&
+        !managementRequestContext.getStore()?.scope
+      ) {
+        const owner = await pgAccountPluginContext(pool, proof.accountId);
+        if (owner?.userId === principal.user.id) tenantId = owner.tenantId;
+      }
+      return { tenantId, subjectId: principal.user.id, subjectKind: 'user' };
+    };
     if (standardPlugins) {
-      const pluginActor = async (request: FastifyRequest): Promise<StandardActor | null> => {
-        const principal = request.sessionPrincipal;
-        if (!principal) return null;
-        let tenantId = principal.user.tenantId;
-        const proof = principal.accountAuthentication;
-        if (
-          pool &&
-          proof?.kind === 'account-session' &&
-          request.headers['x-keeco-credential-audience'] !== 'management' &&
-          !managementRequestContext.getStore()?.scope
-        ) {
-          const owner = await pgAccountPluginContext(pool, proof.accountId);
-          if (owner?.userId === principal.user.id) tenantId = owner.tenantId;
-        }
-        return { tenantId, subjectId: principal.user.id, subjectKind: 'user' };
-      };
       if (standardMcpSession && pool)
         registerMemoryLibraryContent(
           app,
@@ -10001,11 +10024,14 @@ async function buildAppCore(
       };
       registerPluginMarketRoutes(app, {
         community: resolveCommunity,
+        hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
         service: standardPlugins,
         hostPeers: bundlePeers,
         resolveActor: pluginActor
       });
       registerStandardPluginRoutes(app, {
+        platformEntries: (actor) =>
+          actor.tenantId === config.runtime.tenantId ? composition.snapshot() : [],
         connections: () => runtime.context.connections,
         cordisInventory: async (actor) =>
           cordisInventory({
@@ -10056,11 +10082,24 @@ async function buildAppCore(
           ...[
             ...accountBundles,
             ...nativeBundles.filter(
-              (bundle) => bundle.supply.packageKey === '@keeco/plugins/device-link'
+              (bundle) =>
+                bundle.supply.packageKey === '@keeco/plugins/device-link' ||
+                bundle.supply.packageKey === '@keeco/plugins/permission-control'
             )
           ].map((bundle) => ({
             key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
             bundle,
+            presentation: async (actor: StandardActor) =>
+              messagingApplications.some(
+                (application) => application.packageName === bundle.supply.packageKey
+              )
+                ? {
+                    onlineConfigurationKey: bundle.supply.packageKey.slice(
+                      '@keeco/plugins/'.length
+                    ),
+                    configurationTenantId: actor.tenantId
+                  }
+                : {},
             scope: async (actor: StandardActor) =>
               (await pgPluginOwner(pool!, actor.tenantId)).kind === 'account'
                 ? ('user' as const)
@@ -10669,6 +10708,33 @@ async function buildAppCore(
     registerUIPluginState(app, {
       authenticated: (request) => !!request.sessionPrincipal,
       snapshot: () => composition.snapshot(),
+      clientBindings: async (request, bindings) => {
+        const actor = await pluginActor(request);
+        const clients = await memoryLibraryUIBindings(
+          bindings,
+          standardMcpSession,
+          () => actor,
+          'http-session'
+        );
+        if (!actor || !standardPlugins) return clients;
+        const rows = await standardPlugins.installationContext(actor, 'bundle-host');
+        const active = rows.find(
+          ({ installation, revision }) =>
+            revision.packageKey === '@keeco/plugins/permission-control' &&
+            installation.observedState === 'active' &&
+            nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+        );
+        return active
+          ? [
+              ...clients,
+              {
+                pluginKey: permissionControlProjection.key,
+                version: permissionControlProjection.version,
+                generation: `${active.installation.id}:${active.installation.controlVersion}`
+              }
+            ]
+          : clients;
+      },
       clientModules: (request) =>
         pluginClientAssets && standardPlugins && request.sessionPrincipal
           ? pluginClientAssets.snapshot({
@@ -12008,12 +12074,11 @@ async function buildAppCore(
       binder: options.channelBinder ?? channelBinder,
       bindingLimiter: channelAdmissionLimiter
     });
-    // Channel Host callbacks: sealed bearer token surface, mounted only with a
-    // configured host token key (same rule as the document Host surface). The
-    // identity-side binder is the P01 gap — the binding branch answers the
-    // legacy bounded 503 unavailable until it lands.
+    // Remote message applications require both a signed capability and its
+    // current standard installation. Token expiry alone does not prove lifecycle.
     if (config.channels) {
       registerChannelHostRoutes(app, {
+        captureInstallation: captureMessagingInstallation,
         tokens: new ChannelHostTokenSigner(
           Buffer.from(config.channels.hostTokenKey, 'base64'),
           config.channels.hostTokenTtlMs

@@ -22,6 +22,7 @@ import {
   type CommandCompactionInput
 } from '@keeco/plugins/session-commands';
 import type { SessionCommandDefinition } from '@keeco/contracts';
+import { permissionCommandDefinition } from '@keeco/plugins/permission-control';
 
 const hash = (value: string | Uint8Array) =>
   `sha256:${createHash('sha256').update(value).digest('hex')}`;
@@ -71,20 +72,26 @@ function commandSupply(definition: SessionCommandDefinition, icon?: Buffer): Sta
 }
 
 // Both revisions execute the same trusted command. Existing installations stay pinned.
-const commands = sessionCommandDefinitions.map((definition) => ({
-  definition,
-  current: commandSupply(
-    definition,
-    readFileSync(new URL(import.meta.resolve(definition.plugin + '/icon.svg')))
-  ),
-  previous: commandSupply(definition)
-}));
+const commands = sessionCommandDefinitions
+  .filter(({ id }) => id !== permissionCommandDefinition.id)
+  .map((definition) => {
+    const icon = readFileSync(new URL(import.meta.resolve(definition.plugin + '/icon.svg')));
+    return {
+      definition,
+      display: { ...definition, icon: 'data:image/svg+xml;base64,' + icon.toString('base64') },
+      current: commandSupply(definition, icon),
+      previous: commandSupply(definition)
+    };
+  });
+const permissionCommandIcon = readFileSync(
+  new URL(import.meta.resolve(permissionCommandDefinition.plugin + '/command.svg'))
+).toString('base64');
 
 export function shippedSessionCommand(packageKey: string, digest: string) {
   return commands.find(
     ({ current, previous }) =>
       current.packageKey === packageKey && (digest === current.digest || digest === previous.digest)
-  )?.definition;
+  )?.display;
 }
 
 const unavailable = () => new StandardPluginError('unauthorized', 'session_command_unavailable');
@@ -94,7 +101,10 @@ type Row = Awaited<ReturnType<StandardPluginService['listInstallations']>>[numbe
 /** Uses the shared installation ledger, authorization, CAS, audit and recovery paths.
  * Cordis fibers are only the live resources of those durable installations. */
 export class SessionCommandPlugins implements StandardResourceOwner {
-  constructor(private readonly hostContext: Context) {
+  constructor(
+    private readonly hostContext: Context,
+    private readonly permissionControlReady?: (installationId: string) => boolean
+  ) {
     hostContext.effect(() => () => this.close(), 'session command installations');
   }
 
@@ -262,12 +272,42 @@ export class SessionCommandPlugins implements StandardResourceOwner {
         await this.acquire(context);
         const mounted = await this.mounts.get(context.acquisitionKey);
         if (!mounted) throw unavailable();
-        const icon = pluginReleaseIcons(row.revision).root;
+        const icon =
+          pluginReleaseIcons(row.revision).root ??
+          shippedSessionCommand(row.revision.packageKey, row.revision.digest)?.icon;
         result.push(
           ...mounted.host.registry.list().map((command) => (icon ? { ...command, icon } : command))
         );
       } catch (error) {
         if (!(error instanceof StandardPluginError)) throw error;
+      }
+    }
+    if (this.permissionControlReady) {
+      const service = this.platform();
+      const bundles = await service.installationContext(actor, 'bundle-host');
+      for (const { installation, revision } of bundles) {
+        if (
+          revision.packageKey !== permissionCommandDefinition.plugin ||
+          !this.permissionControlReady(installation.id)
+        )
+          continue;
+        try {
+          await service.authorizeComponent(
+            actor,
+            installation.id,
+            'host',
+            installation.controlVersion,
+            revision.digest
+          );
+          if (!this.permissionControlReady(installation.id)) continue;
+          result.push({
+            ...permissionCommandDefinition,
+            icon: 'data:image/svg+xml;base64,' + permissionCommandIcon
+          });
+          break;
+        } catch (error) {
+          if (!(error instanceof StandardPluginError)) throw error;
+        }
       }
     }
     return sessionCommandDefinitions.flatMap((d) => result.filter((r) => r.id === d.id));

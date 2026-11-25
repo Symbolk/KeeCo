@@ -5,11 +5,11 @@ kind: Agent
 metadata:
   name: calendar-assistant
   displayName: 飞书日程助手
-  summary: 回答“我今天有哪些会”，并可按会议准备简报。
+  summary: 将传入的单次会议标题、开始时间和准备事项整理成会前简报。
   i18n:
     en:
       displayName: Feishu calendar assistant
-      summary: Answer questions about the day’s meetings and help prepare a brief for each one.
+      summary: Prepare a brief from the supplied meeting title, start time and preparation notes.
   tags:
     en:
       - Calendar assistance
@@ -104,17 +104,17 @@ apiVersion: keeco.dev/v1alpha1
 kind: Workflow
 metadata:
   name: morning-agenda
-  displayName: 生成今日日程简报
-  summary: 读取选定日历，按时间整理当天会议并生成会前简报。
+  displayName: 提取会议标题
+  summary: 从传入的日程中按原顺序提取会议标题。
   i18n:
     en:
-      displayName: Daily agenda brief
-      summary: Read a selected calendar and prepare briefs for today’s meetings in time order.
+      displayName: List meeting titles
+      summary: Extract meeting titles from the supplied events in their original order.
   tags:
     en:
-      - Daily briefing
+      - Meeting titles
     zh-CN:
-      - 每日简报
+      - 会议标题
 spec:
   path: workflows/morning-agenda.json
   uses:
@@ -125,6 +125,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: feishu
+  version: 1.0.0
   displayName: 飞书
   summary: 让智能体用你的飞书账号查看和管理日程。
   purpose: integrations

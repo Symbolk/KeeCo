@@ -1,5 +1,3 @@
-import type { RepositoryProvider } from '@keeco/contracts';
-
 /**
  * 仓库托管服务（GitHub / Gitee）的前端展示与校验元数据。
  *
@@ -10,13 +8,14 @@ import type { RepositoryProvider } from '@keeco/contracts';
  *
  * 安全约束：`consentOrigin` 与 `authorizePath` 是浏览器侧的白名单，用于在跳转
  * 前确认授权地址确实是服务方的官方端点。它们必须与后端声明保持一致——
- * `packages/plugins/src/modules/connectors/github/provider.ts` 与
- * `packages/plugins/src/modules/connectors/gitee/provider.ts` 的
+ * `packages/plugins/src/modules/github/provider.ts` 与
+ * `packages/plugins/src/modules/gitee/provider.ts` 的
  * `endpoints.authorize`。后端返回的 URL 即使被篡改，也不能把用户导向仿冒站点。
  */
 
-/** 仓库服务提供方的封闭集合；与 `@keeco/contracts` 的 `repositoryProviderSchema` 一致。 */
+/** 仓库服务提供方的封闭集合；供内置仓库应用的静态界面使用。 */
 export const REPOSITORY_PROVIDER_IDS = ['github', 'gitee'] as const;
+type RepositoryProvider = (typeof REPOSITORY_PROVIDER_IDS)[number];
 
 /** 是否为仓库托管服务（区别于 http-request、feishu 等其它连接器）。 */
 export function isRepositoryProvider(value: string): value is RepositoryProvider {

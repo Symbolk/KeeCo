@@ -807,5 +807,5 @@ export interface GenerateOptions {
   /** Session identity stamped by the loop for request routing; replay uses it to separate cursors. */
   sessionId?: SessionId;
   /** Provider-neutral classification for an auxiliary model call. Ordinary conversation requests leave it unset. */
-  purpose?: 'compaction' | 'session-title';
+  purpose?: 'compaction' | 'session-title' | 'tool-review';
 }

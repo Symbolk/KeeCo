@@ -1111,9 +1111,25 @@ export function applySetTableCell(
   const cell = tableCell(parts, element, command.row, command.column);
   const body = directChildren(cell, NS.drawing, 'txBody')[0];
   if (!body) throw new OfficeError('unsupportedFeature', 'Table cell has no text body.');
-  const run = elementsByNs(body, NS.drawing, 'rPr')[0];
-  const size = run ? Number(attr(run, 'sz')) : undefined;
-  replaceParagraphs(parts, element.partName, body, command.text, size);
+  const pars = directChildren(body, NS.drawing, 'p');
+  if (!pars.length) {
+    replaceParagraphs(parts, element.partName, body, command.text);
+    return parts;
+  }
+  const bytes = requirePart(parts, element.partName);
+  const par = pars[0]!;
+  const pPr = directChildren(par, NS.drawing, 'pPr')[0];
+  const rPr = elementsByNs(par, NS.drawing, 'rPr')[0];
+  const xml = (node: XmlElement | undefined) =>
+    node ? utf8Decode(bytes.subarray(node.start, node.end)) : '';
+  const p = par.prefix ? par.prefix + ':' : '';
+  const replacement = `<${p}p>${xml(pPr)}<${p}r>${xml(rPr)}<${p}t xml:space="preserve">${escapeXmlText(command.text)}</${p}t></${p}r></${p}p>`;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [
+      { start: par.start, end: pars.at(-1)!.end, bytes: utf8Encode(replacement) }
+    ])
+  );
   return parts;
 }
 

@@ -165,12 +165,15 @@ function sheetTextWidth(text: string): number {
 
 /**
  * Fit each selected column to the widest value already loaded in the window.
+ * The browser supplies font-measured widths in column units; callers without a
+ * rendered cell fall back to the character-width estimate.
  * Only cells the reader can see are measured, so a column whose longest value
  * sits outside the current window keeps its previous width.
  */
 export function sheetAutoColumnWidths(
   cells: Map<string, SortableCell>,
-  range: { left: number; right: number; top: number; bottom: number }
+  range: { left: number; right: number; top: number; bottom: number },
+  measureWidth?: (text: string, address: string) => number | undefined
 ): Array<{ column: string; width: number }> {
   const widths: Array<{ column: string; width: number }> = [];
   for (let column = range.left; column <= range.right; column += 1) {
@@ -182,7 +185,11 @@ export function sheetAutoColumnWidths(
         cell.calculation === 'deferred'
           ? '待重算'
           : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
-      widest = Math.max(widest, sheetTextWidth(text));
+      const measured = measureWidth?.(text, `${sheetColumnName(column)}${row}`);
+      widest = Math.max(
+        widest,
+        measured ?? Math.max(...text.split(/\r\n?|\n/).map(sheetTextWidth))
+      );
     }
     if (!widest) continue;
     const width = Math.min(SHEET_MAX_COLUMN_WIDTH, Math.max(SHEET_MIN_COLUMN_WIDTH, widest + 2));

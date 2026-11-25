@@ -1116,6 +1116,48 @@ it('inserts a supported preset shape and leaves unsupported presets disabled', a
   ]);
 });
 
+it('inserts a blank slide after the current slide from the 插入 tab', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  const panel = await screen.findByRole('toolbar', { name: '插入工具' });
+  const button = within(panel).getByRole('button', { name: '插入空白页面' });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertSlide',
+      afterSlideId: 'slide-1',
+      title: ''
+    })
+  ]);
+});
+
+it.each([
+  ['busy', 'saving'],
+  ['conflict', true]
+] as const)('disables both blank page actions while the session is %s', async (field, value) => {
+  const flags = session as unknown as Record<string, unknown>;
+  const previous = flags[field];
+  flags[field] = value;
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+    const panel = await screen.findByRole('toolbar', { name: '插入工具' });
+    expect(
+      (within(panel).getByRole('button', { name: '插入空白页面' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: '开始' }));
+    fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));
+    expect(
+      ((await screen.findByRole('button', { name: '插入空白页面' })) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(session.apply).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete flags[field];
+    else flags[field] = previous;
+  }
+});
+
 it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
@@ -2090,6 +2132,18 @@ it('renders the table, chart and theme controls in English without leaking sourc
     expect(
       await screen.findByRole('button', { name: 'Apply color scheme Minimal business' })
     ).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});
+
+it('renders the blank page action in English', async () => {
+  const { i18n } = await import('@keeco/shared/i18n');
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    expect(await screen.findByRole('button', { name: 'Insert blank page' })).toBeTruthy();
   } finally {
     await act(() => i18n.changeLanguage('zh-CN'));
   }

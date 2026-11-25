@@ -194,8 +194,31 @@ export function OfficePptAdvancedTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const key = `notes:${slide.slideId}`;
+  const insertBlankSlide = (inline = false) => (
+    <TextButton
+      type="text"
+      className={inline ? 'office-ppt-insert-inline' : undefined}
+      disabled={locked}
+      aria-label={interfaceCopy('插入空白页面')}
+      title={interfaceCopy('在当前幻灯片后插入空白页')}
+      onClick={() =>
+        session.apply(`slide:${createClientCorrelationToken()}`, [
+          {
+            type: 'insertSlide',
+            afterSlideId: slide.slideId,
+            clientRef: createClientCorrelationToken(),
+            title: ''
+          }
+        ])
+      }
+    >
+      <FilePlus size={inline ? 15 : 18} aria-hidden />
+      <span>{interfaceCopy('空白页面')}</span>
+    </TextButton>
+  );
   const insertContent = (
     <div className="office-ppt-insert-menu">
+      {insertBlankSlide(true)}
       {textBoxAction ?? insertActions}
       {shapeAction?.(true) ?? <OfficeShapeGallery inline />}
       {imageAction}
@@ -316,6 +339,7 @@ export function OfficePptAdvancedTools({
                 slideSize={slideSize}
                 onSlideSize={onSlideSize}
                 slideSizeDisabled={locked}
+                insertSlideAction={insertBlankSlide()}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}

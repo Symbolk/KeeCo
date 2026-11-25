@@ -112,6 +112,7 @@ export function OfficePptRibbonPanels({
   slideSize,
   onSlideSize,
   slideSizeDisabled = false,
+  insertSlideAction,
   presentDisabled,
   onPresent,
   notesOpen,
@@ -128,6 +129,7 @@ export function OfficePptRibbonPanels({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   slideSizeDisabled?: boolean;
+  insertSlideAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
@@ -142,7 +144,9 @@ export function OfficePptRibbonPanels({
     >
       {active === '插入' ? (
         <>
-          <OfficePendingCommand label={interfaceCopy('空白页面')} icon={FilePlus} />
+          {insertSlideAction ?? (
+            <OfficePendingCommand label={interfaceCopy('空白页面')} icon={FilePlus} />
+          )}
           <OfficePendingCommand label={interfaceCopy('模板页面')} icon={LayoutTemplate} />
           <i className="office-toolbar-divider" aria-hidden />
           {textBoxAction}

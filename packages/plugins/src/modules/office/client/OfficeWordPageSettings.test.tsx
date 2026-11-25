@@ -90,6 +90,27 @@ it('applies the drafted size, orientation and margins through setPageLayout when
   expect(stage).not.toHaveBeenCalled();
 });
 
+it('sends explicit page dimensions for paper presets the engine has no name for', async () => {
+  const run = vi.fn(),
+    stage = vi.fn();
+  const session = {
+    document: { documentId: 'word', result: { inspect: { blocks: [], pageLayout: layout } } },
+    values: {},
+    staged: {},
+    run,
+    stage
+  } as unknown as OfficeSession;
+  render(<OfficeWordPageSettings layout={layout} session={session} onClose={() => {}} />);
+  fireEvent.click(screen.getByText('纸张', { exact: true }));
+  await selectOption(screen.getByRole('combobox', { name: '纸张大小' }), 'A3');
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  const [, payload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  const command = payload.commands[0] as { pageLayout: Record<string, unknown> };
+  expect(command.pageLayout.pageSize).toBeUndefined();
+  expect(command.pageLayout.widthPt).toBeCloseTo(29.7 / (2.54 / 72), 2);
+  expect(command.pageLayout.heightPt).toBeCloseTo(41.99 / (2.54 / 72), 2);
+});
+
 it('opens the same panel from compact and professional tools and discards drafts on document deactivation', async () => {
   const run = vi.fn(),
     stage = vi.fn();

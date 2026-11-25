@@ -147,12 +147,19 @@ export function OfficeWordPageSettings({
                   : Math.abs(values.width - 21) < 0.2 && Math.abs(values.height - 29.7) < 0.2
                     ? 'A4'
                     : undefined;
+              // Presets outside A4/Letter, and custom dimensions, reach the engine as points.
+              const dimensions = pageSize
+                ? {}
+                : {
+                    widthPt: values.width / centimeters.磅,
+                    heightPt: values.height / centimeters.磅
+                  };
               void session.run('transact', {
                 commands: [
                   {
                     type: 'setPageLayout',
                     pageLayout: {
-                      ...(pageSize ? { pageSize } : {}),
+                      ...(pageSize ? { pageSize } : dimensions),
                       orientation,
                       marginTopPt: values.top / centimeters.磅,
                       marginBottomPt: values.bottom / centimeters.磅,

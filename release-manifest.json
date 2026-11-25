@@ -1,6 +1,6 @@
 {
-  "release": "keeco-813c82b30a5d",
-  "sourceDigest": "813c82b30a5d3a667fd6e4c20f939a763923bedd2afdbea7d2cff6b80a57de0c",
+  "release": "keeco-4cbfa29911ba",
+  "sourceDigest": "4cbfa29911bae5189c398367857fa35413d6f09cb8259254e34b40361f747935",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16388,11 +16388,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPageSettings.test.tsx",
-      "sha256": "a482a02d83332e9ce99d2fcfb809f629313e11a1bc4b4b8e115f02e4faf2190d"
+      "sha256": "db11960b63e6372061dc856cb463be33d299186bdb4c90427151bb05ecccf4f3"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPageSettings.tsx",
-      "sha256": "0587fca9ab50796f8d078eccc36a674ec8db743e03fa21360ebdacf94e5abf1b"
+      "sha256": "85014531661377732ededc728518d4b7712d8ce5874154306bcc6c4349f556c4"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPictureTools.test.tsx",
@@ -16776,11 +16776,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officePptFind.test.ts",
-      "sha256": "95e035a3a8eaf60bc3a4ed9fa04019e832e8d55ef4b4d2440ef2928269e22522"
+      "sha256": "95c7352ce41f113e17b749301c2bf303c23ecb4ef288cbc50a3ac7656e1aa1a7"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officePptFind.ts",
-      "sha256": "1e7e441133eac2d1a6ba0761f75cae7b8b544584ea7f2abff2f9bd98b4fe6ce7"
+      "sha256": "ce63549800c46b453d3f84dcefc07dcdc4c21b6fb38bc2b82b8ae524c83c750f"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officePptTextGeometry.ts",
@@ -17476,7 +17476,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/docx-format.ts",
-      "sha256": "459c01161e1efd8cce75ff8ad654176a92268356088490c4462a92efe35b1487"
+      "sha256": "fbf461bcc27d38ca81f0457b24106c7356004f2ce0803e2d27f31de897f73fc5"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/docx-hyperlinks.ts",
@@ -17725,6 +17725,10 @@
     {
       "file": "packages/plugins/src/modules/office/template-catalog.ts",
       "sha256": "31a888282a7f072a1509d001b90f26cfcf67e709bd149df7dc753c1ba8f872b4"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/tests/docx-page-size-roundtrip.test.ts",
+      "sha256": "aaeeb714878668e51630b9e41701a4d3bf2f0614bc646653b84d1f7bfa14c583"
     },
     {
       "file": "packages/plugins/src/modules/office/tests/xlsx-merge.test.ts",

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-dd77377bb02f",
-  "sourceDigest": "dd77377bb02f714f35955c16a2c1847f81c9d05cc5bd113db652aa8586f9ff94",
+  "release": "keeco-a09fa958db23",
+  "sourceDigest": "a09fa958db2377cf136a043e9dc0eace08f5e76b14fe11ef3ed71f8b3f032c9a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -1684,7 +1684,7 @@
     },
     {
       "file": "apps/api/src/session-recommendations.ts",
-      "sha256": "50d4fb17a52ff22ca6a4f60ce670137430042cd408c8080977eb5b2b49bf6d12"
+      "sha256": "569deaeccf29f784b0481872b6035bb982979836917983584e83de6c2d42f38a"
     },
     {
       "file": "apps/api/src/session-skill-providers.ts",
@@ -5276,7 +5276,7 @@
     },
     {
       "file": "packages/automation/src/types.ts",
-      "sha256": "ada36fa10d799caccd16ae5ee402395a53e174840141f956721d8d3989847f33"
+      "sha256": "891ee8845935147f4fbab5bf5d5e7ce34f98391d154be79fb68c6e55c7b376ce"
     },
     {
       "file": "packages/automation/tsconfig.json",
@@ -6076,7 +6076,7 @@
     },
     {
       "file": "packages/contracts/src/utf8.ts",
-      "sha256": "facc1d105f14a2c50d12d9f8d55ff70e83c758a1a803772ff4e2d45f8ae680ed"
+      "sha256": "71180344b9db84ac926887ce0ada2b0ec4abc2fa072c9eb24b30395c9a0cee5e"
     },
     {
       "file": "packages/contracts/tsconfig.json",
@@ -7356,7 +7356,7 @@
     },
     {
       "file": "packages/execution-plane/src/session-entry.ts",
-      "sha256": "3aedcf5aa6bfea4a2fff97ab78f3ddf690056854adcf7b5652b24c23ba848948"
+      "sha256": "238f5b74fbb7725851438170eb8eb9fd6df17ba8bb28c14bef00b29cfb3ea482"
     },
     {
       "file": "packages/execution-plane/src/session-evidence.ts",
@@ -17440,7 +17440,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "db0d0f836b650ffd760a79b63a045640a57aaa755b5b734c8067e1b11e1d1963"
+      "sha256": "efe4faeadf521db3453b4429c681cc01c104ba8c697364ece9e3a5eaed009a8b"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -22504,7 +22504,7 @@
     },
     {
       "file": "src/client/app/kee/keeWorkspace.css",
-      "sha256": "3ac34ed2304ff113f9fd58b85ccfed333c2d4be113ec1ea0f52940c8bb4f6231"
+      "sha256": "6681578b4c4e83dfdc68a4c4bd0bb64e65f559dc27c3149eef460d0b4d5587e1"
     },
     {
       "file": "src/client/app/kee/useHomeSources.ts",

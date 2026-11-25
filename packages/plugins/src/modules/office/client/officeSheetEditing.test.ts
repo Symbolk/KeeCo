@@ -144,6 +144,16 @@ it('fits each selected column to its widest loaded value', () => {
   ]);
 });
 
+it('fits multiline cells to the widest line', () => {
+  const widths = sheetAutoColumnWidths(cells({ A1: 'short\r\n表格标题\nend', A2: 'another' }), {
+    left: 1,
+    right: 1,
+    top: 1,
+    bottom: 2
+  });
+  expect(widths).toEqual([{ column: 'A', width: 10 }]);
+});
+
 it('skips empty columns and clamps the estimate to the sheet limits', () => {
   const widths = sheetAutoColumnWidths(cells({ A1: '', B1: 'x'.repeat(400), C1: '长' }), {
     left: 1,

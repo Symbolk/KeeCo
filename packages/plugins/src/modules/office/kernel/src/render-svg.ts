@@ -506,20 +506,29 @@ export function renderSvg(list: DisplayList): string {
       const effect = effectFilter(item, paintIndex);
       if (effect.def) defs.push(effect.def);
       paintIndex += 1;
-      let arrow = '';
-      if (item.triangleEnd && item.line) {
+      let arrowStart = '';
+      let arrowEnd = '';
+      if (item.line && (item.triangleStart || item.triangleEnd)) {
         const id = 'arrow-' + paintIndex;
-        defs.push(
-          `<marker id="${id}" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
-        );
-        arrow = ` marker-end="url(#${id})"`;
+        if (item.triangleEnd) {
+          defs.push(
+            `<marker id="${id}-end" viewBox="0 0 6 6" refX="6" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L6 3L0 6Z" fill="${item.line.color}"/></marker>`
+          );
+          arrowEnd = ` marker-end="url(#${id}-end)"`;
+        }
+        if (item.triangleStart) {
+          defs.push(
+            `<marker id="${id}-start" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M6 0L0 3L6 6Z" fill="${item.line.color}"/></marker>`
+          );
+          arrowStart = ` marker-start="url(#${id}-start)"`;
+        }
       }
       const stroke = item.line
         ? ` stroke="${item.line.color}" stroke-width="${item.line.width}"` +
           (item.line.dash ? ` stroke-dasharray="${item.line.dash}"` : '')
         : '';
       let body = item.shapePath
-        ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrow}${effect.attribute}/>`
+        ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrowStart}${arrowEnd}${effect.attribute}/>`
         : `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" ${paint.attribute}${stroke}${effect.attribute}/>`;
       if (item.paragraphs?.length && item.body) {
         body += renderText(

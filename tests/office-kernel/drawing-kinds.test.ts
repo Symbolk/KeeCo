@@ -167,3 +167,40 @@ test('a single-arrow line persists its arrowhead and renders it', () => {
   expect(svg).toContain('<marker');
   expect(svg).toContain('marker-end=');
 });
+
+test('a double-arrow line persists both arrowheads and renders both markers', () => {
+  const opened = openDocument(createPresentation('双箭头直线测试'), testHost);
+  const edited = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertDrawing',
+        slideId: opened.model.slides[0]!.slideId,
+        layers: [
+          {
+            kind: 'line',
+            name: '双箭头直线',
+            x: 30,
+            y: 30,
+            w: 40,
+            h: 30,
+            stroke: 'accent1',
+            strokeWidth: 1.5,
+            headEnd: 'triangle',
+            tailEnd: 'triangle'
+          }
+        ]
+      }
+    ],
+    testHost
+  );
+  const reopened = openDocument(edited.output, testHost);
+  const list = displayList(reopened.model, reopened.model.slides[0]!.slideId, reopened.parts);
+  const line = list.items.find((item) => item.name === '双箭头直线');
+  expect(line?.shapePath).toMatch(/^M0,0L\d/);
+  expect(line?.triangleStart).toBe(true);
+  expect(line?.triangleEnd).toBe(true);
+  const svg = renderSvg(list);
+  expect(svg).toContain('marker-start=');
+  expect(svg).toContain('marker-end=');
+});

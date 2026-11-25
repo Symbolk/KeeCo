@@ -1741,6 +1741,7 @@ export function OfficePptEditor({
       disabled={locked}
       onInsert={(preset, label) => {
         const arrowLine = ARROW_LINE_PRESETS.has(preset);
+        const doubleArrow = preset === 'twoEndArrowStraight';
         add({
           type: 'insertDrawing',
           slideId: slide.slideId,
@@ -1757,7 +1758,8 @@ export function OfficePptEditor({
               ...(preset === 'line' || arrowLine ? {} : { fill: 'accent1' }),
               stroke: 'accent1',
               strokeWidth: 1.5,
-              ...(arrowLine ? { tailEnd: 'triangle' as const } : {})
+              ...(arrowLine ? { tailEnd: 'triangle' as const } : {}),
+              ...(doubleArrow ? { headEnd: 'triangle' as const } : {})
             }
           ]
         });

@@ -37,6 +37,11 @@ export type GraphPortPollResult =
 
 type GraphPreparedCall = Omit<CreateCallInput, 'callId' | 'runId' | 'idempotencyKey' | 'now'>;
 
+/** Committed transitions between yields to the event loop. */
+const STEP_SLICE = 64;
+/** Lost optimistic writes in a row before a step returns to the periodic recovery pass. */
+const STEP_STALE_WRITES = 64;
+
 export type GraphPortAdvanceResult =
   GraphPortPollResult | { kind: 'call'; sequence: number; call: GraphPreparedCall };
 
@@ -290,9 +295,12 @@ export class GraphRunDriver {
     return true;
   }
 
+  /** Drains ready work until a call is in flight, the run ends or another writer keeps winning. */
   async step(runId: string): Promise<void> {
     const { store, execution } = this.options;
-    for (let guard = 0; guard < 64; guard++) {
+    let committed = 0;
+    let stale = 0;
+    for (;;) {
       const run = await store.getRun(runId);
       if (
         !run ||
@@ -318,23 +326,33 @@ export class GraphRunDriver {
           'Graph checkpoint belongs to another run'
         );
       try {
-        if (await this.settle(run, driver, loaded.plan, state)) return;
+        const settled = await this.settle(run, driver, loaded.plan, state);
+        if (settled === 'done') return;
+        if (settled === 'lost') {
+          // Another writer owns the newer state: read it again, but stop chasing a run that keeps losing.
+          if (++stale >= STEP_STALE_WRITES) return;
+          continue;
+        }
       } catch (error) {
         const failure = graphReducerFailure(error);
         if (!failure) throw error;
         await this.fail(run, failure);
         return;
       }
+      stale = 0;
+      // Data-only work has no receipt to wake the run, so keep going; yield between slices.
+      if (++committed % STEP_SLICE === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
 
-  /** One transition over an admitted checkpoint. True ends stepping; false retries a lost CAS. */
+  /** One transition over an admitted checkpoint: `lost` retries a stale write, `again` committed and
+   * may have more ready work, `done` ends stepping. */
   private async settle(
     run: RunRecord,
     driver: GraphDriverPort,
     plan: GraphPlan,
     admitted: GraphDriverState
-  ): Promise<boolean> {
+  ): Promise<'lost' | 'again' | 'done'> {
     const { store, execution, makeId, now } = this.options;
     const runId = run.id;
     let state = admitted;
@@ -357,7 +375,7 @@ export class GraphRunDriver {
           (call) => call.generation === run.leaseGeneration && call.status === 'dispatched'
         )
       )
-        return true;
+        return 'done';
       state.status = 'failed';
       state.ready = [];
       state.failures.push({
@@ -379,7 +397,7 @@ export class GraphRunDriver {
         calls: [],
         now: now()
       });
-      return true;
+      return 'done';
     }
     // A receipt may have committed before the advancing process died.
     // Reconstruct continuation from exact key+generation, never node ID alone.
@@ -583,7 +601,7 @@ export class GraphRunDriver {
         }
       });
     }
-    if (!changed && !intents.length) return true;
+    if (!changed && !intents.length) return 'done';
     // The journal and driver state share the existing CAS transaction.
     // A rejected/stale transition must never leave a visible execution fact.
     for (const intent of intents) {
@@ -645,7 +663,7 @@ export class GraphRunDriver {
         result.reason === 'generation-conflict' ||
         result.reason === 'duplicate'
       )
-        return false;
+        return 'lost';
       if (result.reason === 'budget')
         await store.commitDriver({
           runId,
@@ -662,9 +680,9 @@ export class GraphRunDriver {
           calls: [],
           now: now()
         });
-      return true;
+      return 'done';
     }
-    return state.status !== 'running';
+    return state.status === 'running' ? 'again' : 'done';
   }
 
   /** Keep the last bounded checkpoint state and the real call receipts, and end the

@@ -111,6 +111,7 @@ import {
   sheetFormatPatch,
   sheetFindCell,
   sheetFindMatches,
+  sheetNumberFormat,
   sheetNumberFormatOptions,
   sheetReplaceValues,
   sheetPaste,
@@ -3291,12 +3292,7 @@ export function OfficeSheetEditor({
     const patch = sheetFormatPatch(cellFormat(activeCell)) as XlsxCellFormat;
     setSheetPainter(Object.keys(patch).length ? patch : undefined);
   };
-  const numberFormat =
-    format.numberFormat ??
-    ({ 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' }[
-      format.numberFormatId ?? 0
-    ] ||
-      '');
+  const numberFormat = format.numberFormat ?? sheetNumberFormat(format.numberFormatId ?? 0);
   const valueOf = (cell: string) =>
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula

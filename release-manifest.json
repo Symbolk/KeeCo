@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5791ba69e283",
-  "sourceDigest": "5791ba69e283a7c530032430f612aead8a6396e1678b7a02458f0bf28b174dac",
+  "release": "keeco-faaebc3b1aa5",
+  "sourceDigest": "faaebc3b1aa5db202860c200d55a098d6b1260b6993a196275073f69a236c669",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -25020,11 +25020,11 @@
     },
     {
       "file": "src/client/app/session/SessionMessageText.test.tsx",
-      "sha256": "52720422a4edac03a0cb6824f64980d92f9837069e665b54cba5d993cd8f0872"
+      "sha256": "cda4af05072a8cb876be1d52eb56eb49c5ad1eacbc6802d198c1593058d824bf"
     },
     {
       "file": "src/client/app/session/SessionMessageText.tsx",
-      "sha256": "491cc5a78a602c0fa9d929bc2386886b667cdc997d6064aff338597e6faaf9c4"
+      "sha256": "34265945aa93deb8b3a8df0f369ac153720bfc41a196060bd60e0990af6b85ba"
     },
     {
       "file": "src/client/app/session/SessionNavigation.css",
@@ -25032,11 +25032,11 @@
     },
     {
       "file": "src/client/app/session/SessionNavigation.test.tsx",
-      "sha256": "a701facb265b4258b129146cf533fea0fe70c64927e82fc5474831824ff83f05"
+      "sha256": "6ee57d958d1afc4be95ef00d31b436c8242dd2eab908b24979137e4291cd7d5a"
     },
     {
       "file": "src/client/app/session/SessionNavigation.tsx",
-      "sha256": "c4698e77c763e5cb3ecd7b8239ea8a4b0a681bf62e4e192a442214422f8b3fff"
+      "sha256": "d5dd88c787fd54249eae760cbc3eb21d33bb4ef5cfe605cd12661ce840cf565d"
     },
     {
       "file": "src/client/app/session/SessionPage.test.tsx",
@@ -25457,6 +25457,10 @@
     {
       "file": "src/client/app/session/sidebarDrag.ts",
       "sha256": "23b33819d264e166d22e60d8ac8ab836ba3ab19a91665efcc503a2be058d1246"
+    },
+    {
+      "file": "src/client/app/session/streamingMarkdownBlocks.ts",
+      "sha256": "79b3973cf9d3ebdf22178f0c6758aba403e65f9bec7f36e8be4d2ada2b9beef7"
     },
     {
       "file": "src/client/app/session/submission.goal.test.ts",

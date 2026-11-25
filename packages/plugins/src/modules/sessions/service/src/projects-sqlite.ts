@@ -204,6 +204,17 @@ export class SqliteProjects implements ProjectRepository {
       throw error;
     }
   }
+  async search(actor: ProjectActor, query: string, take: number) {
+    const ownership = await this.ownership(actor);
+    const result = await this.database.query(
+      `SELECT p.* FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=?
+        AND p.${ownership.column} IN (${ownership.aliases})
+        AND (?='' OR instr(lower(p.name || ' ' || p.description),?)>0)
+        ORDER BY p.updated_at DESC,p.id LIMIT ?`,
+      [actor.tenantId, actor.userId, ownership.id, query, query, take]
+    );
+    return result.rows.map(view);
+  }
   async list(actor: ProjectActor) {
     return { available: true, projects: (await this.rows(actor)).map(view) };
   }

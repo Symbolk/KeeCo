@@ -870,7 +870,7 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * `session.draft.create` and `runtime.modes` take NO payload;
  * `session.submission.status` takes `{ token }` (string 16..200);
  * `session.control` takes `{ sessionId, controlToken, action, ... }` with the
- * frozen control vocabulary (stop/continue/cancel_queued/edit_queued);
+ * frozen control vocabulary (stop/continue/cancel_queued/edit_queued/steer_queued);
  * `session.detail` takes `{ sessionId, afterInputSeq?, limit?, pendingOnly? }`;
  * `session.items` takes `{ sessionId, after?, before?, limit? }`;
  * `session.events` takes `{ sessionId, cursor?, previewSeq?, limit? }` (the
@@ -1285,13 +1285,15 @@ export function validateMobileNativeOperationPayload(
             'action',
             'expectedControlRevision',
             'inputId',
+            'targetRunId',
             'text',
-            'scope'
+            'scope',
+            'beforeInputId'
           ].includes(key)
       )
     ) {
       return controlFail(
-        'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/text/scope'
+        'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/targetRunId/text/scope/beforeInputId'
       );
     }
     if (!isBoundedString(payload['sessionId'], 8, 64)) {
@@ -1301,9 +1303,22 @@ export function validateMobileNativeOperationPayload(
       return controlFail('session.control requires a bounded controlToken');
     }
     const action = payload['action'];
-    if (!includesValue(['stop', 'continue', 'cancel_queued', 'edit_queued'] as const, action)) {
+    if (
+      !includesValue(
+        [
+          'stop',
+          'continue',
+          'cancel_queued',
+          'edit_queued',
+          'steer_queued',
+          'send_queued',
+          'reorder_queued'
+        ] as const,
+        action
+      )
+    ) {
       return controlFail(
-        'session.control action must be stop, continue, cancel_queued or edit_queued'
+        'session.control action must be stop, continue, cancel_queued, edit_queued, steer_queued, send_queued or reorder_queued'
       );
     }
     const revision = payload['expectedControlRevision'];
@@ -1314,6 +1329,16 @@ export function validateMobileNativeOperationPayload(
     if (inputId !== undefined && inputId !== null && !isBoundedString(inputId, 1, 128)) {
       return controlFail('session.control inputId must be a bounded id string');
     }
+    const targetRunId = payload['targetRunId'];
+    if (
+      action === 'steer_queued' &&
+      (!isBoundedString(targetRunId, 1, 128) ||
+        !isBoundedString(inputId, 1, 128) ||
+        !isNonNegativeInt(revision))
+    )
+      return controlFail(
+        'session.control steer_queued requires inputId, targetRunId and expectedControlRevision'
+      );
     const text = payload['text'];
     if (
       text !== undefined &&
@@ -1338,6 +1363,19 @@ export function validateMobileNativeOperationPayload(
     }
     if (action === 'edit_queued' && (text === undefined || text === null)) {
       return controlFail('session.control requires text for edit_queued');
+    }
+    if (
+      (action === 'send_queued' || action === 'reorder_queued') &&
+      (!isBoundedString(inputId, 1, 128) || !isNonNegativeInt(revision))
+    )
+      return controlFail(`session.control ${action} requires inputId and expectedControlRevision`);
+    const beforeInputId = payload['beforeInputId'];
+    if (
+      action === 'reorder_queued' &&
+      beforeInputId !== null &&
+      !isBoundedString(beforeInputId, 1, 128)
+    ) {
+      return controlFail('session.control reorder_queued requires beforeInputId or null');
     }
     return { ok: true, value: payload };
   }

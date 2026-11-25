@@ -53,6 +53,7 @@ import type {
 } from './execution/binding.js';
 import {
   approvalDigest,
+  createCallApproval,
   requiresToolApproval,
   effectiveApprovalMode,
   type ApprovalWaiver,
@@ -949,6 +950,7 @@ export class AgentRunService {
     try {
       resolution = await this.resolver.resolveForSubmission({
         submission: input,
+        ...(context.onDemandPluginContext ? { onDemandPluginContext: true } : {}),
         ...(context.includeConnectionTools === undefined
           ? {}
           : { includeConnectionTools: context.includeConnectionTools }),
@@ -1519,8 +1521,7 @@ export class AgentRunService {
   private async approvalWaiverOf(
     run: RunRecord,
     capabilityId: string,
-    input: Record<string, unknown>,
-    onFailure: 'authorization-required' | 'authorization-denied' = 'authorization-required'
+    input: Record<string, unknown>
   ): Promise<ApprovalWaiver | null> {
     const mode = effectiveApprovalMode(run);
     if (!this.approvalPolicy) return null;
@@ -1538,12 +1539,12 @@ export class AgentRunService {
         level: 'warn',
         component: 'agent-runtime',
         name: 'call.approval_policy_failed',
-        message: `Approval policy failed for ${capabilityId}; ${onFailure === 'authorization-denied' ? 'refusing dispatch' : 'asking the user'} (${
+        message: `Approval policy failed for ${capabilityId}; refusing dispatch (${
           error instanceof Error ? error.message : String(error)
         })`,
         runId: run.id
       });
-      return onFailure;
+      return 'authorization-denied';
     }
   }
 
@@ -3060,7 +3061,7 @@ export class AgentRunService {
     }
     if (claim.call.approval?.status === 'rejected')
       return failed('tool_approval_rejected', 'Tool call was rejected');
-    if (requiresToolApproval(effectiveApprovalMode(claim.run), claim.call)) {
+    if (claim.call.approval || requiresToolApproval(effectiveApprovalMode(claim.run), claim.call)) {
       const approval = claim.call.approval;
       if (!approval || approval.requestDigest !== approvalDigest(claim.run, claim.call))
         return failed('tool_approval_invalid', 'Tool approval does not match the accepted call');
@@ -3076,8 +3077,7 @@ export class AgentRunService {
     const live = await this.approvalWaiverOf(
       claim.run,
       claim.call.capabilityId,
-      claim.call.input,
-      'authorization-denied'
+      claim.call.input
     );
     if (
       live === 'authorization-denied' ||
@@ -3088,6 +3088,19 @@ export class AgentRunService {
       return failed(
         'capability_grant_revoked',
         'Capability authorization changed or could not be verified before dispatch'
+      );
+    const currentApproval = createCallApproval(claim.run, { ...claim.call, approval: null }, live);
+    const principal = claim.run.input.principal;
+    if (
+      currentApproval?.status === 'pending' &&
+      !(
+        principal?.subject.kind === 'user' &&
+        claim.call.approval?.decidedBy === principal.subject.id
+      )
+    )
+      return failed(
+        'tool_approval_pending',
+        'Current permission requires confirmation before dispatch'
       );
     const decision = await this.admission.check({
       runId: claim.run.id,

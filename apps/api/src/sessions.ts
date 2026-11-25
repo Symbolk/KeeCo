@@ -50,10 +50,20 @@ import {
 
 const sessionControlRequestSchema = z.strictObject({
   controlToken: z.string().min(8).max(200),
-  action: z.enum(['stop', 'continue', 'cancel_queued', 'edit_queued']),
+  action: z.enum([
+    'stop',
+    'continue',
+    'cancel_queued',
+    'edit_queued',
+    'steer_queued',
+    'send_queued',
+    'reorder_queued'
+  ]),
+  targetRunId: z.string().min(1).max(128).optional(),
   expectedControlRevision: z.number().int().nonnegative().optional(),
   inputId: z.string().min(1).max(128).optional(),
   text: z.string().trim().min(1).max(100_000).optional(),
+  beforeInputId: z.string().min(1).max(128).nullable().optional(),
   scope: z.enum(['session', 'run']).optional()
 });
 
@@ -1280,6 +1290,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
             ? input.content
             : (input.content as { text?: string } | null)?.text,
         attachmentVersionIds: input.attachmentVersionIds,
+        queuePosition: input.queuePosition ?? null,
         status: input.status,
         targetRunId: input.targetRunId,
         claim: input.claim,
@@ -1545,8 +1556,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     }
     // D3: stop and cancel_queued keep their independent original authority —
     // revoking the Sessions application permission must not trap a running
-    // conversation. Only continue and edit_queued are new visible work, so
-    // only they fall under sessions.send.
+    // conversation. Continue, edit_queued, steer_queued, send_queued and
+    // reorder_queued are new visible work, so only they fall under sessions.send.
     const controlOf = () =>
       service.control(
         { tenantId: tenantOf(actor) },
@@ -1563,11 +1574,21 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           action: parsed.data.action,
           expectedControlRevision: parsed.data.expectedControlRevision,
           inputId: parsed.data.inputId,
+          ...(parsed.data.targetRunId ? { targetRunId: parsed.data.targetRunId } : {}),
           ...(parsed.data.action === 'edit_queued' ? { text: parsed.data.text } : {}),
+          ...(parsed.data.action === 'reorder_queued'
+            ? { beforeInputId: parsed.data.beforeInputId ?? null }
+            : {}),
           scope: parsed.data.scope
         }
       );
-    const continuing = parsed.data.action === 'continue' || parsed.data.action === 'edit_queued';
+    const continuing = [
+      'continue',
+      'edit_queued',
+      'steer_queued',
+      'send_queued',
+      'reorder_queued'
+    ].includes(parsed.data.action);
     if (continuing) {
       const denied = await applicationCheck(request, ['sessions.send']);
       if (denied) return sendError(request, reply, denied);

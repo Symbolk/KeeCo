@@ -1,3 +1,5 @@
+import { isPermissionSlot } from '@keeco/shared/pluginUI/permissionControl';
+import { permissionSlotRegistry } from '@keeco/shared/pluginUI/permissionControlSlots';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   Component,
@@ -89,6 +91,7 @@ export function SlotOutlet<N extends SlotName>({
   name,
   owner,
   entryKey,
+  entryId,
   installationId,
   bundledPluginKey,
   fallback = null
@@ -96,17 +99,21 @@ export function SlotOutlet<N extends SlotName>({
   name: N;
   owner: SlotOwner<N>;
   entryKey?: string;
+  /** Render only the list contribution with this candidate ID, as when someone has chosen it. */
+  entryId?: string;
   installationId?: string;
   bundledPluginKey?: string;
   fallback?: ReactNode;
 }) {
-  const registry = useContext(RegistryContext);
+  const applicationRegistry = useContext(RegistryContext);
+  const reserved = isPermissionSlot(name);
+  const registry = reserved ? permissionSlotRegistry() : applicationRegistry;
   const availability = useContext(UIAvailabilityContext);
   useSyncExternalStore(
     registry?.core.subscribe ?? noSubscribe,
     registry?.core.version ?? (() => 0)
   );
-  if (!registry || (availability && !availability.ready)) return fallback;
+  if (!registry || (!reserved && availability && !availability.ready)) return fallback;
   const handle = registry.hostSlots[name];
   if (!handle || (handle.scope === 'session' && !('sessionId' in owner && owner.sessionId)))
     return fallback;
@@ -118,6 +125,8 @@ export function SlotOutlet<N extends SlotName>({
         installationId,
         bundledPluginKey,
         eligible: (entry) => {
+          if (entryId !== undefined && (entry.declaration !== handle.token || entry.id !== entryId))
+            return false;
           if (entry.value.signal.aborted) return false;
           // Installed call views may inspect only their own receipts, including during matching.
           if (name === 'session.call' && 'itemId' in owner && !entry.source?.bundledPluginKey) {

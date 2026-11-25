@@ -223,6 +223,12 @@ export function sessionViewReducer(
         state.session.revision > detail.session.revision
           ? { ...detail.session, title: state.session.title, revision: state.session.revision }
           : detail.session;
+      // A detail request started before a control receipt can arrive afterward.
+      // Keep the receipt's monotonic revision while refreshing permissions normally.
+      const controlRevision = Math.max(
+        session.controlRevision,
+        state.control?.sessionId === session.id ? state.control.controlRevision : 0
+      );
       return {
         ...initialSessionViewState,
         status: 'ready',
@@ -232,10 +238,10 @@ export function sessionViewReducer(
             : undefined,
           action.conversationEvents
         ),
-        session,
+        session: { ...session, controlRevision },
         control: {
           sessionId: session.id,
-          controlRevision: session.controlRevision,
+          controlRevision,
           canStop:
             session.lifecycle === 'open' &&
             ['owner', 'editor'].includes(detail.role) &&
@@ -547,6 +553,16 @@ export function openQuestions(
   });
 }
 
+/** A canceling run is still busy, but can no longer consume an append. */
+export function canAppendToSession(state: SessionViewState): boolean {
+  const run = state.liveRun as { status?: string } | null;
+  return Boolean(
+    run &&
+    !state.session?.dispatchPaused &&
+    (run.status === undefined || ['pending', 'running'].includes(run.status))
+  );
+}
+
 /** Durable sends still waiting for execution, including interrupted admission. */
 export function hasPendingSessionInput(state: SessionViewState): boolean {
   return state.inputs.some(
@@ -584,6 +600,9 @@ export function inputQueuePresentation(state: SessionViewState): {
   const queued = pending.filter(
     (input) => !isAnswer(input) && (input.status === 'queued' || state.session?.dispatchPaused)
   );
+  // Messages moved by hand, or sent now, keep their place ahead of later sends.
+  const rank = (input: SessionInputView) => input.queuePosition ?? Number.MAX_SAFE_INTEGER;
+  queued.sort((a, b) => rank(a) - rank(b) || a.inputSeq - b.inputSeq);
   return { queued, continuationPending: pending.some(isAnswer) };
 }
 

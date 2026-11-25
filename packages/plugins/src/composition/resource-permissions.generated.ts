@@ -251,6 +251,7 @@ export const shippedResourcePermissions = {
     'projects.manage',
     'projects.read'
   ],
+  sessions: ['sessions.create', 'sessions.manage', 'sessions.read', 'sessions.send'],
   calendar: ['calendar.create', 'calendar.list', 'list', 'read'],
   contacts: ['contact.pick'],
   'device-actions': [

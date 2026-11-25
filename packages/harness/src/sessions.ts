@@ -567,6 +567,8 @@ export interface RunLedgerPort {
     generation: number;
     bindingDigest: string;
     correlation: CallCorrelationRecord;
+    /** Original sources quoted by an authenticated tool review, for resource revalidation. */
+    reviewEvidence?: { seq: number; messages: readonly unknown[] };
   } | null>;
 
   /** Fail a quiescent, unrecoverable run without replaying uncertain effects.
@@ -789,6 +791,7 @@ export interface RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
     readonly writerFence: string;
@@ -804,7 +807,7 @@ export interface RunToolApprovalPort {
     runId: string,
     callId: string,
     signal: AbortSignal
-  ): Promise<'approved' | 'rejected' | 'cancelled' | 'expired'>;
+  ): Promise<'approved' | 'approved-by-policy' | 'rejected' | 'cancelled' | 'expired'>;
   /**
    * The decision entry point (the API approvals surface). A 64-hex
    * `requestDigest` matches the row's argumentsDigest — deciding a call

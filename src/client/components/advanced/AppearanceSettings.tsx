@@ -128,18 +128,6 @@ export function AppearanceSettings({
 
   return (
     <SettingsSection className={`keeco-appearance ${className}`.trim()}>
-      {show('language') ? (
-        <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
-          <Select
-            aria-label={t('settings.appearance.interfaceLanguage')}
-            value={currentLanguage}
-            options={languageOptions}
-            onChange={onLanguageChange}
-            {...appearanceSelectProps}
-          />
-        </AppearanceRow>
-      ) : null}
-
       {show('themeMode') ? (
         <AppearanceRow
           id="settings-appearance"
@@ -191,6 +179,18 @@ export function AppearanceSettings({
               ))}
             </div>
           )}
+        </AppearanceRow>
+      ) : null}
+
+      {show('language') ? (
+        <AppearanceRow title={t('settings.appearance.interfaceLanguage')}>
+          <Select
+            aria-label={t('settings.appearance.interfaceLanguage')}
+            value={currentLanguage}
+            options={languageOptions}
+            onChange={onLanguageChange}
+            {...appearanceSelectProps}
+          />
         </AppearanceRow>
       ) : null}
 

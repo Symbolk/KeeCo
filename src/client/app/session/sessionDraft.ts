@@ -519,7 +519,7 @@ export interface SessionCapabilityDraft {
   executionOptions: {
     preset?: import('@keeco/contracts').SessionPresetId;
     taskMode?: 'ask' | 'plan' | 'execute';
-    approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
+    approvalMode?: 'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
     thinkingEffort?: 'low' | 'standard' | 'high';
     speedPreference?: 'fast' | 'balanced' | 'stable';
     modelParameters?: Record<string, string | number | boolean>;
@@ -602,7 +602,9 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
     return null;
   if (
     optionRecord['approvalMode'] !== undefined &&
-    !['always_ask', 'on_demand', 'full_access'].includes(String(optionRecord['approvalMode']))
+    !['always_ask', 'on_demand', 'on_risk', 'full_access'].includes(
+      String(optionRecord['approvalMode'])
+    )
   )
     return null;
   if (

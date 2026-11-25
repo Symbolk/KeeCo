@@ -11,7 +11,7 @@ export const settingsGroups = [
       { id: 'models', label: '模型', href: '/settings/models', Icon: spectrumIcons.model },
       {
         id: 'companion',
-        label: '常驻会话',
+        label: 'Kee',
         href: '/settings/companion',
         Icon: spectrumIcons.agent
       },

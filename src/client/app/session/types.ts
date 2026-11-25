@@ -145,6 +145,8 @@ export interface SessionInputView {
   kind: SessionInputKind;
   text?: string;
   attachmentVersionIds?: string[];
+  /** Dispatch order among queued messages; unset ones follow their sequence. */
+  queuePosition?: number | null;
   status: SessionInputStatus;
   targetRunId: string | null;
   claim: unknown;

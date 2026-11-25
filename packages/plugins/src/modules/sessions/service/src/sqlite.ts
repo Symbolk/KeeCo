@@ -576,12 +576,19 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
       ]);
     // The companion pump pages through run-raised questions by ID within each session.
-    await this.database.migrate('sessions', 5, [
-      {
-        sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
+    if (version <= 4)
+      await this.database.migrate('sessions', 5, [
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
           ON session_questions (tenant_id, session_id, question_id)
           WHERE status='asked' AND asked_by_run IS NOT NULL`
-      }
+        }
+      ]);
+    // v6 (migration 0422): a queued message can take a position ahead of its
+    // sequence, when the user sends it now or moves it by hand. Always submitted
+    // so the driver can reject a database created by a newer runtime.
+    await this.database.migrate('sessions', 6, [
+      { sql: 'ALTER TABLE session_inputs ADD COLUMN queue_position INTEGER' }
     ]);
     await this.database.migrate('session-import-origin', 1, [
       {

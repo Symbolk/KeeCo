@@ -1,5 +1,6 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
+import type { ConnectionInteractionView } from '@keeco/contracts';
 import { record } from './callPresentation';
 import {
   previewText,
@@ -35,6 +36,7 @@ export interface ProcessEntry {
 }
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
+  | { kind: 'connection' }
   | { kind: 'approval'; item: SessionItemView }
   | { kind: 'decision'; item: SessionItemView }
   | { kind: 'question'; item: SessionItemView }
@@ -57,8 +59,6 @@ export interface TurnEntry {
   background?: boolean;
   /** A visible human input adopted by an already-running background run. */
   foregroundContinuation?: boolean;
-  /** Author already introduced by an earlier visible slice of these runs. */
-  continuesHeading?: boolean;
   /** Recorded tool work or the steps of a background operation. */
   process?: ProcessEntry;
   /** Intermediate prose, plans and notes of a turn without tools. */
@@ -233,7 +233,8 @@ export function assembleSessionConversation(
 export function presentationEntries(
   state: SessionViewState,
   snapshot = assembleSessionConversation(state),
-  failureKinds?: ReadonlyMap<string, ReplyFailureKind>
+  failureKinds?: ReadonlyMap<string, ReplyFailureKind>,
+  connectionRequests: readonly ConnectionInteractionView[] = []
 ): PresentationEntry[] {
   const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
@@ -537,24 +538,32 @@ export function presentationEntries(
     }
     if (turn.running) {
       const live = liveNodes.at(-1);
+      const waitingConnection = connectionRequests.some(
+        (request) =>
+          request.runId === currentRunId &&
+          Date.parse(request.expiresAt) > Date.now() &&
+          (request.status === 'pending' || (request.status === 'selected' && !request.ready))
+      );
       turn.live = pendingQuestion?.item
         ? { kind: 'question', item: pendingQuestion.item }
-        : resuming
-          ? { kind: 'continuing' }
-          : waiting?.item
-            ? {
-                kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
-                item: waiting.item
-              }
-            : live?.transient
-              ? state.previews[live.key]?.tool
-                ? { kind: 'draft', itemId: live.key }
-                : live.process.summary
-                  ? { kind: 'reply', itemId: live.key }
-                  : { kind: 'thinking' }
-              : live?.item?.kind === 'call' && live.process.kind !== 'model'
-                ? { kind: 'call', item: live.item }
-                : { kind: 'thinking' };
+        : waitingConnection
+          ? { kind: 'connection' }
+          : resuming
+            ? { kind: 'continuing' }
+            : waiting?.item
+              ? {
+                  kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
+                  item: waiting.item
+                }
+              : live?.transient
+                ? state.previews[live.key]?.tool
+                  ? { kind: 'draft', itemId: live.key }
+                  : live.process.summary
+                    ? { kind: 'reply', itemId: live.key }
+                    : { kind: 'thinking' }
+                : live?.item?.kind === 'call' && live.process.kind !== 'model'
+                  ? { kind: 'call', item: live.item }
+                  : { kind: 'thinking' };
     }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)
@@ -643,14 +652,5 @@ export function presentationEntries(
         ...(background ? { currentRunId: runIds.at(-1) } : {})
       };
   }
-  // A steer adds a user seat inside the same execution. Keep those seats in order
-  // but introduce the run's author only at its first visible turn in this window.
-  const visible = result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
-  const introduced = new Set<string>();
-  for (const entry of visible) {
-    if (entry.kind !== 'turn' || !entry.runIds?.length) continue;
-    entry.continuesHeading = entry.runIds.every((runId) => introduced.has(runId));
-    for (const runId of entry.runIds) introduced.add(runId);
-  }
-  return visible;
+  return result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
 }

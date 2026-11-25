@@ -641,10 +641,20 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     sessionId: string,
     body: {
       controlToken: string;
-      action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+      action:
+        | 'stop'
+        | 'continue'
+        | 'cancel_queued'
+        | 'edit_queued'
+        | 'steer_queued'
+        | 'send_queued'
+        | 'reorder_queued';
       expectedControlRevision?: number;
       inputId?: string;
+      targetRunId?: string;
       text?: string;
+      /** reorder_queued: the message this one precedes; null is the end of the queue. */
+      beforeInputId?: string | null;
       scope?: 'session' | 'run';
     }
   ): Promise<SessionControlResult> {

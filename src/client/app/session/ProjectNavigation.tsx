@@ -1,3 +1,4 @@
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
@@ -18,7 +19,6 @@ import {
   ChevronDown,
   ChevronRight,
   MoreHorizontal,
-  Search,
   Pin,
   Plus,
   SquarePen
@@ -79,33 +79,42 @@ function readPreferences(key: string): NavigationPreferences {
   }
 }
 
-export function ProjectNavigation({
-  onOpen,
-  beforeNavigate = () => true,
-  search = '',
-  activeId,
-  activeProjectId,
-  onModeChange,
-  onSearch,
-  reload = 0,
-  compactEmpty = false,
-  knownSessions = []
-}: {
+interface ProjectNavigationProps {
   onOpen: () => void;
   beforeNavigate?: () => boolean;
-  search?: string;
   activeId?: string | null;
   activeProjectId?: string | null;
   onModeChange?: (mode: ProjectDisplayMode) => void;
-  onSearch?: () => void;
   reload?: number;
   compactEmpty?: boolean;
   knownSessions?: SessionSummary[];
-}) {
+}
+
+// Standalone project navigation owns its catalog. The session sidebar shares its
+// catalog with recent-session labels and its failure scope with the other lists.
+export function ProjectNavigation(props: ProjectNavigationProps) {
+  const catalog = useProjectsCatalog();
+  return (
+    <LoadFailureScope>
+      <SidebarProjects {...props} catalog={catalog} reload={props.reload ?? catalog.revision} />
+    </LoadFailureScope>
+  );
+}
+
+export function SidebarProjects({
+  catalog,
+  onOpen,
+  beforeNavigate = () => true,
+  activeId,
+  activeProjectId,
+  onModeChange,
+  reload = 0,
+  compactEmpty = false,
+  knownSessions = []
+}: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   useInterfaceLanguage();
   const mobile = useCompactViewport();
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
-  const catalog = useProjectsCatalog();
   const groupedProjects = useMemo(
     () => projectNavigationGroups(catalog.projects),
     [catalog.projects]
@@ -216,33 +225,16 @@ export function ProjectNavigation({
       setMovingSession(false);
     }
   }
-  const projects = orderedProjects
-    .filter((project) => showArchived || project.lifecycle === 'active')
-    .filter(
-      (project) =>
-        !search ||
-        project.members.some(
-          (member) =>
-            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
-            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
-              .toLocaleLowerCase()
-              .includes(search.toLocaleLowerCase())
-        ) ||
-        knownSessions.some(
-          (session) =>
-            project.members.some((member) => session.projectId === member.id) &&
-            session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
-        )
-    );
-  const visible = search ? projects : projects.slice(0, limit);
+  const projects = orderedProjects.filter(
+    (project) => showArchived || project.lifecycle === 'active'
+  );
+  const visible = projects.slice(0, limit);
   const emptyCatalog =
     compactEmpty &&
-    !onSearch &&
     !catalog.loading &&
     catalog.available &&
     !catalog.error &&
-    !catalog.projects.length &&
-    !search;
+    !catalog.projects.length;
   if (currentProject && !visible.some((project) => project.id === currentProject)) {
     const active = projects.find((project) => project.id === currentProject);
     if (active) visible.push(active);
@@ -302,14 +294,12 @@ export function ProjectNavigation({
               <SidebarSectionButton
                 htmlType="button"
                 className="sess-section-toggle"
-                aria-expanded={!preferences.sectionCollapsed || !!search}
+                aria-expanded={!preferences.sectionCollapsed}
                 aria-controls="session-project-list"
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy(
-                  onSearch || mobile || preferences.mode === 'project' ? '项目与会话' : '项目'
-                )}
-                {preferences.sectionCollapsed && !search ? (
+                {interfaceCopy(mobile || preferences.mode === 'project' ? '项目与会话' : '项目')}
+                {preferences.sectionCollapsed ? (
                   <ChevronRight size={13} />
                 ) : (
                   <ChevronDown size={13} />
@@ -317,16 +307,6 @@ export function ProjectNavigation({
               </SidebarSectionButton>
             </h2>
             <div className="sess-project-row-actions">
-              {onSearch && (
-                <SidebarIconButton
-                  htmlType="button"
-                  aria-label={interfaceCopy('搜索会话')}
-                  aria-haspopup="dialog"
-                  onClick={onSearch}
-                >
-                  <Search size={16} aria-hidden />
-                </SidebarIconButton>
-              )}
               <Dropdown
                 trigger={['click']}
                 menu={{
@@ -418,7 +398,7 @@ export function ProjectNavigation({
             {notice.text}
           </StatusNotice>
         ) : null}
-        <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
+        <div id="session-project-list" hidden={preferences.sectionCollapsed}>
           {catalog.loading ? (
             <StatusNotice
               as="p"
@@ -429,30 +409,21 @@ export function ProjectNavigation({
               {interfaceCopy('正在读取项目…')}
             </StatusNotice>
           ) : null}
-          {!catalog.loading && !catalog.available && !catalog.error ? (
-            <StatusNotice
-              as="p"
-              tone="warning"
-              className="sess-muted sess-project-empty"
-              role="status"
-            >
-              {catalog.unavailableReason === 'identity_unavailable'
-                ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
-                : interfaceCopy('项目暂不可用，请重试。')}
-              <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                {interfaceCopy('重试')}
-              </ControlButton>
-            </StatusNotice>
+          {!preferences.sectionCollapsed &&
+          !catalog.loading &&
+          (catalog.error || !catalog.available) ? (
+            <LoadFailure
+              title={interfaceCopy('项目读取失败')}
+              description={
+                catalog.error ||
+                (catalog.unavailableReason === 'identity_unavailable'
+                  ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
+                  : interfaceCopy('项目暂不可用，请重试。'))
+              }
+              onRetry={catalog.retry}
+            />
           ) : null}
-          {catalog.error ? (
-            <StatusNotice as="p" tone="error" role="alert" className="sess-muted">
-              {catalog.error}
-              <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                {interfaceCopy('重试')}
-              </ControlButton>
-            </StatusNotice>
-          ) : null}
-          {!search && preferences.pinned.length && preferences.mode === 'project' ? (
+          {preferences.pinned.length && preferences.mode === 'project' ? (
             <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
           ) : null}
           {visible.map((project, index) => (
@@ -474,9 +445,10 @@ export function ProjectNavigation({
               activeId={currentProject === project.id ? activeId : undefined}
               selected={!activeId && currentProject === project.id}
               expanded={
-                mobile
+                !preferences.sectionCollapsed &&
+                (mobile
                   ? (mobileExpanded[project.id] ?? currentProject === project.id)
-                  : preferences.mode === 'project' && !isCollapsed(project)
+                  : preferences.mode === 'project' && !isCollapsed(project))
               }
               onToggle={() =>
                 mobile
@@ -500,8 +472,7 @@ export function ProjectNavigation({
               }
               onOpen={onOpen}
               beforeNavigate={beforeNavigate}
-              reload={reload + catalog.revision}
-              search={search}
+              reload={reload}
             />
           ))}
           {!emptyCatalog &&
@@ -510,10 +481,10 @@ export function ProjectNavigation({
           !projects.length &&
           !catalog.error ? (
             <StatusNotice as="p" tone="neutral" className="sess-muted sess-project-empty">
-              {interfaceCopy(search ? '没有匹配的项目' : '暂无项目')}
+              {interfaceCopy('暂无项目')}
             </StatusNotice>
           ) : null}
-          {!search && projects.length > limit ? (
+          {projects.length > limit ? (
             <ControlButton
               className="sess-text-button"
               onClick={() => setLimit((value) => value + 8)}
@@ -565,8 +536,7 @@ function ProjectTreeRow({
   onPin,
   onOpen,
   beforeNavigate,
-  reload,
-  search
+  reload
 }: {
   project: NavigationProject;
   identity: string;
@@ -584,7 +554,6 @@ function ProjectTreeRow({
   onOpen: () => void;
   beforeNavigate: () => boolean;
   reload: number;
-  search: string;
 }) {
   useInterfaceLanguage();
   const mobile = useCompactViewport();
@@ -718,20 +687,8 @@ function ProjectTreeRow({
   }
   const matching = sessions
     .filter((session) => project.members.some((member) => member.id === session.projectId))
-    .filter((session) => session.lifecycle !== 'archived' || session.id === activeId)
-    .filter(
-      (session) =>
-        !search ||
-        project.members.some(
-          (member) =>
-            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
-            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
-              .toLocaleLowerCase()
-              .includes(search.toLocaleLowerCase())
-        ) ||
-        session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
-    );
-  const visible = search ? matching : matching.slice(0, limit);
+    .filter((session) => session.lifecycle !== 'archived' || session.id === activeId);
+  const visible = matching.slice(0, limit);
   const active = matching.find((session) => session.id === activeId);
   if (active && !visible.includes(active)) visible.push(active);
   return (
@@ -842,19 +799,15 @@ function ProjectTreeRow({
           </div>
         )}
       </ProjectActionsMenu>
-      {error ? (
-        <StatusNotice as="p" tone="error" role="alert" className="sess-project-empty">
-          {error}
-          {!denied ? (
-            <ControlButton
-              className="sess-text-button"
-              disabled={loading}
-              onClick={() => (pageFailure ? void loadNextPage() : setRetry((value) => value + 1))}
-            >
-              {interfaceCopy('重试')}
-            </ControlButton>
-          ) : null}
-        </StatusNotice>
+      {expanded && error ? (
+        <LoadFailure
+          title={interfaceCopy('{{v0}} 的会话', { v0: project.name })}
+          description={error}
+          onRetry={
+            denied ? undefined : pageFailure ? loadNextPage : () => setRetry((value) => value + 1)
+          }
+          isFetching={loading}
+        />
       ) : null}
       {expanded ? (
         <div className="sess-project-children">
@@ -888,14 +841,12 @@ function ProjectTreeRow({
               {interfaceCopy('暂无会话')}
             </StatusNotice>
           ) : null}
-          {(!search && matching.length > limit) || nextCursor ? (
+          {matching.length > limit || (nextCursor && !error) ? (
             <ControlButton
               className="sess-text-button"
               disabled={loading}
               onClick={() =>
-                !search && matching.length > limit
-                  ? setLimit((value) => value + 10)
-                  : void loadNextPage()
+                matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
               }
             >
               {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}

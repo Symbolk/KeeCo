@@ -11,6 +11,7 @@ import {
   ArrowUpToLine,
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronRight,
   Columns2,
@@ -224,7 +225,81 @@ export function OfficePptDrawingTools({
   );
 }
 
-export function OfficePptPageSettings() {
+/** Classify a deck's stored slide size into the two presets this editor can
+ * write. The check is aspect-ratio based so a 10×5.625in deck (also 16:9) and a
+ * 13.333×7.5in deck both read as widescreen. */
+export function officePptSlideSize(
+  pageWidthEmu?: number,
+  pageHeightEmu?: number
+): 'standard' | 'widescreen' | undefined {
+  if (!pageWidthEmu || !pageHeightEmu) return undefined;
+  return pageWidthEmu / pageHeightEmu >= 1.55 ? 'widescreen' : 'standard';
+}
+
+/** Deck aspect-ratio picker. Without a committed deck the entries stay a
+ * capability roadmap; once a document is open they become real deck-level
+ * commands. Shared by 页面设置 and the 美化 ribbon panel. */
+export function OfficePptSlideSizeMenu({
+  slideSize,
+  onSlideSize,
+  disabled = false,
+  nested = false,
+  icon = Scaling
+}: {
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
+  disabled?: boolean;
+  nested?: boolean;
+  icon?: LucideIcon;
+}) {
+  useInterfaceLanguage();
+  const sizeLocked = disabled || !onSlideSize;
+  const ratio = (size: 'standard' | 'widescreen', label: string, Icon: LucideIcon) =>
+    onSlideSize ? (
+      <Button
+        type="text"
+        // The active preset is already applied; re-sending it would only churn
+        // a new document version for no visual change.
+        disabled={sizeLocked || slideSize === size}
+        aria-pressed={slideSize === size}
+        aria-label={interfaceCopy(label)}
+        onClick={() => onSlideSize(size)}
+      >
+        <Icon size={15} aria-hidden />
+        <span>{interfaceCopy(label)}</span>
+        {slideSize === size ? <Check size={14} aria-hidden /> : null}
+      </Button>
+    ) : (
+      <OfficePendingCommand
+        label={interfaceCopy(label)}
+        icon={Icon}
+        reason={interfaceCopy('请先打开可编辑演示文稿')}
+      />
+    );
+  return (
+    <Flyout label={interfaceCopy('幻灯片比例')} icon={icon} nested={nested}>
+      <div
+        className="office-ppt-settings-menu"
+        role="group"
+        aria-label={interfaceCopy('幻灯片比例选项')}
+      >
+        {ratio('standard', '标准（4：3）', Square)}
+        {ratio('widescreen', '宽屏（16：9）', RectangleHorizontal)}
+        <OfficePendingCommand label={interfaceCopy('自定义比例')} icon={Scaling} />
+      </div>
+    </Flyout>
+  );
+}
+
+export function OfficePptPageSettings({
+  slideSize,
+  onSlideSize,
+  disabled = false
+}: {
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
+  disabled?: boolean;
+} = {}) {
   useInterfaceLanguage();
   return (
     <Flyout label={interfaceCopy('页面设置')} icon={LayoutTemplate}>
@@ -234,20 +309,12 @@ export function OfficePptPageSettings() {
         aria-label={interfaceCopy('幻灯片页面设置')}
       >
         <OfficePendingCommand label={interfaceCopy('设置背景')} icon={PaintBucket} />
-        <Flyout label={interfaceCopy('幻灯片比例')} icon={Scaling} nested>
-          <div
-            className="office-ppt-settings-menu"
-            role="group"
-            aria-label={interfaceCopy('幻灯片比例选项')}
-          >
-            <OfficePendingCommand label={interfaceCopy('标准（4：3）')} icon={Square} />
-            <OfficePendingCommand
-              label={interfaceCopy('宽屏（16：9）')}
-              icon={RectangleHorizontal}
-            />
-            <OfficePendingCommand label={interfaceCopy('自定义比例')} icon={Scaling} />
-          </div>
-        </Flyout>
+        <OfficePptSlideSizeMenu
+          slideSize={slideSize}
+          onSlideSize={onSlideSize}
+          disabled={disabled}
+          nested
+        />
         <OfficePendingCommand label={interfaceCopy('母版编辑')} icon={LayoutTemplate} />
       </div>
     </Flyout>

@@ -77,6 +77,7 @@ import {
   applyDeleteElement,
   applyInsertShapes,
   applyMasterBackground,
+  applySlideSize,
   applySetElementStyle,
   applySetTextRangeStyle,
   applySetParagraphProps,
@@ -1261,6 +1262,8 @@ export function applyCommands(
       applyThemeFonts(parts, command);
     } else if (command.type === 'setMasterBackground') {
       applyMasterBackground(parts, command);
+    } else if (command.type === 'setSlideSize') {
+      applySlideSize(parts, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
@@ -1704,12 +1707,24 @@ function assertF2(
         ])
       );
     if (
-      ['applyTheme', 'setThemeColors', 'setThemeFonts', 'setMasterBackground'].includes(
-        command.type
-      ) &&
+      [
+        'applyTheme',
+        'setThemeColors',
+        'setThemeFonts',
+        'setMasterBackground',
+        'setSlideSize'
+      ].includes(command.type) &&
       shapeFingerprint(model) !== shapeFingerprint(before)
     )
       return 'fail';
+    if (command.type === 'setSlideSize') {
+      // The deck page must actually carry the requested preset; a silent no-op
+      // or a partial write would otherwise pass as success.
+      const expected = { standard: [9_144_000, 6_858_000], widescreen: [12_192_000, 6_858_000] }[
+        command.size
+      ];
+      if (model.pageWidthEmu !== expected[0] || model.pageHeightEmu !== expected[1]) return 'fail';
+    }
     if (
       command.type === 'deleteElement' &&
       model.slides.some((slide) => slide.elements.some((el) => el.elementId === command.elementId))

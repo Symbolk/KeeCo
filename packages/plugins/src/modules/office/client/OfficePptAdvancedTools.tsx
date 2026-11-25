@@ -150,6 +150,8 @@ export function OfficePptAdvancedTools({
   lineSpacingAction,
   fillAction,
   backgroundAction,
+  slideSize,
+  onSlideSize,
   onPresent,
   toolbarContainer
 }: {
@@ -174,6 +176,8 @@ export function OfficePptAdvancedTools({
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
   backgroundAction?: ReactNode;
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
 }) {
@@ -220,6 +224,9 @@ export function OfficePptAdvancedTools({
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
             fillAction={fillAction}
+            slideSize={slideSize}
+            onSlideSize={onSlideSize}
+            locked={locked}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -274,7 +281,13 @@ export function OfficePptAdvancedTools({
                 ) : null}
                 {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
-                {!toolbarHidden ? <OfficePptPageSettings /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptPageSettings
+                    slideSize={slideSize}
+                    onSlideSize={onSlideSize}
+                    disabled={locked}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
               </div>
             ) : null}
@@ -288,6 +301,9 @@ export function OfficePptAdvancedTools({
                 themeAction={themeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
+                slideSize={slideSize}
+                onSlideSize={onSlideSize}
+                slideSizeDisabled={locked}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}

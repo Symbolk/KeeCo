@@ -21,6 +21,7 @@ import {
 } from '@keeco/office-kernel';
 import { officePlatform } from './platform.js';
 import { OoxmlPackage } from './ooxml-package.js';
+import { tableStyleResolver, type TableStyleRule } from './xlsx-table-style.js';
 import { calculateSheetCells, displaySheetValue, type CalculatedCell } from './xlsx-calculation.js';
 import {
   namedCellStyleIndex,
@@ -3162,7 +3163,18 @@ function linkedSheetParts(
   archive: OoxmlPackage,
   entry: SheetEntry
 ): {
-  tables: Array<{ name: string; ref: string; style: string }>;
+  tables: Array<{
+    name: string;
+    ref: string;
+    style: string;
+    headerRows: number;
+    totalRows: number;
+    rowStripes: boolean;
+    columnStripes: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    styleRules: TableStyleRule[];
+  }>;
   charts: Array<{
     name: string;
     style: string;
@@ -3183,14 +3195,27 @@ function linkedSheetParts(
   const resolve = (base: string, target: string) =>
     target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(base, target));
   const tables = [];
+  const resolveTableStyle = tableStyleResolver(archive);
   for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
     const part = resolve('xl/worksheets', match[1] ?? '');
     if (!archive.has(part)) continue;
     const xml = new TextDecoder().decode(archive.part(part));
+    const root = parseXml(archive.part(part));
+    const info = child(root, 'tableStyleInfo');
+    const style = info ? (attr(info, 'name') ?? '') : '';
+    const enabled = (name: string) =>
+      Boolean(info && ['1', 'true'].includes(attr(info, name) ?? '0'));
     tables.push({
       name: /displayName="([^"]*)"/.exec(xml)?.[1] ?? '',
       ref: /<table\b[^>]*\bref="([^"]+)"/.exec(xml)?.[1] ?? '',
-      style: /<tableStyleInfo\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1] ?? ''
+      style,
+      headerRows: Number(attr(root, 'headerRowCount') ?? 1),
+      totalRows: Number(attr(root, 'totalsRowCount') ?? 0),
+      rowStripes: enabled('showRowStripes'),
+      columnStripes: enabled('showColumnStripes'),
+      firstColumn: enabled('showFirstColumn'),
+      lastColumn: enabled('showLastColumn'),
+      styleRules: resolveTableStyle(style)
     });
   }
   const charts = [];

@@ -126,6 +126,31 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     expect(received).toEqual([
       { type: 'setTableStyle', sheetId: 's2', tableName: 'Sales', styleName: 'TableStyleMedium4' }
     ]);
+    // Selection must paint over inherited table fills and explicit cell fills,
+    // including a range that crosses from a table into ordinary sheet cells.
+    await page.keyboard.press('Escape');
+    const outside = page.locator('td[data-focus-cell="C4"]');
+    await outside.click();
+    const tablePlain = await direct.screenshot();
+    await direct.click();
+    expect(await direct.getAttribute('aria-selected')).toBe('true');
+    expect(await direct.screenshot()).not.toEqual(tablePlain);
+    expect(await direct.evaluate((cell) => getComputedStyle(cell).backgroundColor)).toBe(
+      'rgb(255, 0, 255)'
+    );
+    await outside.click();
+    expect(await direct.screenshot()).toEqual(tablePlain);
+    await page.locator('td[data-focus-cell="A1"]').click();
+    const outsidePlain = await outside.screenshot();
+    await outside.click({ modifiers: ['Shift'] });
+    expect(await direct.getAttribute('aria-selected')).toBe('true');
+    expect(await outside.getAttribute('aria-selected')).toBe('true');
+    expect(await direct.screenshot()).not.toEqual(tablePlain);
+    expect(await outside.screenshot()).not.toEqual(outsidePlain);
+    for (const cell of [direct, outside])
+      expect(await cell.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
+        'linear-gradient'
+      );
     expect(errors).toEqual([]);
   } finally {
     await browser?.close();

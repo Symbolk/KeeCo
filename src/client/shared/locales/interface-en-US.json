@@ -5601,6 +5601,7 @@
   "人工接管": "Take manual control",
   "交还代理": "Return control to agent",
   "控制权阶段": "Control phase",
+  "录音": "Record",
   "会议录音": "Meeting recording",
   "关闭会议录音": "Close meeting recording",
   "会议录音回放": "Meeting recording playback",
@@ -10757,5 +10758,9 @@
   "助手先为这个目标制定了方案。审阅并执行方案后，目标会自动继续；也可以直接点“继续”。": "The assistant made a plan for this goal first. Review and run the plan and the goal continues on its own, or select Continue.",
   "当前任务结束后切换为「{{v0}}」，现在发送的消息会排到它之后。": "Switches to “{{v0}}” once the current task ends. Messages you send now queue behind it.",
   "目标标注保存在这里，随下一次补充发送。": "Target annotations are kept here and sent with your next follow-up.",
-  "取消表格样式并转换为普通区域": "Remove table style and convert to ordinary range"
+  "取消表格样式并转换为普通区域": "Remove table style and convert to ordinary range",
+  "{{v0}} · 请先选择段落": "{{v0}} · select a paragraph first",
+  "{{v0}} · 再次点击取消列表": "{{v0}} · click again to remove the list",
+  "{{v0}} · 应用列表样式": "{{v0}} · apply the list style",
+  "{{v0}} · 应用段落样式": "{{v0}} · Apply paragraph style"
 }

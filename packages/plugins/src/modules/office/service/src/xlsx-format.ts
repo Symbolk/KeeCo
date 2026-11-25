@@ -1649,7 +1649,17 @@ function patchFrozenPanes(
     )
   )
     throw new OfficeError('operationUnsupported', 'Worksheet view has unsupported content.');
-  if (frozenRows === 0 && frozenColumns === 0 && !view) return source;
+  const panes = view ? directChildren(view, SHEET, 'pane') : [];
+  const current = panes[0];
+  if (!current && frozenRows === 0 && frozenColumns === 0) return source;
+  if (
+    panes.length === 1 &&
+    current &&
+    ['frozen', 'frozenSplit'].includes(attr(current, 'state') ?? '') &&
+    frozenRows === Number(attr(current, 'ySplit') ?? 0) &&
+    frozenColumns === Number(attr(current, 'xSplit') ?? 0)
+  )
+    return source;
   const prefix = view?.prefix ?? container?.prefix ?? root.prefix;
   let body: string;
   if (frozenRows + frozenColumns > 0) {

@@ -721,6 +721,49 @@ describe('XLSX read computation', () => {
     }
   });
 
+  test('reads hidden rows and sizes across the whole default window', () => {
+    const engine = new XlsxFormatEngine();
+    // Row 1 also carries a cell in column AB, so the default window reaches it.
+    const rows = Array.from({ length: 120 }, (__, index) => {
+      const row = index + 1;
+      const attributes = row === 55 ? ' hidden="1"' : row === 57 ? ' ht="40" customHeight="1"' : '';
+      const cells = `<c r="A${row}"><v>${row}</v></c>${row === 1 ? '<c r="AB1"><v>1</v></c>' : ''}`;
+      return `<row r="${row}"${attributes}>${cells}</row>`;
+    }).join('');
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="26" max="26" width="9" hidden="1"/><col min="28" max="28" width="40" customWidth="1"/></cols><sheetData>${rows}</sheetData></worksheet>`
+    );
+    const { sheets } = engine.inspect(source).metadata as {
+      sheets: Array<{
+        window: { rowCount: number; columnCount: number };
+        hiddenRows?: number[];
+        hiddenColumns?: string[];
+        rowHeights: Record<number, number>;
+        columnWidths: Record<string, number>;
+      }>;
+    };
+    // The default view must read the same rows and columns that it declares.
+    expect(sheets[0]!.window).toMatchObject({ rowCount: 120, columnCount: 28 });
+    expect(sheets[0]!.hiddenRows).toEqual([55]);
+    expect(sheets[0]!.hiddenColumns).toEqual(['Z']);
+    expect(sheets[0]!.rowHeights[57]).toBe(40);
+    expect(sheets[0]!.columnWidths['AB']).toBe(40);
+  });
+
+  test('bounds the default window when a stray cell sits far down the sheet', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="1000000"><c r="A1000000"><v>2</v></c></row></sheetData></worksheet>`
+    );
+    const { sheets } = engine.inspect(source).metadata as {
+      sheets: Array<{ rowCount: number; window: { rowCount: number }; rowHeights: object }>;
+    };
+    expect(sheets[0]!.rowCount).toBe(1_000_000);
+    // Rows past the bound are read through a windowed inspect instead.
+    expect(sheets[0]!.window.rowCount).toBe(5_000);
+    expect(Object.keys(sheets[0]!.rowHeights)).toHaveLength(5_000);
+  });
+
   test.each([
     ['MIN(A1:A3)', '-5'],
     ['MAX(A1:A3)', '30'],

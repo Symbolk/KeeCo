@@ -3,6 +3,7 @@ import {
   sheetFormatPatch,
   sheetSplitValues,
   sheetFindCell,
+  sheetFindMatches,
   sheetAutoColumnWidths,
   sheetSortValues,
   sheetNumberFormatOptions,
@@ -176,13 +177,19 @@ it('finds the next matching cell in row-major order and wraps to the top', () =>
   expect(sheetFindCell(sheet, '   ')).toBeUndefined();
 });
 
-it('matches cell formulas by their source text', () => {
+it('skips both formula source text and computed values when finding and counting', () => {
   const sheet = new Map([
-    ['A1', { cell: 'A1', value: '6', formula: '3*2' }],
-    ['A2', { cell: 'A2', value: '10', formula: 'SUM(A1:A1)' }]
+    ['A1', { value: '6', formula: '3*2' }],
+    ['A2', { value: '10', formula: 'SUM(A1:A1)' }],
+    ['A3', { value: 'sum sum' }],
+    ['B3', { value: 'SUM' }]
   ]);
-  expect(sheetFindCell(sheet, 'sum')).toBe('A2');
-  expect(sheetFindCell(sheet, '=3*2')).toBe('A1');
+  expect(sheetFindCell(sheet, '=3*2')).toBeUndefined();
+  expect(sheetFindCell(sheet, '10')).toBeUndefined();
+  expect(sheetFindCell(sheet, 'sum')).toBe('A3');
+  expect(sheetFindCell(sheet, 'sum', 'B3')).toBe('A3');
+  expect(sheetFindMatches(sheet, ' SUM ')).toEqual(['A3', 'B3']);
+  expect(sheetFindMatches(sheet, '   ')).toEqual([]);
 });
 
 it('splits the leftmost column on the chosen delimiter and keeps empty fields', () => {

@@ -191,44 +191,48 @@ export function sheetAutoColumnWidths(
 }
 
 /**
- * Find the next loaded cell whose display text contains `needle`, scanning
- * row-major from the cell after `after` and wrapping to the top. Only the
- * cells already loaded in the window are searched, so the result is always a
- * cell the reader can jump to without another round trip.
+ * Find matching loaded cells in row-major order, skipping formula cells.
+ * The same results drive navigation and the count shown in the find panel.
+ * Matching ignores case and trims the query, as replacement does.
  */
-export function sheetFindCell(
-  cells: Map<string, SortableCell>,
-  needle: string,
-  after?: string
-): string | undefined {
+export function sheetFindMatches(cells: Map<string, SortableCell>, needle: string): string[] {
   const query = needle.trim().toLowerCase();
-  if (!query) return;
-  const start = after ? sheetCellPosition(after) : undefined;
-  const entries = [...cells.entries()]
-    .map(([address, cell]) => {
-      const position = sheetCellPosition(address);
-      const text = cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
-      return position ? { address, position, text: text.toLowerCase() } : undefined;
-    })
+  if (!query) return [];
+  return [...cells.entries()]
     .filter(
-      (
-        entry
-      ): entry is { address: string; position: { row: number; column: number }; text: string } =>
-        entry !== undefined && entry.text.includes(query)
+      ([, cell]) =>
+        !cell.formula && (cell.value ?? cell.rawValue ?? '').toLowerCase().includes(query)
+    )
+    .map(([address]) => ({ address, position: sheetCellPosition(address) }))
+    .filter(
+      (entry): entry is { address: string; position: { row: number; column: number } } =>
+        entry.position !== undefined
     )
     .sort((left, right) =>
       left.position.row !== right.position.row
         ? left.position.row - right.position.row
         : left.position.column - right.position.column
-    );
-  if (!entries.length) return;
-  if (!start) return entries[0]!.address;
-  const later = entries.find(
-    (entry) =>
-      entry.position.row > start.row ||
-      (entry.position.row === start.row && entry.position.column > start.column)
+    )
+    .map((entry) => entry.address);
+}
+
+/** Find the next match after the active cell, wrapping to the first match. */
+export function sheetFindCell(
+  cells: Map<string, SortableCell>,
+  needle: string,
+  after?: string
+): string | undefined {
+  const entries = sheetFindMatches(cells, needle);
+  const start = after ? sheetCellPosition(after) : undefined;
+  if (!start) return entries[0];
+  return (
+    entries.find((address) => {
+      const position = sheetCellPosition(address)!;
+      return (
+        position.row > start.row || (position.row === start.row && position.column > start.column)
+      );
+    }) ?? entries[0]
   );
-  return (later ?? entries[0]!).address;
 }
 
 /**

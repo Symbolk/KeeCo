@@ -174,3 +174,34 @@ it('reports replacement success only after the transaction succeeds', async () =
   await act(async () => resolveFailed(false));
   expect(screen.queryByText('已替换 1 个单元格')).toBeNull();
 });
+
+it('counts matching cells live and skips formulas when navigating find results', async () => {
+  mountSheet({
+    cells: [
+      { cell: 'A1', value: 'found', formula: '"found"' },
+      { cell: 'B1', value: 'found found' },
+      { cell: 'C1', value: 'FOUND' }
+    ]
+  });
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  const query = await screen.findByRole('textbox', { name: '查找内容' });
+  fireEvent.change(query, { target: { value: 'found' } });
+  expect(screen.getByText('找到 2 个单元格')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查找下一个' }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('gridcell', { name: 'Sheet1 B1 单元格' }).getAttribute('aria-selected')
+    ).toBe('true')
+  );
+  fireEvent.click(screen.getByRole('button', { name: '查找下一个' }));
+  fireEvent.click(screen.getByRole('button', { name: '查找下一个' }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('gridcell', { name: 'Sheet1 B1 单元格' }).getAttribute('aria-selected')
+    ).toBe('true')
+  );
+  fireEvent.change(query, { target: { value: 'absent' } });
+  expect(screen.getByText('找到 0 个单元格')).toBeTruthy();
+  fireEvent.change(query, { target: { value: '' } });
+  expect(screen.queryByText('找到 0 个单元格')).toBeNull();
+});

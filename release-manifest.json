@@ -1,6 +1,6 @@
 {
-  "release": "keeco-20ae1e1f0c14",
-  "sourceDigest": "20ae1e1f0c147705ed90b3ce1787be63b5cc07e5f760b340eb9904e4bbaa052c",
+  "release": "keeco-62b8a6f12a7b",
+  "sourceDigest": "62b8a6f12a7b8bef97fd2c03aeb02c971dc5cffc77abc58349c07dc5a57faf98",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5276,7 +5276,7 @@
     },
     {
       "file": "packages/automation/src/types.ts",
-      "sha256": "a4582a4a157a260b30cd9298598c98f77ad491b6f88467363522934e9cba9eb5"
+      "sha256": "891ee8845935147f4fbab5bf5d5e7ce34f98391d154be79fb68c6e55c7b376ce"
     },
     {
       "file": "packages/automation/tsconfig.json",
@@ -22504,7 +22504,7 @@
     },
     {
       "file": "src/client/app/kee/keeWorkspace.css",
-      "sha256": "3ac34ed2304ff113f9fd58b85ccfed333c2d4be113ec1ea0f52940c8bb4f6231"
+      "sha256": "6681578b4c4e83dfdc68a4c4bd0bb64e65f559dc27c3149eef460d0b4d5587e1"
     },
     {
       "file": "src/client/app/kee/useHomeSources.ts",

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-1cf89194a260",
-  "sourceDigest": "1cf89194a26073c7bd077e2951f73c6c09286c04f96c9e848194275ededd724b",
+  "release": "keeco-409a1f79239c",
+  "sourceDigest": "409a1f79239c9f4bd1abd74a90ef402b9b93966a4b47868520f06cbf954ca248",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15076,11 +15076,11 @@
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/client/schedule-format.test.ts",
-      "sha256": "96890f7d2f3b99e08ad161064e948e66feb6a0aa13e04dca8fedd7a48bd620c0"
+      "sha256": "050fa288c37403b4a92d3cb7cb2a612caa8bc3aa1480b4ddea22fc0ad98e9927"
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/client/schedule-format.ts",
-      "sha256": "f410798163f39aa7bbc35d4daf4e5700a196f0a09ba84195b22af37175aa6fd9"
+      "sha256": "298290621a022ff82dae4dabecd17cfefd76d0d1dfca7bbf02787250288dc196"
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/client/series-scope.tsx",

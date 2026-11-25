@@ -833,6 +833,14 @@ it('releases only the message sent now from a held queue', async () => {
       expectedControlRevision: stopped.controlRevision
     })
   ).toMatchObject({ ok: true, outcome: 'promoted', runId: null });
+  expect(
+    await h.service.control(scope, actor, sessionId, {
+      controlToken: 'reorder-while-promoted',
+      action: 'reorder_queued',
+      inputId: sent.inputId,
+      expectedControlRevision: stopped.controlRevision + 1
+    })
+  ).toMatchObject({ ok: false, code: 'not_queued' });
   expect((await h.store.getSession(scope, sessionId))?.dispatchPaused).toBe(true);
   expect(await h.service.resumeSession(scope, sessionId)).toBe(true);
   expect(h.port.submitted.at(-1)).toMatchObject({ inputId: sent.inputId });

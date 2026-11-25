@@ -300,7 +300,11 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         if (row && receipt.outcome === 'withdrawn' && input.action === 'reorder_queued') {
           if (row.actorType !== input.actorType || row.actorId !== input.actorId)
             receipt.outcome = 'permission_denied';
-          else if (row.claim !== null || this.core.runs.hasInputRun(input.sessionId, row.id))
+          else if (
+            isPromotedInput(row) ||
+            row.claim !== null ||
+            this.core.runs.hasInputRun(input.sessionId, row.id)
+          )
             receipt.outcome = 'not_queued';
           else {
             const queued = (this.inputs.get(input.sessionId) ?? [])

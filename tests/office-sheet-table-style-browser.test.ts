@@ -98,6 +98,7 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
       await page.evaluate(() => document.fonts.ready);
     };
     await load(source, 1);
+    await header.click();
     expect(errors).toEqual([]);
     const beforeColor = await header.evaluate((cell) => getComputedStyle(cell).backgroundColor);
     expect(beforeColor).not.toBe('rgba(0, 0, 0, 0)');
@@ -120,6 +121,8 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     await expect
       .poll(() => header.evaluate((cell) => getComputedStyle(cell).backgroundColor))
       .not.toBe(beforeColor);
+    await page.keyboard.press('Escape');
+    await header.click();
     expect(await header.screenshot()).not.toEqual(before);
     expect(await direct.evaluate((cell) => getComputedStyle(cell).backgroundColor)).toBe(
       'rgb(255, 0, 255)'

@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { isRepositoryProvider, repositoryProviderName } from '@keeco/shared/repositoryProviders';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -143,7 +144,7 @@ function RepositoryBrowser({
         (item): item is RepositoryConnection =>
           'kind' in item &&
           item.kind === 'service' &&
-          ['github', 'gitee'].includes(item.connectorId) &&
+          isRepositoryProvider(item.connectorId) &&
           item.status !== 'revoked'
       );
     }
@@ -519,7 +520,7 @@ function RepositoryDetail({
       </p>
       <a href={repository.webUrl} target="_blank" rel="noreferrer">
         {interfaceCopy('在 ')}
-        {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'}
+        {repositoryProviderName(connection.connectorId)}
         {interfaceCopy(' 打开仓库')}
       </a>
       {project && (

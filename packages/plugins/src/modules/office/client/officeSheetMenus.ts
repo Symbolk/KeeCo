@@ -134,6 +134,16 @@ export function officeSheetInsertItems(
   ];
 }
 
+/** Built-in Excel table styles the engine accepts without a workbook definition. */
+export const SHEET_TABLE_STYLES = [
+  'TableStyleMedium2',
+  'TableStyleMedium4',
+  'TableStyleMedium9',
+  'TableStyleMedium11',
+  'TableStyleLight1',
+  'TableStyleDark1'
+] as const;
+
 const commonFunctions = [
   ['SUM', '求和'],
   ['AVERAGE', '平均值'],

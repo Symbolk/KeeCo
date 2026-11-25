@@ -893,3 +893,118 @@ it('splits the selected column on the chosen delimiter from the data menu', asyn
   });
   vi.unstubAllGlobals();
 });
+
+it('restyles an existing table from the table-style menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 3,
+        cells: [],
+        tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleMedium2' }]
+      }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '汇总表 · TableStyleLight1' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setTableStyle',
+        sheetId: 's1',
+        tableName: '汇总表',
+        styleName: 'TableStyleLight1'
+      }
+    ]
+  });
+  vi.unstubAllGlobals();
+});
+it('marks the table style already in use and reports a sheet without tables', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 3,
+    cells: [],
+    tables: [{ name: '汇总表', ref: 'A1:B3', style: 'TableStyleMedium2' }]
+  };
+  const view = render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run: vi.fn()
+        } as unknown as OfficeSession
+      }
+      sheet={sheet}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  // The style in use is marked so the reader can see the current one.
+  expect(
+    await screen.findByRole('menuitem', { name: '汇总表 · TableStyleMedium2 ✓' })
+  ).toBeTruthy();
+  view.unmount();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+          run: vi.fn()
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 3, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+  const empty = await screen.findByRole('menuitem', { name: '这张表还没有表格' });
+  expect(empty.getAttribute('aria-disabled')).toBe('true');
+  vi.unstubAllGlobals();
+});

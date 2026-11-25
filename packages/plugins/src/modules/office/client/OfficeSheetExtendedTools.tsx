@@ -19,6 +19,7 @@ export function OfficeSheetExtendedTools({
   verticalAction,
   wrapAction,
   mergeAction,
+  tableStyleAction,
   numberFormatAction,
   percentAction,
   thousandsAction,
@@ -29,6 +30,7 @@ export function OfficeSheetExtendedTools({
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   mergeAction: ReactNode;
+  tableStyleAction?: ReactNode;
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
@@ -43,15 +45,10 @@ export function OfficeSheetExtendedTools({
       aria-label={interfaceCopy('表格布局与数字工具')}
     >
       <div className="office-sheet-extended-group">
-        <OfficePendingCommand label={interfaceCopy('表格样式')} icon={Table2} compact dropdown />
-        {cellStyleAction ?? (
-          <OfficePendingCommand
-            label={interfaceCopy('单元格样式')}
-            icon={Grid2X2}
-            compact
-            dropdown
-          />
+        {tableStyleAction ?? (
+          <OfficePendingCommand label={interfaceCopy('表格样式')} icon={Table2} compact dropdown />
         )}
+        <OfficePendingCommand label={interfaceCopy('单元格样式')} icon={Grid2X2} compact dropdown />
       </div>
       <div className="office-sheet-extended-group">
         {alignmentAction}

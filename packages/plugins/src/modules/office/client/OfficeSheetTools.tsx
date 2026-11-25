@@ -7,6 +7,7 @@ import {
   ArrowUpAZ,
   Sigma,
   TableCellsMerge,
+  Table2,
   UnfoldHorizontal,
   Menu,
   ChevronDown,
@@ -50,6 +51,7 @@ import {
   officeSheetCommonFunctionItems,
   officeSheetRangeHidden,
   officeSheetRowsHidden,
+  SHEET_TABLE_STYLES,
   sheetResizeDisabled,
   type SheetChartType,
   type SheetResizeKind
@@ -448,11 +450,46 @@ export function OfficeSheetTools({
       <Icon size={14} />
     </TextButton>
   );
+  // Excel tables carry their own style. Every table/style pair is a leaf that
+  // reads "<table> · <style>": a nested third menu level does not open reliably
+  // inside the toolbar popover, so the list stays flat.
+  const tableStyleDisabled = locked || !commands.includes('setTableStyle');
+  const tableStyleAction = (
+    <OfficeSheetMenuButton
+      label={interfaceCopy('表格样式')}
+      icon={Table2}
+      items={
+        sheet.tables?.length
+          ? sheet.tables.flatMap((table) =>
+              SHEET_TABLE_STYLES.map((style) => ({
+                key: `table-style:${table.name}:${style}`,
+                label: `${table.name} · ${style}${style === table.style ? ' ✓' : ''}`,
+                disabled: tableStyleDisabled,
+                onClick: () => {
+                  if (tableStyleDisabled) return;
+                  void session.run('transact', {
+                    commands: [
+                      {
+                        type: 'setTableStyle',
+                        sheetId: sheet.sheetId,
+                        tableName: table.name,
+                        styleName: style
+                      }
+                    ]
+                  });
+                }
+              }))
+            )
+          : [{ key: 'table-style:none', label: interfaceCopy('这张表还没有表格'), disabled: true }]
+      }
+    />
+  );
   const extended = (
     <OfficeSheetExtendedTools
       alignmentAction={alignmentAction}
       verticalAction={verticalAction}
       wrapAction={wrapAction}
+      tableStyleAction={tableStyleAction}
       numberFormatAction={numberFormatAction}
       textRotationAction={textRotationAction}
       percentAction={percentAction}

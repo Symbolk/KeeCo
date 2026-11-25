@@ -112,6 +112,7 @@ type CellEdit =
       styleName?: string;
       totalsRow?: boolean;
     }
+  | { type: 'setTableStyle'; sheetId: string; tableName: string; styleName: string }
   | {
       type: 'insertChart';
       sheetId: string;
@@ -152,6 +153,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'unmergeCells',
         'setAutoFilter',
         'setTable',
+        'setTableStyle',
         'insertChart',
         'moveChart',
         'deleteChart',
@@ -253,6 +255,21 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           ))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet chart position is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setTableStyle') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'tableName', 'styleName'].includes(key)
+        ) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        typeof command['tableName'] !== 'string' ||
+        !validTableName(command['tableName']) ||
+        typeof command['styleName'] !== 'string' ||
+        !validTableName(command['styleName'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet table style is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'insertChart') {
@@ -3019,6 +3036,57 @@ function placeExcelTable(
   });
 }
 
+/**
+ * Swap the visual style of an existing table. Only the tableStyleInfo name
+ * changes; the range, columns and header stay as written, so this is a safe
+ * cosmetic edit. The style must be a built-in TableStyle* name or one the
+ * workbook already declares, matching what placeExcelTable accepts.
+ */
+function restyleExcelTable(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  command: Extract<CellEdit, { type: 'setTableStyle' }>
+): Uint8Array {
+  const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+  if (!archive.has(relPart)) throw new OfficeError('operationInvalid', '这张表还没有表格。');
+  const rels = new TextDecoder().decode(archive.part(relPart));
+  let part: string | undefined;
+  for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
+    const candidate = match[1]!.startsWith('/')
+      ? match[1]!.slice(1)
+      : posix.normalize(posix.join('xl/worksheets', match[1]!));
+    if (!archive.has(candidate)) continue;
+    const xml = new TextDecoder().decode(archive.part(candidate));
+    if (/displayName="([^"]*)"/.exec(xml)?.[1] === command.tableName) {
+      part = candidate;
+      break;
+    }
+  }
+  if (!part) throw new OfficeError('targetMissing', `找不到表格 ${command.tableName}。`);
+  const styles = archive.has('xl/styles.xml')
+    ? new TextDecoder().decode(archive.part('xl/styles.xml'))
+    : '';
+  const declared = new Set(
+    [...styles.matchAll(/<tableStyle\b[^>]*\bname="([^"]+)"/g)].map((match) => match[1] ?? '')
+  );
+  if (
+    !declared.has(command.styleName) &&
+    !/^TableStyle(?:Medium|Light|Dark)\d+$/.test(command.styleName)
+  )
+    throw new OfficeError('operationInvalid', `表格样式 ${command.styleName} 不在这份工作簿里。`);
+  const xml = new TextDecoder().decode(archive.part(part));
+  // Rewrite the name on the existing tableStyleInfo and keep its other flags.
+  const restyled = /<tableStyleInfo\b[^>]*\/>/.test(xml)
+    ? xml.replace(/<tableStyleInfo\b[^>]*\/>/, (node) =>
+        node.replace(/\bname="[^"]*"/, `name="${xmlAttribute(command.styleName)}"`)
+      )
+    : xml.replace(
+        '</table>',
+        `<tableStyleInfo name="${xmlAttribute(command.styleName)}" showFirstColumn="0" showLastColumn="0" showRowStripes="0" showColumnStripes="0"/></table>`
+      );
+  return archive.replace(part, new TextEncoder().encode(restyled));
+}
+
 function chartFormulaCells(
   formula: string
 ): Array<{ sheet: string; row: number; column: number }> | undefined {
@@ -3658,6 +3726,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       deltaY: { type: 'number', minimum: -1000000, maximum: 1000000 }
     }
   },
+  setTableStyle: {
+    type: 'object',
+    required: ['type', 'sheetId', 'tableName', 'styleName'],
+    additionalProperties: false,
+    description:
+      'Swap the visual style of an existing table without touching its range or columns. styleName is a built-in TableStyleMedium*/Light*/Dark* name or one the workbook declares. Errors: 这张表还没有表格。 找不到表格 ${name}。 表格样式 ${name} 不在这份工作簿里。',
+    properties: {
+      type: { const: 'setTableStyle' },
+      sheetId: { type: 'string' },
+      tableName: { type: 'string' },
+      styleName: { type: 'string' }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -3694,6 +3775,7 @@ export class XlsxFormatEngine {
         'unmergeCells',
         'setAutoFilter',
         'setTable',
+        'setTableStyle',
         'insertChart',
         'moveChart',
         'deleteChart',
@@ -4192,6 +4274,7 @@ export class XlsxFormatEngine {
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
         command.type === 'setTable' ||
+        command.type === 'setTableStyle' ||
         command.type === 'insertChart' ||
         command.type === 'moveChart' ||
         command.type === 'deleteChart';
@@ -4272,6 +4355,9 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'moveChart') {
         updated = moveExcelChart(archive, entry, command);
+        continue;
+      } else if (command.type === 'setTableStyle') {
+        updated = restyleExcelTable(archive, entry, command);
         continue;
       } else if (command.type === 'insertChart') {
         updated = placeExcelChart(archive, entry, parsed, command);

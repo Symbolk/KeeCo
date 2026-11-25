@@ -126,6 +126,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   insertDrawing: ['slideId', 'layers'],
   insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   deleteElement: ['elementId'],
+  setElementOrder: ['elementId', 'order'],
   setThemeColors: ['colors'],
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
   setMasterBackground: ['color'],
@@ -405,6 +406,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       command.type === 'setSlideSize' &&
       command.size !== 'standard' &&
       command.size !== 'widescreen'
+    )
+      invalid();
+    if (
+      command.type === 'setElementOrder' &&
+      !['forward', 'backward', 'front', 'back'].includes(command.order)
     )
       invalid();
     if (command.type === 'setElementStyle') {

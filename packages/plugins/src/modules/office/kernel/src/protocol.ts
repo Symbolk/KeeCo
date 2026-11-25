@@ -388,6 +388,15 @@ export interface DeleteElementCommand {
   elementId: string;
 }
 
+/** Restack one ungrouped shape, picture, table or chart inside its slide's
+ * shape tree. "forward"/"backward" move one z-order step; "front"/"back" jump
+ * to the top or bottom. */
+export interface SetElementOrderCommand {
+  type: 'setElementOrder';
+  elementId: string;
+  order: 'forward' | 'backward' | 'front' | 'back';
+}
+
 export type DocumentCommand =
   | ReplaceTextCommand
   | ReplaceAllTextCommand
@@ -418,7 +427,8 @@ export type DocumentCommand =
   | ConvertLegacyCommand
   | InsertDrawingCommand
   | InsertTextBoxCommand
-  | DeleteElementCommand;
+  | DeleteElementCommand
+  | SetElementOrderCommand;
 
 export const COMMAND_REGISTRY: Record<
   DocumentCommand['type'],
@@ -554,6 +564,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Remove one ungrouped shape, picture, table or chart; reject linked/animated targets.'
+  },
+  setElementOrder: {
+    edit: true,
+    description:
+      'Restack one ungrouped shape, picture, table or chart in its slide z-order: forward/backward move one step, front/back jump to the top or bottom.'
   }
 };
 

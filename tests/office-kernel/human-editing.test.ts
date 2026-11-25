@@ -499,6 +499,70 @@ test('setSlideSize rejects unknown presets and leaves the deck unchanged', () =>
   expect(inspectDocument(opened).pageWidthEmu).toBe(9_144_000);
 });
 
+test('setElementOrder restacks a shape inside the slide without touching content', () => {
+  const opened = openDocument(createPresentation('层次', 'business'), testHost);
+  const slideId = opened.model.slides[0]!.slideId;
+  const added = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertTextBox',
+        slideId,
+        clientRef: 'box',
+        text: '图层',
+        xEmu: 200_000,
+        yEmu: 200_000,
+        cxEmu: 2_000_000,
+        cyEmu: 800_000
+      }
+    ],
+    testHost
+  );
+  const withBox = openDocument(added.output, testHost);
+  const boxId = added.allocatedIds['box']!;
+  const zOrder = (doc: typeof withBox) =>
+    doc.model.slides[0]!.elements.filter((el) => !el.parentId).map((el) => el.elementId);
+  expect(zOrder(withBox).at(-1)).toBe(boxId); // appended on top
+  const bringToBack = applyCommands(
+    withBox,
+    [{ type: 'setElementOrder', elementId: boxId, order: 'back' }],
+    testHost
+  );
+  const backed = openDocument(bringToBack.output, testHost);
+  expect(zOrder(backed)[0]).toBe(boxId);
+  expect(bringToBack.certificate.f2).toBe('pass');
+  // One step forward moves it up a single slot.
+  const forward = applyCommands(
+    backed,
+    [{ type: 'setElementOrder', elementId: boxId, order: 'forward' }],
+    testHost
+  );
+  expect(zOrder(openDocument(forward.output, testHost))[1]).toBe(boxId);
+  // Text and geometry never move with z-order.
+  const box = (doc: typeof withBox) =>
+    doc.model.slides[0]!.elements.find((el) => el.elementId === boxId)!;
+  expect([box(backed).text, box(backed).xEmu, box(backed).cxEmu]).toEqual([
+    '图层',
+    200_000,
+    2_000_000
+  ]);
+  // The XML itself now lists the box before the original title shape.
+  const slideXml = new TextDecoder().decode(backed.parts.get(withBox.model.slides[0]!.partName)!);
+  expect(slideXml.indexOf('name="图层"')).toBeLessThan(slideXml.indexOf('name="Title 1"'));
+});
+
+test('setElementOrder rejects unknown orders and unknown elements', () => {
+  const opened = openDocument(createPresentation('层次校验', 'business'), testHost);
+  const elementId = opened.model.slides[0]!.elements[0]!.elementId;
+  for (const command of [
+    { type: 'setElementOrder', elementId, order: 'sideways' },
+    { type: 'setElementOrder', elementId },
+    { type: 'setElementOrder', order: 'front' },
+    { type: 'setElementOrder', elementId: 'missing', order: 'front' }
+  ])
+    expect(() => applyCommands(opened, [command] as never, testHost)).toThrow();
+});
+
 test('theme authoring commands reject invalid input without touching the document', () => {
   const opened = openDocument(createPresentation('校验', 'business'), testHost);
   for (const command of [

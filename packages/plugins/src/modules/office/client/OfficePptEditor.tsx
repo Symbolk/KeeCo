@@ -1830,6 +1830,21 @@ export function OfficePptEditor({
       ? undefined
       : (size: 'standard' | 'widescreen') =>
           apply(`slideSize:${size}`, [{ type: 'setSlideSize', size }]);
+  // Z-order is per-object: only a single top-level selection can be restacked.
+  const orderTarget =
+    selectedIds.length === 1 &&
+    element &&
+    !element.parentId &&
+    ['shape', 'picture', 'table', 'chart'].includes(element.kind)
+      ? element
+      : undefined;
+  const reorder = (order: 'forward' | 'backward' | 'front' | 'back') => {
+    if (!orderTarget || locked) return;
+    apply(`order:${order}:${orderTarget.elementId}`, [
+      { type: 'setElementOrder', elementId: orderTarget.elementId, order }
+    ]);
+  };
+  const orderAction = orderTarget && !locked ? reorder : undefined;
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -1922,6 +1937,8 @@ export function OfficePptEditor({
         fontTools={fontTools}
         paragraphActions={paragraphActions}
         lineSpacingAction={lineSpacingAction}
+        onOrder={orderAction}
+        orderDisabled={locked || !orderTarget}
         backgroundAction={backgroundAction}
         slideSize={slideSize}
         onSlideSize={slideSizeAction}

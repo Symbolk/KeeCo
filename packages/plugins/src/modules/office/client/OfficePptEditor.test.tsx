@@ -1312,6 +1312,31 @@ it('opens an existing marker on the correct object and keeps reference focus in 
   );
 });
 
+it('restacks the selected object from the 排列 menu instead of a placeholder', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  const front = await screen.findByRole('button', { name: '置顶' });
+  expect((front as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(front);
+  // Z-order is a per-object command, not a geometry rewrite.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'order:front:shape-1',
+    [{ type: 'setElementOrder', elementId: 'shape-1', order: 'front' }],
+    undefined
+  );
+});
+
+it('keeps the 排列 entries inert until a single object is selected', async () => {
+  render(workspace());
+  // Nothing selected: the menu keeps the roadmap placeholder.
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  await screen.findByRole('button', { name: '排列' });
+  expect(screen.queryByRole('button', { name: '置顶' })).toBeNull();
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('does not label the last object as a comment for the entire multi-selection', () => {
   render(workspace());
   fireEvent.click(object());

@@ -149,6 +149,8 @@ export function OfficePptAdvancedTools({
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  onOrder,
+  orderDisabled,
   backgroundAction,
   slideSize,
   onSlideSize,
@@ -175,6 +177,8 @@ export function OfficePptAdvancedTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   backgroundAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
@@ -227,6 +231,8 @@ export function OfficePptAdvancedTools({
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
+            onOrder={onOrder}
+            orderDisabled={orderDisabled}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -279,7 +285,13 @@ export function OfficePptAdvancedTools({
                     lineSpacingAction={lineSpacingAction}
                   />
                 ) : null}
-                {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptDrawingTools
+                    fillAction={fillAction}
+                    onOrder={onOrder}
+                    orderDisabled={orderDisabled}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
                 {!toolbarHidden ? (
                   <OfficePptPageSettings

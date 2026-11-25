@@ -1,6 +1,6 @@
 {
-  "release": "keeco-c765affe7011",
-  "sourceDigest": "c765affe7011ce1fb37f4ebf0fd596c87aa6f9f8fd04774e5adcc20b9c637ce8",
+  "release": "keeco-8e71d2c8740a",
+  "sourceDigest": "8e71d2c8740aa91677049c0628c60ec27795ee4fa204f04e4e4026abfebaf838",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17573,6 +17573,10 @@
     {
       "file": "packages/plugins/src/modules/office/tests/xlsx-merge.test.ts",
       "sha256": "b573e876d85b95bb76c26b558800e40e0237d4a4691265f62c5d12924108ed2b"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/tests/xlsx-sheet-sort-roundtrip.test.ts",
+      "sha256": "e04e1adf53fc61e66399d389ca3b7ae9aba0dc40876c84f5254a6a7882dac990"
     },
     {
       "file": "packages/plugins/src/modules/office/tools.ts",

@@ -2061,6 +2061,18 @@ it('renders the table, chart and theme controls in English without leaking sourc
   }
 });
 
+it('renders the blank page action in English', async () => {
+  const { i18n } = await import('@keeco/shared/i18n');
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    expect(await screen.findByRole('button', { name: 'Insert blank page' })).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});
+
 it('copies the selected object text format and paints it onto the next clicked object', async () => {
   const boldElements: OfficeElement[] = [
     { ...elements[0]!, bold: true, fontSizePt: 32, textColor: '#c00000' },

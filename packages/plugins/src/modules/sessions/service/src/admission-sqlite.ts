@@ -354,7 +354,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       const row = input.inputId
         ? (
             await this.database.query(
-              'SELECT status,input_seq,actor_type,actor_id,claim FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?',
+              'SELECT status,input_seq,actor_type,actor_id,claim,queue_position FROM session_inputs WHERE id=? AND session_id=? AND tenant_id=?',
               [input.inputId, input.sessionId, input.tenantId]
             )
           ).rows[0]
@@ -501,6 +501,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         )
           receipt.outcome = 'permission_denied';
         else if (
+          num(row!['queue_position']) < 0 ||
           row!['claim'] != null ||
           (await this.runs.inputRun(input.tenantId, input.sessionId, input.inputId!))
         )

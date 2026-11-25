@@ -986,6 +986,15 @@ describePg('queued input append', () => {
         expectedControlRevision: stopped.controlRevision
       })
     ).toMatchObject({ outcome: 'promoted', runIds: [], dispatchPaused: true });
+    expect(
+      await c.admission.applyControl({
+        ...control,
+        controlToken: 'reorder-while-promoted-pg',
+        action: 'reorder_queued',
+        inputId: released.inputId,
+        expectedControlRevision: stopped.controlRevision + 1
+      })
+    ).toMatchObject({ outcome: 'not_queued', controlRevision: stopped.controlRevision + 1 });
     expect(await claim()).toEqual('send while held');
     // Everything else keeps waiting for an explicit continue.
     expect(await claim()).toBeNull();

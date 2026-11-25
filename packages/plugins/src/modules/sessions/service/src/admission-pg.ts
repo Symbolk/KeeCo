@@ -295,8 +295,9 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           actor_type: string;
           actor_id: string;
           claim: unknown;
+          queue_position: number | null;
         }>(
-          'SELECT status,input_seq,actor_type,actor_id,claim FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
+          'SELECT status,input_seq,actor_type,actor_id,claim,queue_position FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
           [input.inputId, input.sessionId, input.tenantId]
         );
         const row = queued.rows[0];
@@ -422,7 +423,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           );
           if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
             receipt.outcome = 'permission_denied';
-          else if (row!.claim !== null || claimed.rowCount) receipt.outcome = 'not_queued';
+          else if ((row!.queue_position ?? 0) < 0 || row!.claim !== null || claimed.rowCount)
+            receipt.outcome = 'not_queued';
           else {
             const rows = (
               await client.query<{ id: string; queue_position: number | null }>(

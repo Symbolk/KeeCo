@@ -1219,6 +1219,14 @@ it('releases only the message sent now from a held queue', async () => {
     })
   ).toMatchObject({ outcome: 'promoted', runIds: [], dispatchPaused: true });
   expect(
+    await store.applyControl({
+      ...controlOf(first, 'reorder_queued'),
+      controlToken: 'reorder-while-promoted',
+      inputId: second.inputId,
+      expectedControlRevision: stopped.controlRevision + 1
+    })
+  ).toMatchObject({ outcome: 'not_queued', controlRevision: stopped.controlRevision + 1 });
+  expect(
     await store.claimNextQueued(scope, first.sessionId, 'run', 'sent-now', after(3000))
   ).toMatchObject({ input: { id: second.inputId, status: 'attached', queuePosition: -1 } });
   // Everything else keeps waiting for an explicit continue.

@@ -302,6 +302,26 @@ it('refuses to overwrite right-hand values, formulas, or shorter-row padding', (
   ).toBeUndefined();
 });
 
+it('splits the resolved text of shared and inline string cells', () => {
+  // The engine reports rawValue as the shared-string index, or '' for inline text.
+  const stored = new Map([
+    ['A1', { cell: 'A1', value: '张,三', rawValue: '1' }],
+    ['A2', { cell: 'A2', value: '李,四,五', rawValue: '' }]
+  ]);
+  expect(sheetSplitValues(stored, 's1', 'A1:A2', 'comma', 'A1:C2')?.command).toMatchObject({
+    values: [
+      ['张', '三', ''],
+      ['李', '四', '五']
+    ]
+  });
+  // An inline destination cell that holds text is not empty.
+  const occupied = new Map([
+    ['A1', { cell: 'A1', value: 'x,y', rawValue: '' }],
+    ['B1', { cell: 'B1', value: 'keep', rawValue: '' }]
+  ]);
+  expect(sheetSplitValues(occupied, 's1', 'A1', 'comma', 'A1:C2')).toBeUndefined();
+});
+
 it('offers the built-in number formats and keeps the usual ones first', () => {
   const options = sheetNumberFormatOptions('');
   expect(options.slice(0, 4)).toEqual([

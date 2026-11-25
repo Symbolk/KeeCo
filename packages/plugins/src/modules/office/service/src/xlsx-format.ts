@@ -129,7 +129,8 @@ type CellEdit =
       values: Array<Array<string | number | boolean | null>>;
       parseFormulas?: boolean;
     }
-  | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number };
+  | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number }
+  | { type: 'moveSheet'; sheetId: string; toIndex: number };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
 
 function parseCellEdits(raw: unknown): CellEdit[] {
@@ -164,7 +165,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'freezePanes',
         'addSheet',
         'renameSheet',
-        'deleteSheet'
+        'deleteSheet',
+        'moveSheet'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -190,6 +192,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !/^s[1-9][0-9]*$/.test(command['sheetId'])
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet sheet target is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'moveSheet') {
+      // toIndex is the zero-based position in the visible tab order.
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'toIndex'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        boundedInteger(command['toIndex'], 0, 16_383) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet position is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -2124,6 +2137,87 @@ function renameWorkbookSheet(
       });
   }
   return applyBytePatches(source, patches);
+}
+
+/**
+ * Reorder the workbook's tab list. Only the `<sheet>` elements move: their
+ * relationships, parts and names stay, so formulas and references keep working.
+ * `toIndex` is the position in the new list. Positional bookmarks — the
+ * workbookView tab indexes and a sheet-scoped definedName's localSheetId — are
+ * remapped from the sheet identity rather than from a shifted number, so the
+ * same worksheet stays active and keeps its scoped names.
+ */
+function moveWorkbookSheet(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  sheetId: string,
+  toIndex: number
+): Uint8Array | null {
+  const source = archive.part('xl/workbook.xml');
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const groups = directChildren(root, SHEET, 'sheets');
+  if (groups.length !== 1)
+    throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  const group = groups[0]!;
+  const entries = directChildren(group, SHEET, 'sheet');
+  if (entries.length !== catalog.length)
+    throw new OfficeError('packageInvalid', 'Workbook sheet list changed unexpectedly.');
+  const from = catalog.findIndex((sheet) => sheet.id === sheetId);
+  if (from < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+  if (toIndex >= entries.length)
+    throw new OfficeError('operationInvalid', 'Spreadsheet sheet position is out of range.');
+  if (from === toIndex) return null;
+  const remap = (value: number): number => {
+    if (value === from) return toIndex;
+    if (from < toIndex) return value > from && value <= toIndex ? value - 1 : value;
+    return value >= toIndex && value < from ? value + 1 : value;
+  };
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoded = new TextDecoder();
+  const ordered = entries.map((entry) => decoded.decode(source.subarray(entry.start, entry.end)));
+  const [moving] = ordered.splice(from, 1);
+  ordered.splice(toIndex, 0, moving!);
+  // Replace the whole list in place; every other workbook child is untouched.
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
+    { start: group.openEnd, end: group.closeStart, bytes: encode(ordered.join('')) }
+  ];
+  const views = child(root, 'bookViews');
+  for (const view of views ? directChildren(views, SHEET, 'workbookView') : []) {
+    const changes: Record<string, string> = {};
+    for (const field of ['activeTab', 'firstSheet'] as const) {
+      const current = attr(view, field);
+      if (current === undefined) continue;
+      const value = Number(current);
+      if (!Number.isInteger(value) || value < 0 || value >= entries.length)
+        throw new OfficeError('packageInvalid', 'Workbook sheet view index is invalid.');
+      changes[field] = String(remap(value));
+    }
+    if (Object.keys(changes).length > 0)
+      patches.push({
+        start: view.start,
+        end: view.openEnd,
+        bytes: encode(openMarkup(view, changes))
+      });
+  }
+  const nameGroups = directChildren(root, SHEET, 'definedNames');
+  if (nameGroups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  for (const nameGroup of nameGroups)
+    for (const name of directChildren(nameGroup, SHEET, 'definedName')) {
+      const local = attr(name, 'localSheetId');
+      if (local === undefined) continue;
+      const value = Number(local);
+      if (!Number.isInteger(value) || value < 0 || value >= entries.length)
+        throw new OfficeError('packageInvalid', 'Workbook defined-name sheet index is invalid.');
+      patches.push({
+        start: name.start,
+        end: name.openEnd,
+        bytes: encode(openMarkup(name, { localSheetId: String(remap(value)) }))
+      });
+    }
+  return archive.replace('xl/workbook.xml', applyBytePatches(source, patches));
 }
 
 function deleteWorkbookSheet(
@@ -4068,6 +4162,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       chartType: { type: 'string', enum: ['column', 'bar', 'line', 'pie'] },
       title: { type: 'string' }
     }
+  },
+  moveSheet: {
+    type: 'object',
+    required: ['type', 'sheetId', 'toIndex'],
+    additionalProperties: false,
+    description:
+      'Move one worksheet to another position in the tab order. toIndex is the zero-based target position after the move (0 is the first tab); it must be less than the worksheet count. Cells, references and names keep working because only the tab order changes.',
+    properties: {
+      type: { const: 'moveSheet' },
+      sheetId: { type: 'string' },
+      toIndex: { type: 'integer', minimum: 0 }
+    }
   }
 };
 
@@ -4099,7 +4205,8 @@ export class XlsxFormatEngine {
         'freezePanes',
         'addSheet',
         'renameSheet',
-        'deleteSheet'
+        'deleteSheet',
+        'moveSheet'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -4459,6 +4566,16 @@ export class XlsxFormatEngine {
     for (const command of commands) {
       const archive = new OoxmlPackage(updated);
       const catalog = workbookSheets(archive);
+      if (command.type === 'moveSheet') {
+        // Reordering tabs keeps every part and reference intact, so formulas
+        // and named ranges do not constrain it — only a protected workbook or
+        // worksheet does, matching rename and delete.
+        if (workbookStructureSafety(archive, catalog).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const moved = moveWorkbookSheet(archive, catalog, command.sheetId, command.toIndex);
+        if (moved) updated = moved;
+        continue;
+      }
       if (
         command.type === 'addSheet' ||
         command.type === 'renameSheet' ||

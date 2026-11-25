@@ -2185,6 +2185,101 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
+  test('reorders worksheet tabs and keeps the active tab on the same sheet', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'Middle' },
+      { type: 'addSheet', name: 'Last' }
+    ]);
+    const archive = new OoxmlPackage(added.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    const withView = archive.replace(
+      'xl/workbook.xml',
+      bytes(
+        workbook.replace(
+          '<sheets>',
+          '<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews><sheets>'
+        )
+      )
+    );
+    const moved = engine.apply(withView, [{ type: 'moveSheet', sheetId: 's5', toIndex: 2 }]);
+    expect(moved.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's6', name: 'Middle' },
+        { sheetId: 's7', name: 'Last' },
+        { sheetId: 's5', name: 'Data' }
+      ]
+    });
+    const updated = new OoxmlPackage(moved.document);
+    const updatedBook = new TextDecoder().decode(updated.part('xl/workbook.xml'));
+    // Data was the active tab and is now third, so the view follows the sheet.
+    expect(updatedBook).toContain('activeTab="2" firstSheet="2"');
+    // Only the <sheet> order changed: worksheet parts stay byte-for-byte.
+    expect(updated.part('xl/worksheets/sheet9.xml')).toEqual(
+      archive.part('xl/worksheets/sheet9.xml')
+    );
+    expect([...updated.part('custom/unknown.bin')]).toEqual([7, 8, 9]);
+  });
+
+  test('moves a worksheet forward and rejects invalid positions', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'Middle' },
+      { type: 'addSheet', name: 'Last' }
+    ]);
+    const moved = engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's7', toIndex: 0 }]);
+    expect(moved.metadata).toMatchObject({
+      sheets: [{ name: 'Last' }, { name: 'Data' }, { name: 'Middle' }]
+    });
+    // Moving onto the current position is a no-op and keeps the package bytes.
+    expect(
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's6', toIndex: 1 }]).document
+    ).toBe(added.document);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's99', toIndex: 0 }])
+    ).toThrow(/not found/);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 3 }])
+    ).toThrow(/out of range/);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: -1 }])
+    ).toThrow(/position is invalid/);
+    expect(() =>
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 1.5 }])
+    ).toThrow(/position is invalid/);
+    expect(() =>
+      engine.apply(added.document, [
+        { type: 'moveSheet', sheetId: 's5', toIndex: 1, extra: true } as never
+      ])
+    ).toThrow(/position is invalid/);
+  });
+
+  test('moves a worksheet in a formula workbook but refuses a protected one', () => {
+    const engine = new XlsxFormatEngine();
+    // fixture() carries a formula, which blocks rename/delete but not reordering.
+    const added = engine.apply(fixture(), [{ type: 'addSheet', name: 'Notes' }]);
+    expect(added.metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's6', name: 'Notes' }
+      ]
+    });
+    expect(
+      engine.apply(added.document, [{ type: 'moveSheet', sheetId: 's5', toIndex: 1 }]).metadata
+    ).toMatchObject({
+      sheets: [
+        { sheetId: 's6', name: 'Notes' },
+        { sheetId: 's5', name: 'Data' }
+      ]
+    });
+    const protectedBook = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
+    );
+    expect(() =>
+      engine.apply(protectedBook, [{ type: 'moveSheet', sheetId: 's5', toIndex: 0 }])
+    ).toThrow(/protected/);
+  });
+
   test('turns a theme range into a table and still accepts a later value', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

@@ -155,6 +155,16 @@ import {
   useOfficeViewState
 } from './officeViewState';
 
+/** Excel's tab-color palette: the standard colors offered in the tab menu. */
+const SHEET_TAB_COLORS = [
+  { value: '#DE3C36', label: '红色' },
+  { value: '#F88825', label: '橙色' },
+  { value: '#F5C400', label: '黄色' },
+  { value: '#319B62', label: '绿色' },
+  { value: '#00A3F5', label: '蓝色' },
+  { value: '#9A38D7', label: '紫色' }
+] as const;
+
 const sheetViewportSchema = z.object({
   start: z
     .number()
@@ -2939,6 +2949,8 @@ export function OfficeSheetEditor({
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
+  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
+  const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
   const sheet =
@@ -3620,6 +3632,53 @@ export function OfficeSheetEditor({
                   ]
                 : []),
               {
+                key: 'tab-color',
+                label: interfaceCopy('标签颜色'),
+                disabled: locked || tabColorLocked,
+                children: [
+                  ...SHEET_TAB_COLORS.map((color) => ({
+                    key: `tab-color:${color.value}`,
+                    label: (
+                      <span className="office-sheet-tab-color-option">
+                        <i style={{ background: color.value }} aria-hidden />
+                        {interfaceCopy(color.label)}
+                        {item.tabColor === color.value ? (
+                          <Check size={12} aria-hidden className="office-sheet-tab-color-check" />
+                        ) : null}
+                      </span>
+                    ),
+                    onClick: () => {
+                      // Re-picking the current color would only mint an empty
+                      // revision, so leave the document untouched.
+                      if (item.tabColor === color.value) return;
+                      void session.run('transact', {
+                        commands: [
+                          { type: 'setSheetTabColor', sheetId: item.sheetId, color: color.value }
+                        ]
+                      });
+                    }
+                  })),
+                  {
+                    key: 'tab-color:none',
+                    label: (
+                      <span className="office-sheet-tab-color-option">
+                        {interfaceCopy('无颜色')}
+                        {!item.tabColored ? (
+                          <Check size={12} aria-hidden className="office-sheet-tab-color-check" />
+                        ) : null}
+                      </span>
+                    ),
+                    disabled: !item.tabColored,
+                    onClick: () => {
+                      if (!item.tabColored) return;
+                      void session.run('transact', {
+                        commands: [{ type: 'setSheetTabColor', sheetId: item.sheetId }]
+                      });
+                    }
+                  }
+                ]
+              },
+              {
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
@@ -3648,6 +3707,12 @@ export function OfficeSheetEditor({
               onSelection({ sheetId: item.sheetId, label: item.name });
             }}
             type="text"
+            className={item.tabColor ? 'office-sheet-tab-colored' : undefined}
+            style={
+              item.tabColor
+                ? ({ '--office-sheet-tab-color': item.tabColor } as CSSProperties)
+                : undefined
+            }
           >
             {item.name}
           </TextButton>

@@ -178,6 +178,8 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
+  /** Tab color as #RRGGBB; absent when the tab uses the default color. */
+  tabColor?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   defaultRowHeight?: number;

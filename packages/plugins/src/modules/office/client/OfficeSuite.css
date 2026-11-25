@@ -1128,3 +1128,16 @@
 .office-word-format-footer > .keeco-button {
   white-space: nowrap;
 }
+
+/* Tab-color menu entries show the swatch beside the name, matching Excel. */
+.office-sheet-tab-color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-sheet-tab-color-option i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-62b8a6f12a7b",
-  "sourceDigest": "62b8a6f12a7b8bef97fd2c03aeb02c971dc5cffc77abc58349c07dc5a57faf98",
+  "release": "keeco-c0658fc37bc0",
+  "sourceDigest": "c0658fc37bc041830f7b07721fc324369f1d72d0f063d479cc9788c670663433",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -128,7 +128,7 @@
     },
     {
       "file": "apps/api/src/app.ts",
-      "sha256": "ce70ec8ccc9d0c4a65b621602e225a71fddedddf19e2c31cedf48a5200cb4bbd"
+      "sha256": "b85bf4f58566cd91afa2ffa44ed5edcdaa335580fc4a73d984c177579301e088"
     },
     {
       "file": "apps/api/src/application-host-speech.ts",
@@ -197,6 +197,10 @@
     {
       "file": "apps/api/src/capability-permissions.ts",
       "sha256": "d52e7bb9f6c1472874cc3ce8b4f3403bc5ab6942ae00d0936f549fd8e5408938"
+    },
+    {
+      "file": "apps/api/src/catalog-read-once.ts",
+      "sha256": "1d9e55c90ac21ed728057d4cca072e412798d0dc3be6f4d6833cdd21f2880d97"
     },
     {
       "file": "apps/api/src/channel-binding-redis.ts",
@@ -892,7 +896,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "a9b9e6625122ed3c8eda1731c9b7731b19c38fd201aef4d8ad7d7dbbe0b19130"
+      "sha256": "842f3aebba95705c9022069126d6dfc9fef3c83be343b5875b9bc51726a66e2d"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",

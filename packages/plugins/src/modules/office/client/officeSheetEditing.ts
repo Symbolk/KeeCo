@@ -360,7 +360,8 @@ export function sheetSortValues(
   if (!Number.isInteger(keyIndex) || keyIndex < 0 || keyIndex > area.right - area.left) return;
   for (let row = area.top; row <= area.bottom; row += 1) {
     for (let column = area.left; column <= area.right; column += 1) {
-      if (!cells.has(`${sheetColumnName(column)}${row}`)) return;
+      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      if (!cell || (row >= first && cell.truncated)) return;
     }
   }
   const textOf = (row: number, column: number) => {
@@ -398,9 +399,10 @@ export function sheetSortValues(
     row.map((value, columnIndex) => {
       const address = `${sheetColumnName(area.left + columnIndex)}${first + rowIndex}`;
       values[`cell:${sheetId}:${address}`] = value;
-      const number = numeric(value);
-      // Preserve identifiers and leading zeros by only converting plain numbers.
-      return number !== undefined && value.replace(/[-.]/g, '').length <= 15 ? number : value;
+      // Match paste and split: keep numeric-looking identifiers and leading zeros.
+      return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
+        ? Number(value)
+        : value;
     })
   );
   return {

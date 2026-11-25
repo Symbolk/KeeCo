@@ -140,18 +140,36 @@ export function createMemoryServerHost(options: MemoryServerHost) {
           );
           return;
         }
-        if (engine.status !== 'enabled') {
-          const result = await options.controls.change(
-            'keeco.memory',
-            engine.revision,
-            true,
-            newEntityId(),
-            owner.ownerId,
-            allowed
-          );
-          if (result.status !== 'enabled') throw new Error('memory_engine_unavailable');
+        const wasListening = options.listener.status().listening;
+        let enabledRevision: number | undefined;
+        let listenerAttempted = false;
+        try {
+          if (engine.status !== 'enabled') {
+            const result = await options.controls.change(
+              'keeco.memory',
+              engine.revision,
+              true,
+              newEntityId(),
+              owner.ownerId,
+              allowed
+            );
+            if (!engine.enabled) enabledRevision = result.revision;
+            if (result.status !== 'enabled') throw new Error('memory_engine_unavailable');
+          }
+          listenerAttempted = true;
+          await options.listener.start();
+        } catch (error) {
+          if (listenerAttempted && !wasListening)
+            await options.listener.releaseMemoryListener().catch(() => options.restoreFailed());
+          if (enabledRevision !== undefined)
+            await options.controls
+              .change('keeco.memory', enabledRevision, false, newEntityId(), owner.ownerId, allowed)
+              .then((result) => {
+                if (result.status !== 'disabled') options.restoreFailed();
+              })
+              .catch(() => options.restoreFailed());
+          throw error;
         }
-        await options.listener.start();
       });
     }
   };

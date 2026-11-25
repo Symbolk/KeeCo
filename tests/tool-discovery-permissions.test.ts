@@ -2,7 +2,10 @@ import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
 import { localizedText } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
-import { NativeAgentTools } from '@keeco/execution-plane';
+import { NativeAgentTools, defineNativeToolDefinitions } from '@keeco/execution-plane';
+import type { NativeToolInvoker } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
@@ -414,5 +417,51 @@ it('lists and searches the currently discoverable operations by their owning mod
     expect(await f.discover({ overview: true })).toEqual({ modules: [] });
   } finally {
     await f.native.close();
+  }
+});
+
+it('builds each discovery catalog from one scoped registry view and the current binding', async () => {
+  const f = await preparedGeneration('discovery-view');
+  const { run } = await evidenceFixture();
+  const ids = Array.from({ length: 80 }, (_, i) => 'fixture.read' + i);
+  const invoke = vi.fn<NativeToolInvoker>(async () => ({}));
+  try {
+    const definitions = defineNativeToolDefinitions({
+      specs: ['tools.load', 'catalog.search', ...ids].map((id) => ({
+        id,
+        description: id,
+        schema: { type: 'object' },
+        sideEffect: 'none'
+      })),
+      runFor: async () => run,
+      invoke
+    });
+    for (const definition of definitions) f.tools.register(definition);
+    const agent = { id: 'discovery-agent', ctx: f.generation.internalContext() };
+    const exec = {
+      callId: 'discovery',
+      signal: new AbortController().signal,
+      agent
+    } as unknown as Parameters<NonNullable<ToolDefinition['execute']>>[1];
+    const snapshot = vi.spyOn(f.tools, 'schemaEntries');
+    const lookup = vi.spyOn(f.tools, 'get');
+    for (const [i, discovery] of definitions.slice(0, 2).entries()) {
+      const allowed = ids.filter((_, idx) => idx % 2 === i);
+      run.binding = {
+        ...run.binding!,
+        tools: allowed.map((capability) => ({
+          capability,
+          capabilityVersion: '1',
+          operations: [],
+          plugin: null
+        }))
+      };
+      await discovery.execute!({}, exec);
+      expect(invoke.mock.lastCall?.[4]?.toolCatalog?.map((row) => row.id)).toEqual(allowed);
+    }
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    await f.host.close();
   }
 });

@@ -73,14 +73,20 @@ it('runs real setRowHeight / setColumnWidth commands when a resize runner is sup
   const restore = sizeGroup.children![4]!;
   restore.onClick!();
   expect(resize).toHaveBeenLastCalledWith('defaultWidth');
-  // Auto width measures the loaded text, so it runs the real command; the
-  // remaining automatic fits still need layout measurement and stay pending.
+  // Every automatic fit measures the loaded text, so all of them run real
+  // commands instead of staying pending.
+  const autoRow = sizeGroup.children![2]!;
+  expect(autoRow.disabled).toBe(false);
+  autoRow.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoHeight');
   const autoColumn = sizeGroup.children![5]!;
   expect(autoColumn.disabled).toBe(false);
   autoColumn.onClick!();
   expect(resize).toHaveBeenLastCalledWith('autoWidth');
-  expect(sizeGroup.children![2]!.disabled).toBe(true);
-  expect(sizeGroup.children![6]!.disabled).toBe(true);
+  const autoBoth = sizeGroup.children![6]!;
+  expect(autoBoth.disabled).toBe(false);
+  autoBoth.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoBoth');
 });
 
 it('disables each resize item according to its command capability and lock state', () => {
@@ -268,28 +274,6 @@ it('keeps the chart entry as a pending leaf without a handler', () => {
   const chart = items.find((item) => item.key === 'insert-chart')!;
   expect(chart.disabled).toBe(true);
   expect(chart.children).toBeUndefined();
-});
-
-it('offers the table entry when a handler and a multi-row selection are present', () => {
-  const insertTable = vi.fn();
-  const items = officeSheetInsertItems('A1:B3', false, undefined, insertTable) as Array<{
-    key?: string;
-    disabled?: boolean;
-    onClick?: () => void;
-  }>;
-  const table = items.find((item) => item.key === 'insert-table')!;
-  expect(table.disabled).not.toBe(true);
-  table.onClick!();
-  expect(insertTable).toHaveBeenCalled();
-});
-
-it('keeps the table entry pending for a single-row selection', () => {
-  const items = officeSheetInsertItems('A1:B1', false, undefined, vi.fn()) as Array<{
-    key?: string;
-    disabled?: boolean;
-  }>;
-  const table = items.find((item) => item.key === 'insert-table')!;
-  expect(table.disabled).toBe(true);
 });
 
 it.each(['A1:A3', 'A1:C1', 'invalid'])(

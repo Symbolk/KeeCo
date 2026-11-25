@@ -1750,7 +1750,9 @@ export function OfficePptEditor({
               y: 30,
               w: 40,
               h: 30,
-              fill: 'accent1',
+              // A line preset is stroke-only: its fill region is degenerate,
+              // so inserting it without a fill matches how PowerPoint saves lines.
+              ...(preset === 'line' ? {} : { fill: 'accent1' }),
               stroke: 'accent1',
               strokeWidth: 1.5
             }

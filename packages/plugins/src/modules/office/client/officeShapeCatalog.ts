@@ -3,7 +3,7 @@ export const officeShapeCatalog = [
   {
     items: [
       {
-        preset: 'noHeadStraight',
+        preset: 'line',
         label: '直线'
       },
       {

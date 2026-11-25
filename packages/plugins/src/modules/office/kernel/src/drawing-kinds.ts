@@ -91,6 +91,7 @@ export const DRAWING_KINDS = [
   'cloud',
   'actionButtonHome',
   'actionButtonHelp',
+  'line',
   'path',
   'text'
 ] as const;

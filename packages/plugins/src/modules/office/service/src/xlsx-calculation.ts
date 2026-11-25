@@ -235,6 +235,29 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
   return calculated;
 }
 
+/** SSF reads only its ASCII alphabet outside quotes and brackets. Excel also takes
+ * other characters there as literal text, as in `¥#,##0.00` or `yyyy年m月d日`. */
+function quoteLiteralText(format: string): string {
+  let output = '';
+  let literal = '';
+  let quote = false;
+  let bracket = false;
+  for (const character of format) {
+    if (quote || bracket || character.charCodeAt(0) < 0x80) {
+      if (literal) {
+        output += `"${literal}"`;
+        literal = '';
+      }
+      output += character;
+      if (bracket) bracket = character !== ']';
+      else if (quote) quote = character !== '"';
+      else if (character === '[') bracket = true;
+      else if (character === '"') quote = true;
+    } else literal += character;
+  }
+  return literal ? `${output}"${literal}"` : output;
+}
+
 export function displaySheetValue(
   format: string | number | undefined,
   value: string,
@@ -249,7 +272,11 @@ export function displaySheetValue(
     );
   }
   try {
-    return FormulaParser.SSF.format(format, number, { date1904 });
+    return FormulaParser.SSF.format(
+      typeof format === 'string' ? quoteLiteralText(format) : format,
+      number,
+      { date1904 }
+    );
   } catch {
     return value;
   }

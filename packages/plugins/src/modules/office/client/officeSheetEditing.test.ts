@@ -331,7 +331,7 @@ it('offers the built-in number formats and keeps the usual ones first', () => {
     { value: '0%', label: '百分比' }
   ]);
   expect(options.map((option) => option.value)).toEqual(
-    expect.arrayContaining(['¥#,##0.00', '0.00E+00', 'yyyy-mm-dd hh:mm', 'hh:mm:ss', '@'])
+    expect.arrayContaining(['"¥"#,##0.00', '0.00E+00', 'yyyy-mm-dd hh:mm', 'hh:mm:ss', '@'])
   );
   // The current value is always among the options so the select is never blank.
   expect(options.find((option) => option.value === '')).toBeTruthy();

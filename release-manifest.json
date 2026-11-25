@@ -1,6 +1,6 @@
 {
-  "release": "keeco-14f1568aca05",
-  "sourceDigest": "14f1568aca058bd1cdeba5d58ee7ca454464c9f2f31984c35947b3e0e2f1b782",
+  "release": "keeco-84f186b72f6f",
+  "sourceDigest": "84f186b72f6f977d9b15b86d7390608908503199915a1f51e4137d0444bd28ec",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16664,11 +16664,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
-      "sha256": "f2f150942f9786b8523041982f9c65f90b4edc8dd79b0202cd4c933b9f2d5c7b"
+      "sha256": "0acbfd3468c0d7fd6b70956ca769d9212391b9bce46194fb0c25a567aa30e22c"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "3667e64002e58c58efa6d7ddb12647772712c5521c50aafb773655de69e71460"
+      "sha256": "e6a79a83c344078ee22e8783bee300c88f482458958b2be040c1050cfaec8579"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
@@ -17456,7 +17456,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-calculation.ts",
-      "sha256": "cb3eebf882cbda4b44e3b3fb011006f855cc943c94c5802a680d5b505b36de34"
+      "sha256": "596dd8a3d4b248050557044d1c0efd954b4e49491f855fa67c51653eec097b6a"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",

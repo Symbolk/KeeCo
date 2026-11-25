@@ -458,7 +458,8 @@ export const SHEET_NUMBER_FORMAT_OPTIONS: ReadonlyArray<{ code: string; label: s
   { code: '0.00%', label: '百分比 · 两位小数' },
   { code: '#,##0.##', label: '千位分隔' },
   { code: '#,##0.00', label: '千位分隔 · 两位小数' },
-  { code: '¥#,##0.00', label: '货币 · 两位小数' },
+  // Currency symbols are literal text, so the format quotes them as Excel does.
+  { code: '"¥"#,##0.00', label: '货币 · 两位小数' },
   { code: '#,##0.00_);[Red](#,##0.00)', label: '会计专用 · 两位小数' },
   { code: '0.00E+00', label: '科学计数' },
   { code: 'yyyy-mm-dd', label: '日期' },

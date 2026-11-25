@@ -572,6 +572,7 @@ import {
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
+import { readCatalogOnce } from './catalog-read-once.js';
 import { dataSourceDependencies, hasDataSourceDependencies } from './data-dependencies.js';
 import { dataPluginPermissionScope } from './data-plugin-permission-scope.js';
 import {
@@ -8438,8 +8439,16 @@ export async function startPersonalLocal(
     // lane) consumes this same instance. Single process, so the plain hub
     // suffices (the API lane's Redis-relay subclass is cross-process only).
     const previewHub = new SessionPreviewHub();
-    const loadLocalSessionComposition = (binding: Parameters<typeof sessionPluginComposition>[0]) =>
-      sessionPluginComposition(
+    const loadLocalSessionComposition = (
+      binding: Parameters<typeof sessionPluginComposition>[0]
+    ) => {
+      // Every entry in one composition resolves against the same actor-scoped
+      // catalog, and the projection is a full directory recompute per call.
+      // Read it once per composition load: the memo lives and dies with this
+      // run's binding, so admission revalidation on later runs still sees
+      // fresh install/config/version state.
+      const readCompositionCatalog = readCatalogOnce(readLocalCordisCatalog);
+      return sessionPluginComposition(
         binding,
         [
           ...(localTools ? [localTools] : []),
@@ -8487,7 +8496,7 @@ export async function startPersonalLocal(
             });
           }
           const registration = await resolveSealedSessionModule(entry, runtime.composition, null);
-          const documents = await readLocalCordisCatalog({
+          const documents = await readCompositionCatalog({
             tenantId: binding.principal.tenantId,
             userId: binding.principal.subject.id
           });
@@ -8500,6 +8509,7 @@ export async function startPersonalLocal(
         },
         withLocalBindingCommitGuard
       );
+    };
     localGraphCompositions = new GraphSessionCompositions({
       owner: runtime.context,
       plugins: loadLocalSessionComposition,

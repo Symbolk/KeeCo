@@ -2,8 +2,16 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: linkeemem
+  version: 0.1.0
   icon: icon.svg
   displayName: LinkeeMem
+  references:
+    - label: LinkeeMem · Gitee
+      url: https://gitee.com/tlaic/LinkeeMem
+    - label: LinkeeMem · GitHub
+      url: https://github.com/TongmingLAIC/LinkeeMem
+    - label: DataMind · 记忆存储引擎
+      url: https://github.com/OpenDCAI/DataMind
   summary: 通过 LinkeeMem 召回和保存共享记忆，并从会话中整理技能。
   i18n:
     en:

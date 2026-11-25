@@ -1,6 +1,6 @@
 {
-  "release": "keeco-210cfd706f45",
-  "sourceDigest": "210cfd706f4574261fb848b5036788339991301aabaad3bd6832580399981696",
+  "release": "keeco-00ed8036ff7f",
+  "sourceDigest": "00ed8036ff7fbe2a53f3a0707e77d3f91079cb527eb1d9770eef61c82993f96b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -951,6 +951,10 @@
       "sha256": "e0d6b32b080126b63cd033d5dcdedcd122af6cf77ca410995ec082c483b6262f"
     },
     {
+      "file": "apps/api/src/local-hosted-linkeemem.ts",
+      "sha256": "d8870d1c595fa5309511d583ea0b63ac03c0cce851e8bc4a6c504d8cda1d4421"
+    },
+    {
       "file": "apps/api/src/local-interaction.ts",
       "sha256": "d1c7edeb98fc2ecc9f7c2298e54ac11afe7d16b82cbdf8e96632da5c87f5a307"
     },
@@ -1232,7 +1236,7 @@
     },
     {
       "file": "apps/api/src/memory-library-content.ts",
-      "sha256": "9013dc8dfb9deba5486efcb319ce8f0c062f768093fc5e39e92ab4c80b737c8f"
+      "sha256": "fedc540c0d13d2a24d7733b8fdf97d7c24f47960d609b7ea53ec933c2aa4370f"
     },
     {
       "file": "apps/api/src/memory-library-document-sources.ts",
@@ -7364,7 +7368,7 @@
     },
     {
       "file": "packages/execution-plane/src/memory-evidence-lineage.ts",
-      "sha256": "49630d3101f6e0e1260fcf0095b87152ddf81f0ab0bf28874056406aa9051395"
+      "sha256": "1c57007530f035e6eeb1e3c0c55a4be2551e44954cb8a33b88df29ba9321653a"
     },
     {
       "file": "packages/execution-plane/src/memory-portable.ts",
@@ -15592,7 +15596,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/agent-plugin/keeco.yaml",
-      "sha256": "73d55f1820c183fbfa7f1d05404d08ff1065a2b0c144b1892e783481bb9c39b8"
+      "sha256": "77f098e7c888664f1fa134e6c4ffe8cdb9569c7182c053a71a0a96b91ca63e69"
     },
     {
       "file": "packages/plugins/src/modules/memory/agent-plugin/mcp.json",
@@ -15624,11 +15628,11 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/LibraryExperienceWorkspace.tsx",
-      "sha256": "87bced3bed68381a6883a9050687847d65d890d47e918337c0cddb11c308f6b7"
+      "sha256": "23468a1df76a1da717e5d67abcc557b331e3c307c9c89e07c7258f70196a9a9e"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/LinkeeMemWorkspace.tsx",
-      "sha256": "2d0cc18015026200d666ff4655d8482edd8d9d9ef8e01b2e9c304e1d736f35c4"
+      "sha256": "ad69ec4cf973598c4573569f6e8d7b207ff2f3a55da19fe284d2d7c9b1709491"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryCallRecords.tsx",
@@ -15648,7 +15652,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryCoreServer.tsx",
-      "sha256": "8afe6697295bfc093e7bc47e9a268299b5180878945a97e9d63306d2c704b964"
+      "sha256": "241573ea342d82483ba938cbc5584c1691ed96ab07d3e62111d8673b7bc3f955"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryDocument.css",
@@ -15660,7 +15664,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryLibraries.tsx",
-      "sha256": "86ee6ee1e79120b95ef31dbf5eb51b984da4ac9dcac2621f770eb268327a27d7"
+      "sha256": "f0b37dd66047165f639581c93974ed5eb0e358d534774a238b6693d1ad6ac29f"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryLibraryBrowser.css",
@@ -15668,35 +15672,35 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryLibraryBrowser.tsx",
-      "sha256": "3e12b1f2cbd92ea722f7b887973c93280a905cbe5106b6dfb54183fd7718a68f"
+      "sha256": "b36386f058f9c81f9112017b433dcd87b46a224cfb3cdcf82130d240272f3027"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryLibraryGraph.tsx",
       "sha256": "599b1e3e6c019dcdc98f212950f55f086b64b61b32333acd3badb95250b926bc"
     },
     {
-      "file": "packages/plugins/src/modules/memory/client/MemoryLibraryShortcut.tsx",
-      "sha256": "1038e7432fd148c45e19a10af2b2f2ceba3747799ef2fbd53551e2785d5d1ba3"
-    },
-    {
       "file": "packages/plugins/src/modules/memory/client/MemoryLibraryTools.tsx",
       "sha256": "83d00bb1c1a985ccb11b974f0079ea11de49f28b015c3555feb4dd636dcf7d84"
     },
     {
+      "file": "packages/plugins/src/modules/memory/client/MemoryManagementDialog.tsx",
+      "sha256": "efaec386a4d8f4b20eb554c0d47da5d56a36b00688cb915facef3a7b4474859c"
+    },
+    {
       "file": "packages/plugins/src/modules/memory/client/MemoryPage.css",
-      "sha256": "6f6c85f9ac88f3d5982ab4b7fea7da26d900bd76ebe6cdd64f394b8d898bae7e"
+      "sha256": "51bc3a502737733ebe85cc743b3422ee5cf707e1c26690c552ad57569ea78727"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryPage.tsx",
-      "sha256": "9ec53b5d0ad91ceb665dff7ecdb4aea4e6c8454fce7a154f62bc837e0d37a72b"
+      "sha256": "ec7c1a603088e73877d46bc0ae6d62a4e11f22c74d0dd76186267d9bc2a72018"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryPluginOverview.css",
-      "sha256": "cdc44221b45f077b55e36315b2b27ccb950c7f953efe8b2cb8ffbbd6ce58e919"
+      "sha256": "beb327d23d324a361d992a8f0ba0746828fa5e7d5c8cf48c6a7b3df93ae16f17"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryPluginOverview.tsx",
-      "sha256": "910473cc198447e18fc2cb48a7474076b6f96a86090bc970a498b3c9ed12b165"
+      "sha256": "0015662a151be51a95c42181c47451b79c0d9036fa4e4de51262410446199da3"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/MemoryRecallPreview.css",
@@ -15728,7 +15732,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/catalogDetail.tsx",
-      "sha256": "7f27ef74e4e655f10bde188ca6192e27bde27ff8b8e8d79015e03f18f3029fb1"
+      "sha256": "758f9d030ca95ba8ec2cbd1e1cf7460a7c04e3fc1e618d8756abdb8fb9896f2f"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/catalogFailure.ts",
@@ -15748,15 +15752,15 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/index.tsx",
-      "sha256": "854e04daf4ca9005a6ea72d27e86ddf7b9d3f449cef043f082228020a2bdfc72"
+      "sha256": "d9c6facce5f39fd1dc376ae1fca7b3529302b21980f8373771d333704ad2f74a"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/marketRoute.tsx",
-      "sha256": "aa0ee62f108b9f89791ae3cdc30475a6e99f749ba242936ec40cef181cf8a298"
+      "sha256": "03d8bb5a2122bb9a15aec671e16b1c153e7de23bc20982a1fadeafbd65a72a53"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/sections.tsx",
-      "sha256": "ddc996b99d89a6ab6683297cc067fa872f469f4dfa853f470adb1aa75e05c3ac"
+      "sha256": "6996805f445e8de6432e41142d8f56a0321b490d9a6f4772a73d98227e85cca4"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/sharingPolicy.ts",
@@ -15768,7 +15772,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/useMemoryLibraries.ts",
-      "sha256": "2e831099a155d53d15ead2e77be66e21e6d8c561dc5b485ad3a20bfb0bebd1a7"
+      "sha256": "c1cd072722641d301359389f8fbd1dea7f6a30ff67af020f4326b286f3f1c173"
     },
     {
       "file": "packages/plugins/src/modules/memory/context.ts",
@@ -15855,20 +15859,32 @@
       "sha256": "d120b186ecc05c32a93c38b0fd691ad3f96b6e582f80fed59ea9839107cb253e"
     },
     {
+      "file": "packages/plugins/src/modules/memory/host/linkeemem-37c1197.tar.gz",
+      "sha256": "c9f1c63a8631a724393109562afe0b98e1eed054d170b40ef4d7f2e99e670fc1"
+    },
+    {
       "file": "packages/plugins/src/modules/memory/host/local-client.ts",
-      "sha256": "8108061170140a417fc9920e00a1af1620831fd0c2563fec14dc2aeeb529c21c"
+      "sha256": "862f2940ba4320acfec278f40db6a334776ce19a6ed0c57fde151dd7105c113c"
+    },
+    {
+      "file": "packages/plugins/src/modules/memory/host/managed-engine.ts",
+      "sha256": "eb4bb4426aca88af4d5eed133a36d577714baf7c0f0177e82300c77054a1a23b"
     },
     {
       "file": "packages/plugins/src/modules/memory/host/offer.ts",
-      "sha256": "9923f817e2d4f5aa1e317d0662b77e8947caa06aeaf14d3caaeaab95a46dfa01"
+      "sha256": "8480a8036f685a274ad835ebce2d563f4b59603bf8e38f3d9234bb46e7bccfba"
     },
     {
       "file": "packages/plugins/src/modules/memory/host/registry.ts",
-      "sha256": "8a640f520e6a17c90b7e17df2cf0856a8b75321ea684ce487aea4ca87fc072d7"
+      "sha256": "b865b1c876b43f008d33259a7f5806fc8ff61310a6d118e916baa7ad3f5b9927"
+    },
+    {
+      "file": "packages/plugins/src/modules/memory/host/serve.py",
+      "sha256": "e418f89408c77132d795d67ac722e1b196843235752daa1a0beffed3556c9dc3"
     },
     {
       "file": "packages/plugins/src/modules/memory/host/server.ts",
-      "sha256": "2c81cdc0a8eb3345866e4a3d704728ebeea44b412f9614cfb2e50abde21c1bdb"
+      "sha256": "392de530f758bdfa2aeba24ee7046f5bc4a77d00531ebfdf132d58ee30f1ba69"
     },
     {
       "file": "packages/plugins/src/modules/memory/index.ts",
@@ -15900,7 +15916,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/public.ts",
-      "sha256": "376da625b5a4e1d091c5149aa4d3e996e2c31340ea426746ecb7cc9037a95231"
+      "sha256": "64609bdfcb5e6e20bb1786f8139741c5013cee88086bdb5575b8dd543b8fb8b3"
     },
     {
       "file": "packages/plugins/src/modules/memory/recall-preview.ts",
@@ -15916,7 +15932,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/tools.ts",
-      "sha256": "be0f4b281948add076d3f4c8a8a698ccd514bc7eb4df5260933bd229ac61c383"
+      "sha256": "28ac8e307a6b33cee3b9a22b1260cba90266885f4a700ede2c01a703d967fe8c"
     },
     {
       "file": "packages/plugins/src/modules/memory/write-context.ts",
@@ -24527,12 +24543,16 @@
       "sha256": "bb3ce05a6b758bbf47f42786b57ad7ea77eab956859ce1aa83344584c6eb7ea1"
     },
     {
+      "file": "src/client/app/pages/memory/MemoryCoreServer.test.tsx",
+      "sha256": "49715dfe5f1d107562cfd9b4b7ce30f97d7d9a783db049a4a230baeca8a2d5d3"
+    },
+    {
       "file": "src/client/app/pages/memory/MemoryLibraryBrowser.test.tsx",
       "sha256": "116b5977951bf5ae5476d75ceb3c74e0d06654369f4a4f5502814837179111b4"
     },
     {
       "file": "src/client/app/pages/memory/MemoryPage.test.tsx",
-      "sha256": "5117e8b8ea29e98bb3c9b75fd9e6dc1c1315c93259e1fc77b36cccf6052806fb"
+      "sha256": "529c9665d87fe4935e00c9b6d14d2ec23afd0376d90e362d117cf8219e880d89"
     },
     {
       "file": "src/client/app/pages/memory/MemoryReview.test.tsx",
@@ -30656,11 +30676,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "4d7e2f998a7185869e3a4f21ee31a22cfd72b9d6543177f6fe8919bd585d59cb"
+      "sha256": "8ca0a4f1ddc7528f1cea0fae6e86125157ae74c61aaadc9b868660451a81423b"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "2765c504a0eeeaf1b39d5e147cb097bb7abb710d0bd21ee34e4411c0850fb1ca"
+      "sha256": "033569cbdf811d2de39723938f777d82d00c493802bcda9398b2a8cff3e8e3a2"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",
@@ -31640,7 +31660,7 @@
     },
     {
       "file": "vendor/linkeemem/README.md",
-      "sha256": "d68107d94fff844705a68ceea7b42b2d4e078eb2992e8f40923c0c35d3482dd5"
+      "sha256": "80678292d15b5a3fca52f97cef50c794e40ce23c7959ebe783e3c5b95ea9b63e"
     },
     {
       "file": "vendor/linkeemem/bridge.py",

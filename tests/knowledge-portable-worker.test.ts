@@ -2,17 +2,19 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse } from 'yaml';
+import { parseManifest } from '@keeco/imports/manifest';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 
 it('keeps an independent empty input contract for listing subscription plans', async () => {
   const root = new URL('../packages/plugins/src/modules/knowledge-subscription/', import.meta.url);
-  const manifest = parse(await readFile(new URL('keeco.yaml', root), 'utf8'));
-  const schemas = JSON.parse(await readFile(new URL('schemas/operations.json', root), 'utf8'));
-  expect(manifest.spec.operations['knowledge.plans.list'].input.$ref).toBe(
-    'schemas/operations.json#/$defs/knowledge.plans.list'
+  const { resources, root: key } = parseManifest(
+    await readFile(new URL('keeco.yaml', root), 'utf8')
   );
+  const schemas = JSON.parse(await readFile(new URL('schemas/operations.json', root), 'utf8'));
+  expect(resources.get(key)?.spec.operations?.['knowledge.plans.list']?.input).toEqual({
+    $ref: 'schemas/operations.json#/$defs/knowledge.plans.list'
+  });
   expect(schemas.$defs['knowledge.plans.list']).toEqual({
     type: 'object',
     additionalProperties: false,

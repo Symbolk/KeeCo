@@ -4,6 +4,7 @@
   "packages/plugins/src/modules/knowledge-subscription/python/wheels/soupsieve-2.8.1-py3-none-any.whl": "a11fe2a6f3d76ab3cf2de04eb339c1be5b506a8a47f2ceb6d139803177f85434",
   "packages/plugins/src/modules/knowledge-subscription/python/wheels/typing_extensions-4.15.0-py3-none-any.whl": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
   "packages/plugins/src/modules/knowledge-subscription/python/wheels/tzdata-2025.2-py2.py3-none-any.whl": "1a403fada01ff9221ca8044d701868fa132215d84beb92242d9acd2147f667a8",
+  "packages/plugins/src/modules/memory/host/linkeemem-37c1197.tar.gz": "c9f1c63a8631a724393109562afe0b98e1eed054d170b40ef4d7f2e99e670fc1",
   "packages/plugins/src/modules/office/kernel/templates/article.docx": "dee10dfb8f95eddfd46a14bb13ec0a6091a46595593c4c03322fe4c0e17de2c5",
   "packages/plugins/src/modules/office/kernel/templates/notice.docx": "ccb532273ac42ca14d643c7a9769e5d7994e940ff37f1fd6aea6edbf5ae71859",
   "packages/plugins/src/modules/office/kernel/templates/pitch.pptx": "ad013be6a08cc994c5ff74992f9ca221475a86324fd01287147525f75e214f1e",

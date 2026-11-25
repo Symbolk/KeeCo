@@ -7,6 +7,7 @@ import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/off
 import { OfficePptEditor } from './OfficePptEditor';
 import { OfficePptTextEditor, selectOfficeTextRange, editorText } from './OfficePptTextEditor';
 import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
+import { officePptSlideSize } from './OfficePptStartMenus';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -1053,6 +1054,30 @@ it('sets the deck master background from the 美化 tab instead of a placeholder
     [{ type: 'setMasterBackground', color: '#FADB14' }],
     undefined
   );
+});
+
+it('sets the deck slide size from the 美化 ratio menu instead of a placeholder', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '幻灯片比例' }));
+  const option = await screen.findByRole('button', { name: '宽屏（16：9）' });
+  expect((option as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(option);
+  // The page size is deck-level: one setSlideSize command, never a per-element
+  // geometry rewrite.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'slideSize:widescreen',
+    [{ type: 'setSlideSize', size: 'widescreen' }],
+    undefined
+  );
+});
+
+it('classifies the inspected page ratio into the two size presets', () => {
+  expect(officePptSlideSize(9_144_000, 6_858_000)).toBe('standard');
+  expect(officePptSlideSize(12_192_000, 6_858_000)).toBe('widescreen');
+  expect(officePptSlideSize(10_668_000, 6_000_000)).toBe('widescreen');
+  expect(officePptSlideSize(undefined, undefined)).toBeUndefined();
 });
 
 it('allows keyboard browsing of shapes without editing and closes nested catalogs on toolbar collapse', async () => {

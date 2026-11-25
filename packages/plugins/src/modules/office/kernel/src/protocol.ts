@@ -338,6 +338,12 @@ export interface SetMasterBackgroundCommand {
   color: string;
 }
 
+export interface SetSlideSizeCommand {
+  type: 'setSlideSize';
+  /** "standard" is 4:3 (9144000×6858000 EMU); "widescreen" is 16:9 (12192000×6858000). */
+  size: 'standard' | 'widescreen';
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -405,6 +411,7 @@ export type DocumentCommand =
   | SetThemeColorsCommand
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
+  | SetSlideSizeCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -508,6 +515,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set the slide master background: '#rrggbb', 'transparent', or 'inherit' to restore the theme default. Slides without their own background follow the master."
+  },
+  setSlideSize: {
+    edit: true,
+    description:
+      "Set the deck's slide size: 'standard' is 4:3, 'widescreen' is 16:9. Element geometry is not rescaled, so re-check slides after a size change."
   },
   setBrandMark: {
     edit: true,

@@ -129,6 +129,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setThemeColors: ['colors'],
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
   setMasterBackground: ['color'],
+  setSlideSize: ['size'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
   rearrangeTheme: ['theme', 'variant'],
@@ -398,6 +399,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     if (
       command.type === 'setMasterBackground' &&
       !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
+    )
+      invalid();
+    if (
+      command.type === 'setSlideSize' &&
+      command.size !== 'standard' &&
+      command.size !== 'widescreen'
     )
       invalid();
     if (command.type === 'setElementStyle') {

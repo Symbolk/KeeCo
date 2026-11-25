@@ -463,6 +463,42 @@ test('setMasterBackground reskins the inherited deck background; inherit restore
   expect(painted.certificate.f2).toBe('pass');
 });
 
+test('setSlideSize rewrites the deck page size without moving any element', () => {
+  const opened = openDocument(createPresentation('比例', 'business'), testHost);
+  const before = inspectDocument(opened);
+  const wide = applyCommands(opened, [{ type: 'setSlideSize', size: 'widescreen' }], testHost);
+  const wideDoc = openDocument(wide.output, testHost);
+  expect(inspectDocument(wideDoc).pageWidthEmu).toBe(12_192_000);
+  expect(inspectDocument(wideDoc).pageHeightEmu).toBe(6_858_000);
+  const presentationXml = new TextDecoder().decode(wideDoc.parts.get('ppt/presentation.xml')!);
+  expect(presentationXml).toContain('<p:sldSz cx="12192000" cy="6858000"/>');
+  // Only the page size changes: every element keeps its identity, text and EMU.
+  const geometry = (view: typeof before) =>
+    view.slides.map((slide) =>
+      slide.elements.map((el) => [el.elementId, el.text, el.xEmu, el.yEmu, el.cxEmu, el.cyEmu])
+    );
+  expect(geometry(inspectDocument(wideDoc))).toEqual(geometry(before));
+  expect(wide.certificate.f2).toBe('pass');
+  const standard = applyCommands(wideDoc, [{ type: 'setSlideSize', size: 'standard' }], testHost);
+  const standardDoc = openDocument(standard.output, testHost);
+  expect(inspectDocument(standardDoc).pageWidthEmu).toBe(9_144_000);
+  expect(inspectDocument(standardDoc).pageHeightEmu).toBe(6_858_000);
+  expect(new TextDecoder().decode(standardDoc.parts.get('ppt/presentation.xml')!)).toContain(
+    '<p:sldSz cx="9144000" cy="6858000"/>'
+  );
+});
+
+test('setSlideSize rejects unknown presets and leaves the deck unchanged', () => {
+  const opened = openDocument(createPresentation('比例校验', 'business'), testHost);
+  for (const command of [
+    { type: 'setSlideSize', size: 'a4' },
+    { type: 'setSlideSize', size: '' },
+    { type: 'setSlideSize' }
+  ])
+    expect(() => applyCommands(opened, [command] as never, testHost)).toThrow();
+  expect(inspectDocument(opened).pageWidthEmu).toBe(9_144_000);
+});
+
 test('theme authoring commands reject invalid input without touching the document', () => {
   const opened = openDocument(createPresentation('校验', 'business'), testHost);
   for (const command of [

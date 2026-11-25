@@ -12,6 +12,7 @@ import {
   type SetElementStyleCommand,
   type SetTextRangeStyleCommand,
   type SetMasterBackgroundCommand,
+  type SetSlideSizeCommand,
   type SetParagraphPropsCommand,
   type SetThemeColorsCommand,
   type SetThemeFontsCommand
@@ -1057,6 +1058,52 @@ export function applyMasterBackground(parts: Parts, command: SetMasterBackground
     }
     parts.set(name, updated);
   }
+}
+
+/** Slide dimensions in EMU for each supported size. */
+const SLIDE_SIZES: Record<SetSlideSizeCommand['size'], { cx: number; cy: number }> = {
+  standard: { cx: 9_144_000, cy: 6_858_000 },
+  widescreen: { cx: 12_192_000, cy: 6_858_000 }
+};
+
+/** Rewrite `<p:sldSz>` in the presentation part. Geometry is left as-is, so
+ * shapes keep their absolute EMU and the reader re-checks the slide. */
+export function applySlideSize(parts: Parts, command: SetSlideSizeCommand): void {
+  const presentation = parts.get('ppt/presentation.xml');
+  if (!presentation) throw new OfficeError('packageInvalid', 'Presentation part is missing.');
+  const root = parseXml(presentation);
+  const sizes = directChildren(root, NS.presentation, 'sldSz');
+  if (sizes.length > 1)
+    throw new OfficeError('packageInvalid', 'Presentation has multiple slide sizes.');
+  const size = SLIDE_SIZES[command.size];
+  const name = root.prefix ? `${root.prefix}:sldSz` : 'sldSz';
+  const markup = `<${name} cx="${size.cx}" cy="${size.cy}"/>`;
+  if (sizes[0]) {
+    parts.set(
+      'ppt/presentation.xml',
+      applyBytePatches(presentation, [
+        { start: sizes[0].start, end: sizes[0].end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return;
+  }
+  // No sldSz yet: insert it right after sldMasterIdLst/sldIdLst per the schema,
+  // which puts it before notesSz and the other trailing children.
+  const anchor = [
+    'sldMasterIdLst',
+    'handoutMasterIdLst',
+    'notesMasterIdLst',
+    'sldIdLst',
+    'sldSz'
+  ].reduce<XmlElement | undefined>((found, name) => {
+    const node = directChildren(root, NS.presentation, name)[0];
+    return node && (!found || node.end > found.end) ? node : found;
+  }, undefined);
+  const offset = anchor ? anchor.end : root.closeStart;
+  parts.set(
+    'ppt/presentation.xml',
+    applyBytePatches(presentation, [{ start: offset, end: offset, bytes: utf8Encode(markup) }])
+  );
 }
 
 // Identify which built-in theme a document was authored with by matching its

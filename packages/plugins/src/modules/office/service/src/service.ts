@@ -1487,6 +1487,16 @@ export class OfficeService {
       await catalog.revoke(actor, revisionId);
       return { templates: [] };
     }
+    if (operation === 'revokebrand' || operation === 'confirmbrand') {
+      const brandId = String(invocation.args.brandId ?? '');
+      if (brandId === '') throw invalidRequest();
+      if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
+      // Revocation only affects future use: documents that already copied the
+      // kit keep their colors and fonts, matching template revocation.
+      if (operation === 'revokebrand') await catalog.revokeBrand(actor, brandId);
+      else await catalog.confirmBrand(actor, brandId);
+      return { brands: operation === "confirmbrand" ? await catalog.listBrands(actor) : [] };
+    }
     if (operation === 'savetemplate') {
       if (invocation.args.key?.startsWith('builtin.office.')) throw invalidRequest();
       const format = String(invocation.args.format ?? '');
@@ -1828,6 +1838,8 @@ export class OfficeService {
         operation === 'revoketemplate' ||
         operation === 'listbrands' ||
         operation === 'savebrand' ||
+        operation === 'revokebrand' ||
+        operation === 'confirmbrand' ||
         operation === 'getdefaults' ||
         operation === 'setdefaults' ||
         operation === 'previewtemplate'
@@ -1835,6 +1847,8 @@ export class OfficeService {
         if (!mutation) return await this.templateOperation(context, operation, invocation);
         if (operation === 'confirmtemplate' && context.source !== 'human')
           throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
+        if (operation === 'confirmbrand' && context.source !== 'human')
+          throw new OfficeServiceError('permission_denied', '品牌套件须由本人确认。');
         const catalog = this.templateCatalog(context);
         if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
         return await catalog.mutate(

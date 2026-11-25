@@ -35,6 +35,8 @@ export const OPERATIONS = [
   'transact',
   'undo',
   'redo',
+  'revokebrand',
+  'confirmbrand',
   'updateoutline',
   'listtemplates',
   'listthemes',
@@ -82,6 +84,8 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   export: 'documentId baseVersion baseDigest targetVersion resumeReview',
   undo: 'documentId baseVersion baseDigest targetVersion',
   redo: 'documentId baseVersion baseDigest targetVersion',
+  revokebrand: 'brandId',
+  confirmbrand: 'brandId',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
   updateoutline: 'documentId outline',
@@ -332,6 +336,7 @@ export function officeOperationArgumentSchema(
   if (operation === 'confirm' || operation === 'reject') required.push('proposalId');
   if (operation === 'confirmtemplate') required.push('revisionId', 'purposes');
   if (operation === 'revoketemplate') required.push('revisionId');
+  if (operation === 'revokebrand' || operation === 'confirmbrand') required.push('brandId');
   return {
     type: 'object',
     properties: Object.fromEntries(

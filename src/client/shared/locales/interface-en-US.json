@@ -1,4 +1,8 @@
 {
+  "确认品牌": "Confirm brand",
+  "未能确认品牌，请重试": "Could not confirm the brand. Try again.",
+  "品牌套件须由本人确认。": "The brand kit requires human confirmation.",
+  "已确认品牌，租户成员现在可以使用。": "Brand confirmed and available to tenant members.",
   "路由会自动跳过此候选。": "Routing skips this candidate.",
   "模型已失效": "Model unavailable",
   "缺少默认模型能力，路由会跳过：{{features}}": "Routing skips this model because it lacks these default-model capabilities: {{features}}",

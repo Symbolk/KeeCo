@@ -90,6 +90,7 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   transact:
     'Apply an atomic format-specific command batch to the current document. XLSX numeric cell: {type:"setTableCell",sheetId,cell,number:120}; text uses value:"收入" instead of number. Formula: {type:"setFormula",sheetId,cell,formula:"=B2-B3"}. Never pass valueType or numeric value. Discover format commands with capabilities before using an unfamiliar shape.',
   undo: 'Undo the latest document change without deleting history.',
+  redo: 'Restore a previously undone revision as a new document version without deleting history. Requires documentId, baseVersion, baseDigest and targetVersion; the target must be an existing earlier version. This is the counterpart of undo for conversational editing.',
   updateoutline: 'Edit the current generation outline without rewriting finished pages.',
   previewtemplate:
     'Read page previews for one template the current user can use. Fields: template {templateId, revisionId?}, optional variant. Returns the live revision number and, for a presentation, up to 12 page drawings. A theme file with no content slides is drawn once per layout. variant recolors a shipped theme before drawing. Word and Excel return no drawings. A missing or unconfirmed enterprise template is refused. This does not create a document.',
@@ -106,6 +107,10 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     'Stop one personal template revision from being used for new documents. Field: revisionId. Shipped templates cannot be revoked. Documents already created from it stay. This is a person action.',
   listbrands:
     'List brand kits the current user can apply. Enterprise kits appear only after they are confirmed.',
+  revokebrand:
+    'Stop one personal brand kit from being used for new documents. Field: brandId. Documents already created with it stay unchanged. This is a person action.',
+  confirmbrand:
+    'Publish one enterprise brand kit to the tenant so members can see and apply it. Field: brandId. Previously saved enterprise kits stay invisible until this confirmation. This is an administrator action.',
   savebrand:
     'Save a personal brand kit. Fields: key, name, and at least one of colors, fonts, attachmentId. colors use #rrggbb slots ink, accent, paper, soft, muted, accent3–accent6. fonts use majorLatin, majorEa, minorLatin, minorEa. attachmentId is an owner-authorized logo.',
   applybrand:

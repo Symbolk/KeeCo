@@ -31,6 +31,13 @@ export function clipboardDocument(): OfficeDocument {
 }
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.restoreAllMocks());
+it('rejects oversized clipboard ranges with the cell-limit message', () => {
+  expect(() => parseSheetClipboard('x\n'.repeat(200_000))).toThrow('一次最多粘贴 5000 个单元格。');
+  expect(() => parseSheetClipboard('x\t'.repeat(4999) + 'x\ny')).toThrow(
+    '一次最多粘贴 5000 个单元格。'
+  );
+  expect(parseSheetClipboard('x\n'.repeat(5000))).toHaveLength(5000);
+});
 it('copies all four window intersections at one revision and overlays captured drafts', async () => {
   const document = clipboardDocument();
   vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => ({

@@ -83,6 +83,10 @@ export interface DiscoveredProviderModel {
   ownedBy?: string;
   contextLength?: number;
   maxOutputTokens?: number;
+  /** Present only when the provider model list reported image input. */
+  vision?: boolean;
+  /** Present only when the provider model list reported thinking. */
+  reasoning?: boolean;
   createdAt?: string;
 }
 
@@ -489,7 +493,8 @@ export interface CreateCatalogRequest extends AssetLocalization {
   protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
   /** @deprecated Native passthrough no longer rewrites provider parameters. */
   parameterPolicy?: ModelParameterPolicy;
-  contextLength?: number;
+  /** Null clears a stored window; omit to leave it unchanged. */
+  contextLength?: number | null;
   modelSource?: ModelSource;
   priceCurrency?: PriceCurrency;
   inputPriceCurrency?: PriceCurrency;
@@ -737,7 +742,7 @@ export interface GatewayModelListResponse {
 
 export interface UserTaskDefaultsView {
   modelPreference: string;
-  permissionMode: 'always_ask' | 'on_demand' | 'full_access';
+  permissionMode: 'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
   thinkingEffort: 'low' | 'standard' | 'high';
   speedPreference: 'fast' | 'balanced' | 'stable';
   pluginIds?: string[];

@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   preparePrompt: vi.fn(),
   addFiles: vi.fn(),
   startFresh: vi.fn(() => true),
-  session: { submitting: false },
+  session: { submitting: false, pendingFirstMessage: undefined as string | undefined },
   value: '',
   ready: true,
   attachmentNames: [] as string[],
@@ -169,6 +169,7 @@ beforeEach(() => {
   mocks.compact = false;
   mocks.searchClose = false;
   mocks.sessionLayout = undefined;
+  mocks.session = { submitting: false, pendingFirstMessage: undefined };
   mocks.startFresh.mockReturnValue(true);
   mocks.recent.mockReturnValue({ data: { sessions: [] }, refetch: vi.fn() });
 });
@@ -402,5 +403,22 @@ it.each(
     );
     expect(mocks.overview).toHaveBeenCalled();
     expect(screen.queryByRole('heading', { name: '今天，想做点什么？' })).toBeNull();
+  }
+);
+
+it.each([false, true])(
+  'renders PendingFirstMessage with inline loading status in DesktopHome (compact: %s)',
+  (compact) => {
+    mocks.compact = compact;
+    mocks.session = { submitting: true, pendingFirstMessage: '第一条消息' };
+    const { container } = setup();
+    expect(screen.getByText('第一条消息')).toBeTruthy();
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('发送中');
+    expect(status.classList.contains('status-notice--inline')).toBe(true);
+    expect(status.classList.contains('status-notice--loading')).toBe(true);
+    expect(status.querySelector('.sess-live-dot')).toBeNull();
+    expect(container.querySelector('.sess-live > .sess-live-dot')).toBeTruthy();
+    expect(container.querySelector('.state-icon--info')).toBeNull();
   }
 );

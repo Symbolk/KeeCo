@@ -3566,11 +3566,21 @@ export function OfficeSheetEditor({
                     : undefined,
                 onClick: () => {
                   if (visibleSheets.length <= 1) return;
-                  void session.run('transact', {
-                    commands: [
-                      { type: 'setSheetVisibility', sheetId: item.sheetId, visibility: 'hidden' }
-                    ]
-                  });
+                  void session
+                    .run('transact', {
+                      commands: [
+                        { type: 'setSheetVisibility', sheetId: item.sheetId, visibility: 'hidden' }
+                      ]
+                    })
+                    .then((saved) => {
+                      const next = visibleSheets.find((visible) => visible.sheetId !== item.sheetId);
+                      if (saved && next && sheet.sheetId === item.sheetId)
+                        setReading((current) =>
+                          current.sheetId && current.sheetId !== item.sheetId
+                            ? current
+                            : { ...current, sheetId: next.sheetId }
+                        );
+                    });
                 }
               },
               ...(hiddenSheets.length > 0

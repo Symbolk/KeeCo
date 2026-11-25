@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5770a3232677",
-  "sourceDigest": "5770a32326778f1f317451703e975a4d9e3d507dd2b29fd1e47e2d552e48090d",
+  "release": "keeco-b32307ccac02",
+  "sourceDigest": "b32307ccac02a14be09c8e227f3b9f92d4e4edec5be7cb841a95709c677b2d19",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16152,7 +16152,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "fbcaf2e2736dde7ae10bcf535614f8d738479082b727b37add939dca7d43d384"
+      "sha256": "7fa870bc1dd93a3980198d7e395648eefdec97f84fe0322cae990299860ad2f2"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -17468,7 +17468,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "c53356d184f4636e52823b9dea1b1ec500cd8701d68a943787c3b7b924994099"
+      "sha256": "1d55e73fed5ecf878ef3aaf47c3b2410185633fc1c6264cda09d21fe439be047"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",

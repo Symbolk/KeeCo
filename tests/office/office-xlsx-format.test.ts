@@ -1992,6 +1992,35 @@ describe('XLSX worksheet structure edits', () => {
     });
   }
 
+  test.each([
+    '',
+    '<bookViews><workbookView/></bookViews>',
+    '<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>'
+  ])('selects a visible workbook tab when hiding the active one (%j)', (views) => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(
+      fixture(`<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData/></worksheet>`),
+      [{ type: 'addSheet', name: 'Summary' }]
+    );
+    const source = new OoxmlPackage(added.document);
+    const original = new TextDecoder().decode(source.part('xl/workbook.xml'));
+    const content = source.replace('xl/workbook.xml', bytes(original.replace('<sheets>', views + '<sheets>')));
+    const hidden = engine.apply(content, [{ type: 'setSheetVisibility', sheetId: 's5', visibility: 'hidden' }]);
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ sheetId: 's5', hidden: true }, { sheetId: 's6' }]
+    });
+    const archive = new OoxmlPackage(hidden.document);
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain('activeTab="1" firstSheet="1"');
+    expect(new TextDecoder().decode(archive.part('xl/worksheets/sheet9.xml'))).toContain('tabSelected="0"');
+    expect(() =>
+      engine.apply(hidden.document, [{ type: 'setSheetVisibility', sheetId: 's6', visibility: 'hidden' }])
+    ).toThrow(/one visible worksheet/);
+    const restored = engine.apply(hidden.document, [
+      { type: 'setSheetVisibility', sheetId: 's5', visibility: 'visible' }
+    ]);
+    expect(restored.metadata).not.toMatchObject({ sheets: [{ hidden: true }, {}] });
+  });
+
   test('renames a referenced worksheet and rewrites formulas and defined names', () => {
     const engine = new XlsxFormatEngine();
     const source = referencedWorkbook();

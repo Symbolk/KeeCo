@@ -72,6 +72,25 @@ describe('XLSX native formatting', () => {
     });
   });
 
+  // The formatter only reads its ASCII alphabet outside quotes; Excel also takes
+  // other characters as literal text, and the currency preset was stored unquoted.
+  test.each([
+    ['¥#,##0.00', '1234.5', '¥1,234.50'],
+    ['"¥"#,##0.00', '1234.5', '¥1,234.50'],
+    ['yyyy年m月d日', '45000', '2023年3月15日']
+  ])('renders literal text in the number format %s', (numberFormat, value, displayValue) => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>${value}</v></c></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      { type: 'setRangeStyle', sheetId: 's5', range: 'A1:A1', style: { numberFormat } }
+    ]);
+    expect(saved.metadata).toMatchObject({
+      sheets: [{ cells: [expect.objectContaining({ cell: 'A1', displayValue })] }]
+    });
+  });
+
   test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
     const original = fixture();
     const saved = engine.apply(original, [

@@ -13,6 +13,7 @@ import {
 import { Buffer } from 'node:buffer';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   parsePluginPackageMetadata,
@@ -26,6 +27,24 @@ import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import { build } from 'esbuild';
 import { format, resolveConfig } from 'prettier';
 import { reconcilePluginReleases } from './reconcile-plugin-releases.mjs';
+
+async function publishBundleDirectory(staging, target) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(staging, target);
+      return;
+    } catch (error) {
+      // A Windows file scanner can briefly hold a generated directory open.
+      if (
+        process.platform !== 'win32' ||
+        attempt >= 6 ||
+        !['EACCES', 'EBUSY', 'EPERM'].includes(error.code)
+      )
+        throw error;
+      await wait(50 * (attempt + 1));
+    }
+  }
+}
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const checkOnly = process.argv.includes('--check');
@@ -172,7 +191,7 @@ for (const path of paths.sort()) {
       const target = resolve(releases, name);
       await chmod(staging, 0o755);
       await rm(target, { recursive: true, force: true });
-      await rename(staging, target);
+      await publishBundleDirectory(staging, target);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

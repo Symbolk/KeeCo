@@ -1401,6 +1401,29 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test.each([
+    { pane: '', frozenRows: 0, frozenColumns: 0 },
+    {
+      pane: '<pane state="frozen" xSplit="1" ySplit="2" topLeftCell="D8" activePane="bottomRight"/>',
+      frozenRows: 2,
+      frozenColumns: 1
+    }
+  ])(
+    'preserves the worksheet view when freeze dimensions stay at $frozenRows rows and $frozenColumns columns',
+    ({ pane, frozenRows, frozenColumns }) => {
+      const engine = new XlsxFormatEngine();
+      const sheetXml =
+        `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" zoomScale="85">` +
+        pane +
+        `<selection${pane ? ' pane="bottomRight"' : ''} activeCell="D8" sqref="D8:E9"/></sheetView></sheetViews><sheetData/></worksheet>`;
+      const saved = engine.apply(fixture(sheetXml), [
+        { type: 'freezePanes', sheetId: 's5', frozenRows, frozenColumns }
+      ]);
+      const xml = new OoxmlPackage(saved.document).part('xl/worksheets/sheet9.xml');
+      expect(new TextDecoder().decode(xml)).toBe(sheetXml);
+    }
+  );
+
   test('preserves the top-left cell style across a newly merged range', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(

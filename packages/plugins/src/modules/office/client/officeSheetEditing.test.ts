@@ -385,11 +385,13 @@ it('skips formula cells and reports nothing when no cell matches', () => {
 });
 
 it('fits rows to the text they wrap into at the current column width', () => {
-  const heights = sheetAutoRowHeights(
-    cells({ A1: '短', A2: '这是一段很长的中文文字需要换行', A3: 'line one\nline two\nline three' }),
-    { left: 1, right: 1, top: 1, bottom: 3 },
-    { A: 10 }
-  );
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = cells({
+    A1: '短',
+    A2: '这是一段很长的中文文字需要换行',
+    A3: 'line one\nline two\nline three'
+  });
+  source.get('A2')!.format = { wrapText: true };
+  const heights = sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 3 }, { A: 10 });
   // A single short value needs no change; wrapped and multi-line rows grow.
   expect(heights).toEqual([
     { row: 2, height: 45 },
@@ -405,7 +407,10 @@ it('leaves rows alone when they are not loaded or fit on one line', () => {
 });
 
 it('falls back to the default column width when the sheet does not report one', () => {
-  const heights = sheetAutoRowHeights(cells({ A1: 'x'.repeat(20) }), {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'x'.repeat(20), format: { wrapText: true } }]
+  ]);
+  const heights = sheetAutoRowHeights(source, {
     left: 1,
     right: 1,
     top: 1,
@@ -413,4 +418,42 @@ it('falls back to the default column width when the sheet does not report one', 
   });
   // 20 characters over the 8.43 default wraps into three lines.
   expect(heights).toEqual([{ row: 1, height: 45 }]);
+});
+
+it('fits large fonts and takes the tallest cell rather than the most lines', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'a\nb', format: { fontSizePt: 24 } }],
+    ['B1', { value: 'a\nb\nc', format: { fontSizePt: 11 } }],
+    ['A2', { value: 'a', format: { fontSizePt: 24 } }],
+    ['A3', { value: 'a\n'.repeat(40), format: { fontSizePt: 24 } }]
+  ]);
+  expect(
+    sheetAutoRowHeights(source, { left: 1, right: 2, top: 1, bottom: 3 }, { A: 50, B: 50 })
+  ).toEqual([
+    { row: 1, height: 66 },
+    { row: 2, height: 33 },
+    { row: 3, height: 409 }
+  ]);
+});
+
+it('accounts for larger glyphs when estimating wrapped lines', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'abcdefgh', format: { fontSizePt: 22, wrapText: true } }]
+  ]);
+  expect(sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 1 }, { A: 8 })).toEqual([
+    { row: 1, height: 60 }
+  ]);
+});
+
+it('wraps long text only when wrapText is enabled and always counts explicit breaks', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'x'.repeat(20) }],
+    ['A2', { value: 'x'.repeat(20), format: { wrapText: false } }],
+    ['A3', { value: 'x'.repeat(20), format: { wrapText: true } }],
+    ['A4', { value: 'long first line\nlong second line', format: { wrapText: false } }]
+  ]);
+  expect(sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 4 }, { A: 8 })).toEqual([
+    { row: 3, height: 45 },
+    { row: 4, height: 30 }
+  ]);
 });

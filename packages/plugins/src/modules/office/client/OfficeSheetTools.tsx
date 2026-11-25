@@ -114,7 +114,7 @@ export function OfficeSheetTools({
 }) {
   useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [resize, setResize] = useState<SheetResizeKind>();
+  const [resize, setResize] = useState<'row' | 'column'>();
   const [splitError, setSplitError] = useState('');
   const [sortHasHeader, setSortHasHeader] = useState(true);
   const active = useContext(OfficeViewActive);
@@ -265,27 +265,89 @@ export function OfficeSheetTools({
       ]
     });
   };
-  // Auto width writes one command per column; every other resize opens the
-  // size dialog so the reader can enter an exact value.
-  // Automatic sizing measures the loaded text instead of asking the reader for
-  // a number, so these run at once; the exact-value kinds open the dialog.
+  // Custom sizes ask for a value; restoring defaults and automatic sizes apply immediately.
   const runResize = (kind: SheetResizeKind) => {
-    if (kind !== 'autoWidth' && kind !== 'autoHeight' && kind !== 'autoBoth') {
+    if (kind === 'row' || kind === 'column') {
       setResize(kind);
       return;
     }
     if (!selected || locked) return;
+    if (kind === 'defaultWidth' && !commands.includes('setColumnWidth')) return;
+    if (kind === 'defaultWidth') {
+      void session.run('transact', {
+        commands: Array.from({ length: selected.right - selected.left + 1 }, (_, index) => ({
+          type: 'setColumnWidth' as const,
+          sheetId: sheet.sheetId,
+          column: sheetColumnName(selected.left + index),
+          width: 8.43
+        }))
+      });
+      return;
+    }
+    // Automatic sizing must measure the formatting currently visible in the editor,
+    // including wrap/font changes that have not yet been saved.
+    const measuredCells = new Map(
+      [...cells].map(([address, cell]) => [
+        address,
+        {
+          ...cell,
+          format: { ...cell.format }
+        }
+      ])
+    );
+    for (const command of Object.values(session.staged ?? {}).flat()) {
+      if (command.sheetId !== sheet.sheetId) continue;
+      if (command.type === 'setCellStyle') {
+        const cell = measuredCells.get(String(command.cell));
+        if (cell) Object.assign(cell.format, command);
+      } else if (command.type === 'setRangeStyle') {
+        const area = sheetRange(String(command.range));
+        if (!area) continue;
+        for (let row = area.top; row <= area.bottom; row++)
+          for (let column = area.left; column <= area.right; column++) {
+            const cell = measuredCells.get(`${sheetColumnName(column)}${row}`);
+            if (cell) Object.assign(cell.format, command.style);
+          }
+      }
+    }
     const batch: OfficeCommand[] = [];
     const wantsWidth = kind !== 'autoHeight' && commands.includes('setColumnWidth');
     const wantsHeight = kind !== 'autoWidth' && commands.includes('setRowHeight');
-    const widths = wantsWidth ? sheetAutoColumnWidths(cells, selected) : [];
+    const editor = toolbarRef.current?.closest('.office-grid-editor');
+    const measureWidth = (text: string, address: string): number | undefined => {
+      const input = editor?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-cell="${address}"]`
+      );
+      if (!input) return;
+      const css = getComputedStyle(input);
+      const probe = document.createElement('span');
+      Object.assign(probe.style, {
+        position: 'fixed',
+        visibility: 'hidden',
+        whiteSpace: 'pre',
+        font: css.font,
+        fontFamily: css.fontFamily,
+        fontSize: css.fontSize,
+        fontWeight: css.fontWeight,
+        fontStyle: css.fontStyle,
+        letterSpacing: css.letterSpacing
+      });
+      probe.textContent = text;
+      document.body.append(probe);
+      const pixels = probe.getBoundingClientRect().width;
+      probe.remove();
+      // Column widths use seven pixels per unit. The sizing helper adds two
+      // units of padding for the input inset, borders and rounding.
+      return pixels > 0 ? pixels / 7 : undefined;
+    };
+    const widths = wantsWidth ? sheetAutoColumnWidths(measuredCells, selected, measureWidth) : [];
     for (const { column, width } of widths)
       batch.push({ type: 'setColumnWidth', sheetId: sheet.sheetId, column, width });
     // 自动调整先算列宽，行高再按算好的宽度折行，避免用旧宽度量出多余行数。
     const measured = { ...(sheet.columnWidths ?? {}) };
     for (const { column, width } of widths) measured[column] = width;
     if (wantsHeight)
-      for (const { row, height } of sheetAutoRowHeights(cells, selected, measured))
+      for (const { row, height } of sheetAutoRowHeights(measuredCells, selected, measured))
         batch.push({ type: 'setRowHeight', sheetId: sheet.sheetId, row, height });
     if (!batch.length) return;
     void session.run('transact', { commands: batch });

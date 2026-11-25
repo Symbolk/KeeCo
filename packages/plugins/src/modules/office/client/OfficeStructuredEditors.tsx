@@ -3859,6 +3859,7 @@ export function OfficeSheetEditor({
           <TextButton
             type="text"
             aria-label={interfaceCopy('单元格自动换行')}
+            title={interfaceCopy('自动换行')}
             aria-pressed={Boolean(format.wrapText)}
             disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ wrapText: !format.wrapText })}
@@ -4078,6 +4079,22 @@ export function OfficeSheetEditor({
           }}
         >
           <table
+            style={{
+              width:
+                44 +
+                visibleColumns.reduce(
+                  (total, column) =>
+                    total +
+                    Math.max(
+                      40,
+                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+                        8.54) *
+                        7 +
+                        5
+                    ),
+                  0
+                )
+            }}
             className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
             role="grid"
             aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}

@@ -77,6 +77,9 @@ interface ParsedSheet {
   autoFilter?: string;
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
   tabColor?: string;
+  /** True when the tab carries any tabColor, including theme or indexed colors
+   * that expose no rgb value, so the UI can offer to clear it. */
+  tabColored?: boolean;
 }
 
 export interface XlsxInspectTarget {
@@ -1009,12 +1012,16 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     : [];
   const autoFilterRef = child(root, 'autoFilter');
   const autoFilter = autoFilterRef ? attr(autoFilterRef, 'ref') : undefined;
-  const tabColorNode = child(child(root, 'sheetPr') ?? root, 'tabColor');
+  const sheetPr = child(root, 'sheetPr');
+  const tabColorNode = sheetPr ? child(sheetPr, 'tabColor') : undefined;
   const tabRgb = tabColorNode ? attr(tabColorNode, 'rgb') : undefined;
   const tabColor =
     tabRgb && /^(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{6})$/.test(tabRgb)
       ? `#${tabRgb.slice(-6).toUpperCase()}`
       : undefined;
+  // A tab can also be colored through theme or indexed colors, which carry no
+  // rgb value. Report that the tab is colored so the UI can still clear it.
+  const tabColored = tabColorNode !== undefined;
   const view = child(root, 'sheetViews')?.children.find(
     (item): item is XmlElement =>
       item.kind === 'element' && item.ns === SHEET && item.localName === 'sheetView'
@@ -1033,7 +1040,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(autoFilter ? { autoFilter } : {}),
-    ...(tabColor ? { tabColor } : {})
+    ...(tabColor ? { tabColor } : {}),
+    ...(tabColored ? { tabColored } : {})
   };
 }
 
@@ -4700,6 +4708,7 @@ export class XlsxFormatEngine {
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
+          if (parsed.tabColored) view['tabColored'] = true;
           view['truncated'] =
             target !== null &&
             (window.rowStart > 1 ||

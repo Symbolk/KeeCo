@@ -70,6 +70,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  Check,
   X
 } from 'lucide-react';
 import {
@@ -157,12 +158,12 @@ import {
 
 /** Excel's tab-color palette: the standard colors offered in the tab menu. */
 const SHEET_TAB_COLORS = [
-  { value: '#DE3C36', label: '红色' },
-  { value: '#F88825', label: '橙色' },
-  { value: '#F5C400', label: '黄色' },
-  { value: '#319B62', label: '绿色' },
-  { value: '#00A3F5', label: '蓝色' },
-  { value: '#9A38D7', label: '紫色' }
+  { value: '#DE3C36', label: '红色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#F88825', label: '橙色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#F5C400', label: '黄色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#319B62', label: '绿色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#00A3F5', label: '蓝色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#9A38D7', label: '紫色' } // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
 ] as const;
 
 const sheetViewportSchema = z.object({

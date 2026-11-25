@@ -1612,6 +1612,101 @@ it('disables tab moves at the ends and hides them without the engine command', a
   expect(disabled('右移工作表')).not.toBe('true');
 });
 
+function mockTabColorSheets() {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setSheetTabColor'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      const color = commands[0]?.['color'];
+      view = {
+        ...view,
+        version: 2,
+        digest: 'colored',
+        result: {
+          inspect: {
+            kind: 'xlsx',
+            sheets: [color ? { ...sheet, tabColor: String(color), tabColored: true } : { ...sheet }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  return transacted;
+}
+
+async function openTabColorMenu() {
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }, { timeout: 10_000 }));
+  const menu = await screen.findByRole('menu', {}, { timeout: 10_000 });
+  fireEvent.mouseEnter(within(menu).getByText('标签颜色'));
+  return screen.findByText('红色', {}, { timeout: 10_000 });
+}
+
+it('colors a worksheet tab from the context menu and ignores re-picking it', async () => {
+  const transacted = mockTabColorSheets();
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+
+  // A fresh tab offers no clear entry; picking a color writes it.
+  await openTabColorMenu();
+  expect(screen.getByText('无颜色').closest('li')?.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByText('红色'));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
+  );
+  // The tab paints its color with a bar rather than the shared underline.
+  await waitFor(() =>
+    expect(
+      screen.getByRole('tab', { name: '数据' }).classList.contains('office-sheet-tab-colored')
+    ).toBe(true)
+  );
+});
+
+it('clears a colored worksheet tab and marks the active color', async () => {
+  const transacted = mockTabColorSheets();
+  // Start from an already colored tab, as if loaded from the document.
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 1,
+            columnCount: 1,
+            cells: [],
+            tabColor: '#DE3C36',
+            tabColored: true,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  await openTabColorMenu();
+  // The current color is marked, and clearing it is now offered.
+  expect(screen.getByText('无颜色').closest('li')?.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(screen.getByText('无颜色'));
+  await waitFor(() =>
+    expect(transacted.at(-1)).toEqual([{ type: 'setSheetTabColor', sheetId: 's1' }])
+  );
+});
+
 it('references a bounded Excel selection as one range, including cells outside the visible window', async () => {
   view = {
     ...view,

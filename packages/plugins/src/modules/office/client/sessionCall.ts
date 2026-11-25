@@ -272,7 +272,8 @@ function officeCommands(value: unknown, language: string): unknown {
     frozenRows: '冻结行数',
     frozenColumns: '冻结列数',
     toIndex: '目标位置',
-    visibility: '可见性'
+    visibility: '可见性',
+    color: '颜色'
   };
   return commands.map((command) => {
     const visible = record(officeContent(command));

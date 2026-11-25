@@ -104,6 +104,7 @@ type SortableCell = {
   formula?: string;
   truncated?: boolean;
   calculation?: string;
+  format?: Pick<XlsxCellFormat, 'fontSizePt' | 'wrapText'>;
 };
 
 /** Built-in number formats arrive as ids; the format painter writes the code back. */
@@ -194,8 +195,8 @@ export function sheetAutoColumnWidths(
  * Fit each selected row to the text already loaded in the window. The estimate
  * mirrors sheetAutoColumnWidths: a cell wraps at its column's current width, so
  * the row needs as many lines as the widest cell spills over. Explicit line
- * breaks count too. Excel's default row height is 15pt, and each extra wrapped
- * line adds one more.
+ * breaks count too. Each cell's font size scales both its estimated glyph
+ * width and line height; the tallest cell determines the row height.
  */
 const SHEET_DEFAULT_ROW_HEIGHT = 15;
 const SHEET_MAX_ROW_HEIGHT = 409;
@@ -206,7 +207,7 @@ export function sheetAutoRowHeights(
 ): Array<{ row: number; height: number }> {
   const heights: Array<{ row: number; height: number }> = [];
   for (let row = range.top; row <= range.bottom; row += 1) {
-    let lines = 0;
+    let height = 0;
     let loaded = false;
     for (let column = range.left; column <= range.right; column += 1) {
       const cell = cells.get(`${sheetColumnName(column)}${row}`);
@@ -217,21 +218,25 @@ export function sheetAutoRowHeights(
           ? '待重算'
           : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
       if (!text) continue;
+      const fontSize = cell.format?.fontSizePt;
+      const fontScale =
+        fontSize !== undefined && Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
       const available = Math.max(1, columnWidths[sheetColumnName(column)] ?? 8.43);
       // Wrapped lines: each explicit line break starts a new one, and each line
       // wraps every `available` characters of width.
       const needed = text
         .split('\n')
         .reduce(
-          (total, line) => total + Math.max(1, Math.ceil(sheetTextWidth(line) / available)),
+          (total, line) =>
+            total + Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / available)),
           0
         );
-      lines = Math.max(lines, needed);
+      height = Math.max(height, needed * SHEET_DEFAULT_ROW_HEIGHT * fontScale);
     }
-    if (!loaded || lines <= 1) continue;
+    if (!loaded || height <= SHEET_DEFAULT_ROW_HEIGHT) continue;
     heights.push({
       row,
-      height: Math.min(SHEET_MAX_ROW_HEIGHT, SHEET_DEFAULT_ROW_HEIGHT * lines)
+      height: Math.min(SHEET_MAX_ROW_HEIGHT, Math.ceil(height))
     });
   }
   return heights;

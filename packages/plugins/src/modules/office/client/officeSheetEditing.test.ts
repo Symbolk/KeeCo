@@ -414,3 +414,28 @@ it('falls back to the default column width when the sheet does not report one', 
   // 20 characters over the 8.43 default wraps into three lines.
   expect(heights).toEqual([{ row: 1, height: 45 }]);
 });
+
+it('fits large fonts and takes the tallest cell rather than the most lines', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'a\nb', format: { fontSizePt: 24 } }],
+    ['B1', { value: 'a\nb\nc', format: { fontSizePt: 11 } }],
+    ['A2', { value: 'a', format: { fontSizePt: 24 } }],
+    ['A3', { value: 'a\n'.repeat(40), format: { fontSizePt: 24 } }]
+  ]);
+  expect(
+    sheetAutoRowHeights(source, { left: 1, right: 2, top: 1, bottom: 3 }, { A: 50, B: 50 })
+  ).toEqual([
+    { row: 1, height: 66 },
+    { row: 2, height: 33 },
+    { row: 3, height: 409 }
+  ]);
+});
+
+it('accounts for larger glyphs when estimating wrapped lines', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'abcdefgh', format: { fontSizePt: 22 } }]
+  ]);
+  expect(sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 1 }, { A: 8 })).toEqual([
+    { row: 1, height: 60 }
+  ]);
+});

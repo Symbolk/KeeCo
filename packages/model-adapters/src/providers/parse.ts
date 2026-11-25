@@ -1,6 +1,50 @@
 import { newEntityId } from '@keeco/ids';
+import type { DriverTranscriptEntry } from '@keeco/agent-protocol';
 import { providerError } from './errors.js';
 import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
+
+/**
+ * Call id for one provider tool call: the wire id when the server sent one, since
+ * the next request replays it, otherwise a minted one. The run ledger keys a tool
+ * dispatch by call id for the whole run, so it can never be empty.
+ */
+export function callIdFrom(wireId: unknown, mint: () => string): string {
+  return typeof wireId === 'string' && wireId.trim() ? wireId : mint();
+}
+
+/**
+ * Call ids for one turn. The wire id is kept as sent the first time it arrives,
+ * since the next request replays it; the run ledger keys a tool dispatch by call
+ * id for the whole run, so a missing or already used one is replaced by a minted
+ * id, and one wire id keeps the same replacement for the whole turn.
+ */
+export function toolCallIds(
+  transcript: readonly DriverTranscriptEntry[],
+  mint: () => string
+): (wireId: unknown) => string {
+  const used = new Set<string>();
+  for (const entry of transcript) {
+    for (const call of entry.toolCalls ?? []) used.add(call.id);
+    if (entry.toolCallId) used.add(entry.toolCallId);
+  }
+  const ids = new Map<string, string>();
+  const allocate = () => {
+    let id: string;
+    do id = mint(); while (used.has(id));
+    used.add(id);
+    return id;
+  };
+  return (wireId) => {
+    if (typeof wireId !== 'string' || !wireId.trim()) return allocate();
+    let id = ids.get(wireId);
+    if (id === undefined) {
+      id = used.has(wireId) ? allocate() : wireId;
+      used.add(id);
+      ids.set(wireId, id);
+    }
+    return id;
+  };
+}
 
 // Keep partial provider content out of serialized/public errors. Only the
 // trusted adapter boundary may promote it to a governed, metered response.

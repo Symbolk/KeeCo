@@ -1,5 +1,6 @@
 import { materializeModelInput } from './content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
 import { classifyHttpStatus, versionedBase } from './http.js';
@@ -9,8 +10,8 @@ import {
   classifyFinishReason,
   hasObjectArguments,
   mergeUsage,
-  providerToolCallId,
   settleTurn,
+  toolCallIds,
   usageFromUnknown
 } from './parse.js';
 import { parseJsonData } from './sse.js';
@@ -23,7 +24,15 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
-function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
+// Messages-compatible servers may send no tool_use id, or the same one on every
+// response: the run ledger keys a tool dispatch by it for the whole run, and
+// tool_result replays it.
+const newToolUseId = () => `toolu_${newEntityId()}`;
+
+function parseAnthropicBody(
+  body: Record<string, unknown>,
+  callId: (wireId: unknown) => string
+): ProviderTurn {
   const content = asArray(body['content']);
   if (!content)
     throw new ProviderHttpError(
@@ -49,7 +58,7 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
     if (block?.type !== 'tool_use') return [];
     return [
       {
-        id: providerToolCallId(block.id),
+        id: callId(block.id),
         name: typeof block.name === 'string' ? block.name : '',
         arguments: JSON.stringify(block['input'] ?? {})
       }
@@ -69,7 +78,8 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
 
 async function consumeAnthropicSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta']
+  onDelta: AdapterGenerateRequest['onDelta'],
+  callId: (wireId: unknown) => string
 ): Promise<ProviderTurn> {
   let text = '';
   let reasoningSummary = '';
@@ -92,6 +102,7 @@ async function consumeAnthropicSse(
     }
   >();
   let ordered = true;
+  const streamedCallIds = new Set<string>();
   let stop: string | undefined;
   let stopped = false;
   let usage = usageFromUnknown(undefined, 'anthropic');
@@ -139,7 +150,7 @@ async function consumeAnthropicSse(
         payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
       const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
-        id: typeof block?.id === 'string' && block.id.trim() ? block.id : '',
+        id: typeof block?.id === 'string' && block.id.trim() ? callId(block.id) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
         hasInput: !!asRecord(block?.['input']),
@@ -151,7 +162,8 @@ async function consumeAnthropicSse(
       if (started.type === 'thinking') appendThinking(block?.['thinking']);
       if (started.type === 'tool_use') {
         // Only a provider-issued identity can confirm a read before settlement.
-        if (!started.id || !started.name) ordered = false;
+        if (!started.id || !started.name || streamedCallIds.has(started.id)) ordered = false;
+        if (started.id) streamedCallIds.add(started.id);
         onDelta?.({
           toolCall: { index, ...(started.id ? { id: started.id } : {}), name: started.name }
         });
@@ -211,7 +223,6 @@ async function consumeAnthropicSse(
         ordered &&
         block?.type === 'tool_use' &&
         !block.closed &&
-        block.id &&
         block.name &&
         (block.hasInput || block.receivedFragment) &&
         hasObjectArguments(block.arguments)
@@ -234,7 +245,7 @@ async function consumeAnthropicSse(
     .sort(([left], [right]) => left - right)
     .filter(([, block]) => block.type === 'tool_use')
     .map(([, block]) => ({
-      id: providerToolCallId(block.id),
+      id: block.id || callId(undefined),
       name: block.name,
       arguments: block.arguments || '{}'
     }));
@@ -264,6 +275,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
+    const callId = toolCallIds(rendered.transcript, newToolUseId);
     const body: Record<string, unknown> = {
       ...anthropicInput(rendered, this.options.model),
       stream: request.stream === true
@@ -289,8 +301,8 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: parseAnthropicBody,
-      consumeSse: consumeAnthropicSse
+      parseJson: (response) => parseAnthropicBody(response, callId),
+      consumeSse: (frames, onDelta) => consumeAnthropicSse(frames, onDelta, callId)
     });
   }
 }

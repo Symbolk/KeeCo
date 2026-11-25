@@ -1,9 +1,29 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetExtendedTools } from './OfficeSheetExtendedTools';
 import type { OfficeSession } from './useOfficeSession';
 
 afterEach(cleanup);
+
+it('keeps the supplied cell-style control usable alongside table styles', () => {
+  const onClick = vi.fn();
+  render(
+    <OfficeSheetExtendedTools
+      mergeAction={null}
+      tableStyleAction={<button type="button">表格样式</button>}
+      cellStyleAction={<button onClick={onClick}>单元格样式</button>}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '单元格样式' }));
+  expect(onClick).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: '表格样式' })).toBeTruthy();
+});
+
+it('shows the disabled cell-style placeholder when no control is supplied', () => {
+  render(<OfficeSheetExtendedTools mergeAction={null} />);
+  expect((screen.getByRole('button', { name: '单元格样式' }) as HTMLButtonElement).disabled).toBe(true);
+});
 
 function renderTools(clearFormatAction?: React.ReactNode) {
   return render(

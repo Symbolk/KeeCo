@@ -1487,6 +1487,16 @@ export class OfficeService {
       await catalog.revoke(actor, revisionId);
       return { templates: [] };
     }
+    if (operation === 'revokebrand' || operation === 'confirmbrand') {
+      const brandId = String(invocation.args.brandId ?? '');
+      if (brandId === '') throw invalidRequest();
+      if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
+      // Revocation only affects future use: documents that already copied the
+      // kit keep their colors and fonts, matching template revocation.
+      if (operation === 'revokebrand') await catalog.revokeBrand(actor, brandId);
+      else await catalog.confirmBrand(actor, brandId);
+      return { brands: operation === "confirmbrand" ? await catalog.listBrands(actor) : [] };
+    }
     if (operation === 'savetemplate') {
       if (invocation.args.key?.startsWith('builtin.office.')) throw invalidRequest();
       const format = String(invocation.args.format ?? '');
@@ -1828,6 +1838,8 @@ export class OfficeService {
         operation === 'revoketemplate' ||
         operation === 'listbrands' ||
         operation === 'savebrand' ||
+        operation === 'revokebrand' ||
+        operation === 'confirmbrand' ||
         operation === 'getdefaults' ||
         operation === 'setdefaults' ||
         operation === 'previewtemplate'
@@ -1835,6 +1847,8 @@ export class OfficeService {
         if (!mutation) return await this.templateOperation(context, operation, invocation);
         if (operation === 'confirmtemplate' && context.source !== 'human')
           throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
+        if (operation === 'confirmbrand' && context.source !== 'human')
+          throw new OfficeServiceError('permission_denied', '品牌套件须由本人确认。');
         const catalog = this.templateCatalog(context);
         if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
         return await catalog.mutate(
@@ -2028,7 +2042,7 @@ export class OfficeService {
       )
         throw conflict('office: 内容核验对应的文档已改变，请重新导出。');
       if (
-        ['confirm', 'transact', 'undo', 'compose'].includes(operation) &&
+        ['confirm', 'transact', 'undo', 'redo', 'compose'].includes(operation) &&
         context.source !== 'model' &&
         this.options.onHumanVersionCommitted &&
         result &&
@@ -2401,9 +2415,10 @@ export class OfficeService {
     const providedBase = parsed.fields.has('baseVersion') || parsed.fields.has('baseDigest');
     const nativeWrite =
       ['docx', 'xlsx', 'pptx', 'pdf'].includes(format) &&
-      ['transact', 'propose', 'compose', 'undo', 'applybrand'].includes(operation);
+      ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand'].includes(operation);
     const explicitWrite =
-      providedBase && ['transact', 'propose', 'compose', 'undo', 'applybrand'].includes(operation);
+      providedBase &&
+      ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand'].includes(operation);
     if (
       (nativeWrite ||
         (explicitWrite && reviews.length === 0) ||
@@ -2561,12 +2576,15 @@ export class OfficeService {
       if (selected === undefined) throw reviewScope();
       return response(source, format, selected, {});
     }
-    if (format === 'pdf' && (operation === 'undo' || operation === 'confirm')) {
+    if (
+      format === 'pdf' &&
+      (operation === 'undo' || operation === 'redo' || operation === 'confirm')
+    ) {
       const state = await computeForFormat({ operation: 'inspect', content: document.content });
       if (!isPlainObject(state.metadata) || state.metadata['editable'] !== true)
         throw new OfficeServiceError(
           'unsupported_feature',
-          'This PDF is read-only; undo and proposal confirmation are unavailable.'
+          'This PDF is read-only; undo, redo and proposal confirmation are unavailable.'
         );
     }
     if (operation === 'render') {
@@ -2787,11 +2805,13 @@ export class OfficeService {
         computeForFormat
       );
     }
-    if (operation === 'undo') {
+    if (operation === 'undo' || operation === 'redo') {
       if (document.version < 2) throw conflict();
       let restore = document.version - 1;
       if (args['targetVersion'] !== undefined) restore = Number(args['targetVersion']);
-      if (restore < 1 || restore >= document.version) throw invalidRequest();
+      if (operation === 'redo' && args['targetVersion'] === undefined) throw invalidRequest();
+      if (!Number.isSafeInteger(restore) || restore < 1 || restore >= document.version)
+        throw invalidRequest();
       const previous = await tx.revision(restore);
       const restored = resolveFormat(previous.content, previous.format as OfficeFormat);
       if (!restored) throw invalidRequest();

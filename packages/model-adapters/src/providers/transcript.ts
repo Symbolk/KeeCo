@@ -264,7 +264,7 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
       for (const call of replayToolCalls(transcript, i, entry)) {
         names.set(call.id, call.name);
         parts.push({
-          functionCall: { name: call.name, args: parseToolArguments(call.arguments) }
+          functionCall: { id: call.id, name: call.name, args: parseToolArguments(call.arguments) }
         });
       }
       contents.push({ role: 'model', parts: parts.length ? parts : [{ text: entry.content }] });
@@ -276,6 +276,7 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
       parts: [
         {
           functionResponse: {
+            ...(entry.toolCallId ? { id: entry.toolCallId } : {}),
             name,
             response: { content: entry.content }
           }

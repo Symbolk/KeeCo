@@ -301,14 +301,52 @@ function ListPreview({ sample }: { sample: ListSample }) {
   );
 }
 
-export function OfficeWordListMenu({ kind }: { kind: 'bullet' | 'number' }) {
+export function OfficeWordListMenu({
+  kind,
+  style,
+  disabled = false,
+  onToggle
+}: {
+  kind: 'bullet' | 'number';
+  /** The selected paragraph's style id, so the button can show it is active. */
+  style?: string;
+  disabled?: boolean;
+  onToggle?: (style: string) => void;
+}) {
   useInterfaceLanguage();
   const numbered = kind === 'number';
   const label = numbered ? interfaceCopy('数字编号') : interfaceCopy('项目符号');
+  // The paragraph-style dropdown already applies ListBullet/ListNumber; the
+  // toolbar button mirrors that so the same list is one click away.
+  const listStyle = numbered ? 'ListNumber' : 'ListBullet';
+  const active = style === listStyle;
   return (
     <SplitMenu
       label={label}
-      action={<OfficePendingCommand label={label} icon={numbered ? ListOrdered : List} compact />}
+      action={
+        onToggle ? (
+          <Button
+            type="text"
+            size="small"
+            aria-label={label}
+            aria-pressed={active}
+            title={
+              disabled
+                ? interfaceCopy('{{v0}} · 请先选择段落', { v0: label })
+                : active
+                  ? interfaceCopy('{{v0}} · 再次点击取消列表', { v0: label })
+                  : interfaceCopy('{{v0}} · 应用列表样式', { v0: label })
+            }
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onToggle(active ? 'Normal' : listStyle)}
+          >
+            {numbered ? <ListOrdered size={14} /> : <List size={14} />}
+          </Button>
+        ) : (
+          <OfficePendingCommand label={label} icon={numbered ? ListOrdered : List} compact />
+        )
+      }
     >
       <div
         className="office-word-list-options"

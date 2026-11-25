@@ -914,6 +914,34 @@ describe('16 operations over the Document authority', () => {
     ).rejects.toMatchObject({ code: 'version_conflict' });
   });
 
+  test('exposes brand revoke and confirm as Office operations', async () => {
+    const calls: string[] = [];
+    const catalog: Record<string, unknown> = {
+      mutate: async (_request: unknown, action: (value: unknown) => Promise<unknown>) =>
+        action(catalog),
+      revokeBrand: async (_actor: DocumentActor, brandId: string) => {
+        calls.push(`revoke:${brandId}`);
+      },
+      listBrands: async () => [],
+      confirmBrand: async (_actor: DocumentActor, brandId: string) => {
+        calls.push(`confirm:${brandId}`);
+      }
+    };
+    const service = new OfficeService({
+      store: new InMemoryDocumentStore(),
+      attachments: memoryAttachments(),
+      compute: () => {
+        throw new Error('compute is not used by the brand lifecycle');
+      },
+      installationAuthorizer: { authorize: async () => true },
+      templates: catalog as never
+    });
+    liveServices.push(service);
+    await service.invoke(actor, 'revokebrand', JSON.stringify({ brandId: 'b1' }), 'rb-1');
+    await service.invoke(actor, 'confirmbrand', JSON.stringify({ brandId: 'b2' }), 'cb-1');
+    expect(calls).toEqual(['revoke:b1', 'confirm:b2']);
+  });
+
   test('undo restores previous content as a new version without deleting history', async () => {
     const context = await createdDeck();
     const slideId = await firstSlideId(context);

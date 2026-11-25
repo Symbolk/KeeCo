@@ -338,6 +338,12 @@ export interface SetMasterBackgroundCommand {
   color: string;
 }
 
+export interface SetSlideSizeCommand {
+  type: 'setSlideSize';
+  /** "standard" is 4:3 (9144000×6858000 EMU); "widescreen" is 16:9 (12192000×6858000). */
+  size: 'standard' | 'widescreen';
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -382,6 +388,15 @@ export interface DeleteElementCommand {
   elementId: string;
 }
 
+/** Restack one ungrouped shape, picture, table or chart inside its slide's
+ * shape tree. "forward"/"backward" move one z-order step; "front"/"back" jump
+ * to the top or bottom. */
+export interface SetElementOrderCommand {
+  type: 'setElementOrder';
+  elementId: string;
+  order: 'forward' | 'backward' | 'front' | 'back';
+}
+
 export type DocumentCommand =
   | ReplaceTextCommand
   | ReplaceAllTextCommand
@@ -405,13 +420,15 @@ export type DocumentCommand =
   | SetThemeColorsCommand
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
+  | SetSlideSizeCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
   | ConvertLegacyCommand
   | InsertDrawingCommand
   | InsertTextBoxCommand
-  | DeleteElementCommand;
+  | DeleteElementCommand
+  | SetElementOrderCommand;
 
 export const COMMAND_REGISTRY: Record<
   DocumentCommand['type'],
@@ -509,6 +526,11 @@ export const COMMAND_REGISTRY: Record<
     description:
       "Set the slide master background: '#rrggbb', 'transparent', or 'inherit' to restore the theme default. Slides without their own background follow the master."
   },
+  setSlideSize: {
+    edit: true,
+    description:
+      "Set the deck's slide size: 'standard' is 4:3, 'widescreen' is 16:9. Element geometry is not rescaled, so re-check slides after a size change."
+  },
   setBrandMark: {
     edit: true,
     description:
@@ -542,6 +564,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Remove one ungrouped shape, picture, table or chart; reject linked/animated targets.'
+  },
+  setElementOrder: {
+    edit: true,
+    description:
+      'Restack one ungrouped shape, picture, table or chart in its slide z-order: forward/backward move one step, front/back jump to the top or bottom.'
   }
 };
 

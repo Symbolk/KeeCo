@@ -1,80 +1,162 @@
-/**
- * Keeps the two tracked build receipts in step with the source they describe.
- *
- * `.github/workflows/verify.yml` refuses a PR whose `release-manifest.json` does
- * not match the shipped source, and `prepare` refuses a stale
- * `host-bundles.generated.ts`. Both are git-tracked files regenerated from the
- * tree, so forgetting either leaves `dev` red for every later PR — which is
- * exactly what happened before this hook existed.
- *
- * The pre-commit hook runs this with the staged path list; `--check` reports
- * without writing so the classifier can be exercised in tests.
- */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isContextDenied } from '../check-container.mjs';
 
 const MANIFEST = 'release-manifest.json';
-const BUNDLES = 'packages/plugins/src/composition/host-bundles.generated.ts';
-const PLUGIN_MODULES = 'packages/plugins/src/modules/';
-const PLUGIN_COMPOSITION = 'packages/plugins/src/composition/';
+const GENERATED = [
+  'packages/plugins/src/composition/host-bundles.generated.ts',
+  'packages/plugins/src/composition/resource-permissions.generated.ts'
+];
+const BUNDLE_INPUTS = [
+  'packages/plugins/',
+  'packages/contracts/',
+  'packages/harness/',
+  'packages/imports/',
+  'packages/cordis-plugin-loader/',
+  'packages/cordis-plugin-include/'
+];
+const BUNDLE_TOOLS = new Set([
+  'package.json',
+  'package-lock.json',
+  '.prettierrc.json',
+  'scripts/build-plugin-bundles.mjs',
+  'scripts/reconcile-plugin-releases.mjs'
+]);
 
-/** Bundle inputs: plugin packages (esbuild bundles their relative imports) and
- * the composition layer that embeds the generated output. Everything else is
- * external to the bundle, so a change there cannot alter the receipt. */
-export function affectsBundles(path) {
-  return path.startsWith(PLUGIN_MODULES) || path.startsWith(PLUGIN_COMPOSITION);
+function readIfPresent(path) {
+  try {
+    return readFileSync(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  }
 }
 
-/** The manifest covers exactly the image build context, so reuse the same
- * .dockerignore evaluation the container check uses. A denied path never
- * reaches the image and cannot change the receipt. */
-export function affectsManifest(path, patterns) {
-  if (path === MANIFEST) return false;
-  return !isContextDenied(patterns, path);
+/** Reuse the installed dependencies and point workspace dependencies into the staged tree. */
+function linkDependencies(root, snapshot) {
+  const lock = JSON.parse(readFileSync(join(snapshot, 'package-lock.json'), 'utf8'));
+  const packages = Object.entries(lock.packages);
+  const workspaces = new Map(
+    packages.filter(([, entry]) => entry.link).map(([path, entry]) => [path, entry.resolved])
+  );
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  function copyLinks(directory) {
+    const original = join(root, directory);
+    if (!existsSync(original)) return;
+    mkdirSync(join(snapshot, directory), { recursive: true });
+    for (const entry of readdirSync(original, { withFileTypes: true })) {
+      const path = join(original, entry.name);
+      const key = relative(root, path).split(sep).join('/');
+      if (entry.isDirectory() && entry.name.startsWith('@')) {
+        copyLinks(key);
+        continue;
+      }
+      const workspace = workspaces.get(key);
+      const source = workspace ? join(snapshot, workspace) : path;
+      if (!existsSync(source)) continue;
+      symlinkSync(source, join(snapshot, key), statSync(source).isDirectory() ? linkType : 'file');
+    }
+  }
+  copyLinks('node_modules');
+  for (const [directory] of packages) {
+    if (
+      directory &&
+      !directory.split('/').includes('node_modules') &&
+      existsSync(join(snapshot, directory))
+    )
+      copyLinks(join(directory, 'node_modules'));
+  }
 }
 
-export function classify(stagedPaths, patterns) {
-  return {
-    manifest: stagedPaths.some((path) => affectsManifest(path, patterns)),
-    bundles: stagedPaths.some(affectsBundles)
-  };
-}
-
-function git(args, options = {}) {
-  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, ...options });
-}
-
-function stagedPaths() {
-  // --diff-filter=d skips deletions: a removed path cannot make a receipt stale.
-  return git(['diff', '--cached', '--name-only', '--diff-filter=d', '-z'])
+export function refreshGenerated(root = process.cwd()) {
+  const git = (args, options = {}) =>
+    execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024, ...options });
+  const paths = git(['diff', '--cached', '--name-only', '--no-renames', '-z'])
+    .toString('utf8')
     .split('\0')
     .filter(Boolean);
-}
+  if (paths.length === 0) return;
+  const ignore = git(['show', ':.dockerignore']).toString('utf8');
+  const patterns = ignore
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  const bundles = paths.some(
+    (path) =>
+      !GENERATED.includes(path) &&
+      (BUNDLE_TOOLS.has(path) || BUNDLE_INPUTS.some((prefix) => path.startsWith(prefix)))
+  );
+  if (!bundles && !paths.some((path) => path !== MANIFEST && !isContextDenied(patterns, path)))
+    return;
 
-function run(command, args) {
-  execFileSync(command, args, { stdio: 'inherit' });
-}
+  const originalIndex = git(['write-tree']).toString('utf8').trim();
+  const snapshot = mkdtempSync(join(tmpdir(), 'keeco-staged-receipts-'));
+  try {
+    git([
+      '-c',
+      'core.autocrlf=false',
+      'checkout-index',
+      '--all',
+      '--ignore-skip-worktree-bits',
+      '--prefix=' + snapshot + sep
+    ]);
+    if (bundles) {
+      linkDependencies(root, snapshot);
+      if (process.platform === 'win32')
+        execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm run bundles:build'], {
+          cwd: snapshot,
+          stdio: 'inherit'
+        });
+      else execFileSync('npm', ['run', 'bundles:build'], { cwd: snapshot, stdio: 'inherit' });
+    }
+    execFileSync(process.execPath, ['scripts/release-manifest.mjs'], {
+      cwd: snapshot,
+      stdio: 'inherit'
+    });
+    if (git(['write-tree']).toString('utf8').trim() !== originalIndex)
+      throw new Error(
+        'The staging area changed while generating KeeCo receipts. Retry the commit.'
+      );
 
-function rebuild(plan) {
-  if (plan.bundles) {
-    console.log('[generated] plugin sources changed; rebuilding host bundles…');
-    run('npm', ['run', 'bundles:build']);
-    git(['add', BUNDLES]);
+    const statuses = new Set(
+      git(['diff', '--name-only', '--no-renames', '-z', '--', MANIFEST, ...GENERATED])
+        .toString('utf8')
+        .split('\0')
+        .filter(Boolean)
+    );
+    const updates = [];
+    const cleanOutputs = [];
+    for (const file of [MANIFEST, ...(bundles ? GENERATED : [])]) {
+      const content = readIfPresent(join(snapshot, file));
+      if (!content) continue;
+      const hash = git(['hash-object', '-w', '--stdin'], { input: content })
+        .toString('utf8')
+        .trim();
+      updates.push(`100644 ${hash}\t${file}\0`);
+      const path = join(root, file);
+      const tracked = git(['ls-files', '--', file]).length > 0;
+      if (!statuses.has(file) && (tracked || !existsSync(path)))
+        cleanOutputs.push({ path, content });
+    }
+    git(['update-index', '-z', '--index-info'], { input: updates.join('') });
+    for (const { path, content } of cleanOutputs) writeFileSync(path, content);
+  } finally {
+    rmSync(snapshot, { recursive: true, force: true });
   }
-  // The bundle output is itself a manifest input, so refresh the manifest last.
-  if (plan.manifest || plan.bundles) {
-    console.log('[generated] refreshing the release source manifest…');
-    run(process.execPath, ['scripts/release-manifest.mjs']);
-    git(['add', MANIFEST]);
-  }
 }
 
-const checkOnly = process.argv.includes('--check');
-const patterns = readFileSync('.dockerignore', 'utf8')
-  .split('\n')
-  .map((line) => line.trim())
-  .filter((line) => line.length > 0 && !line.startsWith('#'));
-const plan = classify(stagedPaths(), patterns);
-if (checkOnly) console.log(JSON.stringify(plan));
-else rebuild(plan);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  refreshGenerated();

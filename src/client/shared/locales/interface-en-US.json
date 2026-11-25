@@ -10789,5 +10789,10 @@
   "{{v0}} · 应用段落样式": "{{v0}} · Apply paragraph style",
   "请先打开可编辑演示文稿": "Open an editable presentation first",
   "设置幻灯片比例": "Set slide aspect ratio",
-  "调整对象层次": "Restack object"
+  "调整对象层次": "Restack object",
+  "可见性": "Visibility",
+  "隐藏或显示工作表": "Hide or show sheet",
+  "隐藏工作表": "Hide sheet",
+  "取消隐藏工作表": "Unhide sheet",
+  "隐藏工作表 · 至少保留一张可见工作表": "Hide sheet · at least one visible sheet must remain"
 }

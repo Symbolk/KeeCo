@@ -43,10 +43,14 @@ const CORE_PROPERTIES = 'http://schemas.openxmlformats.org/package/2006/metadata
 const WINDOW_ROWS = 50;
 const WINDOW_COLUMNS = 20;
 
+type SheetVisibility = 'visible' | 'hidden' | 'veryHidden';
+
 interface SheetEntry {
   id: string;
   name: string;
   part: string;
+  /** Workbook tab visibility; `hidden` tabs stay in the file but are not shown. */
+  state: SheetVisibility;
 }
 
 interface SheetCell {
@@ -93,6 +97,7 @@ type CellEdit =
   | { type: 'renameSheet'; sheetId: string; name: string }
   | { type: 'deleteSheet'; sheetId: string }
   | { type: 'duplicateSheet'; sheetId: string; name?: string }
+  | { type: 'setSheetVisibility'; sheetId: string; visibility: 'visible' | 'hidden' }
   | { type: 'setTableCell'; sheetId: string; cell: string; value?: string; number?: number }
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
@@ -168,7 +173,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'renameSheet',
         'deleteSheet',
         'moveSheet',
-        'duplicateSheet'
+        'duplicateSheet',
+        'setSheetVisibility'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -215,6 +221,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['name'] !== undefined && !validSheetName(command['name']))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet sheet copy is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetVisibility') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'visibility'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        !['visible', 'hidden'].includes(String(command['visibility']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -661,10 +677,13 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
     const name = attr(sheet, 'name');
     const relation = attr(sheet, 'id', REL);
     const part = relation ? rels.get(relation) : undefined;
+    const state = attr(sheet, 'state') ?? 'visible';
     if (!numeric || !/^[1-9][0-9]*$/.test(numeric) || !name || !part || used.has(numeric))
       throw new OfficeError('unsupportedFeature', 'Workbook contains an unsupported worksheet.');
+    if (!['visible', 'hidden', 'veryHidden'].includes(state))
+      throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
     used.add(numeric);
-    return { id: `s${numeric}`, name, part };
+    return { id: `s${numeric}`, name, part, state: state as SheetVisibility };
   });
 }
 
@@ -2227,6 +2246,71 @@ function appendWorksheetContentType(source: Uint8Array, part: string): Uint8Arra
   return applyBytePatches(source, [
     { start: root.closeStart, end: root.closeStart, bytes: bytes.encode(markup) }
   ]);
+}
+
+function sheetVisibility(sheet: XmlElement): SheetVisibility {
+  const state = attr(sheet, 'state') ?? 'visible';
+  if (state === 'visible' || state === 'hidden' || state === 'veryHidden') return state;
+  throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
+}
+
+function openMarkupWithout(
+  element: XmlElement,
+  removed: readonly string[],
+  changes: Record<string, string>
+): string {
+  const attributes = element.attrs
+    .filter((item) => !removed.includes(item.rawName))
+    .map((item) => [item.rawName, item.value] as const);
+  const merged = new Map(attributes);
+  for (const [name, value] of Object.entries(changes)) merged.set(name, value);
+  const rendered = [...merged].map(([name, value]) => ` ${name}="${xmlAttribute(value)}"`).join('');
+  return `<${element.rawName}${rendered}${element.end === element.openEnd ? '/>' : '>'}`;
+}
+
+function setWorkbookSheetVisibility(
+  source: Uint8Array,
+  index: number,
+  visibility: 'visible' | 'hidden'
+): Uint8Array {
+  const root = parseXml(source);
+  const group = child(root, 'sheets');
+  const entries = group ? directChildren(group, SHEET, 'sheet') : [];
+  const selected = entries[index];
+  if (!selected) throw new OfficeError('packageInvalid', 'Workbook sheet list is invalid.');
+  const encode = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [
+    {
+      start: selected.start,
+      end: selected.openEnd,
+      bytes: encode.encode(
+        visibility === 'hidden'
+          ? openMarkup(selected, { state: 'hidden' })
+          : openMarkupWithout(selected, ['state'], {})
+      )
+    }
+  ];
+  if (visibility === 'visible') return applyBytePatches(source, patches);
+
+  const remainsVisible = (position: number) =>
+    position !== index && sheetVisibility(entries[position]!) === 'visible';
+  const fallback = entries.findIndex((_entry, position) => remainsVisible(position));
+  if (fallback < 0)
+    throw new OfficeError('operationInvalid', 'At least one visible worksheet must remain.');
+  patches.push(
+    ...workbookViewPatches(root, entries.length, (position) =>
+      remainsVisible(position) ? position : fallback
+    )
+  );
+  const updated = applyBytePatches(source, patches);
+  if (child(root, 'bookViews') || remainsVisible(0)) return updated;
+  const prefix = root.prefix ? `${root.prefix}:` : '';
+  return insertWorkbookChild(
+    updated,
+    parseXml(updated),
+    'bookViews',
+    `<${prefix}bookViews><${prefix}workbookView activeTab="${fallback}" firstSheet="${fallback}"/></${prefix}bookViews>`
+  );
 }
 
 function renameWorkbookSheet(
@@ -4310,6 +4394,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       name: { type: 'string' }
     }
   },
+  setSheetVisibility: {
+    type: 'object',
+    required: ['type', 'sheetId', 'visibility'],
+    additionalProperties: false,
+    description:
+      'Show or hide one worksheet tab. A hidden tab keeps its cells, formulas and references; visibility="visible" restores it. The workbook must keep at least one visible tab. Errors: At least one visible worksheet must remain.',
+    properties: {
+      type: { const: 'setSheetVisibility' },
+      sheetId: { type: 'string' },
+      visibility: { type: 'string', enum: ['visible', 'hidden'] }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -4368,7 +4464,8 @@ export class XlsxFormatEngine {
         'renameSheet',
         'deleteSheet',
         'moveSheet',
-        'duplicateSheet'
+        'duplicateSheet',
+        'setSheetVisibility'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -4403,7 +4500,8 @@ export class XlsxFormatEngine {
         rowCount: parsed.rowCount,
         columnCount: parsed.columnCount,
         cells: [],
-        truncated: true
+        truncated: true,
+        ...(entry.state !== 'visible' ? { hidden: true } : {})
       };
       const blocksCells =
         safety.protected ||
@@ -4736,6 +4834,28 @@ export class XlsxFormatEngine {
           throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
         const moved = moveWorkbookSheet(archive, catalog, command.sheetId, command.toIndex);
         if (moved) updated = moved;
+        continue;
+      }
+      if (command.type === 'setSheetVisibility') {
+        // Toggling a tab's visibility keeps every part, formula and named range
+        // intact, so only a protected workbook blocks it — the same rule that
+        // governs moving a tab.
+        if (workbookStructureSafety(archive, catalog).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
+        if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
+        const selected = catalog[index]!;
+        const workbook = setWorkbookSheetVisibility(
+          archive.part('xl/workbook.xml'),
+          index,
+          command.visibility
+        );
+        updated = archive.replaceParts({
+          'xl/workbook.xml': workbook,
+          ...(command.visibility === 'hidden'
+            ? { [selected.part]: deselectWorksheet(archive.part(selected.part)) }
+            : {})
+        });
         continue;
       }
       if (

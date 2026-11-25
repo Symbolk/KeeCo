@@ -224,6 +224,7 @@ function officeCommands(value: unknown, language: string): unknown {
     moveSheet: interfaceCopy('移动工作表', {}, language),
     deleteSheet: interfaceCopy('删除工作表', {}, language),
     duplicateSheet: interfaceCopy('复制工作表', {}, language),
+    setSheetVisibility: interfaceCopy('隐藏或显示工作表', {}, language),
     setTableCell: interfaceCopy('写入单元格', {}, language),
     setCellFormula: interfaceCopy('设置单元格公式', {}, language),
     setRangeValues: interfaceCopy('写入单元格区域', {}, language),
@@ -269,7 +270,8 @@ function officeCommands(value: unknown, language: string): unknown {
     enabled: '启用',
     frozenRows: '冻结行数',
     frozenColumns: '冻结列数',
-    toIndex: '目标位置'
+    toIndex: '目标位置',
+    visibility: '可见性'
   };
   return commands.map((command) => {
     const visible = record(officeContent(command));

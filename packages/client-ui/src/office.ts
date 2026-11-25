@@ -195,6 +195,8 @@ export interface XlsxSheet {
     lastColumn?: boolean;
     styleRules?: { type: string; size: number; format: XlsxCellFormat }[];
   }[];
+  /** Workbook tab visibility; a hidden sheet stays in the file but has no tab. */
+  hidden?: boolean;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 

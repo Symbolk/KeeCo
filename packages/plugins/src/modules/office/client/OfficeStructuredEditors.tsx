@@ -105,6 +105,7 @@ import {
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
 import {
+  officeSheetTabs,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
@@ -2938,8 +2939,11 @@ export function OfficeSheetEditor({
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
+  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
-  const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
+  const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
+  const sheet =
+    visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0] ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
     session.document,
     sheet?.sheetId,
@@ -3515,7 +3519,7 @@ export function OfficeSheetEditor({
       role="tablist"
       aria-label={interfaceCopy('工作表')}
     >
-      {sheets.map((item, position) => (
+      {visibleSheets.map((item, position) => (
         <Dropdown
           key={item.sheetId}
           trigger={['contextMenu']}
@@ -3545,9 +3549,9 @@ export function OfficeSheetEditor({
               {
                 key: 'move-right',
                 label: interfaceCopy('右移工作表'),
-                disabled: locked || moveLocked || position >= sheets.length - 1,
+                disabled: locked || moveLocked || position >= visibleSheets.length - 1,
                 onClick: () => {
-                  if (position >= sheets.length - 1) return;
+                  if (position >= visibleSheets.length - 1) return;
                   void session.run('transact', {
                     commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position + 1 }]
                   });
@@ -3563,15 +3567,67 @@ export function OfficeSheetEditor({
                   });
                 }
               },
+                key: 'hide',
+                label: interfaceCopy('隐藏工作表'),
+                disabled: locked || hideLocked || visibleSheets.length <= 1,
+                title:
+                  visibleSheets.length <= 1
+                    ? interfaceCopy('隐藏工作表 · 至少保留一张可见工作表')
+                    : undefined,
+                onClick: () => {
+                  if (visibleSheets.length <= 1) return;
+                  void session
+                    .run('transact', {
+                      commands: [
+                        { type: 'setSheetVisibility', sheetId: item.sheetId, visibility: 'hidden' }
+                      ]
+                    })
+                    .then((saved) => {
+                      const next = visibleSheets.find((visible) => visible.sheetId !== item.sheetId);
+                      if (saved && next && sheet.sheetId === item.sheetId)
+                        setReading((current) =>
+                          current.sheetId && current.sheetId !== item.sheetId
+                            ? current
+                            : { ...current, sheetId: next.sheetId }
+                        );
+                    });
+                }
+              },
+              ...(hiddenSheets.length > 0
+                ? [
+                    {
+                      key: 'unhide',
+                      label: interfaceCopy('取消隐藏工作表'),
+                      disabled: locked || hideLocked,
+                      children: hiddenSheets.map((hidden) => ({
+                        key: `unhide:${hidden.sheetId}`,
+                        label: hidden.name,
+                        onClick: () => {
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setSheetVisibility',
+                                sheetId: hidden.sheetId,
+                                visibility: 'visible'
+                              }
+                            ]
+                          });
+                        }
+                      }))
+                    }
+                  ]
+                : []),
               {
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
-                disabled: locked || structureLocked || sheets.length <= 1,
+                disabled: locked || structureLocked || visibleSheets.length <= 1,
                 title:
-                  sheets.length <= 1 ? interfaceCopy('删除工作表 · 至少保留一张工作表') : undefined,
+                  visibleSheets.length <= 1
+                    ? interfaceCopy('删除工作表 · 至少保留一张工作表')
+                    : undefined,
                 onClick: () => {
-                  if (sheets.length <= 1) return;
+                  if (visibleSheets.length <= 1) return;
                   void session.run('transact', {
                     commands: [{ type: 'deleteSheet', sheetId: item.sheetId }]
                   });

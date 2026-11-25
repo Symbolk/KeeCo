@@ -1,5 +1,18 @@
-import type { OfficeCommand, XlsxCellFormat } from '@keeco/shared/api/types/office';
+import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetCellPosition } from './officeSheetWindow';
+
+/** Split the workbook's sheet list into the tabs the strip shows and the ones
+ * the 取消隐藏 submenu offers. Hidden tabs keep their order so unhiding one
+ * puts it back where it was. */
+export function officeSheetTabs(sheets: XlsxSheet[]): {
+  visible: XlsxSheet[];
+  hidden: XlsxSheet[];
+} {
+  return {
+    visible: sheets.filter((sheet) => !sheet.hidden),
+    hidden: sheets.filter((sheet) => sheet.hidden)
+  };
+}
 
 export function sheetColumnName(column: number): string {
   let name = '';

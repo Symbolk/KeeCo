@@ -8,7 +8,8 @@ import {
   sheetSortValues,
   sheetNumberFormatOptions,
   sheetReplaceValues,
-  sheetAutoRowHeights
+  sheetAutoRowHeights,
+  officeSheetTabs
 } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
@@ -529,4 +530,17 @@ it('wraps long text only when wrapText is enabled and always counts explicit bre
     { row: 3, height: 45 },
     { row: 4, height: 30 }
   ]);
+});
+
+it('splits the workbook tabs into the visible strip and the unhide menu', () => {
+  const sheets = [
+    { sheetId: 's1', name: '汇总', rowCount: 1, cells: [] },
+    { sheetId: 's2', name: '明细', rowCount: 1, cells: [], hidden: true },
+    { sheetId: 's3', name: '草稿', rowCount: 1, cells: [] }
+  ];
+  const { visible, hidden } = officeSheetTabs(sheets);
+  expect(visible.map((sheet) => sheet.name)).toEqual(['汇总', '草稿']);
+  // Hidden tabs keep workbook order so unhiding restores the original strip.
+  expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
+  expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
 });

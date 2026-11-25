@@ -231,7 +231,8 @@ function officeCommands(value: unknown, language: string): unknown {
     mergeCells: interfaceCopy('合并单元格', {}, language),
     unmergeCells: interfaceCopy('取消合并单元格', {}, language),
     setAutoFilter: interfaceCopy('设置筛选', {}, language),
-    freezePanes: interfaceCopy('冻结行列', {}, language)
+    freezePanes: interfaceCopy('冻结行列', {}, language),
+    setElementOrder: interfaceCopy('调整对象层次', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',

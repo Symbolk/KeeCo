@@ -1,6 +1,6 @@
 {
-  "release": "keeco-854c21f4b0e7",
-  "sourceDigest": "854c21f4b0e7e68e5495d831c2f8d39b2a5609b22e72ff5b75d47392923c21cd",
+  "release": "keeco-98fef2372c38",
+  "sourceDigest": "98fef2372c38ef4098f7b8294ef4860b66b5f8af0e1ce4bef1a400cde2ba674a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15944,7 +15944,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptAdvancedTools.tsx",
-      "sha256": "2a458bf9ab10f0fe37c73011c8252da01afead71face2988c52d601a6d0783e3"
+      "sha256": "dd0d5d8f17fdc623088f31748739a934710b064e79b76a3455022d2caf0389b6"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptCharacterSpacing.tsx",
@@ -15956,11 +15956,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.test.tsx",
-      "sha256": "4c8e42f65d1bceeadc7c0cf31565d51e08bee7b997427fbe997de58a98387e82"
+      "sha256": "7270f07c880a3977aa5cfd4ac3b82ba988c6f371dfb7fdee1bde946d845f1dd2"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.tsx",
-      "sha256": "d9a87be513a3bd879e2db5b20a348f196ae8bc397f1e0a235090638061901bd2"
+      "sha256": "c120e4c2a70f33795d3c43f78c06b5c31531a25b43ef652173185bd72a3df72e"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptFindReplace.test.tsx",
@@ -15996,7 +15996,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptStartMenus.tsx",
-      "sha256": "782d26ad75a3124722ee1c87e66b960fc3c4ec238302f1b30d561a0b51cbf6e1"
+      "sha256": "0f5b5174674cd5a2874cec7fff0ffef55a393948979775e0b4b4a6ff98f66721"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptTextEditor.tsx",
@@ -16008,7 +16008,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptToolbarMode.tsx",
-      "sha256": "9514c29fa87e80a76ca2a13b59c1baa3af9d22ee6cb40d3c498553b075802885"
+      "sha256": "119c92acc5be93141e691750d9dfa90096f701bbc250c147199bfbe26f077caa"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePrIntegration.test.tsx",
@@ -16772,7 +16772,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/sessionCall.ts",
-      "sha256": "2d53bf5b4dd8fdf5270c1a166720b2bbc81f80a902bd0bf165d0782ed7522b8a"
+      "sha256": "f750a29819e13220a30c96a7318f889a2ad928e758a9153d61fe3f0d9d6ad7dd"
     },
     {
       "file": "packages/plugins/src/modules/office/client/sourceTextPatch.test.ts",
@@ -16920,7 +16920,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/document.ts",
-      "sha256": "c23054b8d223b1fa7589940b48abc2393015eed1bf515bf26f21f9226b6ac557"
+      "sha256": "09bc94e19e94ba3247d1714cb6503c18dd82d30b19c8e2382df84f443d9e7d96"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/drawing-kinds.ts",
@@ -16960,7 +16960,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/protocol.ts",
-      "sha256": "38e39e27dbb59e0c96540cca0a02bd0a3ef057bae837bf8d0bedaa70fd151f0b"
+      "sha256": "cba503a8b03aac87c335e89a81b869d186f2080a26c3aaafc90dc7732d6fe473"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/relationship-diagrams.ts",
@@ -17000,7 +17000,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/style-ops.ts",
-      "sha256": "6074ce6f474b762eeb6bebe45981f686ae8a847080dbf7c14a8b3089b609f791"
+      "sha256": "6ff3e1a8204db1fade875dca2549eaf3dc7d41919cb6210e7b14333d9b0e473b"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/style-parts.ts",
@@ -17072,7 +17072,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/validate-command.ts",
-      "sha256": "d264456c7f0cdf1d126c864e8565c1f8b7809a5d2f653de4d71388d502e11280"
+      "sha256": "7b82cbbd818f69d06e3897a2df276830ab9384c3230212ef44bd767ac405f0ab"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/xml.ts",
@@ -30072,11 +30072,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "a0abbcc62e1279fb27e693c663cfa9f115f775cbe17471ac5337263d37e186d8"
+      "sha256": "5af16f05f49a76b98777a13b6d07fe744c42a3043cf8efa0dd5347566f9d4052"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "7c5f3ea8542a2831af10b298a34fa1236e3e2f988635b887633a99a401fd265a"
+      "sha256": "c2e499fdc05a8289460927213e28c2a387a2d12ba7017716c4d668eb5be8c9c3"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

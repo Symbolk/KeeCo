@@ -149,6 +149,8 @@ export function OfficePptAdvancedTools({
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  onOrder,
+  orderDisabled,
   backgroundAction,
   onPresent,
   toolbarContainer
@@ -173,6 +175,8 @@ export function OfficePptAdvancedTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   backgroundAction?: ReactNode;
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
@@ -220,6 +224,8 @@ export function OfficePptAdvancedTools({
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
             fillAction={fillAction}
+            onOrder={onOrder}
+            orderDisabled={orderDisabled}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -272,7 +278,13 @@ export function OfficePptAdvancedTools({
                     lineSpacingAction={lineSpacingAction}
                   />
                 ) : null}
-                {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptDrawingTools
+                    fillAction={fillAction}
+                    onOrder={onOrder}
+                    orderDisabled={orderDisabled}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
                 {!toolbarHidden ? <OfficePptPageSettings /> : null}
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />

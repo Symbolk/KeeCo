@@ -174,12 +174,40 @@ export function OfficePptParagraphTools({
 
 export function OfficePptDrawingTools({
   fillAction,
+  onOrder,
+  orderDisabled = false,
   inline = false
 }: {
   fillAction?: ReactNode;
+  /** Restack the selected object; absent keeps the arrangement entries as a
+   * capability roadmap. */
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
+  const arrange = (
+    label: string,
+    order: 'forward' | 'backward' | 'front' | 'back',
+    Icon: LucideIcon
+  ) =>
+    onOrder ? (
+      <Button
+        type="text"
+        disabled={orderDisabled}
+        aria-label={interfaceCopy(label)}
+        onClick={() => onOrder(order)}
+      >
+        <Icon size={15} aria-hidden />
+        <span>{interfaceCopy(label)}</span>
+      </Button>
+    ) : (
+      <OfficePendingCommand
+        label={interfaceCopy(label)}
+        icon={Icon}
+        reason={interfaceCopy('请先选中可编辑形状')}
+      />
+    );
   const content = (
     <div
       className="office-ppt-drawing-menu"
@@ -192,10 +220,10 @@ export function OfficePptDrawingTools({
           role="group"
           aria-label={interfaceCopy('排列工具')}
         >
-          <OfficePendingCommand label={interfaceCopy('上移一层')} icon={ArrowUp} />
-          <OfficePendingCommand label={interfaceCopy('置顶')} icon={ArrowUpToLine} />
-          <OfficePendingCommand label={interfaceCopy('下移一层')} icon={ArrowDown} />
-          <OfficePendingCommand label={interfaceCopy('置底')} icon={ArrowDownToLine} />
+          {arrange('上移一层', 'forward', ArrowUp)}
+          {arrange('置顶', 'front', ArrowUpToLine)}
+          {arrange('下移一层', 'backward', ArrowDown)}
+          {arrange('置底', 'back', ArrowDownToLine)}
           <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />
           <OfficePendingCommand label={interfaceCopy('对齐')} icon={AlignLeft} />
         </div>

@@ -10,6 +10,7 @@ import {
   type InsertTextBoxCommand,
   type InsertDrawingCommand,
   type SetElementStyleCommand,
+  type SetElementOrderCommand,
   type SetTextRangeStyleCommand,
   type SetMasterBackgroundCommand,
   type SetParagraphPropsCommand,
@@ -1158,5 +1159,73 @@ export function applyDeleteElement(
   parts.set(
     element.partName,
     applyBytePatches(bytes, [{ start: node.start, end: node.end, bytes: new Uint8Array() }])
+  );
+}
+
+/** Shape-tree children that carry z-order. Group placeholders such as
+ * `nvGrpSpPr` and `grpSpPr` are deliberately absent. */
+const STACKABLE = ['sp', 'pic', 'graphicFrame', 'grpSp', 'cxnSp'] as const;
+
+/** Move one entry of an ordered list to the slot an order command asks for.
+ * Returns a new array; out-of-range targets clamp to the ends. */
+export function reorderIds<T>(
+  ids: readonly T[],
+  index: number,
+  order: SetElementOrderCommand['order']
+): T[] {
+  const next = [...ids];
+  const target =
+    order === 'front'
+      ? next.length - 1
+      : order === 'back'
+        ? 0
+        : order === 'forward'
+          ? Math.min(next.length - 1, index + 1)
+          : Math.max(0, index - 1);
+  if (target === index) return next;
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved!);
+  return next;
+}
+
+/** Restack one top-level shape inside its slide's `spTree`. Sibling byte
+ * ranges are rewritten in place, so any interleaved non-shape children stay
+ * exactly where they were. */
+export function applyElementOrder(
+  parts: Parts,
+  model: DocumentModel,
+  command: SetElementOrderCommand
+): void {
+  const { element } = findElement(model, command.elementId);
+  if (!['shape', 'picture', 'graphicFrame', 'group'].includes(element.kind) || element.parentId)
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Only ungrouped shapes, pictures, tables, charts and groups can be restacked.'
+    );
+  const bytes = parts.get(element.partName)!;
+  const root = parseXml(bytes);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  const siblings = STACKABLE.flatMap((kind) => directChildren(tree, NS.presentation, kind)).sort(
+    (left, right) => left.start - right.start
+  );
+  const node = nativeElement(parts, element);
+  const index = siblings.findIndex((sibling) => sibling.start === node.start);
+  if (index < 0)
+    throw new OfficeError('targetMissing', 'Element is not a direct child of the shape tree.');
+  const order = reorderIds(siblings, index, command.order);
+  if (order.every((sibling, slot) => sibling === siblings[slot])) return;
+  const slices = siblings.map((sibling) => bytes.subarray(sibling.start, sibling.end));
+  const orderIndex = new Map(siblings.map((sibling, slot) => [sibling, slot]));
+  parts.set(
+    element.partName,
+    applyBytePatches(
+      bytes,
+      siblings.map((sibling, slot) => ({
+        start: sibling.start,
+        end: sibling.end,
+        bytes: slices[orderIndex.get(order[slot]!)!]!
+      }))
+    )
   );
 }

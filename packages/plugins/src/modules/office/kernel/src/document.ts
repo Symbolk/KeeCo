@@ -75,7 +75,9 @@ import {
 } from './zip.js';
 import {
   applyDeleteElement,
+  applyElementOrder,
   applyInsertShapes,
+  reorderIds,
   applyMasterBackground,
   applySetElementStyle,
   applySetTextRangeStyle,
@@ -1283,6 +1285,8 @@ export function applyCommands(
       applyInsertShapes(parts, model, command);
     } else if (command.type === 'deleteElement') {
       applyDeleteElement(parts, model, command);
+    } else if (command.type === 'setElementOrder') {
+      applyElementOrder(parts, model, command);
     }
     model = projectDocument(parts, host, opened.sourceDigest);
     if (command.type === 'insertSlide' || command.type === 'duplicateSlide') {
@@ -1715,6 +1719,33 @@ function assertF2(
       model.slides.some((slide) => slide.elements.some((el) => el.elementId === command.elementId))
     )
       return 'fail';
+    if (command.type === 'setElementOrder') {
+      // Restacking must not touch content or geometry, and the element has to
+      // end up at the slot the order asks for. Only top-level entries carry
+      // z-order; group children move with their group. Compare content
+      // order-independently, since a legitimate reorder changes the array.
+      const contentFingerprint = (view: typeof model) =>
+        JSON.stringify(
+          view.slides.map((slide) => [
+            slide.slideId,
+            slide.elements
+              .map((el) => [el.elementId, el.text, el.xEmu, el.yEmu, el.cxEmu, el.cyEmu])
+              .sort((left, right) => String(left[0]).localeCompare(String(right[0])))
+          ])
+        );
+      if (contentFingerprint(model) !== contentFingerprint(before)) return 'fail';
+      const topLevel = (view: typeof model) => {
+        const slide = view.slides.find((item) =>
+          item.elements.some((el) => el.elementId === command.elementId)
+        );
+        return slide?.elements.filter((el) => !el.parentId).map((el) => el.elementId);
+      };
+      const ids = topLevel(model);
+      const priorIds = topLevel(before);
+      if (!ids || !priorIds || ids.length !== priorIds.length) return 'fail';
+      const expected = reorderIds(priorIds, priorIds.indexOf(command.elementId), command.order);
+      if (ids.join('\u0000') !== expected.join('\u0000')) return 'fail';
+    }
     if (command.type === 'setParagraphProps') {
       const { element } = findElement(model, command.elementId);
       if (element.text !== findElement(before, command.elementId).element.text) return 'fail';

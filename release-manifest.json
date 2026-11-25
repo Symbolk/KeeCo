@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5db99418da7e",
-  "sourceDigest": "5db99418da7e0aa46a4e07ebd7a4dc3f4cbe11861b536d0f38f9dc0f78dbc81b",
+  "release": "keeco-e860f317458d",
+  "sourceDigest": "e860f317458d7a14be9093583470117b99de8b347f87ba1481d939a0d29cef1b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15812,7 +15812,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/FileDownloadButton.tsx",
-      "sha256": "b5c383e4cc9e02c90fbe8a24705fc740d3ec11ba1982ff1333f4833af016ca8f"
+      "sha256": "37685c012ddf88f32e980dcdcfed997fb6b6d54c341c9e5b4b5a199e9492906b"
     },
     {
       "file": "packages/plugins/src/modules/office/client/FileEditingState.test.tsx",
@@ -28368,11 +28368,11 @@
     },
     {
       "file": "src/client/shared/api/agentAttachments.test.ts",
-      "sha256": "8903e51f8166b2a565fc988ae053fb87f96b5f52ee7300f2203a01be5603f248"
+      "sha256": "7f158f96a7dac7f20a9da59bdd249b72310bc8ffd114114a0bec76d3a14cfc6b"
     },
     {
       "file": "src/client/shared/api/agentAttachments.ts",
-      "sha256": "32f289427958df751fe588b5054dd05c0edf5eff3ae31404d991100c7d8b4f42"
+      "sha256": "5e8c23b94c90493fbfdfafdd5feaa85a8bde84c3ab8f4b4decbb7fe47ef7c1ee"
     },
     {
       "file": "src/client/shared/api/client.test.ts",

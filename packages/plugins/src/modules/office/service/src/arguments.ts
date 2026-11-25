@@ -34,6 +34,7 @@ export const OPERATIONS = [
   'startgeneration',
   'transact',
   'undo',
+  'redo',
   'updateoutline',
   'listtemplates',
   'listthemes',
@@ -80,6 +81,7 @@ const ALLOWED_FIELDS: Record<Operation, string> = {
   compose: 'documentId baseVersion baseDigest plan',
   export: 'documentId baseVersion baseDigest targetVersion resumeReview',
   undo: 'documentId baseVersion baseDigest targetVersion',
+  redo: 'documentId baseVersion baseDigest targetVersion',
   startgeneration: 'documentId outline',
   generatepage: 'documentId generationId pageIndex plan',
   updateoutline: 'documentId outline',
@@ -320,8 +322,9 @@ export function officeOperationArgumentSchema(
   if (operation === 'open') required.push('attachmentId');
   if (operation === 'startgeneration' || operation === 'updateoutline') required.push('outline');
   if (operation === 'compose' || operation === 'generatepage') required.push('plan');
-  if (['compose', 'transact', 'propose', 'undo', 'applybrand'].includes(operation))
+  if (['compose', 'transact', 'propose', 'undo', 'redo', 'applybrand'].includes(operation))
     required.push('baseVersion', 'baseDigest');
+  if (operation === 'redo') required.push('targetVersion');
   // Model calls must address a stable page so a lost reply cannot advance
   // an implicit next-page cursor. The service retains legacy human callers.
   if (operation === 'generatepage') required.push('generationId', 'pageIndex');
@@ -653,6 +656,10 @@ export function parseInvocation(
 
   if (operation === 'export' && Object.prototype.hasOwnProperty.call(parsed, 'targetVersion')) {
     if (args.targetVersion === undefined || args.targetVersion < 1) throw invalidRequest();
+  }
+  if (operation === 'redo') {
+    if (!Number.isSafeInteger(args.targetVersion) || (args.targetVersion as number) < 1)
+      throw invalidRequest();
   }
 
   if (operation === 'inspect') {

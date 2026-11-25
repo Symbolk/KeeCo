@@ -3567,6 +3567,7 @@ export function OfficeSheetEditor({
                   });
                 }
               },
+              {
                 key: 'hide',
                 label: interfaceCopy('隐藏工作表'),
                 disabled: locked || hideLocked || visibleSheets.length <= 1,

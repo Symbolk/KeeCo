@@ -41,6 +41,13 @@ export function sheetReferenceRange(value: string) {
 export function parseSheetClipboard(text: string): string[][] {
   if (text.length > 1_000_000) throw new Error('粘贴内容过大，请分成较小区域。');
   const rows: string[][] = [[]];
+  let columns = 1;
+  const appendField = (value: string) => {
+    const row = rows.at(-1)!;
+    row.push(value);
+    columns = Math.max(columns, row.length);
+    if (rows.length * columns > 5000) throw new Error('一次最多粘贴 5000 个单元格。');
+  };
   let field = '',
     quoted = false;
   const source = text.replace(/\r\n?/g, '\n');
@@ -52,16 +59,14 @@ export function parseSheetClipboard(text: string): string[][] {
         index++;
       } else quoted = !quoted;
     } else if (!quoted && (char === '\t' || char === '\n')) {
-      rows.at(-1)!.push(field);
+      appendField(field);
       field = '';
       if (char === '\n') rows.push([]);
     } else field += char;
   }
   if (quoted) throw new Error('粘贴内容的引号没有闭合。');
-  rows.at(-1)!.push(field);
-  if (source.endsWith('\n') && rows.at(-1)?.length === 1 && rows.at(-1)?.[0] === '') rows.pop();
-  const columns = Math.max(1, ...rows.map((row) => row.length));
-  if (rows.length * columns > 5000) throw new Error('一次最多粘贴 5000 个单元格。');
+  if (source.endsWith('\n') && rows.at(-1)?.length === 0 && field === '') rows.pop();
+  else appendField(field);
   return rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? ''));
 }
 

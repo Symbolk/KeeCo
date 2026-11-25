@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refresh the tracked build receipts a commit would otherwise leave stale.
+# Installed by `node scripts/install-git-hooks.mjs` (see postinstall).
+# Bypass for one commit with `git commit --no-verify`, or for a whole session
+# with KEECO_SKIP_GENERATED_HOOKS=1.
+[ -n "$KEECO_SKIP_GENERATED_HOOKS" ] && exit 0
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec node scripts/git-hooks/refresh-generated.mjs

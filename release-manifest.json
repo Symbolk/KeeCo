@@ -1,6 +1,6 @@
 {
-  "release": "keeco-b3ab60e622ea",
-  "sourceDigest": "b3ab60e622ea9e21a67c123b96bd98eb00f642cac62f74c2da451df3e7a79f41",
+  "release": "keeco-b2e41c5e6381",
+  "sourceDigest": "b2e41c5e63819e736296a4ccc07cf7c52fd12203e22062aacdcc6856dcba3ba0",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4536,11 +4536,11 @@
     },
     {
       "file": "package-lock.json",
-      "sha256": "cdccb4083567c8ad30d8e0a32645cc9fa82b4099fc518e2117370e2a9c3cfc61"
+      "sha256": "6d5d052328cdf63292df601c1411ea2582c456fad0ecc71e29b61062cd585cc0"
     },
     {
       "file": "package.json",
-      "sha256": "df064da23b02d16bc0934d2a404abb02bde0df74df0276546753498241832406"
+      "sha256": "57ff1fd3ae49166cb43a5477acfd7e671a28cd6c53a6549b9420cb6a687b86ed"
     },
     {
       "file": "packages/agent-context/README.md",

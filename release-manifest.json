@@ -1,6 +1,6 @@
 {
-  "release": "keeco-2c0f936a40c4",
-  "sourceDigest": "2c0f936a40c489c8099b61913527a3b883ddba58b0a5ea1d05db0ea3ce3e261c",
+  "release": "keeco-d2bb178d6783",
+  "sourceDigest": "d2bb178d67837d3572e05223f8f070ef0b899920aeb41d03f475fe42e0b732bc",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -1956,7 +1956,7 @@
     },
     {
       "file": "apps/api/src/storage/tag-store-sqlite.ts",
-      "sha256": "433f84af0e54e4fbe038b06ac7884274081dff6953dadb790b667b55389583dc"
+      "sha256": "10af78cdb68ae3ee5cc25dac1282d086f17db1eb453097f27309ba28fbd1c165"
     },
     {
       "file": "apps/api/src/storage/tenant-quota-store-pg.ts",

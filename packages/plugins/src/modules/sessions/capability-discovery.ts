@@ -149,7 +149,7 @@ export function capabilityDiscoveryTool(
     sideEffect: 'none',
     streamingRead: true,
     description:
-      'Load available operation definitions by purpose (query) or exact names. Use overview or module for groups. Use general tools when they can deliver the requested result; for product and installation discovery use catalog.search.',
+      'Load callable operations for the next step. Pass names for exact tool names or query for a missing capability. Use overview to list modules or module alone to list operation names. Call a loaded tool to perform the work. For products, skills and installation status use catalog.search.',
     schema: z.strictObject({
       overview: z.boolean().optional(),
       module: z.string().trim().min(1).max(256).optional(),

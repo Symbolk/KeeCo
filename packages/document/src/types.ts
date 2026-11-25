@@ -595,7 +595,9 @@ export function validInvocationScope(scope: InvocationScope): boolean {
     (scope.readVersion > 0 &&
       (scope.baseVersion < scope.readVersion ||
         !validDocumentDigest(scope.readDigest) ||
-        (scope.operation !== 'undo' && scope.operation !== 'confirm')))
+        (scope.operation !== 'undo' &&
+          scope.operation !== 'redo' &&
+          scope.operation !== 'confirm')))
   )
     return false;
   if (

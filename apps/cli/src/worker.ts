@@ -44,6 +44,7 @@ import {
   createSessionKnowledgePort,
   createInstallationLifecycleSurface,
   createCapabilityGatedAdmission,
+  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   type RunFacts,
   createSessionSteerDelivery
@@ -1276,18 +1277,29 @@ export async function workerCommand(
       !harness.activeSessionPersistence()
     )
       return;
-    const recoverable = await scanBridgeRecoverableRuns(bootstrapPool, generation.publicationId);
-    for (const entry of recoverable) {
-      const outcome = await routeAutomationRun({ id: entry.runId }, authority);
-      console.error(
-        JSON.stringify({
-          layer: 'L3',
-          component: 'agent-runs',
-          name: 'harness.worker_adoption',
-          message: `adoption routed run ${entry.runId} (${entry.tenantId}): ${outcome}`
-        })
-      );
-    }
+    await adoptBridgeRecoverableRuns({
+      scan: () => scanBridgeRecoverableRuns(bootstrapPool, generation.publicationId),
+      route: async (entry) => {
+        const outcome = await routeAutomationRun({ id: entry.runId }, authority);
+        console.error(
+          JSON.stringify({
+            layer: 'L3',
+            component: 'agent-runs',
+            name: 'harness.worker_adoption',
+            message: `adoption routed run ${entry.runId} (${entry.tenantId}): ${outcome}`
+          })
+        );
+      },
+      onFailed: (entry, error) =>
+        console.error(
+          JSON.stringify({
+            layer: 'L3',
+            component: 'agent-runs',
+            name: 'harness.worker_adoption_failed',
+            message: `adoption failed for run ${entry.runId} (${entry.tenantId}); the remaining runs are still adopted: ${error instanceof Error ? error.message : String(error)}`
+          })
+        )
+    });
   };
   const stopHarnessMaintenance = lifecycleSurface?.service.startMaintenance(() => {
     console.error(

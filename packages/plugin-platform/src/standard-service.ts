@@ -180,6 +180,19 @@ export class StandardPluginService {
     )
       fail('unauthorized', 'Current actor is not authorized');
   }
+  /** Bulk form of {@link authorize}; authorities without a batch form keep the per-target path. */
+  private async authorizeMany(
+    actor: StandardActor,
+    action: StandardAction,
+    targets: readonly StandardAuthorizationTarget[]
+  ): Promise<boolean[]> {
+    if (!targets.length) return [];
+    const authority = this.options.authority;
+    if (authority.authorizeMany) return authority.authorizeMany(actor, action, targets);
+    const decisions: boolean[] = [];
+    for (const target of targets) decisions.push(await authority.authorize(actor, action, target));
+    return decisions;
+  }
   async assertAction(
     actor: StandardActor,
     action: StandardAction,
@@ -215,7 +228,7 @@ export class StandardPluginService {
   async codeApproved(
     context: Pick<StandardResourceContext, 'actor' | 'packageId' | 'revisionDigest'>
   ): Promise<boolean> {
-    return this.store.transactStandard(context.actor.tenantId, (state) => {
+    return this.readStandard(context.actor.tenantId, (state) => {
       return (
         codeDecision(state, { packageId: context.packageId, digest: context.revisionDigest }) ===
         'code_approved'
@@ -243,10 +256,36 @@ export class StandardPluginService {
   }
   /** Revalidate exact persisted asset receipts, including optimized consumer projections. */
   async checkAssets(actor: StandardActor, assets: StandardAssetRecord[]): Promise<void> {
+    if (assets.length === 0) return;
+    const artifacts = this.options.artifacts;
+    if (artifacts.getMany) {
+      let found: Awaited<ReturnType<NonNullable<StandardArtifactPort['getMany']>>>;
+      try {
+        found = await artifacts.getMany(
+          actor.tenantId,
+          assets.map((asset) => asset.artifactId)
+        );
+      } catch {
+        return fail('asset_unavailable', 'Bound artifact is unavailable');
+      }
+      const byId = new Map(found.map((record) => [record.id, record]));
+      for (const asset of assets) {
+        const record = byId.get(asset.artifactId);
+        if (
+          !record ||
+          record.tenantId !== actor.tenantId ||
+          record.status !== 'available' ||
+          record.digest !== asset.digest ||
+          record.sizeBytes !== asset.sizeBytes
+        )
+          fail('asset_unavailable', 'Bound artifact tenant, readiness or bytes changed');
+      }
+      return;
+    }
     for (const asset of assets) {
       let found: Awaited<ReturnType<StandardArtifactPort['get']>>;
       try {
-        found = await this.options.artifacts.get(actor.tenantId, asset.artifactId);
+        found = await artifacts.get(actor.tenantId, asset.artifactId);
       } catch {
         return fail('asset_unavailable', 'Bound artifact is unavailable');
       }
@@ -313,7 +352,7 @@ export class StandardPluginService {
       return created;
     });
     if (job.status === 'completed' && job.packageId) {
-      const existing = await this.store.transactStandard(actor.tenantId, (state) =>
+      const existing = await this.readStandard(actor.tenantId, (state) =>
         revision(state, job.packageId!)
       );
       await this.checkAssets(actor, existing.assets);
@@ -321,7 +360,7 @@ export class StandardPluginService {
       return existing;
     }
     try {
-      const existing = await this.store.transactStandard(actor.tenantId, (state) =>
+      const existing = await this.readStandard(actor.tenantId, (state) =>
         state.revisions.find(
           (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
         )
@@ -620,7 +659,7 @@ export class StandardPluginService {
       (scopeKind !== 'tenant' && !scopeId)
     )
       fail('invalid_package', 'Invalid installation request');
-    const target = await this.store.transactStandard(actor.tenantId, (state) =>
+    const target = await this.readStandard(actor.tenantId, (state) =>
       revision(state, input.packageId)
     );
     const authorizationTarget = {
@@ -632,7 +671,6 @@ export class StandardPluginService {
     await this.authorize(actor, 'install', authorizationTarget);
     assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
-    await this.authorize(actor, 'install', authorizationTarget);
     const record = await this.store.transactStandard(actor.tenantId, (state) => {
       const old = state.installations.find((row) => row.idempotencyKey === input.idempotencyKey);
       if (old) {
@@ -699,7 +737,7 @@ export class StandardPluginService {
     revision: StandardRevision;
   }> {
     await this.authorize(actor, 'read', { installationId: id });
-    return this.store.transactStandard(actor.tenantId, (state) => {
+    return this.readStandard(actor.tenantId, (state) => {
       const { row, control } = installation(state, id);
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
@@ -718,7 +756,7 @@ export class StandardPluginService {
       componentId: 'host'
     });
     if (change) change = pluginAccessChangeSchema.parse(change);
-    return this.store.transactStandard(actor.tenantId, (state) => {
+    const access = (state: StandardState) => {
       const { row } = installation(state, id);
       if (!standardInstallationInScope(row, actor, workspaceId))
         fail('unauthorized', 'Installation outside subject scope');
@@ -811,7 +849,10 @@ export class StandardPluginService {
         expiresAt:
           allowed && typeof record?.detail.expiresAt === 'string' ? record.detail.expiresAt : null
       };
-    });
+    };
+    return change
+      ? this.store.transactStandard(actor.tenantId, access)
+      : this.readStandard(actor.tenantId, access);
   }
   async authorizeCapabilityCall(
     actor: StandardActor,
@@ -863,7 +904,7 @@ export class StandardPluginService {
   async skillDocumentAsset(actor: StandardActor, packageId: string, componentId: string) {
     const target = { packageId, componentId };
     await this.authorize(actor, 'read', target);
-    const { packageKey, asset } = await this.store.transactStandard(actor.tenantId, (state) => {
+    const { packageKey, asset } = await this.readStandard(actor.tenantId, (state) => {
       const release = revision(state, packageId);
       const skill = release.components.find(
         (c) => c.kind === 'agent-skill' && c.id === componentId
@@ -879,7 +920,7 @@ export class StandardPluginService {
   }
   async iconAsset(actor: StandardActor, packageId: string, artifactId: string) {
     await this.authorize(actor, 'read', { packageId });
-    const { packageKey, asset, mediaType } = await this.store.transactStandard(
+    const { packageKey, asset, mediaType } = await this.readStandard(
       actor.tenantId,
       (state) => {
         const release = revision(state, packageId);
@@ -902,7 +943,7 @@ export class StandardPluginService {
   }
   async listRevisions(actor: StandardActor): Promise<StandardRevision[]> {
     await this.authorize(actor, 'read');
-    return this.store.transactStandard(actor.tenantId, (state) =>
+    return this.readStandard(actor.tenantId, (state) =>
       structuredClone(
         state.revisions.filter((rev) => !isWithdrawnBuiltinPackage(rev.packageKey))
       ).sort((a, b) =>
@@ -915,7 +956,7 @@ export class StandardPluginService {
   /** Return only packages the caller can update to a revision exposed by the catalog. */
   async updatablePackages(actor: StandardActor, builtinDigests: ReadonlyMap<string, string>) {
     await this.authorize(actor, 'read');
-    const candidates = await this.store.transactStandard(actor.tenantId, (state) => {
+    const candidates = await this.readStandard(actor.tenantId, (state) => {
       const heads = new Map<string, StandardRevision>();
       for (const revision of state.revisions) {
         if (isWithdrawnBuiltinPackage(revision.packageKey)) continue;
@@ -949,15 +990,12 @@ export class StandardPluginService {
         ];
       });
     });
+    const readable = await this.authorizeMany(actor, 'read', candidates);
+    const upgradable = await this.authorizeMany(actor, 'upgrade', candidates);
     const packages = new Set<string>();
-    for (const target of candidates) {
-      if (
-        !packages.has(target.packageKey) &&
-        (await this.options.authority.authorize(actor, 'read', target)) &&
-        (await this.options.authority.authorize(actor, 'upgrade', target))
-      )
-        packages.add(target.packageKey);
-    }
+    candidates.forEach((target, index) => {
+      if (readable[index] && upgradable[index]) packages.add(target.packageKey);
+    });
     return [...packages].sort();
   }
   async listInstallations(
@@ -972,7 +1010,7 @@ export class StandardPluginService {
     }[]
   > {
     await this.authorize(actor, 'read');
-    const rows = await this.store.transactStandard(actor.tenantId, (state) =>
+    const rows = await this.readStandard(actor.tenantId, (state) =>
       state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
         if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
@@ -984,27 +1022,28 @@ export class StandardPluginService {
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
           fail('not_found', 'Standard control not found');
+        // The store hands back a fresh clone of this callback's result, so the
+        // rows and their companion records are already isolated per read.
         return [
-          structuredClone({
+          {
             installation: row,
             control,
             revision: installed,
             codeApproved: codeDecision(state, installed) === 'code_approved'
-          })
+          }
         ];
       })
     );
-    const visible = [];
-    for (const row of rows)
-      if (
-        await this.options.authority.authorize(actor, 'read', {
-          installationId: row.installation.id,
-          scopeKind: row.installation.scopeKind,
-          scopeId: row.installation.scopeId
-        })
-      )
-        visible.push(row);
-    return visible;
+    const decisions = await this.authorizeMany(
+      actor,
+      'read',
+      rows.map((row) => ({
+        installationId: row.installation.id,
+        scopeKind: row.installation.scopeKind,
+        scopeId: row.installation.scopeId
+      }))
+    );
+    return rows.filter((_, index) => decisions[index]);
   }
   private owner(kind: StandardComponent['kind']): StandardResourceOwner {
     return (
@@ -1029,7 +1068,7 @@ export class StandardPluginService {
           target.tenantId,
           target.installationId,
           async () => {
-            const snapshot = await this.store.transactStandard(target.tenantId, (state) => {
+            const snapshot = await this.readStandard(target.tenantId, (state) => {
               const { row, control } = installation(state, target.installationId);
               if (control.phase !== 'idle' || row.desiredState !== 'enabled') return null;
               const installed = revision(state, row.packageId);
@@ -1185,7 +1224,11 @@ export class StandardPluginService {
     approvedDigest?: string
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, 'enable', { installationId: id });
-    const snapshot = await this.inspect(actor, id);
+    await this.authorize(actor, 'read', { installationId: id });
+    const snapshot = await this.readStandard(actor.tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      return { installation: row, control, revision: revision(state, row.packageId) };
+    });
     cas(snapshot.installation, expectedControlVersion);
     assertCurrentBundleFormat(snapshot.revision);
     if (approvedDigest !== undefined) {
@@ -1205,7 +1248,6 @@ export class StandardPluginService {
       snapshot.revision.components.every((component) => !this.options.owners?.[component.kind])
     )
       this.owner(snapshot.revision.components[0]!.kind);
-    await this.authorize(actor, 'enable', { installationId: id });
     const operationId = newEntityId();
     return this.store.withStandardTransitionLock(actor.tenantId, id, async () => {
       await this.store.transactStandard(actor.tenantId, (state) => {
@@ -1277,7 +1319,7 @@ export class StandardPluginService {
           installationId: id,
           componentId: acquisition.componentId
         });
-        const rev = await this.store.transactStandard(actor.tenantId, (state) => {
+        const rev = await this.readStandard(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
           if (
             control.operationId !== operationId ||
@@ -1444,7 +1486,7 @@ export class StandardPluginService {
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, operation, { installationId: id });
     if (targetPackageId) {
-      const rev = await this.store.transactStandard(actor.tenantId, (state) =>
+      const rev = await this.readStandard(actor.tenantId, (state) =>
         revision(state, targetPackageId)
       );
       assertCurrentBundleFormat(rev);
@@ -1521,7 +1563,7 @@ export class StandardPluginService {
         error.code === 'operation_pending' &&
         error.message === 'Transition is owned by another process'
       )
-        return this.store.transactStandard(actor.tenantId, (state) => {
+        return this.readStandard(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
           if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
           return row;
@@ -1537,7 +1579,7 @@ export class StandardPluginService {
   ): Promise<PluginInstallationRecord> {
     try {
       const snapshot = trustedCleanup
-        ? await this.store.transactStandard(actor.tenantId, (state) => {
+        ? await this.readStandard(actor.tenantId, (state) => {
             const { row, control } = installation(state, id);
             return { installation: row, control, revision: revision(state, row.packageId) };
           })
@@ -1554,7 +1596,7 @@ export class StandardPluginService {
             snapshot.control.operation as 'disable' | 'revoke' | 'upgrade',
             { installationId: id }
           );
-        const rev = await this.store.transactStandard(actor.tenantId, (state) =>
+        const rev = await this.readStandard(actor.tenantId, (state) =>
           revision(state, acquisition.packageId)
         );
         const ctx = this.context(actor, id, acquisition, rev);
@@ -1585,7 +1627,7 @@ export class StandardPluginService {
           }
         );
       if (snapshot.control.targetPackageId) {
-        const rev = await this.store.transactStandard(actor.tenantId, (state) =>
+        const rev = await this.readStandard(actor.tenantId, (state) =>
           revision(state, snapshot.control.targetPackageId!)
         );
         await this.checkAssets(actor, rev.assets);
@@ -1713,7 +1755,7 @@ export class StandardPluginService {
           target.tenantId,
           target.installationId,
           async () => {
-            const pending = await this.store.transactStandard(target.tenantId, (state) => {
+            const pending = await this.readStandard(target.tenantId, (state) => {
               const { row, control } = installation(state, target.installationId);
               if (!control.operationId || !control.operation) return null;
               const initiatingAction =
@@ -1796,6 +1838,15 @@ export class StandardPluginService {
     }
     return result;
   }
+  /** Read-only snapshot under the same partition invariants as a transaction. */
+  private async readStandard<T>(
+    tenantId: string,
+    read: (state: StandardState) => T
+  ): Promise<T> {
+    return this.store.readStandard
+      ? this.store.readStandard(tenantId, read)
+      : this.store.transactStandard(tenantId, read);
+  }
   /** Consumer fence: call immediately before each invocation, not merely once at activation. */
   async authorizeComponent(
     actor: StandardActor,
@@ -1804,35 +1855,32 @@ export class StandardPluginService {
     expected: number,
     digest: string
   ): Promise<StandardResourceContext> {
-    await this.authorize(actor, 'invoke', { installationId: id, componentId });
-    const read = () =>
-      this.store.transactStandard(actor.tenantId, (state) => {
-        const { row, control } = installation(state, id);
-        cas(row, expected);
-        const rev = revision(state, row.packageId);
-        if (
-          row.desiredState !== 'enabled' ||
-          !['active', 'partially_active'].includes(row.observedState) ||
-          control.phase !== 'idle' ||
-          rev.digest !== digest
-        )
-          fail('conflict', 'Component is not executable at this revision');
-        assertCurrentBundleFormat(rev);
-        const acquisition =
-          control.acquisitions.find(
-            (value) => value.componentId === componentId && !value.released && value.resourceId
-          ) ?? fail('not_found', 'Active component not found');
-        return this.context(actor, id, acquisition, rev);
-      });
-    const context = await read();
+    const context = await this.readStandard(actor.tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      cas(row, expected);
+      const rev = revision(state, row.packageId);
+      if (
+        row.desiredState !== 'enabled' ||
+        !['active', 'partially_active'].includes(row.observedState) ||
+        control.phase !== 'idle' ||
+        rev.digest !== digest
+      )
+        fail('conflict', 'Component is not executable at this revision');
+      assertCurrentBundleFormat(rev);
+      const acquisition =
+        control.acquisitions.find(
+          (value) => value.componentId === componentId && !value.released && value.resourceId
+        ) ?? fail('not_found', 'Active component not found');
+      return this.context(actor, id, acquisition, rev);
+    });
     await this.checkAssets(actor, context.assets);
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
-    return read();
+    return context;
   }
 
   /** Resolve a skill owner receipt from trusted storage even when Session holds only its revision ID. */
   async authorizeSkillRevision(actor: StandardActor, workspaceId: string, revisionId: string) {
-    const receipt = await this.store.transactStandard(actor.tenantId, (state) => {
+    const receipt = await this.readStandard(actor.tenantId, (state) => {
       for (const control of state.controls) {
         const acquisition = control.acquisitions.find(
           (entry) => !entry.released && entry.resourceId === revisionId

@@ -437,7 +437,9 @@ export type OfficeOperation =
   | 'getdefaults'
   | 'setdefaults'
   | 'listbrands'
-  | 'savebrand';
+  | 'savebrand'
+  | 'revokebrand'
+  | 'confirmbrand';
 
 export type OfficeCommand = { type: string; [key: string]: unknown };
 

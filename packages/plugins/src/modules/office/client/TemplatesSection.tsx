@@ -935,6 +935,45 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
+  async function revokeBrandKit(row: BrandRow) {
+    setBusy(true);
+    setNotice('');
+    try {
+      await invokeOffice('revokebrand', { brandId: row.brandId }, createClientCorrelationToken());
+      setBrands((current) =>
+        current ? current.filter((item) => item.brandId !== row.brandId) : current
+      );
+      if (defaultBrandId === row.brandId) setDefaultBrandId(null);
+      setNotice(interfaceCopy('已停用该品牌'));
+    } catch (reason) {
+      setNotice(failureText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmBrandKit(row: BrandRow) {
+    setBusy(true);
+    setNotice('');
+    try {
+      await invokeOffice('confirmbrand', { brandId: row.brandId }, createClientCorrelationToken());
+      setBrands((current) =>
+        current
+          ? current.map((item) =>
+              item.brandId === row.brandId
+                ? { ...item, manifestStatus: 'confirmed' as const }
+                : item
+            )
+          : current
+      );
+      setNotice(interfaceCopy('已发布该品牌'));
+    } catch (reason) {
+      setNotice(failureText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const selectedVariant =
     !selected || selected.variants.length === 0
       ? ''
@@ -1283,6 +1322,15 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                 {row.accent ? <span>{row.accent}</span> : null}
                 {row.font ? <span>{row.font}</span> : null}
                 {row.logo ? <span>{interfaceCopy('标志')}</span> : null}
+                {row.origin === 'personal' ? (
+                  <Button type="text" disabled={busy} onClick={() => void revokeBrandKit(row)}>
+                    {interfaceCopy('停用')}
+                  </Button>
+                ) : row.manifestStatus === 'pending' ? (
+                  <Button type="text" disabled={busy} onClick={() => void confirmBrandKit(row)}>
+                    {interfaceCopy('发布')}
+                  </Button>
+                ) : null}
                 {defaultBrandId === row.brandId ? (
                   <>
                     <StatusNotice as="p" tone="info" role="status">

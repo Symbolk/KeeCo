@@ -966,6 +966,76 @@ it('saves a brand kit and sets it as the default', async () => {
   expect(screen.getAllByText('当前默认')).toHaveLength(1);
 });
 
+it('revokes a personal brand kit from the brand panel', async () => {
+  const kit = {
+    brandId: 'brand-9',
+    key: 'old',
+    name: '旧品牌',
+    origin: 'personal',
+    manifestStatus: 'confirmed',
+    colors: { accent: '#123456' }
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (operation === 'listbrands') return { brands: [kit] };
+    if (operation === 'getdefaults') return { brandId: null };
+    if (operation === 'revokebrand') return { brands: [] };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  expect(await screen.findByText('旧品牌')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '停用' }));
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'revokebrand',
+    { brandId: 'brand-9' },
+    expect.any(String)
+  );
+  expect(await screen.findByText('已停用该品牌')).toBeTruthy();
+  expect(screen.queryByText('旧品牌')).toBeNull();
+});
+
+it('confirms a pending enterprise brand kit from the brand panel', async () => {
+  const kit = {
+    brandId: 'brand-ent',
+    key: 'corp',
+    name: '企业品牌',
+    origin: 'enterprise',
+    manifestStatus: 'pending',
+    colors: { accent: '#0f766e' }
+  };
+  invokeOffice.mockImplementation(async (operation: string) => {
+    if (operation === 'listtemplates') return { templates: [theme] };
+    if (operation === 'listbrands') return { brands: [kit] };
+    if (operation === 'getdefaults') return { brandId: null };
+    if (operation === 'confirmbrand') return { brands: [] };
+    throw new Error(operation);
+  });
+  render(
+    <MemoryRouter initialEntries={['/market/templates']}>
+      <Routes>
+        <Route path="/market/templates" element={<TemplatesSection />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
+  expect(await screen.findByText('企业品牌')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '发布' }));
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'confirmbrand',
+    { brandId: 'brand-ent' },
+    expect.any(String)
+  );
+  expect(await screen.findByText('已发布该品牌')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '发布' })).toBeNull();
+});
+
 it('keeps purpose drafts with their own template revision across navigation', async () => {
   const pending = { ...theme, kind: 'template', manifestStatus: 'pending' };
   invokeOffice.mockImplementation(async (operation: string) => {

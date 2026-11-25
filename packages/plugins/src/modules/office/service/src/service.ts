@@ -1487,6 +1487,16 @@ export class OfficeService {
       await catalog.revoke(actor, revisionId);
       return { templates: [] };
     }
+    if (operation === 'revokebrand' || operation === 'confirmbrand') {
+      const brandId = String(invocation.args.brandId ?? '');
+      if (brandId === '') throw invalidRequest();
+      if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
+      // Revocation only affects future use: documents that already copied the
+      // kit keep their colors and fonts, matching template revocation.
+      if (operation === 'revokebrand') await catalog.revokeBrand(actor, brandId);
+      else await catalog.confirmBrand(actor, brandId);
+      return { brands: [] };
+    }
     if (operation === 'savetemplate') {
       if (invocation.args.key?.startsWith('builtin.office.')) throw invalidRequest();
       const format = String(invocation.args.format ?? '');
@@ -1828,6 +1838,8 @@ export class OfficeService {
         operation === 'revoketemplate' ||
         operation === 'listbrands' ||
         operation === 'savebrand' ||
+        operation === 'revokebrand' ||
+        operation === 'confirmbrand' ||
         operation === 'getdefaults' ||
         operation === 'setdefaults' ||
         operation === 'previewtemplate'

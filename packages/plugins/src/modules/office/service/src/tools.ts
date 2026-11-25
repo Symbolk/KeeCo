@@ -106,6 +106,10 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     'Stop one personal template revision from being used for new documents. Field: revisionId. Shipped templates cannot be revoked. Documents already created from it stay. This is a person action.',
   listbrands:
     'List brand kits the current user can apply. Enterprise kits appear only after they are confirmed.',
+  revokebrand:
+    'Stop one personal brand kit from being used for new documents. Field: brandId. Documents already created with it stay unchanged. This is a person action.',
+  confirmbrand:
+    'Publish one enterprise brand kit to the tenant so members can see and apply it. Field: brandId. Previously saved enterprise kits stay invisible until this confirmation. This is an administrator action.',
   savebrand:
     'Save a personal brand kit. Fields: key, name, and at least one of colors, fonts, attachmentId. colors use #rrggbb slots ink, accent, paper, soft, muted, accent3–accent6. fonts use majorLatin, majorEa, minorLatin, minorEa. attachmentId is an owner-authorized logo.',
   applybrand:

@@ -200,6 +200,31 @@ test('reserves space for horizontal value-axis labels', () => {
   expect(layout.plotHeight).toBeLessThan(176);
 });
 
+test('reads line colors and widths from a:ln', () => {
+  const lineSeries = (values: number[], categories: string[], color: string) =>
+    `<c:ser><c:tx><c:v>Users</c:v></c:tx><c:spPr><a:ln w="31750"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:ln></c:spPr><c:cat><c:strRef><c:strCache>${categories
+      .map((category, index) => `<c:pt idx="${index}"><c:v>${category}</c:v></c:pt>`)
+      .join('')}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache>${values
+      .map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`)
+      .join(
+        ''
+      )}</c:numCache></c:numRef></c:val><c:marker><c:symbol val="circle"/><c:size val="6"/></c:marker></c:ser>`;
+  const chart = parseChart(
+    chartXml(
+      `<c:lineChart><c:grouping val="standard"/>${lineSeries(
+        [1200, 1450, 1380, 1720, 2100, 2450],
+        ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+        '06B6D4'
+      )}<c:axId val="1"/><c:axId val="2"/></c:lineChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  expect(chart.series[0]).toMatchObject({ color: '#06B6D4', width: 2.5 });
+  const svg = renderChart(chart);
+  expect(svg).toContain('stroke="#06B6D4"');
+  expect(svg).toContain('stroke-width="3.33"');
+  expect(svg).not.toContain('stroke="#FFFFFF" stroke-width="1.5"');
+});
+
 test('reads chart text styles for axis and category labels', () => {
   const styledValueAxis = `<c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="7000"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="888888"/></a:solidFill></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:valAx>`;
   const styledCategoryAxis = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:catAx>`;
@@ -214,8 +239,11 @@ test('reads chart text styles for axis and category labels', () => {
     fontFamily: 'Arial'
   });
   expect(chart.categoryLabelStyle).toMatchObject({ fontSizePt: 12, color: '#64748B' });
+  expect(chart.axisLineColor).toBe('#888888');
+  expect(chart.gridlineColor).toBe('#E2E8F0');
   const svg = renderChart(chart);
   expect(svg).toContain('font-size="16.00"');
   expect(svg).toContain('fill="#64748B"');
   expect(svg).toContain('font-family="Arial, sans-serif"');
+  expect(svg).toContain('stroke="#888888"');
 });

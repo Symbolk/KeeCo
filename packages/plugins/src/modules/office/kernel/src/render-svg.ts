@@ -181,12 +181,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.legendStyle?.fontFamily ?? 'Arial',
     chart.legendStyle?.eaFontFamily
   );
-  const axisStroke = '#94A3B8';
-  const categoryAxisStroke = axisStroke;
-  const gridStroke = '#E2E8F0';
-  const axisStrokeWidth = 1;
-  const categoryAxisStrokeWidth = 1;
-  const gridStrokeWidth = 1;
+  const axisStroke = chart.axisLineColor ?? '#94A3B8';
+  const categoryAxisStroke = chart.categoryAxisLineColor ?? axisStroke;
+  const gridStroke = chart.gridlineColor ?? '#E2E8F0';
+  const axisStrokeWidth = ((chart.axisLineWidth ?? 1) * 4) / 3;
+  const categoryAxisStrokeWidth =
+    ((chart.categoryAxisLineWidth ?? chart.axisLineWidth ?? 1) * 4) / 3;
+  const gridStrokeWidth = ((chart.gridlineWidth ?? 0.5) * 4) / 3;
   let body = `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background ?? 'none'}"/>`;
   const areaSuffix = '';
   geometry.titles.forEach((line, index) => {
@@ -348,10 +349,11 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (chart.kind === 'area') {
         body += `<polygon points="${(x + slot / 2).toFixed(2)},${zeroY.toFixed(2)} ${pointString} ${(x + w - slot / 2).toFixed(2)},${zeroY.toFixed(2)}" fill="${series.color}" opacity="0.35"/>`;
       }
-      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="2"/>`;
+      const seriesWidth = ((series.width ?? 2.5) * 4) / 3;
+      body += `<polyline points="${pointString}" fill="none" stroke="${series.color}" stroke-width="${seriesWidth.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`;
       if (chart.kind === 'line' && chart.showMarkers !== false) {
         for (const point of points) {
-          body += `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4" fill="${series.color}" stroke="#FFFFFF" stroke-width="1.5"/>`;
+          body += `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4" fill="${series.color}" stroke="${series.color}" stroke-width="1"/>`;
         }
       }
     });

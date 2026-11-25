@@ -29,6 +29,12 @@ export interface DisplayChart {
   axisLabelStyle?: ChartTextStyle | undefined;
   categoryLabelStyle?: ChartTextStyle | undefined;
   dataLabelStyle?: ChartTextStyle | undefined;
+  axisLineColor?: string | undefined;
+  axisLineWidth?: number | undefined;
+  gridlineColor?: string | undefined;
+  gridlineWidth?: number | undefined;
+  categoryAxisLineColor?: string | undefined;
+  categoryAxisLineWidth?: number | undefined;
   valueAxis?:
     | {
         min?: number | undefined;
@@ -39,7 +45,12 @@ export interface DisplayChart {
       }
     | undefined;
   categories: string[];
-  series: Array<{ name: string; values: number[]; color: string }>;
+  series: Array<{
+    name: string;
+    values: number[];
+    color: string;
+    width?: number | undefined;
+  }>;
 }
 
 export interface DisplaySmartArt {
@@ -108,6 +119,20 @@ function textStyle(
   return Object.keys(style).length ? style : undefined;
 }
 
+function lineStyle(
+  node: XmlElement | undefined,
+  resolveColor?: ResolveColor
+): { color?: string | undefined; width?: number | undefined } {
+  const line = node && directChildren(node, NS.drawing, 'ln')[0];
+  if (!line) return {};
+  const color = colorValue(directChildren(line, NS.drawing, 'solidFill')[0], resolveColor);
+  const width = attr(line, 'w');
+  return {
+    ...(color ? { color } : {}),
+    ...(width ? { width: Number(width) / 12700 } : {})
+  };
+}
+
 function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['series'] {
   return elementsByNs(plot, NS.chart, 'ser')
     .map((series, index) => {
@@ -125,13 +150,24 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         .map((item) => (Number.isFinite(item) ? item : 0));
       const properties = directChildren(series, NS.chart, 'spPr')[0];
       const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
-      const color = fill && attr(elementsByNs(fill, NS.drawing, 'srgbClr')[0] ?? fill, 'val');
+      const line = properties && directChildren(properties, NS.drawing, 'ln')[0];
+      const lineFill = line && directChildren(line, NS.drawing, 'solidFill')[0];
+      const marker = directChildren(series, NS.chart, 'marker')[0];
+      const markerProps = marker && directChildren(marker, NS.chart, 'spPr')[0];
+      const markerFill = markerProps && directChildren(markerProps, NS.drawing, 'solidFill')[0];
+      const colorNode = fill ?? lineFill ?? markerFill;
+      const color =
+        colorNode && attr(elementsByNs(colorNode, NS.drawing, 'srgbClr')[0] ?? colorNode, 'val');
+      const width = line && attr(line, 'w');
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
         color:
-          resolveColor?.(fill) ??
-          (color && /^[0-9A-Fa-f]{6}$/.test(color) ? `#${color}` : PALETTE[index % PALETTE.length]!)
+          colorValue(colorNode, resolveColor) ??
+          (color && /^[0-9A-Fa-f]{6}$/.test(color)
+            ? `#${color}`
+            : PALETTE[index % PALETTE.length]!),
+        ...(width ? { width: Number(width) / 12700 } : {})
       };
     })
     .filter((series) => series.values.length);
@@ -243,6 +279,18 @@ export function parseChart(
   const markerSymbol = marker && directChildren(marker, NS.chart, 'symbol')[0];
   const markerEnabled = !marker || !['0', 'false'].includes(attr(marker, 'val') ?? '');
   const markerSymbolEnabled = !markerSymbol || attr(markerSymbol, 'val') !== 'none';
+  const valueAxisLine = lineStyle(
+    valueAxisNode && directChildren(valueAxisNode, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const categoryAxisLine = lineStyle(
+    categoryAxisNode && directChildren(categoryAxisNode, NS.chart, 'spPr')[0],
+    resolveColor
+  );
+  const gridline = lineStyle(
+    majorGridlines && directChildren(majorGridlines, NS.chart, 'spPr')[0],
+    resolveColor
+  );
   const axisLabelStyle = textStyle(
     valueAxisNode && directChildren(valueAxisNode, NS.chart, 'txPr')[0],
     resolveColor
@@ -268,6 +316,12 @@ export function parseChart(
     axisLabelStyle,
     categoryLabelStyle,
     dataLabelStyle,
+    axisLineColor: valueAxisLine.color,
+    axisLineWidth: valueAxisLine.width,
+    gridlineColor: gridline.color,
+    gridlineWidth: gridline.width,
+    categoryAxisLineColor: categoryAxisLine.color,
+    categoryAxisLineWidth: categoryAxisLine.width,
     showValues,
     showPercent,
     showCategoryName: categoryFlag,

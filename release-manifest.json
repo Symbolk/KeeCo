@@ -1,6 +1,6 @@
 {
-  "release": "keeco-409a1f79239c",
-  "sourceDigest": "409a1f79239c9f4bd1abd74a90ef402b9b93966a4b47868520f06cbf954ca248",
+  "release": "keeco-ca743100c164",
+  "sourceDigest": "ca743100c164080c972cb4e3f9071359d194765ce770f8ac4d267a6cf3d55ff7",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4824,7 +4824,7 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/agent-step.ts",
-      "sha256": "4f8d41a15c1fd3b7725f452fd25ac6eb83e62c1bb9b18fdc974bf7dba8e6aba9"
+      "sha256": "05c194c65a9c7c606849665d546971cad31aa70d7d9954cc8f5bf945a0784bf1"
     },
     {
       "file": "packages/agent-runtime/src/graph/compile.ts",
@@ -4840,7 +4840,7 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/driver-state.ts",
-      "sha256": "c40b4efc974e0d887b791023ae2603cb78133a584d71c75f3fc1098f4fe5b7f4"
+      "sha256": "9fc23dc09fd8146097304ee9793b93b46b7cbb141ceb65f7b3adb4d2120c81a9"
     },
     {
       "file": "packages/agent-runtime/src/graph/driver.ts",
@@ -4884,15 +4884,15 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/run.ts",
-      "sha256": "b6eb48864ed1ce223a4951019f5afefb489d6b8bc8e10efe08b437c16b5be7f5"
+      "sha256": "ca4d5be7bbcb54fdef87f676b5d075c5157fb902659b07d188ee13479c87a10c"
     },
     {
       "file": "packages/agent-runtime/src/graph/sandbox-worker.ts",
-      "sha256": "1cb29f1ea4e374d57703c9a6aa6d9ec0b706c126597626e345c194ea3226f70c"
+      "sha256": "b631e4fbd7273a33eb3ab4b5af092faab0fcd5f515f1aff340c8c7e4ba561fa7"
     },
     {
       "file": "packages/agent-runtime/src/graph/sandbox.ts",
-      "sha256": "e1cef4d2920f842dae0be9182e87a158d39a27dbdbb003592a7079a638db44e5"
+      "sha256": "90486009ca23688a6e9c6a1ac1c6156b2f131e34d3e19e15e9cd751712afbed0"
     },
     {
       "file": "packages/agent-runtime/src/graph/session-plan.ts",
@@ -4964,7 +4964,7 @@
     },
     {
       "file": "packages/agent-runtime/src/service.ts",
-      "sha256": "0286d58ca9d76f66123b85dbf76dd7ad61f4da0805a2581941c39d525aaf7b77"
+      "sha256": "5acc1484f40c91818e1ed768d758f9f04552bef62af1a948d68697cb510f752e"
     },
     {
       "file": "packages/agent-runtime/src/session-lookup.ts",

@@ -26,6 +26,17 @@ function niceAxisStep(range: number): number {
   return niceFraction * 10 ** exponent;
 }
 
+/** Smallest "nice" step at least as large as value, using 1/2/2.5/5/10. */
+function niceStepAtLeast(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  const exponent = Math.floor(Math.log10(value));
+  const base = 10 ** exponent;
+  const fraction = value / base;
+  const niceFraction =
+    fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+  return niceFraction * base;
+}
+
 export function chartAxisScale(
   values: number[],
   axis?: { min?: number | undefined; max?: number | undefined; majorUnit?: number | undefined }
@@ -48,8 +59,21 @@ export function chartAxisScale(
     : niceAxisStep(Math.max(1e-6, (max / magnitude - min / magnitude) / 4)) * magnitude;
   let step = axis?.majorUnit && axis.majorUnit > 0 ? axis.majorUnit : autoStep;
   if (!Number.isFinite(step) || step <= 0) step = autoStep;
-  if (axis?.min === undefined) min = Math.floor(min / step) * step;
-  if (axis?.max === undefined) max = Math.ceil(max / step) * step;
+  if (axis?.min === undefined && axis?.max === undefined && dataMin >= 0) {
+    // PowerPoint's automatic value axis targets about seven major ticks and
+    // keeps roughly 5% headroom above the largest value before rounding up.
+    const autoMax = dataMax > 0 ? dataMax : 1;
+    step =
+      axis?.majorUnit && axis.majorUnit > 0
+        ? axis.majorUnit
+        : niceStepAtLeast(Math.max(1e-6, autoMax / 7));
+    min = 0;
+    const headroom = autoMax > Number.MAX_VALUE / 1.05 ? autoMax : autoMax * 1.05;
+    max = Math.ceil(headroom / step) * step;
+  } else {
+    if (axis?.min === undefined) min = Math.floor(min / step) * step;
+    if (axis?.max === undefined) max = Math.ceil(max / step) * step;
+  }
   if (max <= min) max = min + step;
   // Guard against a hostile majorUnit that would emit millions of SVG nodes.
   if (!Number.isFinite((max - min) / step) || (max - min) / step > 200) step = autoStep;

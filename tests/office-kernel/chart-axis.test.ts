@@ -93,7 +93,10 @@ test('parses axis scale, data labels and gridlines from chart XML', () => {
 });
 
 test('derives nice axis ticks from values and explicit bounds', () => {
-  expect(chartAxisScale([4200, 5100, 6300]).ticks).toEqual([0, 2000, 4000, 6000, 8000]);
+  expect(chartAxisScale([4200, 5100, 6300]).ticks).toEqual([
+    0, 1000, 2000, 3000, 4000, 5000, 6000, 7000
+  ]);
+  expect(chartAxisScale([1200, 1450, 1380, 1720, 2100, 2450, 5800]).max).toBe(7000);
   expect(chartAxisScale([-4, 2, 0]).ticks).toEqual([-4, -2, 0, 2]);
   expect(chartAxisScale([5], { min: 0, max: 100, majorUnit: 25 }).ticks).toEqual([
     0, 25, 50, 75, 100

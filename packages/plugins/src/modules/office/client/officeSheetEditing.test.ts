@@ -5,7 +5,8 @@ import {
   sheetFindCell,
   sheetAutoColumnWidths,
   sheetSortValues,
-  sheetNumberFormatOptions
+  sheetNumberFormatOptions,
+  sheetReplaceValues
 } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
@@ -316,4 +317,42 @@ it('appends an unlisted format the sheet already uses', () => {
   expect(sheetNumberFormatOptions('0.00').filter((option) => option.value === '0.00')).toHaveLength(
     1
   );
+});
+
+it('replaces every hit in the loaded cells and writes one rectangle', () => {
+  const replaced = sheetReplaceValues(
+    cells({ A1: '苹果 派', B2: '香蕉', A3: '苹果汁' }),
+    's1',
+    '苹果',
+    '橘子'
+  );
+  expect(replaced?.replaced).toBe(2);
+  expect(replaced?.command).toMatchObject({
+    type: 'setRangeValues',
+    sheetId: 's1',
+    // Only column A has hits, so the rectangle stops there; B2 keeps its value.
+    range: 'A1:A3',
+    values: [['橘子 派'], [''], ['橘子汁']]
+  });
+});
+
+it('matches case-insensitively, keeps the surrounding text and treats the needle literally', () => {
+  const replaced = sheetReplaceValues(cells({ A1: 'Hello World' }), 's1', 'world', 'there');
+  expect(replaced?.values).toEqual({ 'cell:s1:A1': 'Hello there' });
+  // A dot is literal, not a regex wildcard.
+  expect(sheetReplaceValues(cells({ A1: 'a.b' }), 's1', 'a.b', 'x')?.values).toEqual({
+    'cell:s1:A1': 'x'
+  });
+  expect(sheetReplaceValues(cells({ A1: 'axb' }), 's1', 'a.b', 'x')).toBeUndefined();
+});
+
+it('skips formula cells and reports nothing when no cell matches', () => {
+  const withFormula = new Map([
+    ['A1', { cell: 'A1', formula: '"apple"', value: 'apple' }],
+    ['A2', { cell: 'A2', value: 'apple pie', rawValue: 'apple pie' }]
+  ]);
+  const replaced = sheetReplaceValues(withFormula, 's1', 'apple', 'pear');
+  expect(replaced?.values).toEqual({ 'cell:s1:A2': 'pear pie' });
+  expect(sheetReplaceValues(cells({ A1: 'pear' }), 's1', 'apple', 'x')).toBeUndefined();
+  expect(sheetReplaceValues(cells({ A1: 'apple' }), 's1', '  ', 'x')).toBeUndefined();
 });

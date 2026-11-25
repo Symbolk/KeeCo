@@ -10696,6 +10696,8 @@
   "科学计数": "Scientific",
   "日期和时间": "Date and time",
   "这张表还没有表格": "This sheet has no table",
+  "全部替换": "Replace all",
+  "已替换 {{v0}} 个单元格": "Replaced {{v0}} cells",
   "工作流图": "Workflow graph",
   "工作流执行": "Workflow run",
   "等待你在原网页填写": "Waiting for you to fill in the original page",

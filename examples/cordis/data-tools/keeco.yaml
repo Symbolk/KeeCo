@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: data-tools
+  version: 1.0.0
   displayName: JSON 数据工具
   summary: 格式化 JSON，或列出对象的顶层键。
   purpose: content

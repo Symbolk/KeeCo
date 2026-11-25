@@ -219,10 +219,10 @@ export async function openLocalSkills(options: {
     hub,
     hubClient,
     target,
-    async listInstalled(actor: import('./app-core.js').LocalActor) {
+    async listInstalled(actor: import('./app-core.js').LocalActor, metadataOnly = false) {
       await prepareCatalog(actor.tenantId);
       return installedSkillCatalog(
-        catalogOptions,
+        { ...catalogOptions, metadataOnly },
         actor,
         { owner: { kind: 'local-owner', id: actor.ownerId } },
         true

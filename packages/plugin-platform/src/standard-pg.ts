@@ -36,7 +36,7 @@ export async function standardPgTransaction<T>(
       Object.assign(state, { [field]: result.rows.map((row) => row.record) });
     }
     const base = await client.query<{ record: StandardState['packages'][number] }>(
-      `SELECT jsonb_build_object('id',id,'tenantId',tenant_id,'sourceNamespace',source_namespace,'packageKey',package_key,'version',version,'digest',digest,'kind',kind,'trust',trust,'manifest',manifest,'dependencies',dependencies,'status',status,'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS record FROM plugin_packages WHERE tenant_id=$1 AND source_namespace IN ('agent-plugins','bundle')`,
+      `SELECT jsonb_build_object('id',id,'tenantId',tenant_id,'sourceNamespace',source_namespace,'packageKey',package_key,'version',version,'digest',digest,'kind',kind,'trust',trust,'manifest',manifest,'dependencies',dependencies,'status',status,'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS record FROM plugin_packages WHERE tenant_id=$1 AND source_namespace IN ('agent-plugins','bundle','keeco-manifest')`,
       [tenantId]
     );
     const packageOwner = (packageId: string) => {
@@ -50,7 +50,7 @@ export async function standardPgTransaction<T>(
       owner: packageOwner(row.record.id)
     }));
     const installs = await client.query<{ record: StandardState['installations'][number] }>(
-      `SELECT jsonb_build_object('id',i.id,'tenantId',i.tenant_id,'packageId',i.package_id,'scopeKind',i.scope_kind,'scopeId',i.scope_id,'desiredState',i.desired_state,'observedState',i.observed_state,'controlVersion',i.control_version,'idempotencyKey',i.idempotency_key,'activatedAt',i.activated_at,'revokedAt',i.revoked_at,'revokeReason',i.revoke_reason,'lastError',i.last_error,'createdAt',i.created_at,'updatedAt',i.updated_at) AS record FROM plugin_installations i JOIN plugin_packages p ON p.id=i.package_id WHERE i.tenant_id=$1 AND p.tenant_id=$1 AND p.source_namespace IN ('agent-plugins','bundle')`,
+      `SELECT jsonb_build_object('id',i.id,'tenantId',i.tenant_id,'packageId',i.package_id,'scopeKind',i.scope_kind,'scopeId',i.scope_id,'desiredState',i.desired_state,'observedState',i.observed_state,'controlVersion',i.control_version,'idempotencyKey',i.idempotency_key,'activatedAt',i.activated_at,'revokedAt',i.revoked_at,'revokeReason',i.revoke_reason,'lastError',i.last_error,'createdAt',i.created_at,'updatedAt',i.updated_at) AS record FROM plugin_installations i JOIN plugin_packages p ON p.id=i.package_id WHERE i.tenant_id=$1 AND p.tenant_id=$1 AND p.source_namespace IN ('agent-plugins','bundle','keeco-manifest')`,
       [tenantId]
     );
     state.installations = installs.rows.map((row) => ({

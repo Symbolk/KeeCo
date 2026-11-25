@@ -471,7 +471,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   // Plugin-owned services keep their sharing controls inside the owning plugin.
   await page.goto(origin + '/market/plugins?plugin=linkeemem');
   await page.getByRole('button', { name: '安装并启动服务', exact: true }).click();
-  await page.getByRole('heading', { name: '记忆服务已启动', exact: true }).waitFor();
+  await page.getByText('记忆服务已启动', { exact: true }).waitFor();
   await page.getByRole('link', { name: '管理共享', exact: true }).click();
   await page.getByRole('checkbox', { name: '个人记忆 读取' }).check();
   await page.getByRole('button', { name: '仅授权' }).click();

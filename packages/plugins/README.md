@@ -2,7 +2,15 @@
 
 系统插件的代码、工具和装配统一归属本工作区。Cordis 位于平级的 `packages/cordis`，负责插件生命周期；模型调用继续经过统一 ToolRuntime 和 `ctx.approval`。
 
+## 许可与第三方插件
+
+插件授权范围见[项目授权说明](../../LICENSING.md#插件与扩展)：KeeCo 自研插件的原创代码遵循项目的 AGPL-3.0-only 协议，文件或组件另有声明的除外。独立第三方插件的著作权归其开发者或相应权利人，许可由其自行选择和声明；引用的上游代码保留原有许可，受 AGPL 约束的组合或衍生作品仍须履行相应义务。
+
+KeeCo-developed plugins follow the project's AGPL-3.0-only terms for original code unless separately declared. Independent third-party developers retain their rights and declare their own licenses, while preserving applicable upstream and combined-work obligations. See [plugin licensing boundaries](../../LICENSING.md#plugins-and-extensions).
+
 ## 入口与目录
+
+应用按业务职责组织；连接、鉴权、凭据、生命周期和资源授权是宿主标准能力。边界与兼容规则见[应用与宿主标准能力](../../docs/runtime/APPLICATION-HOST-CAPABILITIES.md)。
 
 - `@keeco/plugins/<module>`：模块的公开入口。
 - `@keeco/plugins/catalog`：不提前加载业务服务和可选驱动的能力目录。
@@ -30,8 +38,16 @@ src/modules/
   office/             # Office 工具、client/ 界面、service/、kernel/ 与计算线程
   browser/            # 浏览器插件、service/、playwright/、mcp/
   computer/           # 电脑插件、service/、cua/
-  credentials/        # ctx.credentials，加密凭据与存储端口
-  connections/        # ctx.connections，服务、设备、受信调用，client/ 连接授权界面
+  github/             # GitHub 应用：账号、仓库协议、操作和界面
+  gitee/              # Gitee 应用：账号、仓库协议、操作和界面
+  tencent-meeting/    # 腾讯会议应用：网页授权、日历同步和会议操作
+  feishu/             # 飞书应用：连接、消息、日历等业务贡献
+  wecom/              # 企业微信应用
+  wechat/             # 微信应用
+  dingtalk/           # 钉钉应用
+  telegram/           # Telegram 应用
+  credentials/        # 历史宿主入口兼容；实现位于 packages/credentials
+  connections/        # 宿主连接界面和兼容入口；实现位于 packages/connections
 src/composition/
   profiles/           # 宿主组合
   agent-tools.ts      # 基础工具组合与各模块 Cordis 子 Fiber

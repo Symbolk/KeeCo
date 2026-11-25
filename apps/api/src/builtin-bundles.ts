@@ -34,5 +34,6 @@ export {
   isHostBundleInstallation,
   initializeHostBundle,
   runtimeHostFamily,
+  supportsHostPlatform,
   selectBundleOwner
 } from '@keeco/plugins/composition';

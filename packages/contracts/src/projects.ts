@@ -294,7 +294,7 @@ export interface ProjectCatalogView {
 }
 
 export interface ProjectRepositoryLink {
-  provider: 'github' | 'gitee';
+  provider: string;
   connectionId: string;
   externalId: string;
   owner: string;

@@ -1,8 +1,35 @@
 import { expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { localizedAssetField } from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
-import { previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
+import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
+
+it('identifies the shipped native agent release without claiming an imported package of the same name', async () => {
+  const bundle = await readHostBundle('codex');
+  expect(standardPluginCatalogEntry(bundle.supply, [bundle]).externalAgentProvider).toBe('codex');
+  expect(
+    standardPluginCatalogEntry({ ...bundle.supply, digest: 'other' }, [bundle])
+      .externalAgentProvider
+  ).toBeUndefined();
+});
+
+it('uses the shipped plan artwork for its iconless revision', async () => {
+  const archived = {
+    packageKey: 'keeco-command-plan',
+    digest: 'sha256:de831866761c4ecf68669d5435356597ad165192dc2de77c1d03ea6df199ec96',
+    originalManifest: {},
+    components: []
+  };
+  const artwork = await readFile(
+    new URL(import.meta.resolve('@keeco/plugins/command-plan/icon.svg'))
+  );
+  expect(standardPluginCatalogEntry(archived, []).icon).toBe(
+    'data:image/svg+xml;base64,' + artwork.toString('base64')
+  );
+  expect(standardPluginCatalogEntry({ ...archived, digest: 'other' }, []).icon).toBeUndefined();
+});
 
 it('attributes usage and documentation to the shipped release, not an imported namesake', async () => {
   const bundle = await readHostBundle('feishu');
@@ -10,11 +37,13 @@ it('attributes usage and documentation to the shipped release, not an imported n
   expect(entry).toMatchObject({
     hostKey: 'feishu',
     publisher: 'KeeCo',
-    name: { 'zh-CN': '飞书' },
+    name: '飞书',
     section: 'apps',
     localizedTags: { 'zh-CN': ['日程', '通讯录'], en: ['Calendars', 'Directory'] },
     features: [{ key: 'feishu' }]
   });
+  expect(localizedAssetField(entry, 'name', 'zh-CN')).toBe('飞书');
+  expect(localizedAssetField(entry, 'name', 'en')).toBe('Feishu');
   expect(entry.documentationFiles?.some((file) => file.path === 'README.md')).toBe(true);
   const imported = standardPluginCatalogEntry(
     {
@@ -49,6 +78,19 @@ it('displays the current brand for the archived memory package and preserves its
     summary: { 'zh-CN': 'LinkeeMem' }
   });
   expect(revision.originalManifest.keywords).toEqual([archivedName]);
+  const references = standardPluginCatalogEntry(linkeeMemOffer.agentPlugin, []).references;
+  expect(references?.map(({ url }) => url)).toEqual([
+    'https://gitee.com/tlaic/LinkeeMem',
+    'https://github.com/TongmingLAIC/LinkeeMem',
+    'https://github.com/OpenDCAI/DataMind'
+  ]);
+  expect(standardPluginCatalogEntry(revision, []).references).toEqual(references);
+  expect(
+    standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).references
+  ).toBeUndefined();
+  expect(
+    standardPluginCatalogEntry({ ...revision, packageKey: 'other' }, []).references
+  ).toBeUndefined();
   expect(standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).tags).toEqual([
     archivedName
   ]);
@@ -59,7 +101,7 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
     await import('@keeco/plugins/documents');
   const bundle = await readHostBundle('documents');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
-  expect(entry.name).toBe('KeeCo-Office');
+  expect(entry.name).toBe('Office');
   expect(entry.contents?.tools).toEqual(OFFICE_TOOLS.map((tool) => tool.name));
   expect(entry.contents?.skills.map((skill) => skill.key)).toEqual(
     officeSkillDefinitions.map((skill) => skill.key)
@@ -82,9 +124,16 @@ it('shows the Skills shipped in a matching host bundle', async () => {
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   const file = bundle.supply.files.find((f) => f.path === 'skills/klein-compile/SKILL.md')!;
   const skill = parseAgentSkill(file.content, 'klein-compile');
+  const author = bundle.supply.files.find((f) => f.path === 'skills/klein-author/SKILL.md')!;
   expect(entry.contents?.skills).toContainEqual(
     expect.objectContaining({
-      key: 'klein-compile',
+      key: 'skill:klein-author',
+      instruction: parseAgentSkill(author.content, 'klein-author').body
+    })
+  );
+  expect(entry.contents?.skills).toContainEqual(
+    expect.objectContaining({
+      key: 'skill:klein-compile',
       summary: expect.objectContaining({ 'zh-CN': skill.metadata['description'] }),
       instruction: skill.body
     })

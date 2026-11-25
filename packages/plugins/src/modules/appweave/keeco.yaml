@@ -2,14 +2,20 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: appweave
+  version: 1.0.0
   icon: icon.svg
-  displayName: 灵玑•织语
+  displayName: 织语
+  references:
+    - label: AppWeave
+      url: https://gitee.com/tlaic/appweave
+    - label: 织语 · 项目介绍
+      url: https://tlaic.ac.cn/research/d3917488-adf7-4699-9d23-107e89ecc487
   summary: 从授权网站或数据库结构提炼业务模型，开发有证据来源的技能。
   purpose: content
   section: lingji
   i18n:
     en:
-      displayName: Lingji AppWeave
+      displayName: AppWeave
       summary: Model business workflows from authorized websites or database schemas and build skills from evidence.
   tags:
     zh-CN:

@@ -19,11 +19,9 @@ describe('isRepositoryProvider', () => {
       expect(isRepositoryProvider(other), other).toBe(false);
   });
 
-  it('agrees with the contracts enum so the two never drift apart', async () => {
+  it('uses valid provider identifiers for the built-in repository applications', async () => {
     const { repositoryProviderSchema } = await import('@keeco/contracts');
-    expect([...REPOSITORY_PROVIDER_IDS].sort()).toEqual(
-      [...repositoryProviderSchema.options].sort()
-    );
+    for (const id of REPOSITORY_PROVIDER_IDS) expect(repositoryProviderSchema.parse(id)).toBe(id);
   });
 });
 
@@ -37,7 +35,7 @@ describe('repositoryProviderName', () => {
 describe('repositoryProviderDescriptor', () => {
   it('pins the official consent origin and authorize path for each provider', () => {
     // These must stay in sync with the backend provider definitions
-    // (packages/plugins/src/modules/connectors/{github,gitee}/provider.ts).
+    // (packages/plugins/src/modules/{github,gitee}/provider.ts).
     expect(repositoryProviderDescriptor('github')).toMatchObject({
       consentOrigin: 'https://github.com',
       authorizePath: '/login/oauth/authorize'

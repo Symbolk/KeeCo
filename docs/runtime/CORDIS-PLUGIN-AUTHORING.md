@@ -1,5 +1,7 @@
 # KeeCo 原生 Cordis 插件接入
 
+应用可以通过插件贡献多种业务能力。宿主负责连接、鉴权、凭据、生命周期及资源授权；参见[应用与宿主标准能力](APPLICATION-HOST-CAPABILITIES.md)。
+
 ## 插件的统一定义
 
 在插件市场，一个 KeeCo 插件是按包名和版本发布、由宿主安装的 Bundle。一个 Bundle 可以包含多个 Cordis 模块。作者交付三部分，内置插件和第三方插件遵循相同的定义。
@@ -84,7 +86,9 @@ tags:
 | `secretInput`    | `fields`                                                                                                       | 每个字段包含 `name`、`label`、`secret`。清单描述输入项，实际值由凭据服务保管。                                                                                                                                                         |
 | `accountInfo`    | `url`、`subject`、`label?`                                                                                     | `url` 指向账号信息端点，`subject` 和 `label` 用 JSON Pointer 提取账号标识和显示名。                                                                                                                                                    |
 
-飞书给不同认证方法指定不同的默认 scope。HTTP 请求插件通过两个输入项收集服务地址和访问令牌。[飞书连接声明](../../packages/plugins/src/modules/feishu/keeco.yaml) · [HTTP 请求连接声明](../../packages/plugins/src/modules/connectors/http-request/cordis.patch.yml)
+飞书给不同认证方法指定不同的默认 scope。连接声明应属于用户实际使用的服务，并说明账号与权限用途。[飞书连接声明](../../packages/plugins/src/modules/feishu/keeco.yaml)
+
+智能体调用的是「查询日程」「读取仓库」等具体业务能力。宿主依据该能力的声明和当前授权，解析服务端点、绑定凭据并执行 HTTP 请求，保留出站限制与审计。通用 HTTP 传输仅供宿主内部使用，不注册为插件、可发现能力或供模型选择的 GET／POST 工具。界面按需要展示实际服务与操作；需要用户授权时，也说明具体账号、资源与用途。
 
 ### 公开操作与分组
 

@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: todos
+  version: 1.0.0
   icon: icon.svg
   displayName: 待办
   summary: 记录待办、到期时间及完成状态。

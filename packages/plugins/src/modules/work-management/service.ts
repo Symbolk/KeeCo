@@ -22,7 +22,7 @@ import {
   type SessionRecord,
   type SessionAction
 } from '@keeco/session';
-import { permissionSource, type CapabilityPermissionPort } from '../permissions/index.js';
+import { permissionSource, type CapabilityPermissionPort } from '@keeco/plugin-permissions';
 import { workManagementSpecs } from './specs.js';
 
 /** The document read call the project-material flow needs (host-owned store). */

@@ -10,8 +10,9 @@ export type CatalogInstallation = {
 
 export function catalogStatus(
   rows: CatalogInstallation[],
-  pkg: Pick<PluginPackage, 'digest' | 'builtin' | 'hostRequirement'>
+  pkg: Pick<PluginPackage, 'digest' | 'builtin' | 'hostRequirement' | 'platformState'>
 ) {
+  if (pkg.platformState) return pkg.platformState;
   if (pkg.hostRequirement) return pkg.hostRequirement;
   if (!rows.length) return 'not-installed';
   const states = new Set(

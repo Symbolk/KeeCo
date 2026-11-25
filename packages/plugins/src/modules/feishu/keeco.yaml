@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: feishu
+  version: 1.0.0
   displayName: 飞书
   icon: icon.svg
   summary: 在会话中读写飞书文档、浏览知识库，管理飞书日程。企业服务可接入消息和通讯录。

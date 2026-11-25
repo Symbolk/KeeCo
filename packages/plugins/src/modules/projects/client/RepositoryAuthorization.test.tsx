@@ -16,7 +16,13 @@ it('offers a personal access token fallback when web authorization is unavailabl
   // 网页授权不可用时提供令牌降级通道（密码框，不暴露为明文 textbox）。
   expect(await screen.findByLabelText('GitHub 个人访问令牌')).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
-  state.get.mockResolvedValue({ available: true, phase: 'idle' });
+  state.get.mockResolvedValue({
+    title: 'GitHub',
+    authorizationEndpoint: 'https://github.com/login/oauth/authorize',
+    permissionSummary: 'Read repositories',
+    available: true,
+    phase: 'idle'
+  });
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByRole('button', { name: '连接 GitHub' })).toBeTruthy();
   expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
@@ -73,7 +79,14 @@ it('lets users switch to a token when web authorization is available and switch 
 it('opens only the official consent URL, cancels the pending flow and allows another attempt', async () => {
   let phase = 'idle';
   const authorizeUrl = 'https://gitee.com/oauth/authorize?state=fixture';
-  state.get.mockImplementation(async () => ({ available: true, phase, authorizeUrl }));
+  state.get.mockImplementation(async () => ({
+    title: 'Gitee',
+    authorizationEndpoint: 'https://gitee.com/oauth/authorize',
+    permissionSummary: 'Read repositories',
+    available: true,
+    phase,
+    authorizeUrl
+  }));
   state.command.mockImplementation(async (_path, body) => {
     phase = body.action === 'start' ? 'pending' : 'idle';
     return { authorizeUrl };
@@ -89,7 +102,13 @@ it('opens only the official consent URL, cancels the pending flow and allows ano
   });
 });
 it('refuses a provider URL on another origin', async () => {
-  state.get.mockResolvedValue({ available: true, phase: 'idle' });
+  state.get.mockResolvedValue({
+    title: 'GitHub',
+    authorizationEndpoint: 'https://github.com/login/oauth/authorize',
+    permissionSummary: 'Read repositories',
+    available: true,
+    phase: 'idle'
+  });
   state.command.mockResolvedValue({ authorizeUrl: 'https://evil.example/oauth/authorize' });
   render(<RepositoryAuthorization provider="github" onConnected={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: '连接 GitHub' }));
@@ -97,13 +116,23 @@ it('refuses a provider URL on another origin', async () => {
   expect(vi.mocked(window.open).mock.calls.every(([url]) => url === 'about:blank')).toBe(true);
 });
 it('does not finish an existing attempt for a different connection target', async () => {
-  state.get.mockResolvedValue({ available: true, phase: 'ready', connectionId: 'different' });
+  state.get.mockResolvedValue({
+    title: 'GitHub',
+    authorizationEndpoint: 'https://github.com/login/oauth/authorize',
+    permissionSummary: 'Read repositories',
+    available: true,
+    phase: 'ready',
+    connectionId: 'different'
+  });
   render(<RepositoryAuthorization provider="github" connectionId="target" onConnected={vi.fn()} />);
   await screen.findByRole('button', { name: '重新授权 GitHub' });
   expect(state.command).not.toHaveBeenCalled();
 });
 it('cancels abandoned browser consent when the entry unmounts', async () => {
   state.get.mockResolvedValue({
+    title: 'GitHub',
+    authorizationEndpoint: 'https://github.com/login/oauth/authorize',
+    permissionSummary: 'Read repositories',
     available: true,
     phase: 'pending',
     authorizeUrl: 'https://github.com/login/oauth/authorize?state=fixture'

@@ -2,8 +2,14 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: whiteboard
+  version: 1.0.0
   icon: icon.svg
   displayName: 白板
+  references:
+    - label: Excalidraw · GitHub
+      url: https://github.com/excalidraw/excalidraw
+    - label: perfect-freehand · GitHub
+      url: https://github.com/steveruizok/perfect-freehand
   summary: 创建和编辑白板，绘制图形、连接线与文字。
   purpose: content
   section: builtin

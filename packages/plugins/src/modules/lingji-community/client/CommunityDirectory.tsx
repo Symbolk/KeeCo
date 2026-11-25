@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import type { ReactNode } from 'react';
 import {
   CapabilityList,
@@ -65,11 +66,7 @@ export function CommunityPluginDirectory({
     <>
       {renderFilters?.([...tags].map((tag) => ({ value: tag, label: tag })))}
       {connection.isError ? (
-        <ContentState
-          tone="error"
-          title={copy('无法读取社区授权状态')}
-          actions={<Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
       ) : (
         connection.data?.enabled && (
           <CommunityAccount
@@ -111,11 +108,7 @@ function DirectoryRows({
 }) {
   if (query.isError)
     return (
-      <ContentState
-        tone="error"
-        title={copy('无法读取社区目录')}
-        actions={<Button onClick={() => void query.refetch()}>{copy('重试')}</Button>}
-      />
+      <LoadFailure title={copy('无法读取社区目录')} onRetry={query.refetch} />
     );
   if (!query.data) return <ContentState busy title={copy('正在读取目录')} />;
   if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区来源')} />;

@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: skill-creator
+  version: 0.1.0
   icon: icon.svg
   displayName: 技能创建
   summary: 在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。

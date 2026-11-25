@@ -1,3 +1,10 @@
+import tencent_meeting from '../modules/tencent-meeting/catalog-metadata.json' with { type: 'json' };
+import gitee from '../modules/gitee/catalog-metadata.json' with { type: 'json' };
+import github from '../modules/github/catalog-metadata.json' with { type: 'json' };
+import wecom from '../modules/wecom/catalog-metadata.json' with { type: 'json' };
+import wechat from '../modules/wechat/catalog-metadata.json' with { type: 'json' };
+import dingtalk from '../modules/dingtalk/catalog-metadata.json' with { type: 'json' };
+import telegram from '../modules/telegram/catalog-metadata.json' with { type: 'json' };
 import appweave from '../modules/appweave/catalog-metadata.json' with { type: 'json' };
 import authoring from '../modules/authoring/catalog-metadata.json' with { type: 'json' };
 import automation from '../modules/automation/catalog-metadata.json' with { type: 'json' };
@@ -50,7 +57,15 @@ export const pluginCatalogMetadata = new Map<
       coding,
       computer,
       connections,
+      wecom,
+      wechat,
+      dingtalk,
+      telegram,
+
       connectors,
+      github,
+      gitee,
+      tencent_meeting,
       conversion,
       credentials,
       data,

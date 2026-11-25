@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: enterprise-link
+  version: 1.0.0
   icon: icon.svg
   displayName: KeeCo 企业连接
   summary: 连接企业服务并管理已授权的企业连接。

@@ -247,6 +247,7 @@ it('moves an @ selection to the toolbar and keeps its details and removal indepe
   fireEvent.click(await screen.findByRole('option', { name: /报告.*Cordis/ }));
   const chip = await screen.findByRole('button', { name: '插件：报告' });
   expect(chip.closest('.agent-composer__toolbar')).toBeTruthy();
+  expect(chip.textContent).toBe('报告');
   expect(chip.querySelector('img')?.getAttribute('src')).toBe('/assets/report.svg');
   expect(input.value.trim()).toBe('请分析');
   fireEvent.mouseEnter(chip);
@@ -259,4 +260,39 @@ it('moves an @ selection to the toolbar and keeps its details and removal indepe
   fireEvent.click(await screen.findByRole('button', { name: '移除引用' }));
   expect(screen.queryByRole('button', { name: '插件：报告' })).toBeNull();
   expect(input.value.trim()).toBe('请分析');
+});
+
+it('shows two plugin references inline and opens the complete live selection from the count', async () => {
+  const names = ['Klein', '报告', '运行监测', '灵玑'];
+  api.get.mockResolvedValue({ items: names.map((name) => row(name, [], [])) });
+  api.command.mockResolvedValue({ entries: [] });
+  const submit = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Entry home onSubmit={submit} />
+    </QueryClientProvider>
+  );
+  fireEvent.click(pluginAction(true, 0));
+  for (const name of names) {
+    fireEvent.click(await screen.findByRole('button', { name: '加入组合 ' + name }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+  const toolbar = within(await screen.findByRole('group', { name: '本轮插件' }));
+  const toolbarLabels = () => toolbar.getAllByRole('button').map((button) => button.textContent);
+  expect(toolbarLabels()).toEqual(['Klein', '报告', '+2']);
+  fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+  expect(submit).toHaveBeenCalledWith(names.map((name) => row(name, [], []).selection));
+  fireEvent.click(toolbar.getByRole('button', { name: '查看全部 4 个已选插件' }));
+  const dialog = within(await screen.findByRole('dialog', { name: '已选插件' }));
+  expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual(names);
+  fireEvent.click(dialog.getByRole('button', { name: '运行监测' }));
+  const details = within(await screen.findByRole('dialog', { name: '插件详情' }));
+  expect(details.getByText('运行监测 Cordis 插件')).toBeTruthy();
+  fireEvent.click(details.getByRole('button', { name: /close|关闭/i }));
+  fireEvent.click(dialog.getByRole('button', { name: '移除 Klein' }));
+  expect(toolbarLabels()).toEqual(['报告', '运行监测', '+1']);
+  fireEvent.click(dialog.getByRole('button', { name: '移除 灵玑' }));
+  expect(dialog.getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.click(dialog.getByRole('button', { name: /close|关闭/i }));
+  expect(toolbarLabels()).toEqual(['报告', '运行监测']);
 });

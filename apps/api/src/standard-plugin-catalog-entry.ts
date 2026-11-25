@@ -4,13 +4,19 @@ import {
   pluginCatalogTags,
   pluginComponentPresentation,
   pluginDeclarationDisplay,
-  pluginReleaseIcons
+  pluginReleaseIcons,
+  releasePluginReferences,
+  type PluginReference
 } from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
 import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plugins/documents';
 import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
-import { previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
+import { externalAgentPlugins } from '@keeco/plugins/external-agents';
+import {
+  archivedLinkeeMemReferences,
+  previousLinkeeMemDigest
+} from '@keeco/plugins/memory/host/offer';
 import { z } from 'zod';
 import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
@@ -50,6 +56,7 @@ function bundledContents(
   files: StandardPackageSupply['files'],
   components: StandardPackageSupply['components'],
   icons: Record<string, string>,
+  references: Record<string, PluginReference[]>,
   hostKey?: string,
   declaredSkills?: string[]
 ) {
@@ -75,6 +82,7 @@ function bundledContents(
           ...(declaredSkills ? { slug: key } : {}),
           name: displayName,
           ...(icons['skill:' + key] ? { icon: icons['skill:' + key]! } : {}),
+          ...(references['skill:' + key] ? { references: references['skill:' + key]! } : {}),
           ...presentation,
           instruction: parsed.body,
           linkComponent: 'skill:' + key
@@ -85,7 +93,7 @@ function bundledContents(
       return [];
     }
   });
-  if (preset) return { ...preset, skills };
+  if (preset) return { ...preset, skills: [...preset.skills, ...skills] };
   return skills.length ? { skills, tools: [], templateLibrary: undefined } : undefined;
 }
 
@@ -122,13 +130,15 @@ export function standardPluginCatalogEntry(
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'
   > &
-    Partial<Pick<StandardRevision, 'assets' | 'packageId'>>,
+    Partial<Pick<StandardRevision, 'assets' | 'packageId' | 'manifestIndex'>>,
   bundles: readonly HostBundle[],
   shippedPackage?: StandardPackageSupply
 ) {
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
+  const externalAgent =
+    host && externalAgentPlugins.find(({ entry }) => entry.name === host.supply.packageKey);
   const command = shippedSessionCommand(revision.packageKey, revision.digest);
   const hostKey = host?.supply.packageKey.replace(/^@keeco\/plugins\//, '');
   const files =
@@ -139,9 +149,24 @@ export function standardPluginCatalogEntry(
     ? pluginDeclarationDisplay(revision)
     : undefined;
   const icons = pluginReleaseIcons(revision, files);
+  const references = releasePluginReferences(revision);
+  const rootReferences = references.root ?? archivedLinkeeMemReferences(revision);
+  const icon = icons.root ?? command?.icon;
   const contents =
     files &&
-    bundledContents(files, revision.components, icons, hostKey, declaration?.declaredSkills);
+    bundledContents(
+      files,
+      revision.components,
+      icons,
+      references,
+      hostKey,
+      declaration?.declaredSkills ??
+        (revision.manifestIndex
+          ? revision.components
+              .filter((part) => part.kind === 'agent-skill')
+              .map((part) => part.name)
+          : undefined)
+    );
   const localized = documentAssetLocalization(manifest);
   // Keep pinned package contents and component identifiers intact when presenting older receipts.
   const displayText = (text: string) =>
@@ -214,7 +239,8 @@ export function standardPluginCatalogEntry(
     (customConnector ||
       (declared.length <= 12 && revision.components.some((c) => c.kind === 'bundle-host')));
   return {
-    ...(icons.root ? { icon: icons.root } : {}),
+    ...(icon ? { icon } : {}),
+    ...(rootReferences ? { references: rootReferences } : {}),
     ...(tags.length ? { tags } : {}),
     ...pluginCatalogTags(localized),
     ...(generatedBy ? { generatedBy } : {}),
@@ -226,7 +252,7 @@ export function standardPluginCatalogEntry(
             .filter(
               (file) =>
                 file.path ===
-                (hostKey === 'klein' ? 'skills/klein-compile/SKILL.md' : 'skills/appweave/SKILL.md')
+                (hostKey === 'klein' ? 'skills/klein-compile/SKILL.md' : 'guides/appweave.md')
             )
             .map((file) => ({
               path: file.path,
@@ -237,17 +263,15 @@ export function standardPluginCatalogEntry(
         }
       : {}),
     ...(hostKey ? { hostKey } : {}),
+    ...(externalAgent ? { externalAgentProvider: externalAgent.definition.provider } : {}),
     ...(host?.hostRequirement ? { hostRequirement: host.hostRequirement } : {}),
     ...(command ? { command: command.command } : {}),
     ...(publisher ? { publisher } : {}),
-    name:
-      hostKey === 'documents'
-        ? 'KeeCo-Office'
-        : host
-          ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
-          : labelOnly
-            ? declared
-            : importedName,
+    name: host
+      ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
+      : labelOnly
+        ? declared
+        : importedName,
     summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
     ...declaration,
@@ -255,6 +279,13 @@ export function standardPluginCatalogEntry(
       ? { developer: publisher }
       : {}),
     components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
+      if (kind === 'manifest-member' && typeof descriptor.resourceKind === 'string')
+        return {
+          id,
+          name,
+          kind: descriptor.resourceKind.toLowerCase(),
+          ...pluginComponentPresentation(name, descriptor, displayText)
+        };
       if (kind !== 'agent-skill' && kind !== 'mcp-server') return { id, name, kind };
       const path = `skills/${name}/SKILL.md`;
       const asset =
@@ -267,6 +298,7 @@ export function standardPluginCatalogEntry(
         name,
         ...pluginComponentPresentation(name, descriptor, displayText),
         ...(icons[id] ? { icon: icons[id] } : {}),
+        ...(references[id] ? { references: references[id] } : {}),
         ...(asset ? { documentArtifactId: asset.artifactId } : {})
       };
     })

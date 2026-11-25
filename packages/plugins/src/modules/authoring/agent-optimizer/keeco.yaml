@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: agent-optimizer
+  version: 0.1.0
   icon: icon.svg
   displayName: 智能体优化
   summary: 在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。

@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: projects
+  version: 1.0.0
   icon: icon.svg
   displayName: 项目
   summary: 维护项目、文件与工作区的共享存储及权限边界。

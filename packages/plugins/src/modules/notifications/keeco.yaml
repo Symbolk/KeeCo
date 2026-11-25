@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: notifications
+  version: 1.0.0
   icon: icon.svg
   displayName: 通知
   summary: 读取和更新当前主体的通知状态。

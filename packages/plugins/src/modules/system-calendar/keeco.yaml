@@ -2,6 +2,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: calendar
+  version: 1.0.0
   icon: icon.svg
   displayName: 系统日历
   summary: 通过获准的设备接口读取和更新系统日历。
@@ -17,7 +18,7 @@ metadata:
     en:
       - System calendar
 spec:
-  platforms: [windows, macos, linux, ios, android]
+  platforms: [macos, ios, android]
   operations:
     calendar.macos.list:
       kind: application

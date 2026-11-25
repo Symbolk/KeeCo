@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-channel-dingtalk
+      name: '@keeco/plugins/dingtalk'

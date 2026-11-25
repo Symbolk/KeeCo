@@ -82,7 +82,11 @@ export function storedBuiltinPackageName(name: string): string {
 
 /** The retired MCP edition stays stored for its history but is never advertised, enabled or restored. */
 export function isWithdrawnBuiltinPackage(name: string): boolean {
-  return name === 'appweave-mcp';
+  return (
+    name === 'appweave-mcp' ||
+    name === 'keeco-command-permission' ||
+    storedBuiltinPackageName(name) === '@keeco/plugins/http-request'
+  );
 }
 
 export const pluginPackageNameSchema = z
@@ -226,26 +230,40 @@ export function pluginDeclarationDisplay(release: BundleRelease) {
   if (!result.success) return undefined;
   const translations = result.data.specVersion === '1.1' ? result.data.translations : undefined;
   const members = result.data.specVersion === '1.1' ? pluginClientMembers(result.data) : [];
-  function localized(
-    original: string,
-    field: 'displayName' | 'summary' | 'developer' | 'source'
-  ): string | Record<string, string> {
-    if (!translations) return original;
-    return Object.fromEntries([
-      ['zh-CN', original],
-      ...Object.entries(translations).flatMap(([language, copy]) =>
-        copy[field] ? [[language, copy[field]]] : []
-      )
-    ]);
-  }
+  // Catalog fields use scalar source text plus i18n, including declarations
+  // whose translations use locale tags such as zh-CN rather than legacy zh.
+  const translatedFields = {
+    displayName: 'name',
+    summary: 'summary',
+    developer: 'developer',
+    source: 'source'
+  } as const;
   return {
-    name: localized(result.data.displayName, 'displayName'),
-    summary: localized(result.data.summary, 'summary'),
+    name: result.data.displayName,
+    summary: result.data.summary,
+    ...(translations
+      ? {
+          i18n: {
+            defaultLocale: 'zh-CN',
+            translations: Object.fromEntries(
+              Object.entries(translations).map(([locale, copy]) => [
+                locale,
+                Object.fromEntries(
+                  Object.entries(translatedFields).flatMap(([field, target]) => {
+                    const value = copy[field as keyof typeof translatedFields];
+                    return value ? [[target, value]] : [];
+                  })
+                )
+              ])
+            )
+          }
+        }
+      : {}),
     ...(result.data.specVersion === '1.1' && result.data.developer
-      ? { developer: localized(result.data.developer, 'developer') }
+      ? { developer: result.data.developer }
       : {}),
     ...(result.data.specVersion === '1.1' && result.data.source
-      ? { source: localized(result.data.source, 'source') }
+      ? { source: result.data.source }
       : {}),
     purpose: result.data.purpose,
     declaredCapabilities: result.data.capabilities,

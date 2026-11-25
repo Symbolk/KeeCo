@@ -1,6 +1,6 @@
 {
-  "release": "keeco-776f9c99a479",
-  "sourceDigest": "776f9c99a479e92f4aa7ce8ef7e73ed846d48aff6b3058e883b95d683ba76e22",
+  "release": "keeco-32b7918018da",
+  "sourceDigest": "32b7918018daa0ec9b648436620cb85d73e58799a60ed3facf1aa37efafa101d",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5248,7 +5248,7 @@
     },
     {
       "file": "packages/automation/src/notify.ts",
-      "sha256": "01ca287cabcbab2c5b14bfad978ee198cf569c12decc30e2d229bd2b61435058"
+      "sha256": "ddd64a0435b3ad63c27e73f6d27b979a634392bb98d2b87b096fb69728dfedef"
     },
     {
       "file": "packages/automation/src/plugin.ts",

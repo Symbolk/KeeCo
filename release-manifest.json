@@ -1,6 +1,6 @@
 {
-  "release": "keeco-120e1dfe032b",
-  "sourceDigest": "120e1dfe032b88c5d87e6e38465c2384ba46792cf70161e21ca14d535041b8c4",
+  "release": "keeco-b3ab60e622ea",
+  "sourceDigest": "b3ab60e622ea9e21a67c123b96bd98eb00f642cac62f74c2da451df3e7a79f41",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15672,7 +15672,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/host/server.ts",
-      "sha256": "2c81cdc0a8eb3345866e4a3d704728ebeea44b412f9614cfb2e50abde21c1bdb"
+      "sha256": "c0c57fa8d50715c5e42afd26a0bc7597a5081d89856ba44b3286d865902407ab"
     },
     {
       "file": "packages/plugins/src/modules/memory/index.ts",
@@ -15717,6 +15717,10 @@
     {
       "file": "packages/plugins/src/modules/memory/tests/registry.test.ts",
       "sha256": "5892d6c0c84be771f521ddf92efb4614887ebd0f97f190eaf6f85433bd18a6ce"
+    },
+    {
+      "file": "packages/plugins/src/modules/memory/tests/server.test.ts",
+      "sha256": "60655b67c80834c0de386f00e5f3ee9b544ee1e633b4264760dad63f362bef32"
     },
     {
       "file": "packages/plugins/src/modules/memory/tools.ts",
@@ -30092,11 +30096,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "0f225097106ec463a2b85a4e3b1646001ef236852b607110129fc8d62210f11d"
+      "sha256": "756194ff7ec9cf5160df8bf94bd21a1920ba7e0f656e76ff20cff547aaeeb066"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "c852cc15be2f934c9863e6d63c65c73d617b532bfb71f55bfd115ad724f81eda"
+      "sha256": "4b4a34a1359609f5b8add8215b2867c971e431945d44b70b594ce3802572abd9"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

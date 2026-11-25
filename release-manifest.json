@@ -1,6 +1,6 @@
 {
-  "release": "keeco-a098331adaf8",
-  "sourceDigest": "a098331adaf8531b6d13c7784f4f02e673d22578fd1c880be1ee3fbddb360a86",
+  "release": "keeco-0015a96000a6",
+  "sourceDigest": "0015a96000a6739a8b4dfff3e8de240a1c0915c4e9e12de5af8f5f49b852b840",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -22564,11 +22564,11 @@
     },
     {
       "file": "src/client/app/onboarding/ModelConnectionForm.test.tsx",
-      "sha256": "716455b1759ff5d73ebfbb01753ff59f706f8ca9c302b4da71a1b069977dbf09"
+      "sha256": "52684e4c45c93485607c3440b8cee5199f9009bd4adf71998a2ce4af36b9d850"
     },
     {
       "file": "src/client/app/onboarding/ModelConnectionForm.tsx",
-      "sha256": "1fe87a67efc61166fe7c4b66ae5db4880c8badba6141445edc91ada26eff0dd2"
+      "sha256": "6b5d8979bf2d4a1114fd0a336c2cdb250a96f4203fd7c4f833a134caffe1181a"
     },
     {
       "file": "src/client/app/onboarding/ModelSetupGuide.routes.test.tsx",
@@ -30092,11 +30092,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "7dee7016405059efad82af98abc8081dd3d0091405801a9288fcd8b48485559c"
+      "sha256": "c1aa9dd61ad4926563d61553e2f641da23e1eba4f9c067b5a769563287cbebd1"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "f11ba47aaf3c66675bbde4f5d7bbdf0947ef3e765362c143b4e41e8620ea8f06"
+      "sha256": "26f402bfc3887551b26c78ca803a72356f0fe35f77f95e1a98ca0381fa836035"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

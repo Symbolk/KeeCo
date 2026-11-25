@@ -208,20 +208,41 @@ export function createMemoryServerHost(options: MemoryServerHost) {
           );
           return;
         }
-        if (mode === 'server') await options.target?.setServing(actor, true);
-        if (engine.status !== 'enabled') {
-          const result = await options.controls.change(
-            'keeco.memory',
-            engine.revision,
-            true,
-            newEntityId(),
-            owner.ownerId,
-            allowed
-          );
-          if (result.status !== 'enabled') throw new Error('memory_engine_unavailable');
+        const wasListening = options.listener.status().listening;
+        const promoteClient = mode === 'server' && options.target.selected(actor)?.serve_local === 0;
+        let enabledRevision: number | undefined;
+        let listenerAttempted = false;
+        try {
+          if (promoteClient) await options.target.setServing(actor, true);
+          if (engine.status !== 'enabled') {
+            const result = await options.controls.change(
+              'keeco.memory',
+              engine.revision,
+              true,
+              newEntityId(),
+              owner.ownerId,
+              allowed
+            );
+            if (!engine.enabled) enabledRevision = result.revision;
+            if (result.status !== 'enabled') throw new Error('memory_engine_unavailable');
+          }
+          listenerAttempted = true;
+          await options.listener.start();
+          await startHosted(actor, owner.ownerId);
+        } catch (error) {
+          if (listenerAttempted && !wasListening)
+            await options.listener.releaseMemoryListener().catch(() => options.restoreFailed());
+          if (enabledRevision !== undefined)
+            await options.controls
+              .change('keeco.memory', enabledRevision, false, newEntityId(), owner.ownerId, allowed)
+              .then((result) => {
+                if (result.status !== 'disabled') options.restoreFailed();
+              })
+              .catch(() => options.restoreFailed());
+          if (promoteClient)
+            await options.target.setServing(actor, false).catch(() => options.restoreFailed());
+          throw error;
         }
-        await options.listener.start();
-        await startHosted(actor, owner.ownerId);
       });
     }
   };

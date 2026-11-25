@@ -131,3 +131,39 @@ test('a line inserted through insertDrawing persists and renders as a stroke', (
   expect(svg).toContain(`d="${line!.shapePath}"`);
   expect(svg.toLowerCase()).toContain('stroke=');
 });
+
+test('a single-arrow line persists its arrowhead and renders it', () => {
+  const opened = openDocument(createPresentation('单箭头直线测试'), testHost);
+  const edited = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertDrawing',
+        slideId: opened.model.slides[0]!.slideId,
+        layers: [
+          {
+            kind: 'line',
+            name: '单箭头直线',
+            x: 30,
+            y: 30,
+            w: 40,
+            h: 30,
+            stroke: 'accent1',
+            strokeWidth: 1.5,
+            tailEnd: 'triangle'
+          }
+        ]
+      }
+    ],
+    testHost
+  );
+  const reopened = openDocument(edited.output, testHost);
+  const list = displayList(reopened.model, reopened.model.slides[0]!.slideId, reopened.parts);
+  const line = list.items.find((item) => item.name === '单箭头直线');
+  expect(line?.shapePath).toMatch(/^M0,0L\d/);
+  expect(line?.triangleEnd).toBe(true);
+  expect(line?.fill?.kind).toBe('none');
+  const svg = renderSvg(list);
+  expect(svg).toContain('<marker');
+  expect(svg).toContain('marker-end=');
+});

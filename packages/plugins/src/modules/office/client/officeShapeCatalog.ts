@@ -1,3 +1,6 @@
+/** Catalog aliases that insert a line layer with an OOXML arrowhead. */
+export const ARROW_LINE_PRESETS = new Set(['oneEndArrowStraight']);
+
 /** UI-only inventory observed in WorkBuddy. Preset names are drawing aliases, not entity IDs. */
 export const officeShapeCatalog = [
   {

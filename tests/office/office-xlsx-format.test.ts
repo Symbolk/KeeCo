@@ -2625,6 +2625,57 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+
+  test('copies a worksheet beside its source with the cells intact', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B2',
+        values: [
+          ['项目', '金额'],
+          ['收入', 12]
+        ]
+      }
+    ]).document;
+    const styled = engine.apply(filled, [
+      { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true, fillColor: '#FFE699' }
+    ]).document;
+
+    const copied = engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's1' }]);
+    const sheets = (copied.metadata as { sheets: { sheetId: string; name: string; cells: { cell: string; value: string }[] }[] }).sheets;
+    expect(sheets.map((sheet) => sheet.name)).toEqual(['数据', '数据 (2)']);
+    // The copy sits right after its source, not at the end of the workbook.
+    expect(sheets[1]!.sheetId).toBe('s2');
+    const copyCells = sheets[1]!.cells;
+    expect(copyCells.find((cell) => cell.cell === 'A1')?.value).toBe('项目');
+    expect(copyCells.find((cell) => cell.cell === 'B2')?.value).toBe('12');
+    // The worksheet part is byte-identical, so styles come along.
+    expect(partText(copied.document, 'xl/worksheets/sheet2.xml')).toBe(
+      partText(styled, 'xl/worksheets/sheet1.xml')
+    );
+
+    // An explicit name is honoured, and a taken name is refused.
+    const named = engine.apply(styled, [
+      { type: 'duplicateSheet', sheetId: 's1', name: '副本' }
+    ]).document;
+    expect(
+      (engine.inspect(named).metadata as { sheets: { name: string }[] }).sheets.map(
+        (sheet) => sheet.name
+      )
+    ).toEqual(['数据', '副本']);
+    expect(() =>
+      engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's1', name: '副本' }])
+    ).toThrow(/name already exists/);
+    expect(() =>
+      engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's9' }])
+    ).toThrow(/Worksheet not found/);
+  });
+
   test('hides and shows a run of rows while keeping their values and heights', () => {
     const engine = new XlsxFormatEngine();
     const created = engine.create('汇总', 'briefing').document;

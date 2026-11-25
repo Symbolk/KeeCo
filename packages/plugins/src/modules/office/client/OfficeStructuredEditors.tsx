@@ -2938,6 +2938,7 @@ export function OfficeSheetEditor({
   // Tab order is independent of the reference checks that guard rename/delete,
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
+  const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
   const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
@@ -3557,6 +3558,15 @@ export function OfficeSheetEditor({
                 }
               },
               {
+                key: 'duplicate',
+                label: interfaceCopy('复制工作表'),
+                disabled: locked || duplicateLocked,
+                onClick: () => {
+                  void session.run('transact', {
+                    commands: [{ type: 'duplicateSheet', sheetId: item.sheetId }]
+                  });
+                }
+              },
                 key: 'hide',
                 label: interfaceCopy('隐藏工作表'),
                 disabled: locked || hideLocked || visibleSheets.length <= 1,

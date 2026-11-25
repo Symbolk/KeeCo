@@ -1,6 +1,6 @@
 {
-  "release": "keeco-b32307ccac02",
-  "sourceDigest": "b32307ccac02a14be09c8e227f3b9f92d4e4edec5be7cb841a95709c677b2d19",
+  "release": "keeco-81756d83cf97",
+  "sourceDigest": "81756d83cf97efb5e6f4d4a0cca8e05aaf69cb74a92b28f682462a9c591279a9",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16152,7 +16152,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "7fa870bc1dd93a3980198d7e395648eefdec97f84fe0322cae990299860ad2f2"
+      "sha256": "75c7c23d3d506cdf567f08a6b231b9798f3c2166e044ad11de5dbae0144df3e0"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16780,7 +16780,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/sessionCall.ts",
-      "sha256": "9dafb71ff10d347ddbf152df18b049e0a703bfd5bdaea2eeeebaa4ae967450ba"
+      "sha256": "eb322eff5492929e8051061b4c976d2761bd57bca2e464231e5720909c9ebf01"
     },
     {
       "file": "packages/plugins/src/modules/office/client/sourceTextPatch.test.ts",
@@ -17468,7 +17468,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "1d55e73fed5ecf878ef3aaf47c3b2410185633fc1c6264cda09d21fe439be047"
+      "sha256": "bb7ef195fe66bc6828c167524db9ecb5ba86da88f2cf29fbbca99adff9deedc6"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -30092,11 +30092,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "aa3a27e2ab3827c3875567b21579d6c92935e2d88fe843e7c778cf45a2b1b022"
+      "sha256": "d9abc610f575508456f460811d23314ad566a564489b19dfde90bbb54cf461a3"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "cbb5b8ea0a9404f4c82291a7e8a3090c85f8567b71e632210f2e72ce93009394"
+      "sha256": "1cc6fd74f906ac73fa4dd72fdc026630032cbbf1d484d2df2ac0057e8f6fc482"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

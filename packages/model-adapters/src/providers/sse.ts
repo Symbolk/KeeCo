@@ -74,7 +74,12 @@ export async function* iterateSse(
     if (trailing) yield trailing;
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
-    throw classifyAbort(caller, timeoutMs);
+    if (caller?.aborted) throw classifyAbort(caller, timeoutMs);
+    throw new ProviderHttpError(
+      'provider_stream_interrupted',
+      502,
+      'model provider stream interrupted'
+    );
   } finally {
     // A downstream converter can reject a frame or the caller can close early.
     // Release the upstream body and its accounting lifecycle in both cases.

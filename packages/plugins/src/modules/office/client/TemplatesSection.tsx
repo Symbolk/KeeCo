@@ -956,17 +956,18 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     setBusy(true);
     setNotice('');
     try {
-      await invokeOffice('confirmbrand', { brandId: row.brandId }, createClientCorrelationToken());
-      setBrands((current) =>
-        current
-          ? current.map((item) =>
-              item.brandId === row.brandId
-                ? { ...item, manifestStatus: 'confirmed' as const }
-                : item
-            )
-          : current
+      const confirmed = await invokeOffice(
+        'confirmbrand',
+        { brandId: row.brandId },
+        createClientCorrelationToken()
       );
-      setNotice(interfaceCopy('已发布该品牌'));
+      const next = readBrands(confirmed).find((item) => item.brandId === row.brandId);
+      if (!next || next.manifestStatus !== 'confirmed')
+        throw new Error(interfaceCopy('未能确认品牌，请重试'));
+      setBrands(
+        (current) => current?.map((item) => (item.brandId === row.brandId ? next : item)) ?? current
+      );
+      setNotice(interfaceCopy('已确认品牌，租户成员现在可以使用。'));
     } catch (reason) {
       setNotice(failureText(reason));
     } finally {
@@ -1322,13 +1323,14 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                 {row.accent ? <span>{row.accent}</span> : null}
                 {row.font ? <span>{row.font}</span> : null}
                 {row.logo ? <span>{interfaceCopy('标志')}</span> : null}
+                {row.origin === 'personal' && row.manifestStatus === 'pending' ? (
+                  <Button type="text" disabled={busy} onClick={() => void confirmBrandKit(row)}>
+                    {interfaceCopy('确认品牌')}
+                  </Button>
+                ) : null}
                 {row.origin === 'personal' ? (
                   <Button type="text" disabled={busy} onClick={() => void revokeBrandKit(row)}>
                     {interfaceCopy('停用')}
-                  </Button>
-                ) : row.manifestStatus === 'pending' ? (
-                  <Button type="text" disabled={busy} onClick={() => void confirmBrandKit(row)}>
-                    {interfaceCopy('发布')}
                   </Button>
                 ) : null}
                 {defaultBrandId === row.brandId ? (

@@ -1001,12 +1001,12 @@ it('revokes a personal brand kit from the brand panel', async () => {
   expect(screen.queryByText('旧品牌')).toBeNull();
 });
 
-it('confirms a pending enterprise brand kit from the brand panel', async () => {
+it('confirms a pending brand in the actor’s tenant from the brand panel', async () => {
   const kit = {
     brandId: 'brand-ent',
     key: 'corp',
     name: '企业品牌',
-    origin: 'enterprise',
+    origin: 'personal',
     manifestStatus: 'pending',
     colors: { accent: '#0f766e' }
   };
@@ -1014,7 +1014,7 @@ it('confirms a pending enterprise brand kit from the brand panel', async () => {
     if (operation === 'listtemplates') return { templates: [theme] };
     if (operation === 'listbrands') return { brands: [kit] };
     if (operation === 'getdefaults') return { brandId: null };
-    if (operation === 'confirmbrand') return { brands: [] };
+    if (operation === 'confirmbrand') return { brands: [{ ...kit, manifestStatus: 'confirmed' }] };
     throw new Error(operation);
   });
   render(
@@ -1026,7 +1026,7 @@ it('confirms a pending enterprise brand kit from the brand panel', async () => {
   );
   fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
   expect(await screen.findByText('企业品牌')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '发布' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认品牌' }));
   expect(invokeOffice).toHaveBeenCalledWith(
     'confirmbrand',
     { brandId: 'brand-ent' },

@@ -922,6 +922,7 @@ describe('16 operations over the Document authority', () => {
       revokeBrand: async (_actor: DocumentActor, brandId: string) => {
         calls.push(`revoke:${brandId}`);
       },
+      listBrands: async () => [],
       confirmBrand: async (_actor: DocumentActor, brandId: string) => {
         calls.push(`confirm:${brandId}`);
       }

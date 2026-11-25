@@ -59,7 +59,10 @@ import type {
   ModelResponse,
   ModelStreamDelta
 } from '@keeco/agent-runtime';
+import { isTransientProviderRefusal, transientRetryDelay } from '@keeco/model-adapters';
 import { assertNativeModelInput, enterNativeModelInput, dispatchCallId } from './runs.js';
+
+const TRANSIENT_MODEL_RETRIES = 2;
 
 /** Builds the governed client one adapter generation binds to (C08.5). */
 export type GovernedClientFactory = (providerRoute: string) => ModelClient;
@@ -123,6 +126,36 @@ export class UnsupportedContentError extends Error {
   }
 }
 
+/** A retry is a new governed dispatch under the same ledger call; nothing streamed yet means nothing to retract. */
+async function dispatchWithTransientRetry(
+  client: ModelClient,
+  request: ModelGenerateRequest
+): Promise<ModelResponse> {
+  for (let retry = 0; ; retry++) {
+    let streamed = false;
+    try {
+      return await client.generate({
+        ...request,
+        ...(retry > 0 ? { recoveryAttempt: (request.recoveryAttempt ?? 0) + retry } : {}),
+        onDelta: (delta) => {
+          streamed = true;
+          request.onDelta?.(delta);
+        }
+      });
+    } catch (error) {
+      if (
+        streamed ||
+        retry >= TRANSIENT_MODEL_RETRIES ||
+        request.signal?.aborted ||
+        !isTransientProviderRefusal(error)
+      )
+        throw error;
+      await transientRetryDelay(retry, request.signal);
+      request.signal?.throwIfAborted();
+    }
+  }
+}
+
 /**
  * One adapter instance per governed provider route. Registration goes through
  * the generation's `ctx.llm.registerAdapter([route], adapter)`, whose handle
@@ -154,8 +187,8 @@ export class GovernedLlmAdapter extends LlmAdapter {
   }
 
   override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
-    // Retry policy stays with the governed client; the DSH-level retry
-    // listener is not duplicated here (single resolution point, C08.4).
+    // Transient refusals are retried inside dispatch(), around the governed
+    // client; the DSH-level retry listener stays unused (C08.4).
     return undefined;
   }
 
@@ -334,7 +367,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
         await enterNativeModelInput(options);
         assertNativeModelInput(options, !!this.boundNamespace);
         request.signal?.throwIfAborted();
-        return client.generate(request);
+        return dispatchWithTransientRetry(client, request);
       })
       .then((response) => {
         // R03.4: settle under the same stable block ids the deltas used —

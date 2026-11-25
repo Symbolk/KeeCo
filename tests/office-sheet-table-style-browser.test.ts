@@ -104,10 +104,12 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     const before = await header.screenshot();
     const explicit = await direct.screenshot();
     let received: unknown[] = [];
+    let current = source;
+    let version = 1;
     await page.exposeFunction('applySheet', async (commands: unknown[]) => {
       received = commands;
-      const restyled = engine.apply(source, commands).document;
-      await load(restyled, 2);
+      current = engine.apply(current, commands).document;
+      await load(current, ++version);
       return true;
     });
     const tableStyles = page.getByRole('button', { name: '表格样式', exact: true });
@@ -151,6 +153,18 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
       expect(await cell.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
         'linear-gradient'
       );
+    await header.click();
+    await tableStyles.click();
+    await page.getByRole('menuitem', { name: '取消表格样式并转换为普通区域', exact: true }).click();
+    await expect
+      .poll(() => received[0])
+      .toEqual({ type: 'removeTable', sheetId: 's2', tableName: 'Sales' });
+    await page.locator('td[data-focus-cell="B3"]').click({ modifiers: ['Shift'] });
+    await tableStyles.click();
+    await page.getByRole('menuitem', { name: 'TableStyleMedium2', exact: true }).click();
+    await expect
+      .poll(() => received[0])
+      .toEqual({ type: 'setTable', sheetId: 's2', range: 'A1:B3', styleName: 'TableStyleMedium2' });
     expect(errors).toEqual([]);
   } finally {
     await browser?.close();

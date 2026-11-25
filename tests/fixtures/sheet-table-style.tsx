@@ -12,7 +12,11 @@ function Fixture() {
   Object.assign(window, { loadSheet: setDocument });
   const session = {
     document,
-    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setTableStyle'] }] },
+    capabilities: {
+      formatCapabilities: [
+        { format: 'xlsx', commands: ['setTable', 'setTableStyle', 'removeTable'] }
+      ]
+    },
     staged: {},
     values: {},
     busy: '',

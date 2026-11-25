@@ -113,6 +113,7 @@ type CellEdit =
       styleName?: string;
       totalsRow?: boolean;
     }
+  | { type: 'removeTable'; sheetId: string; tableName: string }
   | { type: 'setTableStyle'; sheetId: string; tableName: string; styleName: string }
   | {
       type: 'insertChart';
@@ -155,6 +156,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setAutoFilter',
         'setTable',
         'setTableStyle',
+        'removeTable',
         'insertChart',
         'moveChart',
         'deleteChart',
@@ -258,17 +260,22 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet chart position is invalid.');
       return command as CellEdit;
     }
-    if (command['type'] === 'setTableStyle') {
+    if (command['type'] === 'setTableStyle' || command['type'] === 'removeTable') {
       if (
         Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'tableName', 'styleName'].includes(key)
+          (key) =>
+            !(
+              command['type'] === 'removeTable'
+                ? ['type', 'sheetId', 'tableName']
+                : ['type', 'sheetId', 'tableName', 'styleName']
+            ).includes(key)
         ) ||
         typeof command['sheetId'] !== 'string' ||
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
         typeof command['tableName'] !== 'string' ||
         !validTableName(command['tableName']) ||
-        typeof command['styleName'] !== 'string' ||
-        !validTableName(command['styleName'])
+        (command['type'] === 'setTableStyle' &&
+          (typeof command['styleName'] !== 'string' || !validTableName(command['styleName'])))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet table style is invalid.');
       return command as CellEdit;
@@ -3163,6 +3170,80 @@ function placeExcelTable(
   });
 }
 
+/** Remove only the selected table package objects; cells and other tables survive. */
+function removeExcelTable(archive: OoxmlPackage, entry: SheetEntry, name: string): Uint8Array {
+  const sheetSource = archive.part(entry.part);
+  const sheetRoot = parseXml(sheetSource);
+  const group = child(sheetRoot, 'tableParts');
+  const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+  if (!group || !archive.has(relPart))
+    throw new OfficeError('targetMissing', '找不到要转换的表格。');
+  const relSource = archive.part(relPart);
+  const relations = directChildren(parseXml(relSource), PACKAGE_REL, 'Relationship');
+  const members = directChildren(group, SHEET, 'tablePart');
+  for (const member of members) {
+    const relation = relations.find((item) => attr(item, 'Id') === attr(member, 'id', REL));
+    const target = relation && attr(relation, 'Target');
+    if (
+      !relation ||
+      !target ||
+      !attr(relation, 'Type')?.endsWith('/table') ||
+      attr(relation, 'TargetMode') === 'External'
+    )
+      continue;
+    const part = target.startsWith('/')
+      ? target.slice(1)
+      : posix.normalize(posix.join('xl/worksheets', target));
+    if (!part.startsWith('xl/tables/') || !archive.has(part)) continue;
+    const root = parseXml(archive.part(part));
+    if (attr(root, 'displayName') !== name) continue;
+    // Structured-reference formulas need a formula rewrite before removing their table.
+    for (const path of archive
+      .names()
+      .filter((item) => /^xl\/(worksheets\/[^/]+|workbook)\.xml$/.test(item))) {
+      let referenced = false;
+      walkElements(parseXml(archive.part(path)), (node) => {
+        if (node.ns !== SHEET || !['f', 'definedName'].includes(node.localName)) return;
+        const formula = text(node);
+        if (formula.toLowerCase().includes(`${name.toLowerCase()}[`) ||
+          (path === entry.part && formula.includes('['))) referenced = true;
+      });
+      if (referenced)
+        throw new OfficeError('operationInvalid', '此表格被结构化公式引用，暂不能转换为普通区域。');
+    }
+    const empty = new Uint8Array();
+    const sheet =
+      members.length === 1
+        ? applyBytePatches(sheetSource, [{ start: group.start, end: group.end, bytes: empty }])
+        : applyBytePatches(sheetSource, [
+            {
+              start: group.start,
+              end: group.openEnd,
+              bytes: new TextEncoder().encode(
+                openMarkup(group, { count: String(members.length - 1) })
+              )
+            },
+            { start: member.start, end: member.end, bytes: empty }
+          ]);
+    const contentTypes = archive.part('[Content_Types].xml');
+    const overrides = directChildren(parseXml(contentTypes), CONTENT_TYPES, 'Override');
+    const updated = archive.replaceParts({
+      [entry.part]: sheet,
+      [relPart]: applyBytePatches(relSource, [
+        { start: relation.start, end: relation.end, bytes: empty }
+      ]),
+      '[Content_Types].xml': applyBytePatches(
+        contentTypes,
+        overrides
+          .filter((item) => attr(item, 'PartName') === `/${part}`)
+          .map((item) => ({ start: item.start, end: item.end, bytes: empty }))
+      )
+    });
+    return new OoxmlPackage(updated).removeParts([part]);
+  }
+  throw new OfficeError('targetMissing', '找不到要转换的表格。');
+}
+
 /**
  * Swap the visual style of an existing table. Only the tableStyleInfo name
  * changes; the range, columns and header stay as written, so this is a safe
@@ -3890,6 +3971,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       deltaY: { type: 'number', minimum: -1000000, maximum: 1000000 }
     }
   },
+  removeTable: {
+    type: 'object',
+    required: ['type', 'sheetId', 'tableName'],
+    additionalProperties: false,
+    description:
+      'Convert a table to an ordinary range, preserving cell contents and direct formatting.',
+    properties: {
+      type: { const: 'removeTable' },
+      sheetId: { type: 'string' },
+      tableName: { type: 'string' }
+    }
+  },
   setTableStyle: {
     type: 'object',
     required: ['type', 'sheetId', 'tableName', 'styleName'],
@@ -3940,6 +4033,7 @@ export class XlsxFormatEngine {
         'setAutoFilter',
         'setTable',
         'setTableStyle',
+        'removeTable',
         'insertChart',
         'moveChart',
         'deleteChart',
@@ -4439,6 +4533,7 @@ export class XlsxFormatEngine {
         command.type === 'setRowHeight' ||
         command.type === 'setTable' ||
         command.type === 'setTableStyle' ||
+        command.type === 'removeTable' ||
         command.type === 'insertChart' ||
         command.type === 'moveChart' ||
         command.type === 'deleteChart';
@@ -4519,6 +4614,9 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'moveChart') {
         updated = moveExcelChart(archive, entry, command);
+        continue;
+      } else if (command.type === 'removeTable') {
+        updated = removeExcelTable(archive, entry, command.tableName);
         continue;
       } else if (command.type === 'setTableStyle') {
         updated = restyleExcelTable(archive, entry, command);

@@ -974,6 +974,11 @@ function cachedDisagrees(
   return cell.rawValue !== fresh.rawValue;
 }
 
+// The default view reads one height per row and one width per column, so its
+// size follows the used sheet. These bounds keep one stray cell from expanding it.
+const DEFAULT_WINDOW_ROWS = 5_000;
+const DEFAULT_WINDOW_COLUMNS = 100;
+
 function windowFor(target: XlsxInspectTarget | null): {
   rowStart: number;
   columnStart: number;
@@ -4173,15 +4178,21 @@ export class XlsxFormatEngine {
           }));
           // The default inspect also covers the empty cells in the initial
           // viewport; used dimensions alone make small sheets look incomplete.
-          view['window'] = target
+          // Sizes and hidden state are read over exactly the bounds it declares,
+          // so the client never reuses this view for rows it did not read.
+          const bounds = target
             ? window
             : {
                 rowStart: 1,
                 columnStart: 1,
-                rowCount: Math.max(parsed.rowCount, window.rowCount),
-                columnCount: Math.max(parsed.columnCount, window.columnCount)
+                rowCount: Math.min(Math.max(parsed.rowCount, window.rowCount), DEFAULT_WINDOW_ROWS),
+                columnCount: Math.min(
+                  Math.max(parsed.columnCount, window.columnCount),
+                  DEFAULT_WINDOW_COLUMNS
+                )
               };
-          Object.assign(view, dimensionView(archive.part(entry.part), window));
+          view['window'] = bounds;
+          Object.assign(view, dimensionView(archive.part(entry.part), bounds));
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;

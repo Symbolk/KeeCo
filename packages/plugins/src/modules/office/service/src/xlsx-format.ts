@@ -1826,6 +1826,12 @@ const SHEET_REFERENCE_TOKEN = /[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*
  * Rewrite sheet references inside formula text while skipping double-quoted
  * string literals. Handles bare `Data!A1`, quoted `'Q1 Data'!A1` and both 3D
  * spellings (`Data:Summary!A1`, `'Q1 Data:Summary'!A1`).
+ *
+ * Identifiers and quoted names are consumed whole even when they turn out not
+ * to be sheet references. Rescanning from inside a token would offer every
+ * suffix of a longer name to `resolve`, so renaming `Data` would corrupt an
+ * unrelated `OtherData!A1` into `OtherReport!A1`. Excel reads names by longest
+ * match, and so does this scanner.
  */
 function rewriteFormulaSheetReferences(
   formula: string,
@@ -1855,6 +1861,8 @@ function rewriteFormulaSheetReferences(
       continue;
     }
     let names: string[] | undefined;
+    // `cursor` is the end of the token that must be consumed as a unit, whether
+    // or not it resolves to a sheet reference.
     let cursor = index;
     if (char === "'") {
       let quotedName = '';
@@ -1877,6 +1885,7 @@ function rewriteFormulaSheetReferences(
       const parts = quotedName.split(':');
       if (closed && quotedName !== '' && parts.length <= 2 && formula[cursor] === '!')
         names = parts;
+      else if (!closed) cursor = index + 1;
     } else if (/[A-Za-z_\u0080-\uFFFF]/.test(char)) {
       SHEET_REFERENCE_TOKEN.lastIndex = index;
       const first = SHEET_REFERENCE_TOKEN.exec(formula);
@@ -1902,8 +1911,10 @@ function rewriteFormulaSheetReferences(
         continue;
       }
     }
-    output += char;
-    index += 1;
+    // Copy the scanned token verbatim and resume after it, never inside it.
+    const next = Math.max(cursor, index + 1);
+    output += formula.slice(index, next);
+    index = next;
   }
   return output;
 }

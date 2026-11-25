@@ -1086,12 +1086,12 @@ it('allows keyboard browsing of shapes without editing and closes nested catalog
   const triggers = await screen.findAllByRole('button', { name: '形状' });
   fireEvent.click(triggers[triggers.length - 1]!);
   const catalog = await screen.findByRole('region', { name: '形状库' });
-  const first = within(catalog).getByLabelText('直线 · 此功能暂未接入');
+  const first = within(catalog).getByLabelText('插入 直线');
   first.focus();
   fireEvent.keyDown(first, { key: 'ArrowRight' });
-  expect(document.activeElement).toBe(
-    within(catalog).getByLabelText('单箭头直线 · 此功能暂未接入')
-  );
+  expect(document.activeElement).toBe(within(catalog).getByLabelText('插入 单箭头直线'));
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(within(catalog).getByLabelText('插入 双箭头直线'));
   expect(session.apply).not.toHaveBeenCalled();
   await chooseToolbarMode('隐藏工具栏');
   await waitFor(() => expect(screen.queryByRole('region', { name: '形状库' })).toBeNull());
@@ -1102,8 +1102,80 @@ it('inserts a supported preset shape and leaves unsupported presets disabled', a
   fireEvent.click(screen.getByRole('tab', { name: '插入' }));
   fireEvent.click(await screen.findByRole('button', { name: '形状' }));
   const catalog = await screen.findByRole('region', { name: '形状库' });
-  // A line has no insertDrawing mapping, so it stays a visible roadmap entry.
-  expect(within(catalog).getByLabelText('直线 · 此功能暂未接入')).toBeTruthy();
+  // Arrow lines are UI aliases for a line layer plus an OOXML arrowhead.
+  const arrow = within(catalog).getByRole('button', { name: '单箭头直线' });
+  expect((arrow as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(arrow);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [
+        expect.objectContaining({
+          kind: 'line',
+          name: '单箭头直线',
+          stroke: 'accent1',
+          strokeWidth: 1.5,
+          tailEnd: 'triangle'
+        })
+      ]
+    })
+  ]);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      layers: [expect.not.objectContaining({ fill: expect.anything() })]
+    })
+  ]);
+  const doubleArrow = within(catalog).getByRole('button', { name: '双箭头直线' });
+  expect((doubleArrow as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(doubleArrow);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [
+        expect.objectContaining({
+          kind: 'line',
+          name: '双箭头直线',
+          stroke: 'accent1',
+          strokeWidth: 1.5,
+          headEnd: 'triangle',
+          tailEnd: 'triangle'
+        })
+      ]
+    })
+  ]);
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      layers: [expect.not.objectContaining({ fill: expect.anything() })]
+    })
+  ]);
+  const line = within(catalog).getByRole('button', { name: '直线' });
+  expect((line as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(line);
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [
+        expect.objectContaining({
+          kind: 'line',
+          name: '直线',
+          stroke: 'accent1',
+          strokeWidth: 1.5
+        })
+      ]
+    })
+  ]);
+  // A line is stroke-only geometry; its layer must not carry a fill.
+  expect(session.apply).toHaveBeenLastCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      layers: [expect.not.objectContaining({ fill: expect.anything() })]
+    })
+  ]);
   const rect = within(catalog).getByRole('button', { name: '矩形' });
   expect((rect as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(rect);

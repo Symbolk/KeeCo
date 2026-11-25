@@ -73,6 +73,7 @@ import {
   OfficePptThemeGallery
 } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
@@ -1739,25 +1740,31 @@ export function OfficePptEditor({
     <OfficeShapeGallery
       inline={inline}
       disabled={locked}
-      onInsert={(preset, label) =>
+      onInsert={(preset, label) => {
+        const arrowLine = ARROW_LINE_PRESETS.has(preset);
+        const doubleArrow = preset === 'twoEndArrowStraight';
         add({
           type: 'insertDrawing',
           slideId: slide.slideId,
           layers: [
             {
-              kind: preset,
+              kind: arrowLine ? 'line' : preset,
               name: label,
               x: 30,
               y: 30,
               w: 40,
               h: 30,
-              fill: 'accent1',
+              // Line presets are stroke-only: their fill region is degenerate,
+              // so inserting them without a fill matches how PowerPoint saves lines.
+              ...(preset === 'line' || arrowLine ? {} : { fill: 'accent1' }),
               stroke: 'accent1',
-              strokeWidth: 1.5
+              strokeWidth: 1.5,
+              ...(arrowLine ? { tailEnd: 'triangle' as const } : {}),
+              ...(doubleArrow ? { headEnd: 'triangle' as const } : {})
             }
           ]
-        })
-      }
+        });
+      }}
     />
   );
   // Compare the deck's active theme by id, not by its translated label: the

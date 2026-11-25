@@ -1385,6 +1385,17 @@ function patchRowHidden(
   if (hidden)
     for (let number = rows.top; number <= rows.bottom; number += 1)
       if (!existing.has(number)) missing.push(number);
+  // A self-closing <sheetData/> has no interior offset: open it around the new rows.
+  if (missing.length > 0 && data.end === data.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.end,
+        bytes: encode(
+          `${openMarkup(data, {}).slice(0, -2)}>${missing.map((number) => `<${name} r="${number}" hidden="1"/>`).join('')}</${data.rawName}>`
+        )
+      }
+    ]);
   for (const number of missing) {
     const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
     const offset = next === undefined ? data.closeStart : existing.get(next)!.start;

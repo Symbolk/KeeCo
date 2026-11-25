@@ -2241,7 +2241,6 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
-
   test('hides and shows a run of rows while keeping their values and heights', () => {
     const engine = new XlsxFormatEngine();
     const created = engine.create('汇总', 'briefing').document;
@@ -2563,3 +2562,27 @@ test.each([2, 4])(
     ).toEqual([]);
   }
 );
+
+test('hides rows on an empty worksheet inside its sheet data', () => {
+  const engine = new XlsxFormatEngine();
+  const sheetPart = (content: Uint8Array) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part('xl/worksheets/sheet9.xml'));
+  const hidden = engine.apply(fixture(`<worksheet xmlns="${SHEET}"><sheetData/></worksheet>`), [
+    { type: 'setRowHidden', sheetId: 's5', row: '3:4', hidden: true }
+  ]);
+  expect(sheetPart(hidden.document)).toBe(
+    `<worksheet xmlns="${SHEET}"><sheetData><row r="3" hidden="1"/><row r="4" hidden="1"/></sheetData></worksheet>`
+  );
+  expect(hidden.metadata).toMatchObject({ sheets: [{ hiddenRows: [3, 4] }] });
+  // The sheet stays editable: the new rows must not become an unknown extension.
+  const merged = engine.apply(hidden.document, [
+    { type: 'mergeCells', sheetId: 's5', range: 'A1:B1' }
+  ]);
+  expect(merged.metadata).toMatchObject({ sheets: [{ mergedCells: ['A1:B1'] }] });
+  const shown = engine.apply(hidden.document, [
+    { type: 'setRowHidden', sheetId: 's5', row: '3:4', hidden: false }
+  ]);
+  expect(
+    (shown.metadata as { sheets: Array<{ hiddenRows?: number[] }> }).sheets[0]!.hiddenRows ?? []
+  ).toEqual([]);
+});

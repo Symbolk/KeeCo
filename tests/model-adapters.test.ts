@@ -1,3 +1,5 @@
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import { GovernedLlmAdapter } from '@keeco/execution-plane';
 import type { ModelParameterProfile } from '@keeco/agent-runtime';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1933,6 +1935,140 @@ describe('streaming SSE per protocol', () => {
       toolCalls: [],
       finishReason: 'stop',
       usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }
+    });
+  });
+
+  describe('Gemini function call ids', () => {
+    interface Call {
+      part: { functionCall: { name: string; args: object } };
+      name: string;
+      arguments: string;
+    }
+    const weather: Call = {
+      part: { functionCall: { name: 'get_weather', args: { city: 'Paris' } } },
+      name: 'get_weather',
+      arguments: '{"city":"Paris"}'
+    };
+    const time: Call = {
+      part: { functionCall: { name: 'get_time', args: { tz: 'UTC' } } },
+      name: 'get_time',
+      arguments: '{"tz":"UTC"}'
+    };
+    const frame = (parts: Call['part'][], last = false) =>
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts, role: 'model' },
+            ...(last ? { finishReason: 'STOP' } : {}),
+            index: 0
+          }
+        ],
+        ...(last
+          ? {
+              usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 }
+            }
+          : {})
+      });
+
+    // With no provider ID, each function-call part is a separate invocation.
+    const withoutIds = (calls: { name: string; arguments: string }[]) =>
+      calls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+    it.each([
+      { label: 'parallel calls in separate frames', groups: [[weather], [time]] },
+      { label: 'parallel calls in one frame', groups: [[weather, time]] },
+      { label: 'two identical calls in one frame', groups: [[weather, weather]] },
+      { label: 'two identical calls in separate frames', groups: [[weather], [weather]] },
+      { label: 'a single call', groups: [[weather]] }
+    ])('gives $label distinct ids within the response', async ({ groups }) => {
+      const frames = groups.map((calls, index) =>
+        frame(
+          calls.map((call) => call.part),
+          index === groups.length - 1
+        )
+      );
+      const mock = await mockServer((_request, response) => respondSse(response, frames));
+      const gemini = new GeminiGenerateContentModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'gemini-test',
+        apiKey: 'k'
+      });
+      const calls = withoutIds(groups.flat());
+      const deltas: ModelStreamDelta[] = [];
+      const { toolCalls, finishReason } = await gemini.generate({
+        transcript: [{ role: 'user', content: 'use the tools' }],
+        tools: [{ id: 'get_weather' }, { id: 'get_time' }],
+        stream: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(withoutIds(toolCalls)).toEqual(calls);
+      expect(finishReason).toBe('tool_calls');
+      expect(deltas.flatMap((delta) => (delta.toolCall ? [delta.toolCall] : []))).toEqual(
+        toolCalls.map((call, index) => ({ index, ...call }))
+      );
+
+      // The governed stream keys its blocks by call id, so a repeat fails the whole turn.
+      const governed = new GovernedLlmAdapter({ gemini: { name: 'gemini' } }, () => ({
+        id: 'gemini',
+        generate: (request) => gemini.generate(request)
+      }));
+      const blocks = [];
+      for await (const chunk of governed.stream({
+        provider: 'gemini',
+        model: 'gemini-test',
+        messages: [
+          createUserMessage({
+            content: [{ type: 'text', text: 'use the tools' }],
+            source: { kind: 'user' }
+          })
+        ],
+        tools: [
+          {
+            name: 'get_weather',
+            description: 'Weather by city',
+            parameters: { type: 'object', properties: {} }
+          },
+          {
+            name: 'get_time',
+            description: 'Time by zone',
+            parameters: { type: 'object', properties: {} }
+          }
+        ]
+      }))
+        if (chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+          blocks.push(chunk.block);
+      expect(withoutIds(blocks)).toEqual(calls);
+      const ids = [...toolCalls, ...blocks].map((call) => call.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('never reuses a call id across responses, adapter instances or transports', async () => {
+      const plain = JSON.parse(frame([weather.part, time.part], true));
+      const mock = await mockServer((request, response) =>
+        request.url?.includes('alt=sse')
+          ? respondSse(response, [frame([weather.part], true)])
+          : respondJson(response, plain)
+      );
+      const options = { baseUrl: mock.baseUrl, model: 'gemini-test', apiKey: 'k' };
+      // A second instance stands in for a restarted process.
+      const adapters = [
+        new GeminiGenerateContentModelAdapter(options),
+        new GeminiGenerateContentModelAdapter(options)
+      ];
+      const ids: string[] = [];
+      for (const gemini of adapters) {
+        for (const stream of [false, true]) {
+          const { toolCalls } = await gemini.generate({
+            transcript: [{ role: 'user', content: 'use the tools' }],
+            tools: [{ id: 'get_weather' }, { id: 'get_time' }],
+            ...(stream ? { stream: true } : {})
+          });
+          ids.push(...toolCalls.map((call) => call.id));
+        }
+      }
+      // One call per streamed response, two per plain response.
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     });
   });
 

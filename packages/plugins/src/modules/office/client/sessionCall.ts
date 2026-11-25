@@ -226,6 +226,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setCellFormula: interfaceCopy('设置单元格公式', {}, language),
     setRangeValues: interfaceCopy('写入单元格区域', {}, language),
     setColumnWidth: interfaceCopy('设置列宽', {}, language),
+    setColumnHidden: interfaceCopy('隐藏或显示列', {}, language),
     setRowHeight: interfaceCopy('设置行高', {}, language),
     mergeCells: interfaceCopy('合并单元格', {}, language),
     unmergeCells: interfaceCopy('取消合并单元格', {}, language),

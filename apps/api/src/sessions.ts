@@ -910,7 +910,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         inputId: result.inputId,
         inputSeq: result.inputSeq,
         disposition: result.disposition,
-        eventCursor: result.cursor
+        eventCursor: result.cursor,
+        ...(result.goalId ? { goalId: result.goalId } : {})
       });
     // onSend hooks can still be flushing when dispatch completes.
     let acknowledged = false;
@@ -1164,7 +1165,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       historyFromInputSeq: position.historyFromInputSeq,
       pendingOnly: query['pendingOnly'] === 'true',
       ...(Number.isInteger(afterSeq) && afterSeq >= 0 ? { afterSeq } : {}),
-      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}),
+      withAuthorityCeiling: true
     });
     const liveRun = await admission.liveRootRun(scope, sessionId);
     const origin = await forkOriginOf(scope, actor, session, position);
@@ -1199,7 +1201,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const [lastAuthorityInput] = await admission.listInputs(scope, sessionId, {
       afterSeq: session.nextInputSeq - 2,
       historyFromInputSeq: position.historyFromInputSeq,
-      limit: 1
+      limit: 1,
+      withAuthorityCeiling: true
     });
     const sessionPreset = await recordedSessionPreset(
       admission,
@@ -1208,9 +1211,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       position.historyFromInputSeq,
       lastAuthorityInput
     );
-    const lastTaskMode = (
-      lastAuthorityInput?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null
-    )?.executionOptions?.taskMode;
+    const lastTaskMode = lastAuthorityInput
+      ? await service.turnTaskMode(scope, lastAuthorityInput, position.historyFromInputSeq)
+      : undefined;
     // Complete-projection recheck after all awaits (D14): inputs, native
     // history, fork origin, companion state and last-task facts were all
     // hydrated across awaited reads before this fence.

@@ -2588,6 +2588,27 @@ async function buildAppCore(
               permission: STANDARD_ACTION_PERMISSIONS[action]
             })
             .then((decision) => decision.allowed);
+        },
+        authorizeMany: async (actor, action, targets) => {
+          if (!targets.length) return [];
+          if (
+            actor.subjectKind === 'user' &&
+            pool &&
+            (await pgOwnsPersonalPluginPartition(pool, {
+              tenantId: actor.tenantId,
+              userId: actor.subjectId
+            }))
+          )
+            return targets.map(
+              (target) => target.scopeKind !== 'user' || target.scopeId === actor.subjectId
+            );
+          const decision = await resourceAuthorization.authorize({
+            subjectId: actor.subjectId,
+            subjectKind: actor.subjectKind,
+            scope: { kind: 'tenant', tenantId: actor.tenantId },
+            permission: STANDARD_ACTION_PERMISSIONS[action]
+          });
+          return targets.map(() => decision.allowed);
         }
       }
     : null;
@@ -7885,7 +7906,17 @@ async function buildAppCore(
           fanoutAgents: (scope, sessionId, hint) =>
             sessionDelegationRef.current
               ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
-              : Promise.resolve()
+              : Promise.resolve(),
+          ...(standardPlugins
+            ? {
+                leadingCommands: (actor: { tenantId: string; userId: string }) =>
+                  commandPlugins.enabled({
+                    tenantId: actor.tenantId,
+                    subjectId: actor.userId,
+                    subjectKind: 'user'
+                  })
+              }
+            : {})
         });
       const unifiedSessions = createSessionService(unifiedSessionAdmission);
       boundSessionEntryRef.current = new BoundSessionEntry({
@@ -7941,7 +7972,10 @@ async function buildAppCore(
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-                  answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                  answeringInputSeq: run.input.sessionContext.answeringInputSeq,
+                  ...(run.input.sessionContext.executionOptions?.taskMode
+                    ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                    : {})
                 }
               : {}),
             ...(run.input.principal?.subject.kind === 'user'

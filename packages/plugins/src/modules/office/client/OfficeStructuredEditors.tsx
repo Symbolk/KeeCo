@@ -1,3 +1,5 @@
+import { DocumentCellInput } from '@keeco/components/basic';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -19,7 +21,8 @@ import {
   Select as AntSelect,
   Button as TextButton,
   Popover,
-  Dropdown
+  Dropdown,
+  Modal
 } from '@keeco/components/basic';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import {
@@ -53,12 +56,20 @@ import {
   Sparkles,
   Table2,
   Grid2X2,
+  Compass,
   Underline,
   WrapText,
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
   ArrowDownToLine,
-  Percent
+  Percent,
+  ALargeSmall,
+  Search,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  X
 } from 'lucide-react';
 import {
   useContext,
@@ -69,6 +80,7 @@ import {
   useState,
   type CSSProperties
 } from 'react';
+import { createPortal } from 'react-dom';
 import { z } from 'zod';
 import type {
   DocxBlock,
@@ -91,8 +103,20 @@ import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
-import { sheetColumnName, sheetPaste, sheetRange, sheetReferenceRange } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetFormatPatch,
+  sheetFindCell,
+  sheetFindMatches,
+  sheetNumberFormatOptions,
+  sheetReplaceValues,
+  sheetPaste,
+  sheetRange,
+  sheetReferenceRange
+} from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetCharts } from './OfficeSheetCharts';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -158,6 +182,10 @@ const emptySheetViewport: SheetViewport = {
 };
 const sheetReadingSchema = z.object({
   sheetId: z.string().max(256),
+  // Zoom is a per-workbook reading preference, not part of the document.
+  zoom: z.number().min(25).max(400).optional(),
+  // Gridlines are a reading preference; hiding them must not touch the file.
+  gridlines: z.boolean().optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -278,7 +306,11 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
-  useEffect(() => setRecentWordColors([]), [session.document?.documentId]);
+  const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  useEffect(() => {
+    setRecentWordColors([]);
+    setRecentWordShading([]);
+  }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
   const toolbarSelection = useRef<Range | null>(null);
@@ -1216,7 +1248,7 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt'].includes(key)
+        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
       )
     ) {
       setRun(change);
@@ -1776,7 +1808,22 @@ export function OfficeTextEditor({
           </TextButton>
         }
       />
-      <OfficeWordColorTool kind="shading" />
+      <OfficeWordColorTool
+        kind="shading"
+        value={format.shading}
+        recent={recentWordShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordShading((previous) =>
+              [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
+                0,
+                10
+              )
+            );
+          setFormat({ shading: color });
+        }}
+      />
       <OfficeWordColorTool
         kind="text"
         value={format.textColor}
@@ -1806,12 +1853,67 @@ export function OfficeTextEditor({
       }}
       beforeHighlight={
         <>
-          <OfficePendingCommand
-            label={interfaceCopy('字符间距')}
-            icon={BetweenHorizontalStart}
-            compact
-          />
-          <OfficePendingCommand label={interfaceCopy('字符缩放')} icon={Scaling} compact />
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.charSpacingPt ?? 0)],
+              items: [
+                { key: '0', label: interfaceCopy('标准间距') },
+                { key: '1', label: interfaceCopy('加宽 1 磅') },
+                { key: '2', label: interfaceCopy('加宽 2 磅') },
+                { key: '3', label: interfaceCopy('加宽 3 磅') },
+                { key: '-1', label: interfaceCopy('紧缩 1 磅') },
+                { key: '-2', label: interfaceCopy('紧缩 2 磅') }
+              ],
+              onClick: ({ key }) => {
+                setRun({ charSpacingPt: Number(key) });
+                returnToText();
+              }
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('字符间距')}
+              title={interfaceCopy('字符间距')}
+              disabled={Boolean(formatLocked)}
+            >
+              <BetweenHorizontalStart size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            disabled={formatLocked}
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.characterScale ?? 100)],
+              items: [50, 66, 80, 100, 150, 200].map((percent) => ({
+                key: String(percent),
+                label: interfaceCopy('{{v0}}%', { v0: percent })
+              })),
+              onClick: ({ key }) =>
+                setRun({ characterScale: Number(key) }, textRange, selectedBlock)
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('字符缩放')}
+              title={
+                format.characterScale
+                  ? interfaceCopy('字符缩放 · {{v0}}%', { v0: format.characterScale })
+                  : interfaceCopy('字符缩放')
+              }
+              disabled={formatLocked}
+            >
+              <Scaling size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
           <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
           <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
         </>
@@ -1823,8 +1925,28 @@ export function OfficeTextEditor({
       <OfficeWordListMenu kind="bullet" />
       <OfficeWordListMenu kind="number" />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
-      <OfficePendingCommand label={interfaceCopy('减少缩进')} icon={IndentDecrease} compact />
-      <OfficePendingCommand label={interfaceCopy('增加缩进')} icon={IndentIncrease} compact />
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('减少缩进')}
+        title={interfaceCopy('减少缩进')}
+        disabled={formatLocked || (format.leftChars ?? 0) <= 0}
+        onClick={() => setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) })}
+        type="text"
+      >
+        <IndentDecrease size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('增加缩进')}
+        title={interfaceCopy('增加缩进')}
+        disabled={formatLocked || (format.leftChars ?? 0) >= 20}
+        onClick={() => setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) })}
+        type="text"
+      >
+        <IndentIncrease size={14} />
+      </TextButton>
     </>
   );
   const formatPanel = (
@@ -1971,7 +2093,8 @@ export function OfficeTextEditor({
               { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
               { value: 'center', label: <>{interfaceCopy('居中')}</> },
               { value: 'right', label: <>{interfaceCopy('右对齐')}</> },
-              { value: 'justify', label: <>{interfaceCopy('两端对齐')}</> }
+              { value: 'justify', label: <>{interfaceCopy('两端对齐')}</> },
+              { value: 'distribute', label: <>{interfaceCopy('分散对齐')}</> }
             ]}
           />
         </div>
@@ -1985,7 +2108,8 @@ export function OfficeTextEditor({
               ['left', '左对齐', AlignLeft],
               ['center', '居中对齐', AlignCenter],
               ['right', '右对齐', AlignRight],
-              ['justify', '两端对齐', AlignJustify]
+              ['justify', '两端对齐', AlignJustify],
+              ['distribute', '分散对齐', AlignJustify]
             ] as const
           ).map(([value, label, Icon]) => (
             <TextButton
@@ -2000,7 +2124,6 @@ export function OfficeTextEditor({
               <Icon size={14} />
             </TextButton>
           ))}
-          <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={AlignJustify} compact />
           {settingsButton('paragraph')}
         </div>
       </section>
@@ -2767,8 +2890,15 @@ export function OfficeSheetEditor({
   onDeleteAnnotation,
   onReferenceSelection,
   onReferenceSelections,
-  focusRequest
-}: Props) {
+  focusRequest,
+  statusContainers
+}: Props & {
+  statusContainers?: {
+    formula: HTMLElement | null;
+    navigation: HTMLElement | null;
+    tabs: HTMLElement | null;
+  };
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
@@ -2790,15 +2920,45 @@ export function OfficeSheetEditor({
   const rangeExtent = useRef<{ sheetId: string; range: string; cell: string } | undefined>(
     undefined
   );
+  const paintGesture = useRef<
+    { pointerId: number; target: string; patch: XlsxCellFormat } | undefined
+  >(undefined);
+  const finishPaint = useRef<() => void>(() => {});
+  useEffect(() => {
+    const up = () => finishPaint.current();
+    const cancel = () => {
+      paintGesture.current = undefined;
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+  }, []);
   const draggingCells = useRef<{ pointerId: number; anchor: string } | undefined>(undefined);
 
   const [addressError, setAddressError] = useState('');
   const [pendingSheetName, setPendingSheetName] = useState('');
+  const [renamingSheet, setRenamingSheet] = useState<{ sheetId: string; name: string }>();
+  const [renameError, setRenameError] = useState('');
+  /** Format painter: a copied cell style waiting to be applied to the next selection. */
+  const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
+  /** Find is a local scan of the loaded window, not a document query. */
+  const [findText, setFindText] = useState('');
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const rangeTrigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const [replaceText, setReplaceText] = useState('');
+  const [findOpen, setFindOpen] = useState(false);
+  const [findMessage, setFindMessage] = useState('');
   const inspect = session.document?.result?.inspect;
   const xlsxCommands = session.capabilities?.formatCapabilities?.find(
     (item) => item.format === 'xlsx'
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
+  const cellStyles = inspect?.cellStyles ?? [];
+  const structureLocked =
+    !xlsxCommands?.includes('renameSheet') || inspect?.sheetStructureEditable === false;
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
@@ -2824,6 +2984,11 @@ export function OfficeSheetEditor({
     }));
   };
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
+  const sheetZoom = reading.zoom ?? 100;
+  const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
+  const gridlines = reading.gridlines !== false;
+  const toggleGridlines = () =>
+    setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -2859,6 +3024,14 @@ export function OfficeSheetEditor({
     columnStart + 1,
     rows,
     columns
+  );
+  const hiddenColumns = new Set(sheetWindow.sheet?.hiddenColumns ?? sheet?.hiddenColumns ?? []);
+  const hiddenRows = new Set(sheetWindow.sheet?.hiddenRows ?? sheet?.hiddenRows ?? []);
+  const visibleColumns = Array.from({ length: columns }, (_, column) => column).filter(
+    (column) => !hiddenColumns.has(columnName(columnStart + column))
+  );
+  const visibleRows = Array.from({ length: rows }, (_, index) => start + index + 1).filter(
+    (row) => !hiddenRows.has(row)
   );
   const sheetScrollRestored = useOfficeScrollRestore(
     gridScroll,
@@ -2966,8 +3139,31 @@ export function OfficeSheetEditor({
     editingCell,
     gridFocusRevision
   ]);
+  const hiddenColumnKey = [...hiddenColumns].join(',');
+  useEffect(() => {
+    if (!active || !sheet) return;
+    const position = sheetCellPosition(activeCell);
+    if (!position || !hiddenColumns.has(sheetColumnName(position.column))) return;
+    let column = position.column;
+    while (column <= 16384 && hiddenColumns.has(sheetColumnName(column))) column++;
+    if (column > 16384) {
+      column = position.column;
+      while (column > 0 && hiddenColumns.has(sheetColumnName(column))) column--;
+    }
+    if (column < 1) return;
+    const next = `${sheetColumnName(column)}${position.row}`;
+    pendingGridFocus.current = next;
+    setGridFocusRevision((value) => value + 1);
+    setViewport({
+      activeCell: next,
+      selectedRange: next,
+      columnStart: Math.floor((column - 1) / 20) * 20
+    });
+  }, [active, sheet?.sheetId, activeCell, hiddenColumnKey]);
   useEffect(() => {
     draggingCells.current = undefined;
+    paintGesture.current = undefined;
+    setSheetPainter(undefined);
     setEditingCell(undefined);
   }, [active, sheet?.sheetId]);
   if (!sheet)
@@ -3074,9 +3270,38 @@ export function OfficeSheetEditor({
       }
     ]);
   };
+  const applySheetFormat = (target: string, patch: XlsxCellFormat) => {
+    if (styleLocked || cellLocked || !Object.keys(patch).length) return;
+    const property = Object.keys(patch).join(',');
+    if (target.includes(':')) {
+      session.stage(`range-format:${sheet.sheetId}:${target}:${property}`, [
+        { type: 'setRangeStyle', sheetId: sheet.sheetId, range: target, style: patch }
+      ]);
+      return;
+    }
+    session.stage(`cell-format:${sheet.sheetId}:${target}:${property}`, [
+      { ...patch, type: 'setCellStyle', sheetId: sheet.sheetId, cell: target }
+    ]);
+  };
+  finishPaint.current = () => {
+    const gesture = paintGesture.current;
+    paintGesture.current = undefined;
+    draggingCells.current = undefined;
+    if (!gesture || !active) return;
+    applySheetFormat(gesture.target, gesture.patch);
+    setSheetPainter(undefined);
+  };
+  const copySheetFormat = () => {
+    if (styleLocked || cellLocked) return;
+    const patch = sheetFormatPatch(cellFormat(activeCell)) as XlsxCellFormat;
+    setSheetPainter(Object.keys(patch).length ? patch : undefined);
+  };
   const numberFormat =
     format.numberFormat ??
-    ({ 1: '0', 2: '0.00', 9: '0%', 10: '0.00%' }[format.numberFormatId ?? 0] || '');
+    ({ 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' }[
+      format.numberFormatId ?? 0
+    ] ||
+      '');
   const valueOf = (cell: string) =>
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula
@@ -3087,16 +3312,19 @@ export function OfficeSheetEditor({
     const before = original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
-    const command: OfficeCommand = value.startsWith('=')
-      ? { type: 'setCellFormula', sheetId: sheet.sheetId, cell, formula: value.slice(1) }
-      : {
-          type: 'setTableCell',
-          sheetId: sheet.sheetId,
-          cell,
-          ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
-            ? { number: Number(value) }
-            : { value })
-        };
+    const command: OfficeCommand =
+      value === ''
+        ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
+        : value.startsWith('=')
+          ? { type: 'setCellFormula', sheetId: sheet.sheetId, cell, formula: value.slice(1) }
+          : {
+              type: 'setTableCell',
+              sheetId: sheet.sheetId,
+              cell,
+              ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
+                ? { number: Number(value) }
+                : { value })
+            };
     session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
   const selectCell = (cell: string, extend = false, anchor = activeCell, focus = true) => {
@@ -3127,6 +3355,28 @@ export function OfficeSheetEditor({
     setAddress(selection);
     setAddressError('');
   };
+  /** Jump to the next loaded cell matching the query, wrapping to the top. */
+  const findNextCell = () => {
+    const found = sheetFindCell(cells, findText, hasCellSelection ? activeCell : undefined);
+    if (!found) {
+      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      return;
+    }
+    setFindMessage('');
+    selectCell(found);
+  };
+  /** Replace every hit in the loaded cells, then report how many changed. */
+  const replaceAllCells = async () => {
+    if (locked || !xlsxCommands?.includes('setRangeValues')) return;
+    const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
+    if (!replaced) {
+      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      return;
+    }
+    setFindMessage('');
+    const saved = await session.run('transact', { commands: replaced.commands });
+    if (saved) setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -3153,12 +3403,12 @@ export function OfficeSheetEditor({
       return;
     }
     const values = Array.from({ length: area.bottom - area.top + 1 }, () =>
-      Array<string>(area.right - area.left + 1).fill('')
+      Array<null>(area.right - area.left + 1).fill(null)
     );
     const drafts: Record<string, string> = {};
     values.forEach((row, r) =>
-      row.forEach((value, c) => {
-        drafts[`cell:${sheet.sheetId}:${sheetColumnName(area.left + c)}${area.top + r}`] = value;
+      row.forEach((_, c) => {
+        drafts[`cell:${sheet.sheetId}:${sheetColumnName(area.left + c)}${area.top + r}`] = '';
       })
     );
     session.stage(
@@ -3191,7 +3441,7 @@ export function OfficeSheetEditor({
         (rowDelta && merge ? (rowDelta > 0 ? merge.bottom : merge.top) : position.row) + rowDelta
       )
     );
-    const column = Math.max(
+    let column = Math.max(
       1,
       Math.min(
         16384,
@@ -3199,11 +3449,175 @@ export function OfficeSheetEditor({
           columnDelta
       )
     );
+    const direction = columnDelta || 1;
+    while (hiddenColumns.has(sheetColumnName(column)) && column >= 1 && column <= 16384)
+      column += direction;
+    if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
+  const findCount = sheetFindMatches(cells, findText).length;
+  const findAction = (
+    <Popover
+      classNames={{ root: 'office-sheet-find-popover' }}
+      trigger={['click']}
+      open={findOpen}
+      onOpenChange={(open) => {
+        setFindOpen(open);
+        if (!open) setFindMessage('');
+      }}
+      content={
+        <form
+          className="office-sheet-find"
+          onSubmit={(event) => {
+            event.preventDefault();
+            findNextCell();
+          }}
+        >
+          <div className="office-sheet-find-row">
+            <TextInput
+              autoFocus
+              aria-label={interfaceCopy('查找内容')}
+              placeholder={interfaceCopy('在当前工作表已加载的单元格中查找')}
+              value={findText}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setFindMessage('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setFindOpen(false);
+              }}
+            />
+            <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
+              {interfaceCopy('查找下一个')}
+            </TextButton>
+            <span role="status">
+              {findText.trim() ? interfaceCopy('找到 {{v0}} 个单元格', { v0: findCount }) : null}
+            </span>
+          </div>
+          <div className="office-sheet-find-row">
+            <TextInput
+              aria-label={interfaceCopy('替换为')}
+              placeholder={interfaceCopy('替换为')}
+              value={replaceText}
+              onChange={(event) => {
+                setReplaceText(event.target.value);
+                setFindMessage('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setFindOpen(false);
+              }}
+            />
+            <TextButton
+              type="text"
+              size="small"
+              disabled={!findText.trim() || locked || !xlsxCommands?.includes('setRangeValues')}
+              onClick={replaceAllCells}
+            >
+              {interfaceCopy('全部替换')}
+            </TextButton>
+            {findMessage ? <span role="status">{findMessage}</span> : null}
+          </div>
+        </form>
+      }
+    >
+      <TextButton
+        type="text"
+        size="small"
+        aria-label={interfaceCopy('查找和替换')}
+        title={interfaceCopy('查找和替换')}
+      >
+        <Search size={14} />
+      </TextButton>
+    </Popover>
+  );
+  const sheetTabs = (
+    <div
+      className="office-sheet-tabs tm-option-switch"
+      role="tablist"
+      aria-label={interfaceCopy('工作表')}
+    >
+      {sheets.map((item) => (
+        <Dropdown
+          key={item.sheetId}
+          trigger={['contextMenu']}
+          destroyOnHidden
+          menu={{
+            items: [
+              {
+                key: 'rename',
+                label: interfaceCopy('重命名工作表'),
+                disabled: locked || structureLocked,
+                onClick: () => {
+                  setRenameError('');
+                  setRenamingSheet({ sheetId: item.sheetId, name: item.name });
+                }
+              },
+              {
+                key: 'delete',
+                label: interfaceCopy('删除工作表'),
+                danger: true,
+                disabled: locked || structureLocked || sheets.length <= 1,
+                title:
+                  sheets.length <= 1 ? interfaceCopy('删除工作表 · 至少保留一张工作表') : undefined,
+                onClick: () => {
+                  if (sheets.length <= 1) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'deleteSheet', sheetId: item.sheetId }]
+                  });
+                }
+              }
+            ]
+          }}
+        >
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            role="tab"
+            aria-selected={item.sheetId === sheet.sheetId}
+            onClick={() => {
+              setActiveSheet(item.sheetId);
+              onSelection({ sheetId: item.sheetId, label: item.name });
+            }}
+            type="text"
+          >
+            {item.name}
+          </TextButton>
+        </Dropdown>
+      ))}
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('添加工作表')}
+        title={interfaceCopy('新增空白工作表')}
+        disabled={locked || session.dirty}
+        onClick={() => {
+          let number = sheets.length + 1;
+          while (sheets.some((item) => item.name.toLowerCase() === `Sheet${number}`.toLowerCase()))
+            number++;
+          void session
+            .run('transact', {
+              commands: [{ type: 'addSheet', name: `Sheet${number}` }]
+            })
+            .then((saved) => {
+              if (saved) setPendingSheetName(`Sheet${number}`);
+            });
+        }}
+        type="text"
+      >
+        <Plus size={14} />
+      </TextButton>
+    </div>
+  );
   return (
     <div
       className="office-grid-editor office-content-surface"
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape' && sheetPainter) {
+          event.preventDefault();
+          paintGesture.current = undefined;
+          setSheetPainter(undefined);
+        }
+      }}
       ref={gridRoot}
       data-office-sheet={sheet?.sheetId}
     >
@@ -3214,6 +3628,31 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        format={format}
+        onFormat={setFormat}
+        structureLocked={cellLocked || styleLocked}
+        zoom={sheetZoom}
+        onZoom={setSheetZoom}
+        gridlines={gridlines}
+        onToggleGridlines={toggleGridlines}
+        formatPainterAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('格式刷')}
+            aria-pressed={Boolean(sheetPainter)}
+            title={
+              sheetPainter
+                ? interfaceCopy('格式刷已开启 · 选择目标单元格应用，Esc 取消')
+                : interfaceCopy('格式刷 · 复制当前单元格格式，再单击目标单元格应用')
+            }
+            disabled={cellLocked || styleLocked}
+            onClick={() => (sheetPainter ? setSheetPainter(undefined) : copySheetFormat())}
+          >
+            <PaintRoller size={15} />
+          </TextButton>
+        }
+        findAction={findAction}
         clearFormatAction={
           <TextButton
             type="text"
@@ -3439,12 +3878,74 @@ export function OfficeSheetEditor({
           <TextButton
             type="text"
             aria-label={interfaceCopy('单元格自动换行')}
+            title={interfaceCopy('自动换行')}
             aria-pressed={Boolean(format.wrapText)}
             disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ wrapText: !format.wrapText })}
           >
             <WrapText size={14} />
           </TextButton>
+        }
+        textRotationAction={
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.textRotation ?? 0)],
+              items: [
+                { key: '0', label: interfaceCopy('水平文字') },
+                { key: '45', label: interfaceCopy('向上旋转 45°') },
+                { key: '90', label: interfaceCopy('向上旋转 90°') },
+                { key: '135', label: interfaceCopy('向下旋转 45°') },
+                { key: '180', label: interfaceCopy('向下旋转 90°') },
+                { key: '255', label: interfaceCopy('竖排文字') }
+              ],
+              onClick: ({ key }) => setFormat({ textRotation: Number(key) })
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('文字方向')}
+              title={interfaceCopy('文字方向')}
+              disabled={cellLocked || styleLocked}
+            >
+              <ALargeSmall size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
+        }
+        cellStyleAction={
+          cellStyles.length ? (
+            <Dropdown
+              trigger={['click']}
+              destroyOnHidden
+              menu={{
+                items: cellStyles.map((style) => ({
+                  key: style.name,
+                  label: (
+                    <span title={style.note}>
+                      {style.name}
+                      {style.note ? ` · ${style.note}` : ''}
+                    </span>
+                  ),
+                  onClick: () => setFormat({ styleName: style.name })
+                }))
+              }}
+            >
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('单元格样式')}
+                title={interfaceCopy('单元格样式')}
+                disabled={cellLocked || styleLocked}
+              >
+                <Grid2X2 size={14} />
+                <ChevronDown size={12} />
+              </TextButton>
+            </Dropdown>
+          ) : undefined
         }
         numberFormatAction={
           <AntSelect
@@ -3454,22 +3955,12 @@ export function OfficeSheetEditor({
             value={String(numberFormat)}
             disabled={cellLocked || styleLocked}
             onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
-            options={[
-              { value: '', label: <>{interfaceCopy('常规')}</> },
-              { value: '0', label: <>{interfaceCopy('整数')}</> },
-              { value: '0.00', label: <>{interfaceCopy('两位小数')}</> },
-              { value: '0%', label: <>{interfaceCopy('百分比')}</> },
-              { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
-              { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
-              { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
-              ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
-                  ? { value: String(numberFormat), label: <>{numberFormat}</> }
-                  : null
-              ].filter((option) => option !== null)
-            ]}
+            options={sheetNumberFormatOptions(String(numberFormat)).map((option) => ({
+              value: option.value,
+              label: (
+                <>{option.value === option.label ? option.label : interfaceCopy(option.label)}</>
+              )
+            }))}
           />
         }
         percentAction={
@@ -3503,109 +3994,6 @@ export function OfficeSheetEditor({
           </TextButton>
         }
       />
-      <div className="office-formula-bar office-context-actions office-hover-actions">
-        <form
-          style={{ flexBasis: `${Math.min(18, Math.max(10, address.length + 3))}ch` }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const selectedAddress = sheetReferenceRange(address);
-            if (selectedAddress && address.includes(':')) {
-              const cell = selectedAddress.address.split(':')[0]!;
-              const position = sheetCellPosition(cell)!;
-              navigate(
-                Math.floor((position.row - 1) / 50) * 50,
-                Math.floor((position.column - 1) / 20) * 20,
-                cell,
-                selectedAddress.address
-              );
-              return;
-            }
-            const position = sheetCellPosition(address);
-            if (!position) {
-              setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
-              return;
-            }
-            navigate(
-              Math.floor((position.row - 1) / 50) * 50,
-              Math.floor((position.column - 1) / 20) * 20,
-              address.trim().toUpperCase()
-            );
-          }}
-        >
-          <TextInput
-            aria-label={interfaceCopy('跳转到单元格')}
-            title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-          />
-        </form>
-        <span aria-hidden>fx</span>
-        <MultilineInput
-          aria-label={interfaceCopy('单元格值或公式')}
-          autoSize={{ minRows: 1, maxRows: 3 }}
-          value={valueOf(activeCell)}
-          disabled={cellLocked}
-          onKeyDown={(event) => {
-            if (
-              event.key === 'Enter' &&
-              !event.shiftKey &&
-              !event.altKey &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              gridRoot.current
-                ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
-                ?.focus({ preventScroll: true });
-            }
-          }}
-          onChange={(event) => change(activeCell, event.target.value)}
-        />
-        {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
-          <TextButton
-            type="text"
-            aria-label={interfaceCopy('引用选中单元格')}
-            title={interfaceCopy('引用 {{v0}}{{v1}}', {
-              v0: range?.address ?? interfaceCopy('选区'),
-              v1:
-                selectedCellCount > 1
-                  ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
-                  : ''
-            })}
-            disabled={locked || !range}
-            onClick={() => void referenceSelectedCells()}
-          >
-            <Link2 size={14} aria-hidden />
-            {interfaceCopy('引用选区')}
-          </TextButton>
-        ) : null}
-        {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
-          <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
-        ) : null}
-        <OfficeAnnotationChrome
-          active={active && hasCellSelection}
-          onReturnFocus={() =>
-            gridRoot.current
-              ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
-              ?.focus({ preventScroll: true })
-          }
-          disabled={!hasCellSelection || !range}
-          target={selectionForTarget?.({
-            sheetId: sheet.sheetId,
-            ...(range && selectedCellCount > 1 ? { range: range.address } : { cell: activeCell }),
-            label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
-          })}
-          annotations={annotations}
-          submittedAnnotationIds={submittedAnnotationIds}
-          proposalReviewScopes={proposalReviewScopes}
-          locked={locked || session.dirty}
-          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
-          onAdd={onAddAnnotation}
-          onUpdate={onUpdateAnnotation}
-          onRebind={onRebindAnnotation}
-          onDelete={onDeleteAnnotation}
-          onReference={onReferenceSelection}
-        />
-      </div>
       {clipboard.state.kind !== 'idle' ? (
         <StatusNotice
           as="div"
@@ -3663,10 +4051,9 @@ export function OfficeSheetEditor({
         ref={gridScroll}
         tabIndex={-1}
         className="office-grid-scroll"
-        onPointerUp={() => {
-          draggingCells.current = undefined;
-        }}
+        onPointerUp={() => finishPaint.current()}
         onPointerCancel={() => {
+          paintGesture.current = undefined;
           draggingCells.current = undefined;
         }}
         onPointerLeave={(event) => {
@@ -3702,377 +4089,664 @@ export function OfficeSheetEditor({
           }
         }}
       >
-        <table
-          className="office-grid-table"
-          role="grid"
-          aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
-          aria-multiselectable="true"
+        <div
+          className="office-sheet-canvas"
+          style={{
+            position: 'relative',
+            width: 'max-content',
+            zoom: sheetZoom === 100 ? undefined : sheetZoom / 100
+          }}
         >
-          <colgroup>
-            <col style={{ width: 44 }} />
-            {Array.from({ length: columns }, (_, column) => (
-              <col
-                key={column}
-                style={{
-                  width: Math.max(
-                    40,
-                    (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ?? 8.54) *
-                      7 +
-                      5
-                  )
-                }}
-              />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              <th />
-              <>
-                {Array.from({ length: columns }, (_, column) => (
-                  <th key={column} scope="col">
-                    {columnName(columnStart + column)}
-                  </th>
-                ))}
-              </>
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: rows }, (_, index) => {
-              const row = start + index + 1;
-              return (
-                <tr
-                  key={row}
+          <table
+            style={{
+              width:
+                44 +
+                visibleColumns.reduce(
+                  (total, column) =>
+                    total +
+                    Math.max(
+                      40,
+                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+                        8.54) *
+                        7 +
+                        5
+                    ),
+                  0
+                )
+            }}
+            className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
+            role="grid"
+            aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
+            aria-multiselectable="true"
+          >
+            <colgroup>
+              <col style={{ width: 44 }} />
+              {visibleColumns.map((column) => (
+                <col
+                  key={column}
                   style={{
-                    height: sheetWindow.sheet?.rowHeights?.[row]
-                      ? `${sheetWindow.sheet.rowHeights[row]}pt`
-                      : undefined,
-                    position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
-                    top:
-                      row <= (sheetWindow.sheet?.frozenRows ?? 0)
-                        ? 27 +
-                          Array.from(
-                            { length: row - 1 },
-                            (_, index) =>
-                              ((sheetWindow.sheet?.rowHeights?.[index + 1] ?? 16.8) * 4) / 3
-                          ).reduce((sum, height) => sum + height, 0)
-                        : undefined,
-                    zIndex: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 2 : undefined
+                    width: Math.max(
+                      40,
+                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+                        8.54) *
+                        7 +
+                        5
+                    )
                   }}
-                >
-                  <th scope="row">{row}</th>
-                  {Array.from({ length: columns }, (_, column) => {
-                    const cell = `${columnName(columnStart + column)}${row}`,
-                      value = cells.get(cell);
-                    const style = cellFormat(cell);
-                    const cellKey = `cell:${sheet.sheetId}:${cell}`;
-                    const merge = merged.find((area) => inRange(cell, area));
-                    const fullMerge =
-                      merge &&
-                      merge.left > columnStart &&
-                      merge.right <= columnStart + columns &&
-                      merge.top > start &&
-                      merge.bottom <= start + rows;
-                    if (fullMerge && (row !== merge.top || columnStart + column + 1 !== merge.left))
-                      return null;
-                    const multiline = Boolean(
-                      style.wrapText ||
-                      /[\r\n]/.test(valueOf(cell)) ||
-                      (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
-                    );
-                    const CellInput = multiline ? 'textarea' : 'input';
-                    return (
-                      <td
-                        key={cell}
-                        style={{
-                          backgroundColor: style.fillColor,
-                          verticalAlign:
-                            style.vertical === 'center'
-                              ? 'middle'
-                              : style.vertical === 'top'
-                                ? 'top'
-                                : 'bottom',
-                          boxShadow:
-                            style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
-                        }}
-                        tabIndex={activeCell === cell ? 0 : -1}
-                        role="gridcell"
-                        aria-label={interfaceCopy('{{v0}} {{v1}} 单元格', {
-                          v0: sheet.name,
-                          v1: cell
-                        })}
-                        aria-selected={hasCellSelection && inRange(cell)}
-                        data-focus-cell={cell}
-                        data-editing={
-                          (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
-                          undefined
-                        }
-                        onFocus={(event) => {
-                          if (event.target === event.currentTarget && !hasCellSelection)
-                            setViewport({
-                              hasCellSelection: true,
-                              activeCell: cell,
-                              selectedRange: cell
-                            });
-                        }}
-                        onPointerDown={(event) => {
-                          if (
-                            (event.target as HTMLElement).closest('button') ||
-                            event.button !== 0 ||
-                            (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
+                />
+              ))}
+            </colgroup>
+            <thead>
+              <tr>
+                <th />
+                <>
+                  {visibleColumns.map((column) => (
+                    <th key={column} scope="col">
+                      {columnName(columnStart + column)}
+                    </th>
+                  ))}
+                </>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.map((row) => {
+                return (
+                  <tr
+                    key={row}
+                    style={{
+                      height: sheetWindow.sheet?.rowHeights?.[row]
+                        ? `${sheetWindow.sheet.rowHeights[row]}pt`
+                        : undefined,
+                      position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
+                      top:
+                        row <= (sheetWindow.sheet?.frozenRows ?? 0)
+                          ? 27 +
+                            Array.from(
+                              { length: row - 1 },
+                              (_, index) =>
+                                ((sheetWindow.sheet?.rowHeights?.[index + 1] ?? 16.8) * 4) / 3
+                            ).reduce((sum, height) => sum + height, 0)
+                          : undefined,
+                      zIndex: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 2 : undefined
+                    }}
+                  >
+                    <th scope="row">{row}</th>
+                    {visibleColumns.map((column) => {
+                      const cell = `${columnName(columnStart + column)}${row}`,
+                        value = cells.get(cell);
+                      const style = {
+                        ...sheetTableCellFormat(sheetWindow.sheet?.tables ?? sheet.tables, cell),
+                        ...cellFormat(cell)
+                      };
+                      const cellKey = `cell:${sheet.sheetId}:${cell}`;
+                      const merge = merged.find((area) => inRange(cell, area));
+                      const fullMerge =
+                        merge &&
+                        merge.left > columnStart &&
+                        merge.right <= columnStart + columns &&
+                        merge.top > start &&
+                        merge.bottom <= start + rows;
+                      const mergeColumns = fullMerge
+                        ? visibleColumns.filter(
+                            (c) =>
+                              columnStart + c + 1 >= merge.left &&
+                              columnStart + c + 1 <= merge.right
                           )
-                            return;
-                          if (event.pointerType !== 'touch') event.preventDefault();
-                          const anchor = event.shiftKey ? activeCell : cell;
-                          draggingCells.current =
-                            event.pointerType === 'touch'
-                              ? undefined
-                              : { pointerId: event.pointerId, anchor };
-                          selectCell(cell, event.shiftKey, anchor);
-                        }}
-                        onPointerEnter={(event) => {
-                          const drag = draggingCells.current;
-                          if (!event.buttons) {
-                            draggingCells.current = undefined;
-                            return;
-                          }
-                          if (drag && event.pointerId === drag.pointerId)
-                            selectCell(cell, true, drag.anchor, false);
-                        }}
-                        onDoubleClick={(event) => {
-                          if (!(event.target as HTMLElement).closest('button')) beginCellEdit(cell);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.target !== event.currentTarget || event.nativeEvent.isComposing)
-                            return;
-                          if (event.key === 'F2') {
-                            event.preventDefault();
-                            beginCellEdit(activeCell);
-                            return;
-                          }
-                          if (event.altKey || event.metaKey || event.ctrlKey) return;
-                          if (
-                            [
-                              'Enter',
-                              'Tab',
-                              'ArrowUp',
-                              'ArrowDown',
-                              'ArrowLeft',
-                              'ArrowRight'
-                            ].includes(event.key)
-                          ) {
-                            event.preventDefault();
-                            moveCell(event.key, event.shiftKey);
-                          } else if (event.key === 'Delete') {
-                            event.preventDefault();
-                            clearSelectedCells();
-                          } else if (event.key === 'Backspace') {
-                            event.preventDefault();
-                            beginCellEdit(activeCell, '');
-                          } else if (event.key.length === 1) {
-                            event.preventDefault();
-                            beginCellEdit(activeCell, event.key);
-                          } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            selectCell(activeCell);
-                          }
-                        }}
-                        colSpan={fullMerge ? merge.right - merge.left + 1 : undefined}
-                        rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
-                        data-in-range={inRange(cell) || undefined}
-                        className={`${activeCell === cell ? 'is-active' : ''}${
-                          proposalKeys.includes(cellKey) ||
-                          proposalRanges.some((area) => inRange(cell, area))
-                            ? ' has-ai-proposal'
-                            : ''
-                        }`}
-                      >
-                        {inlineProposal && proposalKeys.includes(cellKey) ? (
-                          <OfficeInlineProposalReview
-                            key={`${inlineProposal.proposalId}:${cellKey}`}
-                            changeKey={cellKey}
-                            label={interfaceCopy('{{v0}} {{v1}} 单元格', {
-                              v0: sheet.name,
-                              v1: cell
-                            })}
-                            compact
-                            proposal={inlineProposal}
-                          />
-                        ) : null}
-                        <CellInput
-                          data-cell={cell}
-                          tabIndex={-1}
-                          readOnly={
-                            editingCell?.sheetId !== sheet.sheetId || editingCell.cell !== cell
-                          }
-                          {...(multiline ? { rows: 1 } : {})}
-                          aria-label={`${sheet.name} ${cell}`}
-                          disabled={cellLocked || value?.truncated || Boolean(merge && !fullMerge)}
-                          value={
-                            (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
-                            session.values[`cell:${sheet.sheetId}:${cell}`] !== undefined
-                              ? valueOf(cell)
-                              : value?.calculation === 'deferred'
-                                ? '待重算'
-                                : (value?.displayValue ?? value?.value ?? '')
-                          }
-                          title={
-                            value?.formula
-                              ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
-                              : undefined
-                          }
+                        : [];
+                      if (fullMerge && (row !== merge.top || column !== mergeColumns[0]))
+                        return null;
+                      const multiline = Boolean(
+                        style.wrapText ||
+                        /[\r\n]/.test(valueOf(cell)) ||
+                        (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
+                      );
+                      const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
+                      const displayValue =
+                        session.values[`cell:${sheet.sheetId}:${cell}`] ??
+                        (value?.calculation === 'deferred'
+                          ? '待重算'
+                          : (value?.displayValue ?? value?.value ?? ''));
+                      const textStyle: CSSProperties = {
+                        fontWeight: style.bold ? 700 : 400,
+                        fontStyle: style.italic ? 'italic' : 'normal',
+                        textDecoration: style.underline ? 'underline' : undefined,
+                        fontFamily: style.fontName,
+                        fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+                        color: style.textColor,
+                        textAlign: style.align as CSSProperties['textAlign']
+                      };
+                      return (
+                        <td
+                          key={cell}
                           style={{
-                            fontWeight: style.bold ? 700 : 400,
-                            fontStyle: style.italic ? 'italic' : 'normal',
-                            textDecoration: style.underline ? 'underline' : undefined,
-                            fontFamily: style.fontName,
-                            fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-                            color: style.textColor,
-                            textAlign: style.align as CSSProperties['textAlign']
+                            backgroundColor: style.fillColor,
+                            verticalAlign:
+                              style.vertical === 'center'
+                                ? 'middle'
+                                : style.vertical === 'top'
+                                  ? 'top'
+                                  : 'bottom',
+                            boxShadow:
+                              style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
                           }}
-                          onFocus={() => {
-                            // Only F2/double-click/programmatic editing focuses the inner input.
-                            if (editingCell?.cell !== cell || editingCell.sheetId !== sheet.sheetId)
-                              beginCellEdit(cell);
+                          tabIndex={activeCell === cell ? 0 : -1}
+                          role="gridcell"
+                          aria-label={interfaceCopy('{{v0}} {{v1}} 单元格', {
+                            v0: sheet.name,
+                            v1: cell
+                          })}
+                          aria-selected={hasCellSelection && inRange(cell)}
+                          data-focus-cell={cell}
+                          data-editing={
+                            (editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell) ||
+                            undefined
+                          }
+                          onFocus={(event) => {
+                            if (event.target === event.currentTarget && !hasCellSelection)
+                              setViewport({
+                                hasCellSelection: true,
+                                activeCell: cell,
+                                selectedRange: cell
+                              });
                           }}
-                          onBlur={() => setEditingCell(undefined)}
-                          onKeyDown={(event) => {
-                            if (event.nativeEvent.isComposing) return;
-                            if (event.key === 'Escape') {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              if (editingCell) change(cell, editingCell.before);
-                              selectCell(cell);
-                            } else if (
-                              ['Enter', 'Tab'].includes(event.key) &&
-                              !event.altKey &&
-                              !event.ctrlKey &&
-                              !event.metaKey
-                            ) {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              moveCell(event.key, event.shiftKey);
+                          onPointerDown={(event) => {
+                            if (
+                              (event.target as HTMLElement).closest('button') ||
+                              event.button !== 0 ||
+                              (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
+                            )
+                              return;
+                            if (event.pointerType !== 'touch') event.preventDefault();
+                            const anchor = event.shiftKey ? activeCell : cell;
+                            draggingCells.current =
+                              event.pointerType === 'touch'
+                                ? undefined
+                                : { pointerId: event.pointerId, anchor };
+                            if (sheetPainter) {
+                              paintGesture.current = {
+                                pointerId: event.pointerId,
+                                target: event.shiftKey
+                                  ? (sheetReferenceRange(`${anchor}:${cell}`)?.address ?? cell)
+                                  : cell,
+                                patch: sheetPainter
+                              };
+                            }
+                            selectCell(cell, event.shiftKey, anchor);
+                          }}
+                          onPointerEnter={(event) => {
+                            const drag = draggingCells.current;
+                            if (!event.buttons) {
+                              draggingCells.current = undefined;
+                              return;
+                            }
+                            if (drag && event.pointerId === drag.pointerId) {
+                              selectCell(cell, true, drag.anchor, false);
+                              if (paintGesture.current)
+                                paintGesture.current.target =
+                                  sheetReferenceRange(`${drag.anchor}:${cell}`)?.address ?? cell;
                             }
                           }}
-                          onChange={(event) => change(cell, event.target.value)}
-                        />
-                        {annotations?.some(
-                          (item) =>
-                            item.status === 'open' &&
-                            item.selection.sheetId === sheet.sheetId &&
-                            (item.selection.cell === cell ||
-                              item.selection.range?.split(':')[0] === cell)
-                        ) ? (
-                          <span className="office-grid-cell-note" aria-hidden />
-                        ) : null}
-                      </td>
+                          onDoubleClick={(event) => {
+                            if (!(event.target as HTMLElement).closest('button'))
+                              beginCellEdit(cell);
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              event.target !== event.currentTarget ||
+                              event.nativeEvent.isComposing
+                            )
+                              return;
+                            if (event.key === 'F2') {
+                              event.preventDefault();
+                              beginCellEdit(activeCell);
+                              return;
+                            }
+                            if (event.altKey || event.metaKey || event.ctrlKey) return;
+                            if (
+                              [
+                                'Enter',
+                                'Tab',
+                                'ArrowUp',
+                                'ArrowDown',
+                                'ArrowLeft',
+                                'ArrowRight'
+                              ].includes(event.key)
+                            ) {
+                              event.preventDefault();
+                              moveCell(event.key, event.shiftKey);
+                            } else if (event.key === 'Delete') {
+                              event.preventDefault();
+                              clearSelectedCells();
+                            } else if (event.key === 'Backspace') {
+                              event.preventDefault();
+                              beginCellEdit(activeCell, '');
+                            } else if (event.key.length === 1) {
+                              event.preventDefault();
+                              beginCellEdit(activeCell, event.key);
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault();
+                              if (sheetPainter) {
+                                setSheetPainter(undefined);
+                                paintGesture.current = undefined;
+                              } else selectCell(activeCell);
+                            }
+                          }}
+                          colSpan={fullMerge ? mergeColumns.length : undefined}
+                          rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
+                          data-in-range={inRange(cell) || undefined}
+                          className={`${activeCell === cell ? 'is-active' : ''}${
+                            proposalKeys.includes(cellKey) ||
+                            proposalRanges.some((area) => inRange(cell, area))
+                              ? ' has-ai-proposal'
+                              : ''
+                          }`}
+                        >
+                          {inlineProposal && proposalKeys.includes(cellKey) ? (
+                            <OfficeInlineProposalReview
+                              key={`${inlineProposal.proposalId}:${cellKey}`}
+                              changeKey={cellKey}
+                              label={interfaceCopy('{{v0}} {{v1}} 单元格', {
+                                v0: sheet.name,
+                                v1: cell
+                              })}
+                              compact
+                              proposal={inlineProposal}
+                            />
+                          ) : null}
+                          {rotating ? (
+                            <OfficeSheetCellText
+                              text={displayValue}
+                              rotation={style.textRotation!}
+                              style={textStyle}
+                            />
+                          ) : null}
+                          <DocumentCellInput
+                            multiline={multiline}
+                            hidden={rotating}
+                            data-cell={cell}
+                            tabIndex={-1}
+                            readOnly={
+                              editingCell?.sheetId !== sheet.sheetId || editingCell.cell !== cell
+                            }
+                            {...(multiline ? { rows: 1 } : {})}
+                            aria-label={`${sheet.name} ${cell}`}
+                            disabled={
+                              cellLocked || value?.truncated || Boolean(merge && !fullMerge)
+                            }
+                            value={
+                              (editingCell?.sheetId === sheet.sheetId &&
+                                editingCell.cell === cell) ||
+                              session.values[`cell:${sheet.sheetId}:${cell}`] !== undefined
+                                ? valueOf(cell)
+                                : value?.calculation === 'deferred'
+                                  ? '待重算'
+                                  : (value?.displayValue ?? value?.value ?? '')
+                            }
+                            title={
+                              value?.formula
+                                ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
+                                : undefined
+                            }
+                            style={rotating ? { ...textStyle, display: 'none' } : textStyle}
+                            onFocus={() => {
+                              // Only F2/double-click/programmatic editing focuses the inner input.
+                              if (
+                                editingCell?.cell !== cell ||
+                                editingCell.sheetId !== sheet.sheetId
+                              )
+                                beginCellEdit(cell);
+                            }}
+                            onBlur={() => setEditingCell(undefined)}
+                            onKeyDown={(event) => {
+                              if (event.nativeEvent.isComposing) return;
+                              if (event.key === 'Escape') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                if (editingCell) change(cell, editingCell.before);
+                                selectCell(cell);
+                              } else if (
+                                ['Enter', 'Tab'].includes(event.key) &&
+                                !event.altKey &&
+                                !event.ctrlKey &&
+                                !event.metaKey
+                              ) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                moveCell(event.key, event.shiftKey);
+                              }
+                            }}
+                            onChange={(event) => change(cell, event.target.value)}
+                          />
+                          {annotations?.some(
+                            (item) =>
+                              item.status === 'open' &&
+                              item.selection.sheetId === sheet.sheetId &&
+                              (item.selection.cell === cell ||
+                                item.selection.range?.split(':')[0] === cell)
+                          ) ? (
+                            <span className="office-grid-cell-note" aria-hidden />
+                          ) : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <OfficeSheetCharts
+            sheet={sheetWindow.sheet ?? sheet}
+            rowStart={start + 1}
+            columnStart={columnStart + 1}
+            onDelete={
+              !cellLocked && !session.busy && xlsxCommands?.includes('deleteChart')
+                ? (chartId) =>
+                    session.run('transact', {
+                      commands: [{ type: 'deleteChart', sheetId: sheet.sheetId, chartId }]
+                    })
+                : undefined
+            }
+            onMove={
+              !cellLocked && !session.busy && xlsxCommands?.includes('moveChart')
+                ? (chartId, deltaX, deltaY) =>
+                    session.run('transact', {
+                      commands: [
+                        { type: 'moveChart', sheetId: sheet.sheetId, chartId, deltaX, deltaY }
+                      ]
+                    })
+                : undefined
+            }
+          />
+        </div>
+      </div>
+      {statusContainers?.formula
+        ? createPortal(
+            <div className="office-formula-bar office-sheet-status-formula">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const selectedAddress = sheetReferenceRange(address);
+                  if (selectedAddress && address.includes(':')) {
+                    const cell = selectedAddress.address.split(':')[0]!;
+                    const position = sheetCellPosition(cell)!;
+                    navigate(
+                      Math.floor((position.row - 1) / 50) * 50,
+                      Math.floor((position.column - 1) / 20) * 20,
+                      cell,
+                      selectedAddress.address
                     );
+                    return;
+                  }
+                  const position = sheetCellPosition(address);
+                  if (!position) {
+                    setAddressError('请输入 A1–XFD1048576 范围内的单元格地址');
+                    return;
+                  }
+                  navigate(
+                    Math.floor((position.row - 1) / 50) * 50,
+                    Math.floor((position.column - 1) / 20) * 20,
+                    address.trim().toUpperCase()
+                  );
+                }}
+              >
+                <TextInput
+                  aria-label={interfaceCopy('跳转到单元格')}
+                  title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+              </form>
+              <span aria-hidden>fx</span>
+              <MultilineInput
+                aria-label={interfaceCopy('单元格值或公式')}
+                className="office-sheet-formula-value"
+                autoSize={{ minRows: 1, maxRows: 1 }}
+                value={valueOf(activeCell)}
+                disabled={cellLocked}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !event.altKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    gridRoot.current
+                      ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+                      ?.focus({ preventScroll: true });
+                  }
+                }}
+                onChange={(event) => change(activeCell, event.target.value)}
+              />
+              {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
+                <TextButton
+                  type="text"
+                  aria-label={interfaceCopy('引用选中单元格')}
+                  title={interfaceCopy('引用 {{v0}}{{v1}}', {
+                    v0: range?.address ?? interfaceCopy('选区'),
+                    v1:
+                      selectedCellCount > 1
+                        ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
+                        : ''
                   })}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div
-        className="office-sheet-tabs tm-option-switch"
-        role="tablist"
-        aria-label={interfaceCopy('工作表')}
-      >
-        {sheets.map((item) => (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            key={item.sheetId}
-            role="tab"
-            aria-selected={item.sheetId === sheet.sheetId}
-            onClick={() => {
-              setActiveSheet(item.sheetId);
-              onSelection({ sheetId: item.sheetId, label: item.name });
-            }}
-            type="text"
-          >
-            {item.name}
-          </TextButton>
-        ))}
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label={interfaceCopy('添加工作表')}
-          title={interfaceCopy('新增空白工作表')}
-          disabled={locked || session.dirty}
-          onClick={() => {
-            let number = sheets.length + 1;
-            while (
-              sheets.some((item) => item.name.toLowerCase() === `Sheet${number}`.toLowerCase())
-            )
-              number++;
-            void session
-              .run('transact', {
-                commands: [{ type: 'addSheet', name: `Sheet${number}` }]
-              })
-              .then((saved) => {
-                if (saved) setPendingSheetName(`Sheet${number}`);
-              });
+                  disabled={locked || !range}
+                  onClick={() => void referenceSelectedCells()}
+                >
+                  <Link2 size={14} aria-hidden />
+                  {interfaceCopy('引用选区')}
+                </TextButton>
+              ) : null}
+              {cells.get(activeCell)?.formula &&
+              cells.get(activeCell)?.calculation === 'deferred' ? (
+                <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
+              ) : null}
+              <OfficeAnnotationChrome
+                active={active && hasCellSelection}
+                onReturnFocus={() =>
+                  gridRoot.current
+                    ?.querySelector<HTMLElement>(`[data-focus-cell="${activeCell}"]`)
+                    ?.focus({ preventScroll: true })
+                }
+                disabled={!hasCellSelection || !range}
+                target={selectionForTarget?.({
+                  sheetId: sheet.sheetId,
+                  ...(range && selectedCellCount > 1
+                    ? { range: range.address }
+                    : { cell: activeCell }),
+                  label: `${sheet.name} · ${selectedCellCount > 1 ? range?.address : activeCell}`
+                })}
+                annotations={annotations}
+                submittedAnnotationIds={submittedAnnotationIds}
+                proposalReviewScopes={proposalReviewScopes}
+                locked={locked || session.dirty}
+                blockedReason={
+                  session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined
+                }
+                onAdd={onAddAnnotation}
+                onUpdate={onUpdateAnnotation}
+                onRebind={onRebindAnnotation}
+                onDelete={onDeleteAnnotation}
+                onReference={onReferenceSelection}
+              />
+            </div>,
+            statusContainers.formula
+          )
+        : null}
+      {statusContainers?.tabs ? createPortal(sheetTabs, statusContainers.tabs) : sheetTabs}
+      {statusContainers?.navigation
+        ? createPortal(
+            <OfficeToolbarPopover
+              placement="topLeft"
+              open={rangeOpen}
+              onOpenChange={setRangeOpen}
+              trigger={(open) => (
+                <TextButton
+                  type="text"
+                  htmlType="button"
+                  ref={rangeTrigger}
+                  aria-label={interfaceCopy('导航')}
+                  title={interfaceCopy('导航')}
+                  aria-expanded={open}
+                >
+                  <Compass size={14} aria-hidden />
+                  {interfaceCopy('导航')}
+                </TextButton>
+              )}
+            >
+              <div
+                className="office-sheet-range-navigation"
+                role="group"
+                aria-label={interfaceCopy('范围导航')}
+              >
+                <header className="office-grid-pages" aria-label={interfaceCopy('当前范围')}>
+                  <strong>
+                    {interfaceCopy('当前显示范围：{{v0}}', {
+                      v0: `${columnName(columnStart)}${start + 1}:${columnName(columnStart + columns - 1)}${start + rows}`
+                    })}
+                  </strong>
+                  <TextButton
+                    htmlType="button"
+                    type="text"
+                    aria-label={interfaceCopy('关闭范围')}
+                    title={interfaceCopy('关闭范围 · Esc')}
+                    onClick={() => {
+                      setRangeOpen(false);
+                      rangeTrigger.current?.focus();
+                    }}
+                  >
+                    <X size={16} aria-hidden />
+                  </TextButton>
+                </header>
+                <small className="office-sheet-range-step">
+                  {interfaceCopy('行步长：50，列步长：20')}
+                </small>
+                <TextButton
+                  className="office-sheet-range-up"
+                  aria-label={interfaceCopy('上一段')}
+                  title={interfaceCopy('上一段')}
+                  type="text"
+                  disabled={!start}
+                  onClick={() => navigate(Math.max(0, start - 50), columnStart)}
+                >
+                  <ArrowUp size={16} aria-hidden />
+                  {interfaceCopy('上一段')}
+                </TextButton>
+                <TextButton
+                  className="office-sheet-range-down"
+                  aria-label={interfaceCopy('下一段')}
+                  title={interfaceCopy('下一段')}
+                  type="text"
+                  disabled={start + 50 >= 1048576}
+                  onClick={() => navigate(start + 50, columnStart)}
+                >
+                  <ArrowDown size={16} aria-hidden />
+                  {interfaceCopy('下一段')}
+                </TextButton>
+                <TextButton
+                  className="office-sheet-range-left"
+                  aria-label={interfaceCopy('前一组列')}
+                  title={interfaceCopy('前一组列')}
+                  type="text"
+                  disabled={!columnStart}
+                  onClick={() => navigate(start, Math.max(0, columnStart - 20))}
+                >
+                  <ArrowLeft size={16} aria-hidden />
+                  {interfaceCopy('前一组列')}
+                </TextButton>
+                <TextButton
+                  className="office-sheet-range-right"
+                  aria-label={interfaceCopy('后一组列')}
+                  title={interfaceCopy('后一组列')}
+                  type="text"
+                  disabled={columnStart + 20 >= 16384}
+                  onClick={() => navigate(start, columnStart + 20)}
+                >
+                  <ArrowRight size={16} aria-hidden />
+                  {interfaceCopy('后一组列')}
+                </TextButton>
+              </div>
+            </OfficeToolbarPopover>,
+            statusContainers.navigation
+          )
+        : null}
+      {renamingSheet ? (
+        <Modal
+          title={interfaceCopy('重命名工作表')}
+          open
+          centered
+          overlaySize="compact"
+          destroyOnHidden
+          onCancel={() => {
+            setRenamingSheet(undefined);
+            setRenameError('');
           }}
-          type="text"
+          footer={
+            <>
+              <TextButton
+                type="text"
+                onClick={() => {
+                  setRenamingSheet(undefined);
+                  setRenameError('');
+                }}
+              >
+                {interfaceCopy('取消')}
+              </TextButton>
+              <TextButton
+                type="text"
+                disabled={locked}
+                onClick={() => {
+                  const name = renamingSheet.name.trim();
+                  if (name === '') {
+                    setRenameError(interfaceCopy('工作表名称不能为空'));
+                    return;
+                  }
+                  if (
+                    sheets.some(
+                      (entry) =>
+                        entry.sheetId !== renamingSheet.sheetId &&
+                        entry.name.toLowerCase() === name.toLowerCase()
+                    )
+                  ) {
+                    setRenameError(interfaceCopy('工作表名称已存在'));
+                    return;
+                  }
+                  if (name === sheets.find((e) => e.sheetId === renamingSheet.sheetId)?.name) {
+                    setRenamingSheet(undefined);
+                    setRenameError('');
+                    return;
+                  }
+                  setRenamingSheet(undefined);
+                  setRenameError('');
+                  void session.run('transact', {
+                    commands: [{ type: 'renameSheet', sheetId: renamingSheet.sheetId, name }]
+                  });
+                }}
+              >
+                {interfaceCopy('确定')}
+              </TextButton>
+            </>
+          }
         >
-          <Plus size={14} />
-        </TextButton>
-      </div>
-      <div className="office-grid-pages office-context-actions office-hover-actions">
-        {start > 0 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={!start}
-            onClick={() => navigate(Math.max(0, start - 50), columnStart)}
-            type="text"
-          >
-            {interfaceCopy('上一段')}
-          </TextButton>
-        ) : null}
-        <span>
-          {start + 1}–{start + rows}
-          {interfaceCopy(' 行')}
-        </span>
-        {start + 50 < 1048576 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={start + 50 >= 1048576}
-            onClick={() => navigate(start + 50, columnStart)}
-            type="text"
-          >
-            {interfaceCopy('下一段')}
-          </TextButton>
-        ) : null}
-        {columnStart > 0 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={!columnStart}
-            onClick={() => navigate(start, Math.max(0, columnStart - 20))}
-            type="text"
-          >
-            {interfaceCopy('前一组列')}
-          </TextButton>
-        ) : null}
-        <span>
-          {columnName(columnStart)}–{columnName(columnStart + columns - 1)}
-          {interfaceCopy(' 列')}
-        </span>
-        {columnStart + 20 < 16384 ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={columnStart + 20 >= 16384}
-            onClick={() => navigate(start, columnStart + 20)}
-            type="text"
-          >
-            {interfaceCopy('后一组列')}
-          </TextButton>
-        ) : null}
-      </div>
+          <label className="office-sheet-rename-field">
+            <span>{interfaceCopy('工作表名称')}</span>
+            <TextInput
+              aria-label={interfaceCopy('工作表名称')}
+              value={renamingSheet.name}
+              onChange={(event) => {
+                setRenameError('');
+                setRenamingSheet((current) =>
+                  current ? { ...current, name: event.target.value } : current
+                );
+              }}
+            />
+          </label>
+          {renameError ? (
+            <StatusNotice as="p" tone="error" className="office-sheet-rename-error" role="alert">
+              {renameError}
+            </StatusNotice>
+          ) : null}
+        </Modal>
+      ) : null}
     </div>
   );
 }

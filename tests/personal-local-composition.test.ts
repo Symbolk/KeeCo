@@ -81,6 +81,7 @@ describe('personal-local composition', () => {
       'keeco-lingji-community',
       'keeco-connectors-gitee',
       'keeco-knowledge-subscription',
+      'keeco-appweave',
       'keeco-klein',
       'keeco-feishu'
     ]);

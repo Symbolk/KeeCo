@@ -648,7 +648,10 @@ export async function workerCommand(
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-                  answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                  answeringInputSeq: run.input.sessionContext.answeringInputSeq,
+                  ...(run.input.sessionContext.executionOptions?.taskMode
+                    ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                    : {})
                 }
               : {}),
             ...(run.input.principal?.subject.kind === 'user'
@@ -677,7 +680,8 @@ export async function workerCommand(
             (
               await admission.listInputs(scope, sessionId, {
                 pendingOnly: true,
-                limit: 1
+                limit: 1,
+                withAuthorityCeiling: true
               })
             )[0];
           if (input?.kind !== 'queue') return null;

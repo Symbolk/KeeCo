@@ -143,6 +143,7 @@ export function OfficePptAdvancedTools({
   themeAction,
   shapeAction,
   clearFormatAction,
+  formatPainterAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -166,6 +167,7 @@ export function OfficePptAdvancedTools({
   themeAction?: ReactNode;
   shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
+  formatPainterAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -212,6 +214,7 @@ export function OfficePptAdvancedTools({
             insertContent={insertContent}
             shapeAction={shapeAction?.()}
             clearFormatAction={clearFormatAction}
+            formatPainterAction={formatPainterAction}
             fontTools={fontTools}
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
@@ -235,11 +238,13 @@ export function OfficePptAdvancedTools({
               >
                 <div className="office-ppt-history-tools">
                   {leadingActions}
-                  <OfficePendingCommand
-                    label={interfaceCopy('格式刷')}
-                    icon={PaintRoller}
-                    compact
-                  />
+                  {formatPainterAction ?? (
+                    <OfficePendingCommand
+                      label={interfaceCopy('格式刷')}
+                      icon={PaintRoller}
+                      compact
+                    />
+                  )}
                   {clearFormatAction ?? (
                     <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
                   )}

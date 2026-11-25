@@ -21,9 +21,29 @@ export const applicationDomains = {
     'knowledge.plans.list',
     'knowledge.plans.save',
     'knowledge.sources.preview',
-    'knowledge.sources.add'
+    'knowledge.sources.add',
+    'knowledge.speech.get',
+    'knowledge.speech.save'
   ],
-  klein: ['klein.inspect', 'klein.compile', 'klein.observe', 'klein.install'],
+  klein: ['klein.inspect', 'klein.validate', 'klein.compile', 'klein.observe', 'klein.install'],
+  appweave: [
+    'appweave.setup',
+    'appweave.skills.install',
+    'appweave.evidence.read',
+    'appweave.database.probe',
+    'appweave.capture',
+    'appweave.context.prepare',
+    'appweave.database.import',
+    'appweave.semantic.prepare',
+    'appweave.skills.prepare',
+    'appweave.tasks.list',
+    'appweave.task.inspect',
+    'appweave.task.read',
+    'appweave.task.write',
+    'appweave.task.collect',
+    'appweave.task.cancel',
+    'appweave.skills.export'
+  ],
   computer: [
     'computer.query',
     'computer.open',

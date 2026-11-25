@@ -1,6 +1,6 @@
 # KeeCo 开放插件注册规范（讨论稿）
 
-本文记录 2026-11-19 的 1.1 注册方案及后续演进。维护发行物时，资源和成员声明见[资源清单标准](../standards/keeco-manifest/v1alpha1/README.md)，原生 Cordis 装配见[插件编写指南](../runtime/CORDIS-PLUGIN-AUTHORING.md#插件的统一定义)。
+2026-11-19 · dev 支持 1.1。发行物、市场和宿主通过同一份 patch 关联公开操作与 Cordis 装配入口。现行必填项、可选项及其嵌套字段见作者指南。[插件统一定义与字段参考](../runtime/CORDIS-PLUGIN-AUTHORING.md#插件的统一定义)
 
 **KeeCo 只有一套插件契约，内置和第三方插件都必须遵守。** 两者使用同一份清单 Schema、同一个注册入口、同一套能力发现、授权、调用和生命周期规则，也通过同一套一致性测试。同一份发行物既可以随 KeeCo 预装，也可以由用户从市场安装。两种方式之间切换时，作者无需改动清单和实现。
 
@@ -382,8 +382,8 @@ operations:
 
 ### 当前实现与重复入口
 
-- 内置 LinkeeMem 从 `keeco.yaml` 导入同名的 Skill 和 MCP 成员。另行配置个人连接时，`configureLinkeeMemPlugin` 仍读取 Agent Plugins 格式。修改随包成员时可核对[发行清单](../../packages/plugins/src/modules/memory/agent-plugin/keeco.yaml)、[两个导入入口](../../packages/plugins/src/modules/memory/host/offer.ts)及[绑定用例](../../tests/keeco-manifest-assembly.test.ts)。
-- Klein 的目录页读取 `skills/klein-compile/SKILL.md` 作为使用说明。变更会话能力时应核对[操作声明](../../packages/plugins/src/modules/klein/keeco.yaml)。目录中展示的内容可用[目录用例](../../tests/standard-plugin-catalog-entry.test.ts)验证。
+- 内置 LinkeeMem 从 `keeco.yaml` 导入 `skill:linkeemem` 和 `mcp:linkeemem`。另行配置个人连接时，`configureLinkeeMemPlugin` 仍读取 Agent Plugins 格式。[发行清单](../../packages/plugins/src/modules/memory/agent-plugin/keeco.yaml) · [导入入口](../../packages/plugins/src/modules/memory/host/offer.ts)
+- Klein 的原生 Bundle 解析生成 `host` 组件。目录页另行读取 `skills/klein-compile/SKILL.md` 作为使用说明。会话可用能力取决于操作声明和安装绑定。[操作声明](../../packages/plugins/src/modules/klein/keeco.yaml) · [Bundle 解析](../../packages/imports/src/local-preview/bundle.ts) · [目录用例](../../tests/standard-plugin-catalog-entry.test.ts)
 - LinkeeMem 试点按成员来源生成目录、筛选、计数和侧栏。已有的随包成员书签重定向到对应安装和修订。MCP 的历史调用仍可审计。[插件成员管理](../../src/client/app/pages/PluginMemberManagement.tsx) · [分类目录](../../src/client/app/pages/PluginLibraryPage.tsx) · [MCP 注册中心](../../src/client/app/pages/McpRegistry.tsx)
 - KeeCo 已有智能体与工作流定义、发布和运行服务。标准插件安装目前接纳的组件类型包括 `agent-skill` 和 `mcp-server`，尚缺少智能体与工作流的通用随包安装类型及回收接口。[安装服务](../../packages/plugin-platform/src/standard-service.ts) · [图定义](../../packages/contracts/src/graph-definition.ts) · [工作流安装与运行](../../apps/api/src/workflow-installations.ts)
 

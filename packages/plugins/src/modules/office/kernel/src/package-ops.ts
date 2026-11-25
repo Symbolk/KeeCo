@@ -1,6 +1,6 @@
 import { placePicture } from './picture.js';
 import { canvasBox } from './drawing.js';
-import { chartLayout, compactBarLabels } from './chart-layout.js';
+import { chartAxisScale, chartLayout, compactBarLabels } from './chart-layout.js';
 import { bytesEqual, utf8Encode, utf8Decode } from './bytes.js';
 import { chartColumnName, chartWorkbook, fitsChartWorkbook } from './chart-workbook.js';
 import { MAX_PART_BYTES, MAX_XML_NODES, type KernelHost } from './host.js';
@@ -803,7 +803,7 @@ function chartXml(
   const axes =
     kind === 'pie' || kind === 'doughnut'
       ? ''
-      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+      : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
   const titleXml = title
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1800" b="1"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:rPr><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : '';
@@ -894,7 +894,10 @@ export function applyInsertChart(
     command.chartType,
     command.title,
     command.categories,
-    command.series
+    command.series,
+    undefined,
+    undefined,
+    chartAxisScale(command.series.flatMap((series) => series.values))
   );
   const part = nextPart(parts, 'ppt/charts/chart', '.xml');
   parts.set(
@@ -946,7 +949,10 @@ export function applySetChartData(
     command.chartType,
     command.title,
     command.categories,
-    command.series
+    command.series,
+    undefined,
+    undefined,
+    chartAxisScale(command.series.flatMap((series) => series.values))
   );
   const part = chartPartForElement(parts, element);
   const previousChart = parseXml(requirePart(parts, part));

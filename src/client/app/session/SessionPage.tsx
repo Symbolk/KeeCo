@@ -1605,6 +1605,7 @@ function SessionPageContent() {
             role={state.role}
             revision={state.eventHead}
             paused={state.session?.dispatchPaused ?? false}
+            budgeted={state.session?.personalCompanion === true}
           />
         </div>
       );
@@ -1865,6 +1866,7 @@ function SessionPageContent() {
                     ) : showStart ? null : (
                       <SessionTimeline
                         backgroundRunIds={contributionUI.backgroundRunIds}
+                        callExtensions={!!user && !remoteSession && state.connection !== 'revoked'}
                         agentProfile={
                           state.session?.externalAgent
                             ? externalAgentProfile(state.session.externalAgent.provider)

@@ -14,17 +14,24 @@ export interface HostBundle {
   readonly platforms: readonly string[];
 }
 
+/** The runtime family a host platform selects. Desktop operating systems share one entry,
+ * mobile systems another; any other identity names its family directly. */
+export function runtimeHostFamily(platform: string): string {
+  const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
+  return ['ios', 'android', 'mobile'].includes(target)
+    ? 'mobile'
+    : ['windows', 'macos', 'linux'].includes(target)
+      ? 'desktop'
+      : target;
+}
+
 /** Runtime families select an entry; the manifest separately admits each OS.
  * Older mobile hosts without an OS identity may use only declarations shared by both OSes. */
 export function supportsHostPlatform(bundle: HostBundle, platform: string): boolean {
   const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
   const mobile = ['ios', 'android', 'mobile'].includes(target);
-  const family = mobile
-    ? 'mobile'
-    : ['windows', 'macos', 'linux'].includes(target)
-      ? 'desktop'
-      : target;
-  if (bundle.platforms.length && !bundle.platforms.includes(family)) return false;
+  if (bundle.platforms.length && !bundle.platforms.includes(runtimeHostFamily(platform)))
+    return false;
   const declaration = releasePluginDeclaration(bundle.supply);
   const platforms = declaration?.specVersion === '1.1' ? declaration.platforms : undefined;
   if (target === 'mobile')

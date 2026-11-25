@@ -21,6 +21,7 @@ import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
@@ -108,6 +109,7 @@ import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
 import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
+import { taskHandoffLabel, taskHandoffOf } from './taskHandoff';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachmentGroup } from './SessionAttachment';
 import {
@@ -145,6 +147,8 @@ interface SessionTimelineProps {
   supplementalEntries?: readonly SessionTimelineEntry[];
   processDefinitions?: readonly ConversationDefinition[];
   renderInteraction?: (itemId: string) => ReactNode;
+  /** Whether plugins may show their own view below a call row. */
+  callExtensions?: boolean;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   state: SessionViewState;
@@ -478,6 +482,12 @@ function UserMessageItem({
         {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
       </p>
     );
+  if (payload.origin === 'task-handoff')
+    return (
+      <p className="sess-notice-item" data-kind="task-handoff">
+        {payload.rejected ? interfaceCopy('方案制定未执行') : interfaceCopy('按助手建议制定方案')}
+      </p>
+    );
   return (
     <SessionUserMessage
       itemId={item?.itemId}
@@ -762,6 +772,12 @@ function AgentMessageItem({
         {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
       </p>
     );
+  if (payload.origin === 'task-handoff')
+    return (
+      <p className="sess-notice-item" data-kind="task-handoff">
+        {payload.rejected ? interfaceCopy('方案制定未执行') : interfaceCopy('按助手建议制定方案')}
+      </p>
+    );
   // External adapters publish protocol-designated summaries. Old native
   // projections can still contain provider-private reasoning.
   const reasoning =
@@ -933,6 +949,7 @@ function PlanItem({
   completedOnly?: boolean;
 }): JSX.Element {
   useInterfaceLanguage();
+  const compact = useCompactViewport();
   const payload = payloadOf(item);
   const [expanded, setExpanded] = useState(false);
   if (payload.goalId)
@@ -959,7 +976,11 @@ function PlanItem({
         {payload.status === 'paused' && goalAttentionText(payload.attention) ? (
           <p className="sess-goal-attention">
             {goalAttentionText(payload.attention)}{' '}
-            {interfaceCopy(' 在“会话操作 → 目标与续行”中重试。')}
+            {interfaceCopy(
+              compact
+                ? ' 在“工具 → 更多工具 → 目标与续行”中重试。'
+                : ' 在“打开工作区 → 更多工具 → 目标与续行”中重试。'
+            )}
           </p>
         ) : null}
       </section>
@@ -1184,6 +1205,7 @@ export default function SessionTimeline({
   supplementalEntries = [],
   processDefinitions,
   renderInteraction,
+  callExtensions,
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
@@ -1702,7 +1724,13 @@ export default function SessionTimeline({
     if (presentation === 'assistant') return null;
     const payload = payloadOf(item);
     const text = messageTextOf(item);
-    if (!text || payload.rejected || payload.origin === 'goal-continuation') return null;
+    if (
+      !text ||
+      payload.rejected ||
+      payload.origin === 'goal-continuation' ||
+      payload.origin === 'task-handoff'
+    )
+      return null;
     return (
       <div className="sess-message-actions" role="group" aria-label={interfaceCopy('消息操作')}>
         <CopyButton text={text} label={interfaceCopy('复制消息')} />
@@ -1889,6 +1917,7 @@ export default function SessionTimeline({
           <Fragment key={item.itemId}>
             <RunTree
               renderInteraction={renderInteraction}
+              callExtensions={callExtensions && presentation !== 'assistant'}
               executionRelation
               key={item.itemId}
               item={item}
@@ -2062,7 +2091,18 @@ export default function SessionTimeline({
       }
       case 'plan':
         return <PlanItem key={item.itemId} item={item} />;
-      default:
+      default: {
+        const handoff = taskHandoffOf(item);
+        if (handoff)
+          return (
+            <p key={item.itemId} className="sess-notice-item" data-kind="task-handoff">
+              {interfaceCopy(taskHandoffLabel(handoff.mode))}
+              <span className="sess-task-handoff-text">{handoff.task}</span>
+              {handoff.reason ? (
+                <span className="sess-task-handoff-reason">{handoff.reason}</span>
+              ) : null}
+            </p>
+          );
         if (payloadOf(item).memory) {
           return !remoteSession ? (
             <PluginSurface
@@ -2135,6 +2175,7 @@ export default function SessionTimeline({
             {payloadOf(item).text ?? payloadOf(item).summary ?? item.kind}
           </p>
         );
+      }
     }
   };
 

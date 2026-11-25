@@ -62,7 +62,7 @@ function canStageDuringSave(
     if (key.startsWith('run:')) return types(['setRunStyle']);
   }
   if (format === 'xlsx') {
-    if (key.startsWith('cell:')) return types(['setTableCell', 'setCellFormula']);
+    if (key.startsWith('cell:')) return types(['setTableCell', 'setCellFormula', 'setRangeValues']);
     if (key.startsWith('cell-format:')) return types(['setCellStyle']);
     if (key.startsWith('range-format:')) return types(['setRangeStyle']);
     if (key.startsWith('paste:')) return types(['setRangeValues']);
@@ -74,6 +74,7 @@ function canStageDuringSave(
 
 function cellValueCommand(key: string, value: string): OfficeCommand {
   const [, sheetId, cell] = key.split(':');
+  if (value === '') return { type: 'setRangeValues', sheetId, range: cell, values: [[null]] };
   if (value.startsWith('='))
     return { type: 'setCellFormula', sheetId, cell, formula: value.slice(1) };
   return {

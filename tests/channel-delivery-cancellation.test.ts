@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { ConfirmedDeliveryRejection } from '../packages/channels/src/outbound.js';
-import { channelRequestJson } from '../packages/channels/src/delivery.js';
+import { ConfirmedDeliveryRejection } from '@keeco/channels';
+import { channelRequestJson } from '@keeco/channels/delivery';
 
 it('honors the caller abort before dispatching a channel request', async () => {
   const fetch = vi.fn(async () => Response.json({ code: 0 }));

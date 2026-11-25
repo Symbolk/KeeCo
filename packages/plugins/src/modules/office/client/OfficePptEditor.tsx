@@ -77,6 +77,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
+import { officePptSlideSize } from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -1821,6 +1822,14 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // Slide size is deck-level, so the checked entry comes from the inspected
+  // aspect ratio rather than any element selection.
+  const slideSize = officePptSlideSize(inspect?.pageWidthEmu, inspect?.pageHeightEmu);
+  const slideSizeAction =
+    locked || !session.document
+      ? undefined
+      : (size: 'standard' | 'widescreen') =>
+          apply(`slideSize:${size}`, [{ type: 'setSlideSize', size }]);
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -1914,6 +1923,8 @@ export function OfficePptEditor({
         paragraphActions={paragraphActions}
         lineSpacingAction={lineSpacingAction}
         backgroundAction={backgroundAction}
+        slideSize={slideSize}
+        onSlideSize={slideSizeAction}
         alignmentActions={
           textStyleEnabled ? (
             <>

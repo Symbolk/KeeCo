@@ -898,6 +898,9 @@
   "删除幻灯片": "Delete slide",
   "新增工作表": "Add worksheet",
   "重命名工作表": "Rename worksheet",
+  "左移工作表": "Move worksheet left",
+  "右移工作表": "Move worksheet right",
+  "移动工作表": "Move worksheet",
   "删除工作表": "Delete worksheet",
   "工作表名称": "Worksheet name",
   "工作表名称不能为空": "Worksheet name cannot be empty",
@@ -943,6 +946,7 @@
   "启用": "Enabled",
   "冻结行数": "Frozen rows",
   "冻结列数": "Frozen columns",
+  "目标位置": "Target position",
   "准备工作流": "Prepare workflow",
   "生成回复": "Generate response",
   "更新计划": "Update plan",
@@ -10762,5 +10766,7 @@
   "{{v0}} · 请先选择段落": "{{v0}} · select a paragraph first",
   "{{v0}} · 再次点击取消列表": "{{v0}} · click again to remove the list",
   "{{v0}} · 应用列表样式": "{{v0}} · apply the list style",
-  "{{v0}} · 应用段落样式": "{{v0}} · Apply paragraph style"
+  "{{v0}} · 应用段落样式": "{{v0}} · Apply paragraph style",
+  "请先打开可编辑演示文稿": "Open an editable presentation first",
+  "设置幻灯片比例": "Set slide aspect ratio"
 }

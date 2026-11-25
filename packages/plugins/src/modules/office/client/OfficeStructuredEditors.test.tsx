@@ -1528,6 +1528,90 @@ it('opens the newly added worksheet and resets the cell address', async () => {
   );
 });
 
+it('moves a worksheet one tab at a time from the tab context menu', async () => {
+  const sheets = ['数据', '汇总', '明细'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['moveSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      // Mirror the engine: only tab order changes, ids and cells stay.
+      const order = [...sheets];
+      for (const command of commands) {
+        const from = order.findIndex((sheet) => sheet.sheetId === command['sheetId']);
+        const [moving] = order.splice(from, 1);
+        order.splice(Number(command['toIndex']), 0, moving!);
+      }
+      view = {
+        ...view,
+        version: 2,
+        digest: 'moved',
+        result: { inspect: { kind: 'xlsx', sheets: order } }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '汇总' }));
+  let menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('左移工作表'));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+        .slice(0, 3)
+    ).toEqual(['汇总', '数据', '明细'])
+  );
+  expect(transacted).toEqual([[{ type: 'moveSheet', sheetId: 's2', toIndex: 0 }]]);
+  fireEvent.contextMenu(screen.getByRole('tab', { name: '汇总' }));
+  menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('右移工作表'));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+        .slice(0, 3)
+    ).toEqual(['数据', '汇总', '明细'])
+  );
+  expect(transacted.at(-1)).toEqual([{ type: 'moveSheet', sheetId: 's2', toIndex: 1 }]);
+});
+
+it('disables tab moves at the ends and hides them without the engine command', async () => {
+  const sheets = ['数据', '汇总'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['moveSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  // The first tab cannot move left but can move right.
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  const disabled = (label: string) =>
+    within(menu).getByText(label).closest('li')?.getAttribute('aria-disabled');
+  expect(disabled('左移工作表')).toBe('true');
+  expect(disabled('右移工作表')).not.toBe('true');
+});
+
 it('references a bounded Excel selection as one range, including cells outside the visible window', async () => {
   view = {
     ...view,

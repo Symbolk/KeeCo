@@ -13,6 +13,7 @@ import {
 import {
   applyWordFormatChange,
   wordParagraphStyle,
+  wordStyleChoices,
   type WordFormatChange
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
@@ -107,13 +108,16 @@ import {
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
+  sheetFindMatches,
   sheetNumberFormatOptions,
+  sheetReplaceValues,
   sheetPaste,
   sheetRange,
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
+import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -303,7 +307,11 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
-  useEffect(() => setRecentWordColors([]), [session.document?.documentId]);
+  const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  useEffect(() => {
+    setRecentWordColors([]);
+    setRecentWordShading([]);
+  }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
   const toolbarSelection = useRef<Range | null>(null);
@@ -465,6 +473,7 @@ export function OfficeTextEditor({
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
   const styles = session.document?.result?.inspect?.styles ?? [];
+  const styleChoices = wordStyleChoices(styles);
   const structuralDraft = wordStructuralDraft(
     session.document?.result?.inspect?.blocks ?? [],
     session.staged
@@ -1241,7 +1250,7 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt'].includes(key)
+        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
       )
     ) {
       setRun(change);
@@ -1604,39 +1613,10 @@ export function OfficeTextEditor({
         onChange={(selectedValue) => setFormat({ style: selectedValue })}
         options={[
           { value: '', label: <>{interfaceCopy('混合样式')}</>, disabled: true },
-          ...(styles.length
-            ? styles
-            : [
-                { id: 'Normal', name: '正文' },
-                { id: 'Title', name: '标题' },
-                { id: 'Heading1', name: '标题 1' },
-                { id: 'Heading2', name: '标题 2' },
-                { id: 'Heading3', name: '标题 3' }
-              ]
-          )
-            .concat([
-              { id: 'ListBullet', name: '项目符号列表' },
-              { id: 'ListNumber', name: '编号列表' }
-            ])
-            .filter(
-              (style, index, items) => items.findIndex((item) => item.id === style.id) === index
-            )
-            .map((style) => ({
-              value: String(style.id),
-              label: (
-                <>
-                  {(
-                    {
-                      Normal: '正文',
-                      Title: '标题',
-                      Heading1: '标题 1',
-                      Heading2: '标题 2',
-                      Heading3: '标题 3'
-                    } as Record<string, string>
-                  )[style.id] ?? style.name}
-                </>
-              )
-            })),
+          ...styleChoices.map((choice) => ({
+            value: choice.id,
+            label: <>{choice.label}</>
+          })),
           ...[
             selectedBlock?.style &&
             !styles.some((style) => style.id === selectedBlock.style) &&
@@ -1801,7 +1781,22 @@ export function OfficeTextEditor({
           </TextButton>
         }
       />
-      <OfficeWordColorTool kind="shading" />
+      <OfficeWordColorTool
+        kind="shading"
+        value={format.shading}
+        recent={recentWordShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordShading((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
+          setFormat({ shading: color });
+        }}
+      />
       <OfficeWordColorTool
         kind="text"
         value={format.textColor}
@@ -1900,8 +1895,18 @@ export function OfficeTextEditor({
   );
   const compactParagraphTools = (
     <>
-      <OfficeWordListMenu kind="bullet" />
-      <OfficeWordListMenu kind="number" />
+      <OfficeWordListMenu
+        kind="bullet"
+        style={format.style ?? selectedBlock?.style}
+        disabled={formatLocked || !selectedBlock}
+        onToggle={(style) => setFormat({ style })}
+      />
+      <OfficeWordListMenu
+        kind="number"
+        style={format.style ?? selectedBlock?.style}
+        disabled={formatLocked || !selectedBlock}
+        onToggle={(style) => setFormat({ style })}
+      />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton
         autoInsertSpace={false}
@@ -2107,38 +2112,30 @@ export function OfficeTextEditor({
       </section>
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">
-          {[
-            '标题 1',
-            '标题 2',
-            '标题 3',
-            '标题 4',
-            '标题 5',
-            '标题 6',
-            '标题 7',
-            '标题 8',
-            '标题 9',
-            '标题',
-            '副标题',
-            '不明显强调',
-            '强调',
-            '明显强调',
-            '要点',
-            '引用',
-            '明显引用',
-            '不明显参考',
-            '明显参考',
-            '书籍标题',
-            '列表样式'
-          ].map((label) => (
-            <TextButton
-              type="text"
-              key={label}
-              disabled
-              title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
-            >
-              {label}
-            </TextButton>
-          ))}
+          {/* The gallery applies the same paragraph styles as the dropdown, so a
+              heading is one click away instead of three. Only styles the
+              document actually declares are offered; unknown names would fail. */}
+          {styleChoices.map((choice) => {
+            const activeStyle =
+              !selectionStyle.mixed.has('style') &&
+              (format.style ?? selectedBlock?.style ?? 'Normal') === choice.id;
+            return (
+              <TextButton
+                type="text"
+                key={choice.id}
+                aria-pressed={activeStyle}
+                title={
+                  formatLocked || !selectedBlock
+                    ? interfaceCopy('{{v0}} · 请先选择段落', { v0: choice.label })
+                    : interfaceCopy('{{v0}} · 应用段落样式', { v0: choice.label })
+                }
+                disabled={formatLocked || !selectedBlock}
+                onClick={() => setFormat({ style: choice.id })}
+              >
+                {choice.label}
+              </TextButton>
+            );
+          })}
         </div>
         <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
         <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
@@ -2926,6 +2923,7 @@ export function OfficeSheetEditor({
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
   const rangeTrigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const [replaceText, setReplaceText] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const [findMessage, setFindMessage] = useState('');
   const inspect = session.document?.result?.inspect;
@@ -2936,6 +2934,10 @@ export function OfficeSheetEditor({
   const cellStyles = inspect?.cellStyles ?? [];
   const structureLocked =
     !xlsxCommands?.includes('renameSheet') || inspect?.sheetStructureEditable === false;
+  // Tab order is independent of the reference checks that guard rename/delete,
+  // so it only needs the engine command and an unlocked document.
+  const moveLocked = !xlsxCommands?.includes('moveSheet');
+  const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
@@ -3342,6 +3344,18 @@ export function OfficeSheetEditor({
     setFindMessage('');
     selectCell(found);
   };
+  /** Replace every hit in the loaded cells, then report how many changed. */
+  const replaceAllCells = async () => {
+    if (locked || !xlsxCommands?.includes('setRangeValues')) return;
+    const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
+    if (!replaced) {
+      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      return;
+    }
+    setFindMessage('');
+    const saved = await session.run('transact', { commands: replaced.commands });
+    if (saved) setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -3420,8 +3434,10 @@ export function OfficeSheetEditor({
     if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
+  const findCount = sheetFindMatches(cells, findText).length;
   const findAction = (
     <Popover
+      classNames={{ root: 'office-sheet-find-popover' }}
       trigger={['click']}
       open={findOpen}
       onOpenChange={(open) => {
@@ -3436,23 +3452,50 @@ export function OfficeSheetEditor({
             findNextCell();
           }}
         >
-          <TextInput
-            autoFocus
-            aria-label={interfaceCopy('查找内容')}
-            placeholder={interfaceCopy('在当前工作表已加载的单元格中查找')}
-            value={findText}
-            onChange={(event) => {
-              setFindText(event.target.value);
-              setFindMessage('');
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setFindOpen(false);
-            }}
-          />
-          <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
-            {interfaceCopy('查找下一个')}
-          </TextButton>
-          {findMessage ? <span role="status">{findMessage}</span> : null}
+          <div className="office-sheet-find-row">
+            <TextInput
+              autoFocus
+              aria-label={interfaceCopy('查找内容')}
+              placeholder={interfaceCopy('在当前工作表已加载的单元格中查找')}
+              value={findText}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setFindMessage('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setFindOpen(false);
+              }}
+            />
+            <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
+              {interfaceCopy('查找下一个')}
+            </TextButton>
+            <span role="status">
+              {findText.trim() ? interfaceCopy('找到 {{v0}} 个单元格', { v0: findCount }) : null}
+            </span>
+          </div>
+          <div className="office-sheet-find-row">
+            <TextInput
+              aria-label={interfaceCopy('替换为')}
+              placeholder={interfaceCopy('替换为')}
+              value={replaceText}
+              onChange={(event) => {
+                setReplaceText(event.target.value);
+                setFindMessage('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setFindOpen(false);
+              }}
+            />
+            <TextButton
+              type="text"
+              size="small"
+              disabled={!findText.trim() || locked || !xlsxCommands?.includes('setRangeValues')}
+              onClick={replaceAllCells}
+            >
+              {interfaceCopy('全部替换')}
+            </TextButton>
+            {findMessage ? <span role="status">{findMessage}</span> : null}
+          </div>
         </form>
       }
     >
@@ -3472,7 +3515,7 @@ export function OfficeSheetEditor({
       role="tablist"
       aria-label={interfaceCopy('工作表')}
     >
-      {sheets.map((item) => (
+      {sheets.map((item, position) => (
         <Dropdown
           key={item.sheetId}
           trigger={['contextMenu']}
@@ -3486,6 +3529,38 @@ export function OfficeSheetEditor({
                 onClick: () => {
                   setRenameError('');
                   setRenamingSheet({ sheetId: item.sheetId, name: item.name });
+                }
+              },
+              {
+                key: 'move-left',
+                label: interfaceCopy('左移工作表'),
+                disabled: locked || moveLocked || position === 0,
+                onClick: () => {
+                  if (position === 0) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position - 1 }]
+                  });
+                }
+              },
+              {
+                key: 'move-right',
+                label: interfaceCopy('右移工作表'),
+                disabled: locked || moveLocked || position >= sheets.length - 1,
+                onClick: () => {
+                  if (position >= sheets.length - 1) return;
+                  void session.run('transact', {
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position + 1 }]
+                  });
+                }
+              },
+              {
+                key: 'duplicate',
+                label: interfaceCopy('复制工作表'),
+                disabled: locked || duplicateLocked,
+                onClick: () => {
+                  void session.run('transact', {
+                    commands: [{ type: 'duplicateSheet', sheetId: item.sheetId }]
+                  });
                 }
               },
               {
@@ -3564,6 +3639,9 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        format={format}
+        onFormat={setFormat}
+        structureLocked={cellLocked || styleLocked}
         zoom={sheetZoom}
         onZoom={setSheetZoom}
         gridlines={gridlines}
@@ -3811,6 +3889,7 @@ export function OfficeSheetEditor({
           <TextButton
             type="text"
             aria-label={interfaceCopy('单元格自动换行')}
+            title={interfaceCopy('自动换行')}
             aria-pressed={Boolean(format.wrapText)}
             disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ wrapText: !format.wrapText })}
@@ -4030,6 +4109,22 @@ export function OfficeSheetEditor({
           }}
         >
           <table
+            style={{
+              width:
+                44 +
+                visibleColumns.reduce(
+                  (total, column) =>
+                    total +
+                    Math.max(
+                      40,
+                      (sheetWindow.sheet?.columnWidths?.[columnName(columnStart + column)] ??
+                        8.54) *
+                        7 +
+                        5
+                    ),
+                  0
+                )
+            }}
             className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
             role="grid"
             aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
@@ -4090,7 +4185,10 @@ export function OfficeSheetEditor({
                     {visibleColumns.map((column) => {
                       const cell = `${columnName(columnStart + column)}${row}`,
                         value = cells.get(cell);
-                      const style = cellFormat(cell);
+                      const style = {
+                        ...sheetTableCellFormat(sheetWindow.sheet?.tables ?? sheet.tables, cell),
+                        ...cellFormat(cell)
+                      };
                       const cellKey = `cell:${sheet.sheetId}:${cell}`;
                       const merge = merged.find((area) => inRange(cell, area));
                       const fullMerge =

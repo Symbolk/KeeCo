@@ -846,6 +846,18 @@
 .sess-notice-item {
   white-space: pre-wrap;
 }
+.sess-notice-item > .sess-task-handoff-text,
+.sess-notice-item > .sess-task-handoff-reason {
+  display: block;
+}
+.sess-task-handoff-copy,
+.sess-task-handoff-copy > span {
+  display: block;
+}
+.sess-task-handoff-copy > span + span {
+  margin-top: 2px;
+  white-space: pre-wrap;
+}
 .sess-sr-only {
   position: absolute;
   width: 1px;
@@ -1616,11 +1628,14 @@
     opacity: 0.5;
   }
 }
-.sess-live-text {
-  display: flex;
-  align-items: baseline;
+.sess-live .sess-live-text {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.sess-live .sess-live-text > .state-icon {
+  margin-top: 0;
 }
 .sess-live-label {
   flex-shrink: 0;

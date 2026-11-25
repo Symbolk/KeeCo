@@ -261,6 +261,7 @@ import {
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
+import { readCatalogOnce } from './catalog-read-once.js';
 import { declaredBundleAccess } from './declared-bundle-access.js';
 import {
   PgDocumentCollaboration,
@@ -519,6 +520,7 @@ import {
   projectWorkspaceContributor,
   recordSessionDecisions,
   recordSessionSkillAdoption,
+  adoptBridgeRecoverableRuns,
   scanBridgeRecoverableRuns,
   sessionModelDeltaToPreviewFrame,
   skillPublicationResolver,
@@ -1986,8 +1988,14 @@ async function buildAppCore(
         }
       }
     : null;
-  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) =>
-    sessionPluginComposition(
+  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) => {
+    // Every entry in one composition resolves against the same actor-scoped
+    // catalog, and the projection is a full directory recompute per call.
+    // Read it once per composition load: the memo lives and dies with this
+    // run's binding, so admission revalidation on later runs still sees
+    // fresh install/config/version state.
+    const readCompositionCatalog = readCatalogOnce(readCordisCatalog);
+    return sessionPluginComposition(
       binding,
       targets,
       nativeRunResolver,
@@ -2012,7 +2020,7 @@ async function buildAppCore(
           composition,
           nativeTextOptions
         );
-        const documents = await readCordisCatalog({
+        const documents = await readCompositionCatalog({
           tenantId: binding.principal.tenantId,
           userId: binding.principal.subject.id
         });
@@ -2030,6 +2038,7 @@ async function buildAppCore(
         return authority.withBindingCommitGuard(sealed, task, options);
       }
     );
+  };
   const graphSessionCompositions = new GraphSessionCompositions({
     owner: runtime.context,
     plugins: loadSessionComposition,
@@ -2448,10 +2457,18 @@ async function buildAppCore(
     const generation = runtime.harness.activeGeneration;
     if (!apiRouteRun || !pool || !generation || !runtime.harness.activeSessionPersistence()) return;
     try {
-      const recoverable = await scanBridgeRecoverableRuns(pool, generation.publicationId);
-      for (const entry of recoverable) {
-        await apiRouteRun({ id: entry.runId, tenantId: entry.tenantId });
-      }
+      await adoptBridgeRecoverableRuns({
+        scan: () => scanBridgeRecoverableRuns(pool!, generation.publicationId),
+        route: (entry) => apiRouteRun!({ id: entry.runId, tenantId: entry.tenantId }),
+        onFailed: (entry, error) =>
+          monitor.record({
+            layer: 'L4',
+            level: 'warn',
+            component: 'agent-runs',
+            name: 'harness.api_adoption_run_failed',
+            message: `run ${entry.runId} could not be adopted; the remaining runs are still adopted: ${String(error)}`
+          })
+      });
     } catch (error) {
       monitor.record({
         layer: 'L4',
@@ -2588,6 +2605,27 @@ async function buildAppCore(
               permission: STANDARD_ACTION_PERMISSIONS[action]
             })
             .then((decision) => decision.allowed);
+        },
+        authorizeMany: async (actor, action, targets) => {
+          if (!targets.length) return [];
+          if (
+            actor.subjectKind === 'user' &&
+            pool &&
+            (await pgOwnsPersonalPluginPartition(pool, {
+              tenantId: actor.tenantId,
+              userId: actor.subjectId
+            }))
+          )
+            return targets.map(
+              (target) => target.scopeKind !== 'user' || target.scopeId === actor.subjectId
+            );
+          const decision = await resourceAuthorization.authorize({
+            subjectId: actor.subjectId,
+            subjectKind: actor.subjectKind,
+            scope: { kind: 'tenant', tenantId: actor.tenantId },
+            permission: STANDARD_ACTION_PERMISSIONS[action]
+          });
+          return targets.map(() => decision.allowed);
         }
       }
     : null;
@@ -7885,7 +7923,17 @@ async function buildAppCore(
           fanoutAgents: (scope, sessionId, hint) =>
             sessionDelegationRef.current
               ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
-              : Promise.resolve()
+              : Promise.resolve(),
+          ...(standardPlugins
+            ? {
+                leadingCommands: (actor: { tenantId: string; userId: string }) =>
+                  commandPlugins.enabled({
+                    tenantId: actor.tenantId,
+                    subjectId: actor.userId,
+                    subjectKind: 'user'
+                  })
+              }
+            : {})
         });
       const unifiedSessions = createSessionService(unifiedSessionAdmission);
       boundSessionEntryRef.current = new BoundSessionEntry({
@@ -7941,7 +7989,10 @@ async function buildAppCore(
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
-                  answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                  answeringInputSeq: run.input.sessionContext.answeringInputSeq,
+                  ...(run.input.sessionContext.executionOptions?.taskMode
+                    ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                    : {})
                 }
               : {}),
             ...(run.input.principal?.subject.kind === 'user'

@@ -24,10 +24,12 @@ import {
   type ToolCapability,
   type ModelContentPart,
   prepareToolInput,
-  type ModelClient
+  type ModelClient,
+  type ServiceObservation
 } from '@keeco/agent-runtime';
 import {
   GraphDriver,
+  SandboxedGraphRuntime,
   compileGraphPlan,
   graphObject,
   parseGraphValue,
@@ -165,7 +167,8 @@ for (const backend of ['memory', 'pg'] as const) {
       targetStore = store,
       model: ModelClient = new EchoModelAdapter(),
       tools: ToolCapability[] = [],
-      context?: AgentContextComposer
+      context?: AgentContextComposer,
+      observations?: ServiceObservation[]
     ) {
       return new AgentRunService({
         store: targetStore,
@@ -175,6 +178,7 @@ for (const backend of ['memory', 'pg'] as const) {
         now: () => currentTime,
         graph: port,
         ...(context ? { context } : {}),
+        ...(observations ? { onObservation: (observation) => observations.push(observation) } : {}),
         targets: [new LocalTrustedTarget(model, tools)],
         maxConcurrentAttempts: 2
       });
@@ -1588,9 +1592,231 @@ for (const backend of ['memory', 'pg'] as const) {
       changed.graph.nodes.find((node) => node.kind === 'End')!.inputs[0]!.expression =
         literal('changed');
       const port = adapter(compileGraphPlan(changed));
-      await expect(service(port, fresh).recover()).rejects.toThrow(/plan/);
+      const observations: ServiceObservation[] = [];
+      await service(port, fresh, undefined, undefined, undefined, observations).recover();
       expect((await fresh.getRun(run.id))?.status).toBe('running');
       expect((await fresh.listCalls(run.id))[0]?.attemptCount).toBe(0);
+      expect(observations).toContainEqual(
+        expect.objectContaining({
+          name: 'run.recovery_failed',
+          level: 'error',
+          runId: run.id,
+          message: expect.stringContaining('plan')
+        })
+      );
+    });
+
+    /** The workflow port maps a model response onto declared outputs without a size check. */
+    function oversizedReceiptPort(plan: GraphPlan, sandbox?: SandboxedGraphRuntime) {
+      const base = adapter(plan);
+      let oversized: string | null = null;
+      const port: GraphExecutionPort = {
+        ...base,
+        ...(sandbox ? { driver: (current: GraphPlan) => sandbox.driver(current) } : {}),
+        decode: (request, call, run) =>
+          run.id === oversized
+            ? {
+                port: 'success',
+                outputs: graphObject([
+                  [
+                    request.node.outputs[0]!.name,
+                    { kind: 'string', value: 'x'.repeat(2 * 1024 * 1024) }
+                  ]
+                ])
+              }
+            : base.decode(request, call, run)
+      };
+      return { port, mark: (runId: string) => (oversized = runId) };
+    }
+
+    /** Claims the next model calls and records their receipts as a worker that
+     * died before it could continue the runs. */
+    async function crashedWorkerReceipts(contents: readonly string[], at = now) {
+      const claims: NonNullable<Awaited<ReturnType<RunStore['claimDispatch']>>>[] = [];
+      for (const content of contents) {
+        const claim = await fresh.claimDispatch({ workerId: 'crashed', leaseTtlMs: 1000, now: at });
+        if (!claim) throw new Error('Missing model call');
+        claims.push(claim);
+        await fresh.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: {
+            attemptId: claim.attempt.id,
+            leaseGeneration: 1,
+            outcome: 'succeeded',
+            output: { content, toolCalls: [] }
+          },
+          now: at
+        });
+      }
+      return claims;
+    }
+
+    it('fails a run whose receipt the reducer rejects and keeps stepping the runs after it', async () => {
+      const fixture = oversizedReceiptPort(modelPlan());
+      const api = service(fixture.port);
+      const broken = await submit(api);
+      fixture.mark(broken.id);
+      const healthy = await submit(api);
+      await crashedWorkerReceipts(['oversized', 'healthy']);
+      const queued = await submit(api);
+      expect(await api.recover()).toBe(0);
+      const failed = (await fresh.getRun(broken.id))!;
+      expect(failed).toMatchObject({
+        status: 'failed',
+        output: null,
+        failure: {
+          code: 'internal_error',
+          message: expect.stringContaining('graph_state_invalid')
+        }
+      });
+      expect((await fresh.listEvents(broken.id, 0, 100)).events.at(-1)).toMatchObject({
+        type: 'run.failed',
+        payload: { code: 'graph_state_invalid' }
+      });
+      expect((await fresh.getRun(healthy.id))?.status).toBe('succeeded');
+      expect(await api.dispatchAll()).toBe(1);
+      expect((await fresh.getRun(queued.id))?.status).toBe('succeeded');
+      await api.recover();
+      expect((await fresh.getRun(broken.id))?.driverVersion).toBe(failed.driverVersion);
+    });
+
+    it('fails a run whose input the first reduction rejects instead of retrying it on every recovery', async () => {
+      const base = adapter(modelPlan());
+      let invalid: string | null = null;
+      const port: GraphExecutionPort = {
+        ...base,
+        async load(run) {
+          const loaded = await base.load(run);
+          return loaded && run.id === invalid
+            ? { ...loaded, input: parseGraphValue('42') }
+            : loaded;
+        }
+      };
+      const api = service(port);
+      // The workflow lane defers initialization to its next tick.
+      const deferred = await api.submit(
+        {
+          idempotencyKey: randomBytes(8).toString('hex'),
+          prompt: '"hello"',
+          tools: [],
+          approvalMode: 'full_access',
+          budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 }
+        },
+        { principal, deferInitialization: true }
+      );
+      if (deferred.outcome !== 'created') throw new Error('Expected new run');
+      invalid = deferred.run.id;
+      const healthy = await submit(api);
+      expect(await api.recover()).toBe(0);
+      expect(await fresh.getRun(deferred.run.id)).toMatchObject({
+        status: 'failed',
+        failure: {
+          code: 'internal_error',
+          message: expect.stringContaining('graph_schema_mismatch')
+        }
+      });
+      expect(await api.dispatchAll()).toBe(1);
+      expect((await fresh.getRun(healthy.id))?.status).toBe('succeeded');
+    });
+
+    it.runIf(process.platform === 'darwin')(
+      'fails the same run when the reducer runs in the OS sandbox',
+      async () => {
+        const sandbox = new SandboxedGraphRuntime();
+        const fixture = oversizedReceiptPort(modelPlan(), sandbox);
+        const api = service(fixture.port);
+        try {
+          const broken = await submit(api);
+          fixture.mark(broken.id);
+          const healthy = await submit(api);
+          await crashedWorkerReceipts(['oversized', 'healthy']);
+          expect(await api.recover()).toBe(0);
+          expect(await fresh.getRun(broken.id)).toMatchObject({
+            status: 'failed',
+            output: null,
+            failure: {
+              code: 'internal_error',
+              message: expect.stringContaining('graph_state_invalid')
+            }
+          });
+          expect((await fresh.getRun(healthy.id))?.status).toBe('succeeded');
+        } finally {
+          await api.quiesce();
+          await sandbox.close();
+        }
+      },
+      60_000
+    );
+
+    it('keeps stepping later runs and scanning leases when one run fails to recover', async () => {
+      const base = adapter(modelPlan());
+      let unavailable: string | null = null;
+      const port: GraphExecutionPort = {
+        ...base,
+        async load(run) {
+          if (run.id === unavailable) throw new Error('fixture plan storage unavailable');
+          return base.load(run);
+        }
+      };
+      const observations: ServiceObservation[] = [];
+      const api = service(port, store, undefined, undefined, undefined, observations);
+      const broken = await submit(api);
+      const settled = await crashedWorkerReceipts([broken.id], currentTime);
+      unavailable = broken.id;
+      const adopted = await submit(api);
+      await crashedWorkerReceipts([adopted.id], currentTime);
+      const leased = await submit(api, '"hello"', 10, 2);
+      const claimed = await fresh.claimDispatch({
+        workerId: 'crashed',
+        leaseTtlMs: 1000,
+        now: currentTime
+      });
+      expect([settled[0]?.run.id, claimed?.run.id]).toEqual([broken.id, leased.id]);
+      currentTime = new Date(currentTime.getTime() + 2000);
+      expect(await api.recover()).toBe(1);
+      expect((await fresh.getRun(adopted.id))?.status).toBe('succeeded');
+      expect((await fresh.getRun(broken.id))?.status).toBe('running');
+      expect(observations).toContainEqual(
+        expect.objectContaining({
+          name: 'run.recovery_failed',
+          level: 'error',
+          runId: broken.id,
+          message: 'fixture plan storage unavailable'
+        })
+      );
+      // The expired lease was still scanned, and its run stepped after the scan.
+      expect(await fresh.listCalls(leased.id)).toMatchObject([
+        { status: 'failed', error: { code: 'attempt_budget' }, attemptCount: 1 }
+      ]);
+      expect((await fresh.getRun(leased.id))?.status).toBe('failed');
+    });
+
+    it('fails the node when its tool receipts cannot be reduced instead of throwing on every step', async () => {
+      const f = multiCallFixture();
+      const tool: ToolCapability = {
+        ...f.tools[0]!,
+        async run() {
+          return { modelContentParts: 'not an array' };
+        }
+      };
+      const api = service(f.port, store, f.model, [tool]);
+      try {
+        const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+        expect(await api.dispatchAll()).toBe(2);
+        const failed = (await fresh.getRun(run.id))!;
+        expect(failed).toMatchObject({
+          status: 'failed',
+          output: null,
+          failure: {
+            code: 'internal_error',
+            message: expect.stringContaining('invalid_tool_media')
+          }
+        });
+        await api.recover();
+        expect((await fresh.getRun(run.id))?.driverVersion).toBe(failed.driverVersion);
+      } finally {
+        await api.quiesce();
+      }
     });
   });
 }

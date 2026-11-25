@@ -274,6 +274,23 @@ it('zooms the PDF reading view without modifying the file', async () => {
   );
 });
 
+it('restores fit-to-page in one action after changing the PDF zoom', async () => {
+  await openPDF();
+  const footer = within(screen.getByRole('toolbar', { name: 'PDF 阅读导航' }));
+  const fit = footer.getByRole('button', { name: '适应页面' });
+  const originalLabel = fit.textContent;
+  const zoomIn = footer.getByRole('button', { name: 'PDF 放大' });
+  fireEvent.click(zoomIn);
+  fireEvent.click(zoomIn);
+  expect(fit.textContent).toBe('144%');
+
+  fireEvent.click(fit);
+  expect(fit.textContent).toBe(originalLabel);
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
 it('shows a stable PDF reading footer for a single read-only page without a save action', async () => {
   documentView.result!.inspect!.pageCount = 1;
   documentView.result!.inspect!.editable = false;

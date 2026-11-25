@@ -717,7 +717,7 @@ export function AgentInputComposer({
       } else if (action.type === 'goal') {
         disabledReason = taskMode?.goal
           ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
-          : interfaceCopy('当前输入不支持持续目标');
+          : interfaceCopy('当前输入不支持目标');
         selected = Boolean(taskMode?.goal?.active);
         execute = () => taskMode?.goal?.onSelect();
       } else if (action.type === 'compact') {
@@ -1475,7 +1475,7 @@ export function AgentInputComposer({
           },
           {
             id: 'goal',
-            label: interfaceCopy('追求目标'),
+            label: interfaceCopy('设定目标'),
             icon: Target,
             selected: Boolean(taskMode.goal?.active),
             disabled:
@@ -1880,7 +1880,7 @@ export function AgentInputComposer({
           type="button"
           className="agent-home-command-selection"
           aria-label={
-            taskMode.goal?.active ? interfaceCopy('取消追求目标') : interfaceCopy('取消方案模式')
+            taskMode.goal?.active ? interfaceCopy('取消设定目标') : interfaceCopy('取消方案模式')
           }
           disabled={inputDisabled || Boolean(taskMode.disabledReason)}
           onClick={() => {
@@ -1894,7 +1894,7 @@ export function AgentInputComposer({
             <ListTodo size={16} aria-hidden />
           )}
           <span>
-            {taskMode.goal?.active ? interfaceCopy('追求目标') : interfaceCopy('方案模式')}
+            {taskMode.goal?.active ? interfaceCopy('设定目标') : interfaceCopy('方案模式')}
           </span>
           <X size={12} aria-hidden />
         </button>
@@ -4167,6 +4167,11 @@ function messageReferencePreview(content: string): string {
   return characters.length > 28 ? `${characters.slice(0, 28).join('')}…` : normalized;
 }
 
+function truncateAttachmentName(name: string): string {
+  const characters = Array.from(name);
+  return characters.length > 15 ? `${characters.slice(0, 15).join('')}…` : name;
+}
+
 function ComposerAlertBar({
   message,
   actionLabel,
@@ -4238,28 +4243,45 @@ function ComposerAttachmentList({
           const Icon = composerAttachmentIcon(kind);
           const canPreview =
             Boolean(imagePreview) || (item.state === 'ready' && Boolean(item.attachment));
+          const displayName = truncateAttachmentName(item.name);
           const referenceLabel =
+            item.state === 'uploading'
+              ? interfaceCopy('{{v0}} · 正在上传', { v0: displayName })
+              : displayName;
+          const referenceAccessibleLabel =
             item.state === 'uploading'
               ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
               : item.name;
+          const referenceTitle = item.error
+            ? item.error
+            : displayName !== item.name
+              ? item.name
+              : undefined;
           if (variant === 'reference') {
             return (
               <div
                 key={item.localId}
                 className={`agent-home-attachment is-reference is-${item.state}`}
-                title={item.error || item.name}
               >
                 <Icon size={16} aria-hidden />
                 {canPreview ? (
                   <button
                     type="button"
                     className="agent-home-attachment-name"
+                    aria-label={referenceAccessibleLabel}
+                    title={referenceTitle}
                     onClick={() => openAttachment(item)}
                   >
                     {referenceLabel}
                   </button>
                 ) : (
-                  <span className="agent-home-attachment-name">{referenceLabel}</span>
+                  <span
+                    className="agent-home-attachment-name"
+                    aria-label={referenceAccessibleLabel}
+                    title={referenceTitle}
+                  >
+                    {referenceLabel}
+                  </span>
                 )}
                 <button
                   type="button"

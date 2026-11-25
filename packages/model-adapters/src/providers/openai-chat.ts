@@ -5,7 +5,14 @@ import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import { versionedBase } from './http.js';
-import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import {
+  asArray,
+  asRecord,
+  classifyFinishReason,
+  providerToolCallId,
+  settleTurn,
+  usageFromUnknown
+} from './parse.js';
 import { parseJsonData } from './sse.js';
 import {
   joinedInstructions,
@@ -58,17 +65,14 @@ function parseOpenAiResponse(
       source: { kind: 'inline', data: audio.data, mediaType: audioMediaType(audio, wireBody) }
     });
   const rawCalls = asArray(message['tool_calls']) ?? [];
-  const toolCalls = rawCalls.flatMap((raw) => {
+  const toolCalls = rawCalls.map((raw) => {
     const call = asRecord(raw);
     const fn = asRecord(call?.['function']);
-    if (!call || typeof call['id'] !== 'string' || typeof fn?.['name'] !== 'string') return [];
-    return [
-      {
-        id: call['id'] as string,
-        name: restoreToolName(fn['name'] as string),
-        arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
-      }
-    ];
+    return {
+      id: providerToolCallId(call?.id),
+      name: typeof fn?.name === 'string' ? restoreToolName(fn.name) : '',
+      arguments: typeof fn?.arguments === 'string' ? fn.arguments : '{}'
+    };
   });
   const finish = classifyFinishReason(
     typeof choice?.['finish_reason'] === 'string' ? (choice['finish_reason'] as string) : undefined,
@@ -175,7 +179,7 @@ async function consumeOpenAiSse(
         // Some compatible providers send empty identity fields on argument-only
         // continuation chunks. They do not revoke the identity from the first
         // chunk: clearing it here silently discards a complete tool call below.
-        if (typeof call?.['id'] === 'string' && call['id']) current.id = call['id'];
+        if (typeof call?.['id'] === 'string' && call['id'].trim()) current.id = call['id'];
         if (typeof fn?.['name'] === 'string' && fn['name'])
           current.name = restoreToolName(fn['name']);
         if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
@@ -193,8 +197,7 @@ async function consumeOpenAiSse(
   }
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, call]) => call)
-    .filter((call) => call.id && call.name);
+    .map(([, call]) => ({ ...call, id: providerToolCallId(call.id) }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(

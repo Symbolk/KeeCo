@@ -136,6 +136,6 @@ it('reports a broken transport before the deadline and keeps observed usage', as
   );
   await expect(result).rejects.toMatchObject({
     code: 'provider_stream_interrupted',
-    usage: { inputTokens: 7, outputTokens: 5 }
+    usage: { promptTokens: 7, completionTokens: 5 }
   });
 });

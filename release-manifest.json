@@ -1,6 +1,6 @@
 {
-  "release": "keeco-73bdf8a6aec3",
-  "sourceDigest": "73bdf8a6aec353b845cfaac7b0eb334e424a9c564f0145aff40272886bb5bf19",
+  "release": "keeco-31228928e41b",
+  "sourceDigest": "31228928e41b12a50d2b9ae828c2818e2d733b6c7d4f4c660840908f976755c1",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4824,7 +4824,7 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/data.ts",
-      "sha256": "0c15e42bea2764b5ed40e2ace50a1458855d79b3253f97c51699410927e143c2"
+      "sha256": "77effc71418d2c23c9f9b3a229a6770b4f4a34e08e08a6a24e7e2ea5996ec64c"
     },
     {
       "file": "packages/agent-runtime/src/graph/deadline.ts",
@@ -4840,7 +4840,7 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/expression.ts",
-      "sha256": "8ccb5f1e45e37feb25d19e4ecd4a992536c711b6c8125924deb4d105ff1b21e6"
+      "sha256": "bf087c98b075f152f3501b1af6636530c6fabab7b564de5a000361d8499bc492"
     },
     {
       "file": "packages/agent-runtime/src/graph/index.ts",
@@ -4876,7 +4876,7 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/run.ts",
-      "sha256": "ca4d5be7bbcb54fdef87f676b5d075c5157fb902659b07d188ee13479c87a10c"
+      "sha256": "4546c9bc39b71ce782099814160bb11ca8156c7e5c87cbbd83a37c29faba8299"
     },
     {
       "file": "packages/agent-runtime/src/graph/sandbox-worker.ts",
@@ -4904,7 +4904,7 @@
     },
     {
       "file": "packages/agent-runtime/src/graph/value.ts",
-      "sha256": "ce88e1cce69eb1c78b08f32eb5067cb51afddac1e052212c56138bb1169e82e0"
+      "sha256": "0ca04e9e4d233b0c673b46bde95b0363350ac279b4d9c9fca9d50cff353e0ceb"
     },
     {
       "file": "packages/agent-runtime/src/index.ts",

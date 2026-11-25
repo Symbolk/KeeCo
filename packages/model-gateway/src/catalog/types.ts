@@ -119,6 +119,10 @@ export interface DiscoveredModel {
   readonly ownedBy: string | null;
   readonly contextLength?: number;
   readonly maxOutputTokens?: number;
+  /** Set only when the model list explicitly reports image input. */
+  readonly vision?: boolean;
+  /** Set only when the model list explicitly reports thinking. */
+  readonly reasoning?: boolean;
 }
 
 /**

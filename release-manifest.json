@@ -1,6 +1,6 @@
 {
-  "release": "keeco-1853f4624203",
-  "sourceDigest": "1853f4624203502844047c6a272be73025eb169772a7e936a96e5a166afdad4f",
+  "release": "keeco-b73a2ab642d6",
+  "sourceDigest": "b73a2ab642d6d354684981446931a01d9df862f3163ec60d0baa0c9c40716e04",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -1252,7 +1252,7 @@
     },
     {
       "file": "apps/api/src/model-catalog.ts",
-      "sha256": "23968dd244415f98ec8fb6d4f83879ae56d756a17b040b8bcac2c099457c57bd"
+      "sha256": "9232a00fe4f480dc47699f6cefbb653266baba7acc0642896ef6c60d5db4db55"
     },
     {
       "file": "apps/api/src/model-routing.ts",
@@ -5840,7 +5840,7 @@
     },
     {
       "file": "packages/contracts/src/omniroute/model-declarations.ts",
-      "sha256": "20c5a82d5a70f5cb08cb39cbfd745e72662bb34c7081fce12845f283a425d144"
+      "sha256": "dc2fd1e831f026aa3c33784044f7ab099134d9fa319c276fdbcda2a63a7bb031"
     },
     {
       "file": "packages/contracts/src/omniroute/setup-providers.ts",
@@ -9236,7 +9236,7 @@
     },
     {
       "file": "packages/model-gateway/src/catalog/types.ts",
-      "sha256": "937679e6ed119baefa4bf92c5ccfe19d9f3f78217f90b76294e3039bc7582d7f"
+      "sha256": "79b2f377ce521bde2cd729de8235ce0c3926028375b809ff28c6be9b3c13d611"
     },
     {
       "file": "packages/model-gateway/src/context-budget.ts",
@@ -9260,7 +9260,7 @@
     },
     {
       "file": "packages/model-gateway/src/discovery.ts",
-      "sha256": "ba3b805b7e89755857de9107236f00d9a2d45073bdbd641dae6c3fdb6a9152fc"
+      "sha256": "fbbf7447d90bd4f2411e06370f2a44b7a2dcda2adc54990f03b3e179c7f1b1bd"
     },
     {
       "file": "packages/model-gateway/src/dispatch.ts",
@@ -22524,7 +22524,7 @@
     },
     {
       "file": "src/client/app/onboarding/DefaultModelSetup.test.tsx",
-      "sha256": "3c189a1e83c4224c1ae65b26dbd0c3d4fbc740abb84e23361a6dfc40d65f3b8e"
+      "sha256": "3d6eff47a2a07326af12a21a74d78a4a8792d07f7c38ca6893fba07bc999adc1"
     },
     {
       "file": "src/client/app/onboarding/DefaultModelSetup.tsx",
@@ -22532,11 +22532,11 @@
     },
     {
       "file": "src/client/app/onboarding/ModelConnectionForm.test.tsx",
-      "sha256": "716455b1759ff5d73ebfbb01753ff59f706f8ca9c302b4da71a1b069977dbf09"
+      "sha256": "348a47f7119ddc0d2f9f682d702f7293e80d336232fd049e1b4376874675f9a3"
     },
     {
       "file": "src/client/app/onboarding/ModelConnectionForm.tsx",
-      "sha256": "1fe87a67efc61166fe7c4b66ae5db4880c8badba6141445edc91ada26eff0dd2"
+      "sha256": "64fd3c9795447e793bdfb51ffab884ee8b8175e7e93dd8f376612190cdb40b0b"
     },
     {
       "file": "src/client/app/onboarding/ModelSetupGuide.routes.test.tsx",
@@ -22564,11 +22564,11 @@
     },
     {
       "file": "src/client/app/onboarding/modelSetup.css",
-      "sha256": "e3f7cb3edc6b0bc60a728ba23046f82532bf0eb54c703495278bcd352ce0264c"
+      "sha256": "646fe45f1202e4f704251a0819ca09f3fe47f16015936f52fc769e0119e67736"
     },
     {
       "file": "src/client/app/onboarding/modelSetup.ts",
-      "sha256": "14fac10deff26e9aed2e1a310e5166a2d2d6491c9fdb516e8582eb20594f90b9"
+      "sha256": "47c571cf1c20aa9dc6d6852e7384522b82e4d2237f31c2494a1a6b262a593519"
     },
     {
       "file": "src/client/app/onboarding/personalWelcome.css",
@@ -23204,15 +23204,15 @@
     },
     {
       "file": "src/client/app/pages/PersonalModelSettings.css",
-      "sha256": "cc49e51aff7c833d0101d8079d6981fd3b955add7342c5c4ba3d90aaf6490979"
+      "sha256": "c61c7b2fd8fb3d3e0a736edea07bcff04945b0e87da4d78f47b081725329f988"
     },
     {
       "file": "src/client/app/pages/PersonalModelSettings.test.tsx",
-      "sha256": "578729bbecae4d88912eb147d149a2dcd514fdd641b7b1f8c3885384dbcec0d8"
+      "sha256": "1246191ec6df77749ae165e0cd73c0fa9378fe65c90d9533ea076cde138dce37"
     },
     {
       "file": "src/client/app/pages/PersonalModelSettings.tsx",
-      "sha256": "0cfc66fff7454cbec64ab226cf0451160c763edf3fdef3ac8b237eed475041cb"
+      "sha256": "5add323db6eb87495231e5999e7f1a23915187a99c4f7481a5f4bbde9cbbb669"
     },
     {
       "file": "src/client/app/pages/PlatformAgentRuntime.css",
@@ -23381,6 +23381,18 @@
     {
       "file": "src/client/app/pages/RevokeMcpApproval.tsx",
       "sha256": "da63af8c5a8b9969b3ae899ff5669232da22bb0046e67b062dc3ffb1086fe65f"
+    },
+    {
+      "file": "src/client/app/pages/SelfModelDialog.css",
+      "sha256": "022181f73df3cadc99b69267b935e6e57dd180f89696a4dfbe1f17a672b5e932"
+    },
+    {
+      "file": "src/client/app/pages/SelfModelDialog.test.tsx",
+      "sha256": "7bb8f7965483ccd3aafbd4942700eb6b47c92f8ca792ede0180e19342b2a5f5a"
+    },
+    {
+      "file": "src/client/app/pages/SelfModelDialog.tsx",
+      "sha256": "82418e8da9c04b7e867ab3b140b26f42a6d2159c1f212b2c61488f4f61b2edea"
     },
     {
       "file": "src/client/app/pages/SettingsPage.test.ts",
@@ -25676,11 +25688,11 @@
     },
     {
       "file": "src/client/app/settings/ModelSettingsPage.css",
-      "sha256": "b702f865aa378c740b4890234f47f56da2c9c97dece92f372cbf8ffb16e6211b"
+      "sha256": "6489488c0c2d1650e159fab81b75bffa7d8e46b5c3118d4f01461b7402082cbb"
     },
     {
       "file": "src/client/app/settings/ModelSettingsPage.tsx",
-      "sha256": "9113a098fcc30583b22717f81393a56f69732e92060710b57f9fa8a1e1cf5f72"
+      "sha256": "6ac5585621389052bc2681d125383adb4de03cb265236eb4ff138ecd72a249e4"
     },
     {
       "file": "src/client/app/settings/ModelUsageHistory.test.tsx",
@@ -25688,7 +25700,7 @@
     },
     {
       "file": "src/client/app/settings/ModelUsageHistory.tsx",
-      "sha256": "8e4b67920564e1344dd0228073c4bf947a713ddb5cfa98ef4d6d0742107e5a02"
+      "sha256": "e110606dbe573182a0e963d091704850474432afffff84ebd6a7a1fc424dc247"
     },
     {
       "file": "src/client/app/settings/SettingsCenter.test.tsx",
@@ -28692,7 +28704,7 @@
     },
     {
       "file": "src/client/shared/api/types/models.ts",
-      "sha256": "0c2ea1fc4f15fb7c82574bf10772deb05648ab068404c6729657b637cc7c0c8f"
+      "sha256": "940579b53b01a24fc43bff108e4cba1529bf871e7714131eb3637bcee7c1b61c"
     },
     {
       "file": "src/client/shared/api/types/notifications.ts",
@@ -29724,11 +29736,11 @@
     },
     {
       "file": "src/client/shared/composerModelCapabilities.test.ts",
-      "sha256": "c32415a52ecc3ddae876f0329b1fff37d6990be2f88e43c38dcca32937175413"
+      "sha256": "aaf41340dc55f3c0fcb7f2731b0ee996f64de6ebd58374d8647fd4062b496281"
     },
     {
       "file": "src/client/shared/composerModelCapabilities.ts",
-      "sha256": "18648b4ee23911c543e80c4467f589775f0f20b5ffda7573cb6a5abc88780197"
+      "sha256": "561954feb929faa0886e44e86b9ed017ab907eb84452f1fc49481a49cf6915c6"
     },
     {
       "file": "src/client/shared/crypto/sha256.test.ts",
@@ -29812,7 +29824,7 @@
     },
     {
       "file": "src/client/shared/hooks/composerModels.test.tsx",
-      "sha256": "3c644f42282a6dd776dda4ec28ca4834ddbc4cdd1484fd65ab13b14fcf233fdc"
+      "sha256": "2f8aeb5eb1ca1537dfeeaa4af3f397bdebab55387434c1f52a4e999c92ccad7f"
     },
     {
       "file": "src/client/shared/hooks/index.ts",
@@ -30116,7 +30128,7 @@
     },
     {
       "file": "src/client/shared/modelConfiguration.ts",
-      "sha256": "cfdd1c2fa96912a71b860f33c56f47d4744bd4e9d0129095268713e26f8db2a9"
+      "sha256": "912f74b4134d8ac32073f71ceb50f48d4ab7bc3754d7c8da5319bb21c4ce2283"
     },
     {
       "file": "src/client/shared/modelDisplay.test.ts",
@@ -30309,6 +30321,14 @@
     {
       "file": "src/client/shared/scan/scanContent.ts",
       "sha256": "52b0fb61ff12f03831e866fcc6fd5d1bf9d76ac046d10f7d9200644b0880ea73"
+    },
+    {
+      "file": "src/client/shared/selfModelRecommendation.test.ts",
+      "sha256": "67d9b72c0c6af0dd6bc356b133029f31208d987e165e48d45250089440a2b970"
+    },
+    {
+      "file": "src/client/shared/selfModelRecommendation.ts",
+      "sha256": "e97eef8a46eef160b971998a8775eed42d2786b0af62ea4c4275f4c1f826e14c"
     },
     {
       "file": "src/client/shared/systemAppearance/documentOperationMode.test.tsx",

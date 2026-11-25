@@ -111,8 +111,10 @@ function discoveryPayload(models: readonly DiscoveredModel[]): {
     id: model.upstreamModelId,
     displayName: null,
     ownedBy: model.ownedBy,
-    contextLength: model.contextLength ?? null,
-    ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
+        contextLength: model.contextLength ?? null,
+        ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
+        ...(model.vision ? { vision: true } : {}),
+        ...(model.reasoning ? { reasoning: true } : {}),
     createdAt: null
   }));
   return {

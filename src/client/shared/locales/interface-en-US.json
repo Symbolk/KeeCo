@@ -10761,5 +10761,6 @@
   "取消表格样式并转换为普通区域": "Remove table style and convert to ordinary range",
   "{{v0}} · 请先选择段落": "{{v0}} · select a paragraph first",
   "{{v0}} · 再次点击取消列表": "{{v0}} · click again to remove the list",
-  "{{v0}} · 应用列表样式": "{{v0}} · apply the list style"
+  "{{v0}} · 应用列表样式": "{{v0}} · apply the list style",
+  "{{v0}} · 应用段落样式": "{{v0}} · Apply paragraph style"
 }

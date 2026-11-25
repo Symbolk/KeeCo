@@ -1,5 +1,5 @@
 import { documentByteBudget } from '@keeco/document/portable';
-import FormulaParser from 'fast-formula-parser';
+import FormulaParser, { type ParserContext } from 'fast-formula-parser';
 import { officePlatform } from './platform.js';
 
 interface InputCell {
@@ -69,6 +69,44 @@ function extreme(mode: 'min' | 'max', parameters: unknown[]): number {
   return result ?? 0;
 }
 
+// fast-formula-parser hands IF its arguments unresolved, so a bare cell
+// reference reaches the condition as an object and is always true. Resolve the
+// condition here and hand the library IF a boolean; both branches stay with the
+// library so ranges and omitted branches keep their behaviour.
+const libraryIf = new FormulaParser({
+  onVariable: () => {
+    throw new Error('A condition never reads a named range.');
+  },
+  onCell: () => 0,
+  onRange: () => [[0]]
+}).functions.IF as
+  | ((parser: ParserContext, test: boolean, whenTrue: unknown, whenFalse: unknown) => unknown)
+  | undefined;
+function conditional(
+  parser: ParserContext,
+  test: unknown,
+  whenTrue: unknown,
+  whenFalse: unknown
+): unknown {
+  const condition =
+    test !== null && typeof test === 'object' && 'ref' in test
+      ? parser.utils.extractRefValue(test).val
+      : test;
+  // Excel: a number is true unless it is 0, blank is false, text is #VALUE!.
+  const truth =
+    typeof condition === 'number'
+      ? condition !== 0
+      : typeof condition === 'boolean'
+        ? condition
+        : condition == null || condition === ''
+          ? false
+          : undefined;
+  // Text and ranges are not a single condition, so the cell stays deferred.
+  if (truth === undefined) throw FormulaParser.FormulaError.VALUE;
+  // A missing library IF makes the parser report the cell as not implemented.
+  return libraryIf?.(parser, truth, whenTrue, whenFalse);
+}
+
 export function calculateSheetCells(source: InputCell[], requested: string[]) {
   const cells = new Map(source.map((cell) => [`${cell.row}:${cell.column}`, cell]));
   const byAddress = new Map(source.map((cell) => [cell.cell, cell]));
@@ -135,7 +173,8 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       const parser = (parsers[depth] ??= new FormulaParser({
         functions: {
           MIN: (...parameters) => extreme('min', parameters),
-          MAX: (...parameters) => extreme('max', parameters)
+          MAX: (...parameters) => extreme('max', parameters),
+          IF: conditional
         },
         onVariable: unavailable,
         onCell: ({ row, col }) => evaluate(row, col),

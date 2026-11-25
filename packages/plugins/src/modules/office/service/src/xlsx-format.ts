@@ -2281,6 +2281,28 @@ function removeOptionalContentTypeOverride(source: Uint8Array, part: string): Ui
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
+/** Drop every workbook relationship that resolves to `part` when one is
+ * present. Removing a part while its relationship survives leaves a dangling
+ * target, which Excel reports as a package that needs repair; a part and its
+ * OPC registrations have to disappear together. External targets and targets
+ * that resolve elsewhere are left alone. */
+function removeOptionalWorkbookRelationship(source: Uint8Array, part: string): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
+    throw new OfficeError('packageInvalid', 'Workbook relationships root is invalid.');
+  const patches = directChildren(root, PACKAGE_REL, 'Relationship')
+    .filter((item) => {
+      const target = attr(item, 'Target');
+      if (!target || attr(item, 'TargetMode') === 'External') return false;
+      const resolved = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join('xl', target));
+      return resolved === part;
+    })
+    .map((item) => ({ start: item.start, end: item.end, bytes: new Uint8Array() }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
 function patchFilterName(
   source: Uint8Array,
   index: number,
@@ -4465,9 +4487,15 @@ export class XlsxFormatEngine {
               : undefined;
           const replacements: Record<string, Uint8Array> = {
             'xl/workbook.xml': requestWorkbookRecalculation(workbook.document),
-            'xl/_rels/workbook.xml.rels': deleteWorkbookRelationship(
-              archive.part('xl/_rels/workbook.xml.rels'),
-              workbook.relationshipId
+            // The worksheet relationship is mandatory, the calc chain one is
+            // only there while the part is; both go before the parts are
+            // dropped so the package never carries a dangling target.
+            'xl/_rels/workbook.xml.rels': removeOptionalWorkbookRelationship(
+              deleteWorkbookRelationship(
+                archive.part('xl/_rels/workbook.xml.rels'),
+                workbook.relationshipId
+              ),
+              'xl/calcChain.xml'
             ),
             '[Content_Types].xml': removeOptionalContentTypeOverride(
               deleteWorksheetContentType(archive.part('[Content_Types].xml'), entry.part),

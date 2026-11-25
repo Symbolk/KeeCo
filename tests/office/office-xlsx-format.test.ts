@@ -2031,6 +2031,58 @@ describe('XLSX worksheet structure edits', () => {
     });
   });
 
+  test('deleting a worksheet drops the calc chain part, relationship and content type', () => {
+    const engine = new XlsxFormatEngine();
+    // A real Excel calc chain is registered three times: the part itself, a
+    // workbook relationship and a content-type override. Dropping only some of
+    // them leaves a dangling target that Excel reports as needing repair.
+    const archive = new OoxmlPackage(referencedWorkbook());
+    const relations = new TextDecoder().decode(archive.part('xl/_rels/workbook.xml.rels'));
+    const contentTypes = new TextDecoder().decode(archive.part('[Content_Types].xml'));
+    const source = archive.replaceParts({
+      'xl/_rels/workbook.xml.rels': bytes(
+        relations.replace(
+          '</Relationships>',
+          `<Relationship Id="rId20" Type="${REL}/calculationChain" Target="calcChain.xml"/></Relationships>`
+        )
+      ),
+      '[Content_Types].xml': bytes(
+        contentTypes.replace(
+          '</Types>',
+          '<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>'
+        )
+      )
+    });
+    expect(engine.inspect(source).metadata).toMatchObject({ sheetStructureEditable: true });
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const updated = new OoxmlPackage(result.document);
+    expect(updated.has('xl/calcChain.xml')).toBe(false);
+    const updatedRelations = new TextDecoder().decode(updated.part('xl/_rels/workbook.xml.rels'));
+    expect(updatedRelations).not.toContain('calcChain');
+    expect(updatedRelations).not.toContain('rId20');
+    expect(updatedRelations).not.toContain('rId8');
+    expect(new TextDecoder().decode(updated.part('[Content_Types].xml'))).not.toContain(
+      '/xl/calcChain.xml'
+    );
+    // No workbook relationship may survive pointing at a part that is gone.
+    const root = parseXml(updated.part('xl/_rels/workbook.xml.rels'));
+    const targets = directChildren(root, PACKAGE_REL, 'Relationship').map(
+      (item) => attr(item, 'Target') ?? ''
+    );
+    expect(targets.length).toBeGreaterThan(0);
+    for (const target of targets)
+      expect(updated.has(target.startsWith('/') ? target.slice(1) : `xl/${target}`)).toBe(true);
+    // The surviving sheet recalculates instead of trusting the dropped chain.
+    expect(new TextDecoder().decode(updated.part('xl/workbook.xml'))).toContain(
+      'fullCalcOnLoad="1"'
+    );
+    expect(engine.inspect(result.document).metadata).toMatchObject({
+      sheetStructureEditable: true,
+      statistics: { sheets: 1 }
+    });
+  });
+
   test('rejects duplicate, invalid and reference-bearing structure edits', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(blank);

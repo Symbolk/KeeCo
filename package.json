@@ -103,7 +103,8 @@
     "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs",
     "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs --check",
     "typecheck:prepared": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
-    "test:ci": "node --test scripts/ci/*.test.mjs"
+    "test:ci": "node --test scripts/ci/*.test.mjs",
+    "smoke:deployed": "node scripts/acceptance/deployed-instance-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

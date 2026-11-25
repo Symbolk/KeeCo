@@ -1451,6 +1451,51 @@ it('compares saved versions without replacing the editable document and returns 
   );
 });
 
+it('merges sheet formula and range controls into the document statusbar', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  const editor = rendered.container.querySelector<HTMLElement>('.office-grid-editor')!;
+  const status = screen.getByRole('contentinfo', { name: '文档状态栏' });
+  const row = status.querySelector('.office-document-statusbar-row')!;
+  expect(row.querySelector('.office-sheet-status-formula-slot .office-formula-bar')).not.toBeNull();
+  expect(row.querySelector('.office-grid-pages')).toBeNull();
+  expect(editor.querySelector('.office-formula-bar')).toBeNull();
+  expect(editor.querySelector('.office-grid-pages')).toBeNull();
+  const navigation = row.querySelector('.office-sheet-status-navigation-slot')!;
+  expect(navigation.nextElementSibling?.className).toBe('office-sheet-status-tabs-slot');
+  expect(navigation.nextElementSibling?.querySelector('[role="tablist"]')).not.toBeNull();
+  expect(editor.querySelector('.office-sheet-tabs')).toBeNull();
+  expect(screen.queryByRole('button', { name: '下一段' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '导航' }));
+  expect(
+    document.querySelector('.office-sheet-range-navigation .office-grid-pages')
+  ).not.toBeNull();
+  expect(
+    (await screen.findByRole('button', { name: '上一段' })) as HTMLButtonElement
+  ).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: '前一组列' })).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: '下一段' }));
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: '跳转到单元格' })).toHaveProperty('value', 'A51')
+  );
+  fireEvent.keyDown(screen.getByRole('button', { name: '下一段' }), { key: 'Escape' });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '导航' }).getAttribute('aria-expanded')).toBe('false')
+  );
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '导航' }));
+});
+
 it('opens the newly added worksheet and resets the cell address', async () => {
   const sheet = {
     sheetId: 's1',

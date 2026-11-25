@@ -178,11 +178,21 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
       expect(Math.abs(geometry.bottom - geometry.editorBottom), `bottom at ${zoom}`).toBeLessThan(
         1
       );
-      expect(geometry.height / zoom, `height at ${zoom}`).toBeCloseTo(34, 0);
+      expect(geometry.height / zoom, `height at ${zoom}`).toBeCloseTo(40, 0);
       expect(geometry.scrollHeight, `vertical overflow at ${zoom}`).toBeLessThanOrEqual(
         geometry.clientHeight + 1
       );
-      expect(geometry.rowHeight / zoom).toBeLessThanOrEqual(34);
+      expect(geometry.rowHeight / zoom).toBeLessThanOrEqual(40);
+      const scrollButton = page.getByRole('button', { name: '向右滚动状态栏' });
+      if (await scrollButton.isVisible()) {
+        await scrollButton.hover();
+        const clearance = await scrollButton.evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          const footer = button.closest('.office-document-statusbar')!.getBoundingClientRect();
+          return Math.min(box.top - footer.top, footer.bottom - box.bottom);
+        });
+        expect(clearance / zoom).toBeGreaterThanOrEqual(2);
+      }
     }
     expect(pageErrors).toEqual([]);
     await page.screenshot({ path: '.vitest/office-statusbar.png' });
@@ -190,3 +200,185 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
     await context.close();
   }
 }, 60000);
+
+test.each(['light', 'dark'])(
+  'sheet formula and range controls fit one status row in %s theme',
+  async (mode) => {
+    const context = await browser.newContext({ viewport: { width: 1365, height: 939 } });
+    try {
+      await context.route('**/api/**', async (route) => {
+        const operation = route.request().url().split('/').at(-1);
+        await route.fulfill({
+          json:
+            operation === 'capabilities'
+              ? { result: {} }
+              : {
+                  documentId: 'statusbar-deck',
+                  version: 1,
+                  digest: 'sheet-status',
+                  format: 'xlsx',
+                  result: {
+                    inspect: {
+                      kind: 'xlsx',
+                      sheets: [
+                        {
+                          sheetId: 's1',
+                          name: '数据',
+                          rowCount: 1,
+                          columnCount: 1,
+                          cells: [{ cell: 'A1', value: 'sample' }],
+                          window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+                        }
+                      ]
+                    }
+                  }
+                }
+        });
+      });
+      const page = await context.newPage();
+      await page.goto(`${origin}?xlsx&${mode}`);
+      const formula = page.getByRole('textbox', { name: '单元格值或公式' });
+      await formula.waitFor();
+      expect(
+        await page
+          .locator(
+            '.office-sheet-status-navigation-slot + .office-sheet-status-tabs-slot [role="tablist"]'
+          )
+          .count()
+      ).toBe(1);
+      expect(await page.locator('.office-grid-editor > .office-sheet-tabs').count()).toBe(0);
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [1365, 960, 640]) {
+        await page.setViewportSize({ width, height: 939 });
+        const geometry = await page.evaluate(() => {
+          const box = (selector: string) =>
+            document.querySelector(selector)!.getBoundingClientRect();
+          const row = box('.office-document-statusbar-row');
+          const slot = box('.office-sheet-status-formula-slot');
+          const input = box('.office-sheet-formula-value');
+          const footer = box('.office-document-statusbar');
+          return {
+            ratio: slot.width / (row.width - 24),
+            height: footer.height,
+            inputHeight: input.height,
+            inputWidth: input.width,
+            contained: input.right <= slot.right + 1 && input.bottom <= footer.bottom,
+            toolbarDisplay: getComputedStyle(document.querySelector('.office-sheet-visible-tools')!)
+              .display,
+            extraRows: document.querySelectorAll(
+              '.office-grid-editor > .office-formula-bar, .office-grid-editor > .office-grid-pages'
+            ).length
+          };
+        });
+        expect(geometry.height).toBe(40);
+        expect(geometry.ratio).toBeCloseTo(0.25, 2);
+        expect(geometry.inputHeight).toBeLessThanOrEqual(28);
+        expect(geometry.inputWidth).toBeGreaterThanOrEqual(40);
+        expect(geometry.contained).toBe(true);
+        expect(geometry.extraRows).toBe(0);
+        expect(geometry.toolbarDisplay).toBe('flex');
+      }
+      await page.setViewportSize({ width: 1365, height: 939 });
+      expect(await page.getByRole('button', { name: '下一段', exact: true }).count()).toBe(0);
+      await page.screenshot({ path: '.vitest/office-sheet-statusbar.png' });
+      const navigation = page.getByRole('button', { name: '导航', exact: true });
+      await page.mouse.move(0, 0);
+      const resting = await navigation.evaluate((el) => ({
+        color: getComputedStyle(el).color,
+        background: getComputedStyle(el).backgroundColor
+      }));
+      await navigation.hover();
+      await expect
+        .poll(() => navigation.evaluate((el) => getComputedStyle(el).backgroundColor))
+        .not.toBe(resting.background);
+      const highlighted = await navigation.evaluate((el) => ({
+        color: getComputedStyle(el).color,
+        shadow: getComputedStyle(el).boxShadow
+      }));
+      expect(highlighted.color).not.toBe(resting.color);
+      expect(highlighted.shadow).toBe('none');
+      await page.mouse.move(0, 0);
+      await navigation.focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      expect(await navigation.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+      await navigation.click();
+      await page.getByRole('group', { name: '范围导航' }).waitFor();
+      expect(await page.locator('.office-document-statusbar-row .office-grid-pages').count()).toBe(
+        0
+      );
+      expect(await page.locator('.office-sheet-range-navigation .office-grid-pages').count()).toBe(
+        1
+      );
+      for (const name of ['上一段', '下一段', '前一组列', '后一组列']) {
+        expect(await page.getByRole('button', { name, exact: true }).innerText()).toBe(name);
+        expect(await page.getByRole('button', { name, exact: true }).locator('svg').count()).toBe(
+          1
+        );
+      }
+      const colors = await page.locator('.office-sheet-range-navigation').evaluate((element) => {
+        const range = element.querySelector('.office-grid-pages')!;
+        return {
+          text: getComputedStyle(element).color,
+          rangeText: getComputedStyle(range).color,
+          rangeBackground: getComputedStyle(range).backgroundColor,
+          button: getComputedStyle(element.querySelector('.office-sheet-range-down')!).color
+        };
+      });
+      expect(colors.rangeBackground).toBe('rgba(0, 0, 0, 0)');
+      expect(colors.rangeText).toBe(colors.text);
+      expect(colors.button).toBe(colors.text);
+      if (mode === 'dark') {
+        const rgb = colors.text.match(/\d+/g)!.slice(0, 3).map(Number);
+        expect(Math.min(...rgb)).toBeGreaterThan(200);
+      }
+
+      await page.getByRole('button', { name: '下一段', exact: true }).hover();
+      expect(await page.locator('.office-grid-pages strong').innerText()).toBe(
+        '当前显示范围：A1:T50'
+      );
+      expect(await page.locator('.office-sheet-range-step').innerText()).toBe(
+        '行步长：50，列步长：20'
+      );
+      const directions = await page.evaluate(() => {
+        const box = (direction: string) =>
+          document.querySelector(`.office-sheet-range-${direction}`)!.getBoundingClientRect();
+        const [up, left, down, right] = ['up', 'left', 'down', 'right'].map(box);
+        return {
+          top: up!.top < down!.top,
+          aligned: Math.abs(up!.x - down!.x) < 1,
+          bottom: Math.abs(left!.y - down!.y) < 1 && Math.abs(right!.y - down!.y) < 1,
+          ordered: left!.x < down!.x && down!.x < right!.x
+        };
+      });
+      expect(
+        await page
+          .getByRole('group', { name: '范围导航' })
+          .evaluate((el) => el.getBoundingClientRect().height)
+      ).toBeGreaterThan(90);
+      expect(directions).toEqual({ top: true, aligned: true, bottom: true, ordered: true });
+      await expect
+        .poll(() =>
+          page
+            .getByRole('group', { name: '范围导航' })
+            .evaluate((element) => getComputedStyle(element.closest('.ant-popover')!).opacity)
+        )
+        .toBe('1');
+      await page
+        .getByRole('group', { name: '范围导航' })
+        .screenshot({ path: `.vitest/office-sheet-range-navigation-${mode}.png` });
+      expect(await page.getByRole('button', { name: '上一段', exact: true }).isDisabled()).toBe(
+        true
+      );
+      await page.getByRole('button', { name: '下一段', exact: true }).click();
+      await expect
+        .poll(() => page.getByRole('textbox', { name: '跳转到单元格' }).inputValue())
+        .toBe('A51');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.getByRole('group', { name: '范围导航' }).count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  },
+  60000
+);

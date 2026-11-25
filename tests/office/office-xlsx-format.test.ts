@@ -1335,21 +1335,31 @@ describe('XLSX read computation', () => {
     });
   });
 
-  test('refuses overlapping or destructive merges and complex pane structures', () => {
+  test('absorbs a partly overlapping merge while preserving existing cell content', () => {
+    const engine = new XlsxFormatEngine();
+    const merged = engine.apply(fixture(), [{ type: 'mergeCells', sheetId: 's5', range: 'E1:F1' }]);
+    expect(merged.metadata).toMatchObject({ sheets: [{ mergedCells: ['E1:F1'] }] });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(merged.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<mergeCells count="1"><mergeCell ref="E1:F1"/></mergeCells>');
+    expect(xml).toContain('<c r="A1" t="s"><v>0</v></c>');
+    expect(xml).toContain('<c r="B1"><f>A2+1</f><v>3</v></c>');
+    expect(xml).toContain('<c r="C1" s="1" t="inlineStr"><is><t>Inline</t></is></c>');
+  });
+
+  test('refuses destructive merges, partial unmerges and complex pane structures', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:B1' }])
-    ).toThrow(/overwrite cell content/);
-    expect(() =>
-      engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'E1:F1' }])
-    ).toThrow(/overlaps/);
+    ).toThrow(/含有内容或公式/);
     expect(() =>
       engine.apply(original, [{ type: 'unmergeCells', sheetId: 's5', range: 'D1:D1' }])
     ).toThrow(/overlaps/);
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:A5001' }])
-    ).toThrow(/overwrite cell content/);
+    ).toThrow(/含有内容或公式/);
     const complex = fixture(
       `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0"><extLst/></sheetView></sheetViews><sheetData/></worksheet>`
     );
@@ -1424,6 +1434,25 @@ describe('XLSX read computation', () => {
     ).toEqual(
       parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
     );
+  });
+
+  test('keeps imported criteria and row visibility when enabling the existing filter range', () => {
+    const engine = new XlsxFormatEngine();
+    const sheetXml =
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="2" hidden="1"/></sheetData>` +
+      '<autoFilter ref="A1:B3"><filterColumn colId="0"><filters><filter val="Ready"/></filters></filterColumn></autoFilter></worksheet>';
+    const original = fixture(sheetXml);
+    const saved = engine.apply(original, [
+      { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B3', enabled: true }
+    ]);
+
+    const archive = new OoxmlPackage(saved.document);
+    const decoder = new TextDecoder();
+    expect(decoder.decode(archive.part('xl/worksheets/sheet9.xml'))).toBe(sheetXml);
+    expect(decoder.decode(archive.part('xl/workbook.xml'))).toContain("'Data'!$A$1:$B$3");
+    expect(engine.inspect(saved.document).metadata).toMatchObject({
+      sheets: [{ autoFilter: 'A1:B3' }]
+    });
   });
 
   test('turns manual workbook calculation back on after a value edit', () => {
@@ -1569,7 +1598,7 @@ describe('XLSX read computation', () => {
     );
     expect(() =>
       engine.apply(content, [
-        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B2', enabled: true }
+        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:C2', enabled: true }
       ])
     ).toThrow(/criteria/);
     expect(() =>
@@ -1873,6 +1902,112 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+  test('merges and unmerges cells in a chart workbook without changing chart parts', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('Chart').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:B3',
+        values: [
+          ['Item', 'Count'],
+          ['A', 10]
+        ]
+      }
+    ]);
+    const charted = engine.apply(filled.document, [
+      { type: 'insertChart', sheetId: 's1', range: 'A2:B3', chartType: 'column' }
+    ]);
+    const hidden = engine.apply(charted.document, [
+      { type: 'setRowHidden', sheetId: 's1', row: '2', hidden: true }
+    ]);
+    expect(hidden.metadata).toMatchObject({ sheets: [{ hiddenRows: [2] }] });
+    const merged = engine.apply(charted.document, [
+      { type: 'mergeCells', sheetId: 's1', range: 'D10:E10' }
+    ]);
+    expect(merged.metadata).toMatchObject({ sheets: [{ mergedCells: ['D10:E10'] }] });
+    const unmerged = engine.apply(merged.document, [
+      { type: 'unmergeCells', sheetId: 's1', range: 'D10:E10' }
+    ]);
+    expect(unmerged.metadata).toMatchObject({ sheets: [{ mergedCells: [] }] });
+    const original = new OoxmlPackage(charted.document);
+    for (const part of [
+      'xl/tables/table1.xml',
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/externalLinks/externalLink1.xml',
+      'xl/calcChain.xml'
+    ]) {
+      const constrained = original.replaceParts({ [part]: bytes('<constraint/>') });
+      for (const type of ['mergeCells', 'unmergeCells']) {
+        expect(() =>
+          engine.apply(constrained, [{ type, sheetId: 's1', range: 'D10:E10' }])
+        ).toThrow(/protected or structured content/);
+      }
+    }
+    for (const result of [merged, unmerged]) {
+      const archive = new OoxmlPackage(result.document);
+      expect(archive.names()).toEqual(original.names());
+      for (const name of original.names()) {
+        if (name !== 'xl/worksheets/sheet1.xml')
+          expect(archive.part(name)).toEqual(original.part(name));
+      }
+    }
+  });
+
+  test('enables, reapplies and removes filters while preserving chart parts and drawings', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('Chart').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'C5:D8',
+        values: [
+          ['Status', 'Count'],
+          ['Ready', 2],
+          ['Pending', 1],
+          ['Ready', 3]
+        ]
+      }
+    ]);
+    const charted = engine.apply(filled.document, [
+      { type: 'insertChart', sheetId: 's1', range: 'C5:D8', chartType: 'column' }
+    ]);
+    const original = new OoxmlPackage(charted.document);
+    let content = charted.document;
+    for (const enabled of [true, true, false]) {
+      const saved = engine.apply(content, [
+        { type: 'setAutoFilter', sheetId: 's1', range: 'C5:C8', enabled }
+      ]);
+      const archive = new OoxmlPackage(saved.document);
+      expect(archive.names()).toEqual(original.names());
+      for (const name of original.names()) {
+        if (name !== 'xl/worksheets/sheet1.xml' && name !== 'xl/workbook.xml')
+          expect(archive.part(name)).toEqual(original.part(name));
+      }
+      expect(engine.inspect(saved.document).metadata).toMatchObject({
+        sheets: [enabled ? { autoFilter: 'C5:C8' } : { sheetId: 's1' }]
+      });
+      if (!enabled)
+        expect(new TextDecoder().decode(archive.part('xl/worksheets/sheet1.xml'))).not.toContain(
+          'autoFilter'
+        );
+      content = saved.document;
+    }
+    for (const part of [
+      'xl/tables/table1.xml',
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/externalLinks/externalLink1.xml',
+      'xl/calcChain.xml'
+    ]) {
+      const constrained = original.replaceParts({ [part]: bytes('<constraint/>') });
+      expect(() =>
+        engine.apply(constrained, [
+          { type: 'setAutoFilter', sheetId: 's1', range: 'C5:C8', enabled: true }
+        ])
+      ).toThrow(/protected or structured content/);
+    }
+  });
+
   test('moves only the requested chart and persists offsets without changing chart data', () => {
     const engine = new XlsxFormatEngine();
     const filled = engine.apply(engine.create('图表', 'briefing').document, [
@@ -2031,6 +2166,48 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+
+  test('hides and shows a run of rows while keeping their values and heights', () => {
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('汇总', 'briefing').document;
+    const filled = engine.apply(created, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A4',
+        values: [['项目'], ['收入'], ['成本'], ['合计']]
+      }
+    ]).document;
+    const sized = engine.apply(filled, [
+      { type: 'setRowHeight', sheetId: 's1', row: 2, height: 30 }
+    ]).document;
+
+    const hidden = engine.apply(sized, [
+      { type: 'setRowHidden', sheetId: 's1', row: '2:3', hidden: true }
+    ]);
+    expect(hidden.metadata).toMatchObject({ sheets: [{ hiddenRows: [2, 3] }] });
+    // Hiding a row never strips its cells.
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ cells: expect.arrayContaining([expect.objectContaining({ cell: 'A2' })]) }]
+    });
+
+    const shown = engine.apply(hidden.document, [
+      { type: 'setRowHidden', sheetId: 's1', row: '2:3', hidden: false }
+    ]);
+    expect((shown.metadata as { sheets: { hiddenRows?: number[] }[] }).sheets[0]!.hiddenRows).toBe(
+      undefined
+    );
+    // The row height set earlier survives both toggles.
+    expect(shown.metadata).toMatchObject({ sheets: [{ rowHeights: { 2: 30 } }] });
+
+    expect(() =>
+      engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: '3:2', hidden: true }])
+    ).toThrow(/Spreadsheet row visibility/);
+    expect(() =>
+      engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: 'A2', hidden: true }])
+    ).toThrow(/Spreadsheet row visibility/);
+  });
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>
@@ -2139,6 +2316,60 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/style property/);
   });
 });
+
+test.each(['table', 'chart', 'both'] as const)(
+  'hides and restores column A while preserving %s workbook structures',
+  (structure) => {
+    const engine = new XlsxFormatEngine();
+    let document = engine.apply(engine.create('Visibility').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['Item', 'Count'],
+          ['A', 10],
+          ['B', 20]
+        ]
+      }
+    ]).document;
+    if (structure !== 'chart')
+      document = engine.apply(document, [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: 'Items' }
+      ]).document;
+    if (structure !== 'table')
+      document = engine.apply(document, [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3', chartType: 'column' }
+      ]).document;
+    const original = new OoxmlPackage(document);
+    for (const hidden of [true, false]) {
+      document = engine.apply(document, [
+        { type: 'setColumnHidden', sheetId: 's1', column: 'A', hidden }
+      ]).document;
+      const sheet = (
+        engine.inspect(document).metadata['sheets'] as Array<{ hiddenColumns?: string[] }>
+      )[0]!;
+      expect(sheet.hiddenColumns ?? []).toEqual(hidden ? ['A'] : []);
+      const archive = new OoxmlPackage(document);
+      expect(archive.names()).toEqual(original.names());
+      for (const name of original.names()) {
+        if (name !== 'xl/worksheets/sheet1.xml')
+          expect(archive.part(name)).toEqual(original.part(name));
+      }
+    }
+    for (const part of [
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/externalLinks/externalLink1.xml',
+      'xl/calcChain.xml'
+    ]) {
+      expect(() =>
+        engine.apply(original.replaceParts({ [part]: bytes('<constraint/>') }), [
+          { type: 'setColumnHidden', sheetId: 's1', column: 'A', hidden: true }
+        ])
+      ).toThrow(/protected or structured content/);
+    }
+  }
+);
 
 test.each([2, 4])(
   'hides default gaps around an existing column %i and preserves its width on restore',

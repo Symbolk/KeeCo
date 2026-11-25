@@ -1,5 +1,6 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { isRepositoryProvider } from '@keeco/shared/repositoryProviders';
 import {
   PluginConnectionMessage,
   PluginConnectionSection
@@ -33,7 +34,7 @@ export const connectionCatalogDetail: CatalogDetailProvider = ({
   }
   const provider = bundledAccountProvider(key ?? '');
   if (!provider || provider === 'feishu') return;
-  const repository = provider === 'github' || provider === 'gitee';
+  const repository = isRepositoryProvider(provider);
   const settings = repository || provider === 'tencent-meeting';
   const showAccounts = (enabledId && settings) || (installed && !pkg.declaredConnections?.length);
   return {

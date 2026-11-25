@@ -1,6 +1,6 @@
 import { agentPermissionOptions } from './options';
 import './activity.css';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import {
   useInfiniteQuery,
   useMutation,
@@ -8,12 +8,10 @@ import {
   type UseQueryResult
 } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Dropdown } from '@keeco/components/basic';
 import {
   Button,
   ConfirmActionButton,
   ContentState,
-  IconButton,
   LoadFailure,
   Select
 } from '@keeco/components/basic';
@@ -25,7 +23,7 @@ import { formatDateTime } from '@keeco/shared/dateTime';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { ArrowLeft, ChevronRight, MoreHorizontal, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 export type OperationApproval = 'pending' | 'rejected' | 'allowed' | 'policy' | 'cancelled';
 export type OperationReason =
@@ -66,7 +64,6 @@ interface ActivitySource {
   operationName?: (capability: string) => string | undefined;
 }
 type Tab = 'grants' | 'records';
-type GrantState = 'active' | 'revoked' | 'expired' | 'ended';
 type Tone = 'warning' | 'error';
 type Rule =
   'authority' | 'delegation' | 'mandatory' | 'session-owned' | 'task-grant' | 'mode' | 'review';
@@ -116,12 +113,6 @@ const outcomeTones: Partial<Record<OperationFact['outcome']['status'], Tone>> = 
 const usageNames: Record<string, string> = {
   'task-full-access': '任务的完全访问授权',
   'application-declaration': '插件声明'
-};
-const stateNames: Record<GrantState, string> = {
-  active: '生效中',
-  revoked: '已撤销',
-  expired: '已到期',
-  ended: '已随任务结束'
 };
 const documentNames: Record<string, string> = {
   pptx: '演示文稿',
@@ -304,7 +295,8 @@ function Activity({
       apiQuery<AccountAccess>('/api/v1/account/capability-authorizations', {
         signal,
         query: { scope: 'system' }
-      })
+      }),
+    refetchInterval: tab === 'grants' ? 15_000 : false
   });
   const journal = useInfiniteQuery({
     queryKey: ['permission-decisions', subject, sessionFilter],
@@ -351,16 +343,19 @@ function Activity({
   }, [list.data]);
   const decisions = journal.data?.pages.flatMap((page) => page.rows) ?? [];
   const calls = operations.data?.pages.flatMap((page) => page.rows) ?? [];
+  const currentGrants = useMemo(
+    () => summarizeGrants(access.data, titles, operationName, Date.now()),
+    [access.data, access.dataUpdatedAt, titles, operationName, language]
+  );
   // Titles come from the conversation roster; keep reading it while a referenced conversation is missing.
   const missingTitles = useMemo(() => {
     const wanted = new Set<string>();
     if (sessionFilter) wanted.add(sessionFilter);
-    for (const grant of access.data?.taskDelegations ?? [])
-      if (grant.sessionId) wanted.add(grant.sessionId);
+    for (const task of currentGrants.tasks) if (task.sessionId) wanted.add(task.sessionId);
     if (tab === 'records')
       for (const row of decisions) if (row.sessionId) wanted.add(row.sessionId);
     return [...wanted].some((id) => !titles.has(id));
-  }, [sessionFilter, access.data, tab, decisions, titles]);
+  }, [sessionFilter, currentGrants.tasks, tab, decisions, titles]);
   const rosterPages = list.data?.pages.length ?? 0;
   useEffect(() => {
     if (
@@ -392,39 +387,11 @@ function Activity({
     [list.data, sessionFilter, titles]
   );
   const failed = journal.isError || operations.isError;
-  const [view, setView] = useState<'active' | 'inactive'>('active');
-  // Expiry is compared once per visit so a list does not change while it is read.
-  const [now] = useState(() => Date.now());
-  const summary = useMemo(
-    () => summarizeGrants(access.data, titles, operationName, now),
-    // Names follow the loaded snapshot, the roster and the interface language.
-    [access.data, titles, operationName, now, language]
-  );
-  // The filter only separates what is held from what has lapsed once both exist.
-  const filterable = summary.active > 0 && summary.inactive > 0;
-  const shown: GrantView = filterable ? view : summary.inactive ? 'inactive' : 'all';
-
   return (
     <>
-      {/* Tags on the left and the view's filter on the right, as on the task directory. */}
       <ListToolbar
         actions={
-          tab === 'grants' ? (
-            filterable && (
-              <Select
-                aria-label={copy('授权状态')}
-                variant="borderless"
-                popupMatchSelectWidth={false}
-                prefix={<SlidersHorizontal size={15} aria-hidden />}
-                value={view}
-                onChange={(next: 'active' | 'inactive') => setView(next)}
-                options={[
-                  { value: 'active', label: `${copy('生效中')} ${summary.active}` },
-                  { value: 'inactive', label: `${copy('不再生效')} ${summary.inactive}` }
-                ]}
-              />
-            )
-          ) : (
+          tab === 'records' && (
             <Select
               aria-label={copy('选择会话')}
               className="permission-session-picker"
@@ -444,7 +411,7 @@ function Activity({
           onChange={(next) => update({ tab: next })}
           label={copy('视图')}
           items={[
-            { key: 'grants', label: copy('授权') },
+            { key: 'grants', label: copy('生效中的授权') },
             { key: 'records', label: copy('记录') }
           ]}
         />
@@ -458,9 +425,12 @@ function Activity({
         {tab === 'grants' ? (
           <Grants
             access={access}
-            summary={summary}
-            shown={shown}
+            summary={currentGrants}
             busy={revoke.isPending || revokeTask.isPending}
+            openRecords={() => {
+              update({ tab: 'records' });
+              document.getElementById('permission-activity-records-tab')?.focus();
+            }}
             revokeStanding={revoke.mutateAsync}
             revokeDelegations={async (grants: Delegation[]) => {
               for (const grant of grants) await revokeTask.mutateAsync(grant);
@@ -504,300 +474,223 @@ function Activity({
   );
 }
 
-interface Held {
+interface HeldOperation {
   key: string;
   label: string;
-  state: GrantState;
   delegations: Delegation[];
 }
 interface TaskGrants {
   key: string;
   sessionId: string | null;
   title: string;
-  held: Held[];
+  operations: HeldOperation[];
 }
-const activeLast: Record<GrantState, number> = { revoked: 0, ended: 0, expired: 1, active: 2 };
-/** Delegations a running task can still use; only these are worth releasing. */
-const inEffect = (delegations: Delegation[]) =>
-  delegations.filter((grant) => grant.status === 'running');
-type GrantView = 'active' | 'inactive' | 'all';
 
-/** Grants grouped the way the reader holds them: standing, per conversation and per document task. */
+/** Show grants while they can still be used. Task grants also depend on their run. */
 function summarizeGrants(
   data: AccountAccess | undefined,
   titles: Titles,
   operationName: ActivitySource['operationName'],
   now: number
 ) {
-  // A standing grant never expires.
-  const stateOf = (grant: { revokedAt: string | null; expiresAt?: string | null }): GrantState =>
-    grant.revokedAt
-      ? 'revoked'
-      : grant.expiresAt && Date.parse(grant.expiresAt) <= now
-        ? 'expired'
-        : 'active';
-  // A task authorization belongs to one task: the module matches it against that run alone,
-  // so it is in effect only while that task is still running.
-  const delegationState = (grant: Delegation): GrantState =>
-    grant.revokedAt
-      ? 'revoked'
-      : grant.expiresAt && Date.parse(grant.expiresAt) <= now
-        ? 'expired'
-        : grant.status === 'running'
-          ? 'active'
-          : 'ended';
-  const standing = (data?.grants ?? []).map((grant) => ({
+  const isCurrent = (grant: { revokedAt: string | null; expiresAt?: string | null }) =>
+    !grant.revokedAt && (!grant.expiresAt || Date.parse(grant.expiresAt) > now);
+  const standing = (data?.grants ?? []).filter(isCurrent).map((grant) => ({
     grant,
     name: capabilityTitle(data, operationName, grant.capability) ?? copy('插件操作'),
-    // The identifier stays reachable on hover only when no name could be found.
-    unnamed: !capabilityTitle(data, operationName, grant.capability),
-    executor: data?.executorNames[grant.executorKey],
-    state: stateOf(grant)
+    executor: data?.executorNames[grant.executorKey]
   }));
-  const documents = (data?.taskConfirmations ?? []).map((grant) => ({
-    grant,
-    name: grant.title,
-    detail: documentNames[grant.format] ? copy(documentNames[grant.format]) : undefined,
-    state: stateOf(grant)
-  }));
-  const grouped = new Map<string, { sessionId: string | null; delegations: Delegation[] }>();
+  const documents = (data?.taskConfirmations ?? []).filter(isCurrent);
+  const byConversation = new Map<
+    string,
+    { sessionId: string | null; operations: Map<string, HeldOperation> }
+  >();
   // The host lists the newest delegation first, so groups keep that order.
   for (const grant of data?.taskDelegations ?? []) {
+    if (grant.status !== 'running' || !isCurrent(grant)) continue;
     const key = grant.sessionId ?? 'run:' + grant.runId;
-    const group = grouped.get(key) ?? { sessionId: grant.sessionId, delegations: [] };
-    group.delegations.push(grant);
-    grouped.set(key, group);
-  }
-  const tasks: TaskGrants[] = [...grouped].map(([key, group]) => {
-    // Later tasks of the same conversation repeat a capability; one chip stands for all of them.
-    const held = new Map<string, Held>();
-    for (const grant of group.delegations) {
-      const label =
-        grant.scopeKind === 'folder-read'
-          ? copy('读取本任务的项目文件')
-          : grant.scopeKind === 'consultation'
-            ? copy('交给本次选定的能力处理')
-            : (capabilityTitle(data, operationName, grant.capability) ?? copy('插件操作'));
-      const state = delegationState(grant);
-      const merged = held.get(label);
-      if (merged) {
-        merged.delegations.push(grant);
-        merged.state = activeLast[state] > activeLast[merged.state] ? state : merged.state;
-      } else held.set(label, { key: label, label, state, delegations: [grant] });
+    let group = byConversation.get(key);
+    if (!group) {
+      group = { sessionId: grant.sessionId, operations: new Map() };
+      byConversation.set(key, group);
     }
-    return {
-      key,
-      sessionId: group.sessionId,
-      title: (group.sessionId && titles.get(group.sessionId)) || copy('会话'),
-      held: [...held.values()].sort((a, b) => activeLast[a.state] - activeLast[b.state])
-    };
-  });
-  const states = [
-    ...standing.map((row) => row.state),
-    ...documents.map((row) => row.state),
-    ...tasks.flatMap((task) => task.held.map((row) => row.state))
-  ];
-  return {
-    standing,
-    documents,
-    tasks,
-    active: states.filter((state) => state === 'active').length,
-    inactive: states.filter((state) => state !== 'active').length
-  };
+    const operationKey = grant.scopeKind + ':' + grant.capability;
+    const existing = group.operations.get(operationKey);
+    if (existing) {
+      existing.delegations.push(grant);
+      continue;
+    }
+    const label =
+      grant.scopeKind === 'folder-read'
+        ? copy('读取本任务的项目文件')
+        : grant.scopeKind === 'consultation'
+          ? copy('交给本次选定的能力处理')
+          : (capabilityTitle(data, operationName, grant.capability) ?? copy('插件操作'));
+    group.operations.set(operationKey, { key: operationKey, label, delegations: [grant] });
+  }
+  const tasks: TaskGrants[] = [...byConversation].map(([key, group]) => ({
+    key,
+    sessionId: group.sessionId,
+    title: group.sessionId ? titles.get(group.sessionId) || copy('会话') : copy('未关联会话的任务'),
+    operations: [...group.operations.values()]
+  }));
+  return { standing, documents, tasks };
 }
 type GrantSummary = ReturnType<typeof summarizeGrants>;
 
 function Grants({
   access,
   summary,
-  shown,
   busy,
+  openRecords,
   revokeStanding,
   revokeDelegations,
   revokeDocument
 }: {
   access: Access;
   summary: GrantSummary;
-  shown: GrantView;
   busy: boolean;
+  openRecords: () => void;
   revokeStanding: (grant: StandingGrant) => Promise<unknown>;
   revokeDelegations: (grants: Delegation[]) => Promise<unknown>;
   revokeDocument: (id: string) => Promise<unknown>;
 }) {
   const { standing, documents, tasks } = summary;
-  const matches = (state: GrantState) =>
-    shown === 'all' || (shown === 'active') === (state === 'active');
-  const rows = {
-    standing: standing.filter((row) => matches(row.state)),
-    tasks: tasks.filter((task) => task.held.some((row) => matches(row.state))),
-    documents: documents.filter((row) => matches(row.state))
-  };
   if (access.isPending && !access.data) return <ContentState busy title={copy('正在读取授权…')} />;
   if (access.isError)
     return <LoadFailure title={copy('授权记录读取失败')} onRetry={access.refetch} />;
   if (!access.data) return null;
   if (!standing.length && !tasks.length && !documents.length)
-    return <ContentState title={copy('暂无授权')} />;
-  const consequence = copy('撤销后，这项操作需要重新征得你的同意。');
+    return (
+      <ContentState
+        title={copy('当前没有生效中的授权')}
+        actions={<Button onClick={openRecords}>{copy('查看记录')}</Button>}
+      />
+    );
+
   return (
     <>
-      {!rows.standing.length && !rows.tasks.length && !rows.documents.length && (
-        <ContentState
-          title={shown === 'active' ? copy('没有生效中的授权') : copy('没有不再生效的授权')}
-        />
-      )}
-      {rows.standing.length > 0 && (
-        <section className="permission-grant-section" aria-label={copy('长期授权')}>
-          <h2>{copy('长期授权')}</h2>
-          <ul className="permission-grant-list">
-            {rows.standing.map(({ grant, name, state, unnamed, executor }) => (
-              <ListRow
-                key={grant.id}
-                className="permission-grant-row"
-                actions={
-                  state === 'active' ? (
-                    <RevokeMenu
-                      busy={busy}
-                      label={copy('撤销授权')}
-                      title={copy('撤销「{{name}}」的授权？', { name })}
-                      confirmLabel={copy('撤销授权')}
-                      content={consequence}
-                      onConfirm={() => revokeStanding(grant)}
-                    />
-                  ) : (
-                    <span className="permission-grant-state">{copy(stateNames[state])}</span>
-                  )
-                }
-              >
-                <span className="permission-grant-copy">
-                  <strong title={unnamed ? grant.capability : undefined}>{name}</strong>
-                  {executor && <small>{executor}</small>}
-                </span>
-              </ListRow>
+      {tasks.length > 0 && (
+        <section className="permission-grant-section" aria-label={copy('会话中的任务授权')}>
+          <h2>{copy('会话中的任务授权')}</h2>
+          <p>{copy('这些操作只在获准的任务运行期间可用，任务结束后授权自动失效。')}</p>
+          <ul className="permission-grant-list" role="list">
+            {tasks.map((task) => (
+              <li key={task.key} className="permission-grant-task">
+                <div className="permission-grant-task-header">
+                  <h3>{task.title}</h3>
+                  <div className="permission-grant-task-actions">
+                    {task.sessionId && (
+                      <Link
+                        className="permission-grant-open"
+                        to={sessionPath(task.sessionId)}
+                        aria-label={copy('打开会话「{{name}}」', { name: task.title })}
+                      >
+                        {copy('打开会话')}
+                      </Link>
+                    )}
+                    {task.operations.length > 1 && (
+                      <ConfirmActionButton
+                        disabled={busy}
+                        aria-label={copy('撤销全部授权：{{name}}', { name: task.title })}
+                        confirmTitle={copy('撤销「{{name}}」的全部授权？', { name: task.title })}
+                        confirmLabel={copy('撤销全部')}
+                        confirmContent={
+                          <>
+                            <ul className="permission-revoke-list">
+                              {task.operations.map((operation) => (
+                                <li key={operation.key}>{operation.label}</li>
+                              ))}
+                            </ul>
+                            {copy('撤销后，KeeCo 将不能再使用这些授权。')}
+                          </>
+                        }
+                        describeError={() => copy('撤销未确认，请核对最新状态。')}
+                        onConfirm={() =>
+                          revokeDelegations(
+                            task.operations.flatMap((operation) => operation.delegations)
+                          )
+                        }
+                      >
+                        {copy('撤销全部授权')}
+                      </ConfirmActionButton>
+                    )}
+                  </div>
+                </div>
+                <ul className="permission-grant-list" role="list">
+                  {task.operations.map((operation) => (
+                    <li key={operation.key}>
+                      <ListRow
+                        actions={
+                          <RevokeGrantButton
+                            busy={busy}
+                            name={operation.label}
+                            onConfirm={() => revokeDelegations(operation.delegations)}
+                          />
+                        }
+                      >
+                        <span className="permission-grant-operation">{operation.label}</span>
+                      </ListRow>
+                    </li>
+                  ))}
+                </ul>
+              </li>
             ))}
           </ul>
         </section>
       )}
-      {rows.tasks.length > 0 && (
-        <section className="permission-grant-section" aria-label={copy('任务授权')}>
-          <h2>{copy('任务授权')}</h2>
-          <ul className="permission-grant-list">
-            {rows.tasks.map((task) => {
-              const held = task.held.filter((row) => matches(row.state));
-              const activeHeld = held.filter((row) => row.state === 'active');
-              return (
+      {standing.length > 0 && (
+        <section className="permission-grant-section" aria-label={copy('长期授权')}>
+          <h2>{copy('长期授权')}</h2>
+          <p>{copy('长期授权在你撤销前持续有效。')}</p>
+          <ul className="permission-grant-list" role="list">
+            {standing.map(({ grant, name, executor }) => (
+              <li key={grant.id}>
                 <ListRow
-                  key={task.key}
-                  className="permission-grant-row"
                   actions={
-                    <>
-                      {activeHeld.length > 1 && (
-                        <RevokeMenu
-                          busy={busy}
-                          label={copy('撤销全部授权')}
-                          title={copy('撤销「{{name}}」的全部授权？', { name: task.title })}
-                          confirmLabel={copy('撤销全部')}
-                          content={
-                            <>
-                              <ul className="permission-revoke-list">
-                                {activeHeld.map((row) => (
-                                  <li key={row.key}>{row.label}</li>
-                                ))}
-                              </ul>
-                              {copy('撤销后，这些操作需要重新征得你的同意。')}
-                            </>
-                          }
-                          onConfirm={() =>
-                            revokeDelegations(
-                              activeHeld.flatMap((row) => inEffect(row.delegations))
-                            )
-                          }
-                        />
-                      )}
-                      {task.sessionId && (
-                        <Link
-                          className="permission-grant-open"
-                          to={sessionPath(task.sessionId)}
-                          aria-label={copy('打开会话')}
-                        >
-                          <ChevronRight size={16} aria-hidden />
-                        </Link>
-                      )}
-                    </>
+                    <RevokeGrantButton
+                      busy={busy}
+                      name={name}
+                      onConfirm={() => revokeStanding(grant)}
+                    />
                   }
                 >
-                  <span className="permission-grant-copy permission-grant-task">
-                    <strong>{task.title}</strong>
-                    <span className="permission-grant-chips">
-                      {held.map((row) =>
-                        row.state === 'active' ? (
-                          <span key={row.key} className="permission-grant-chip" data-state="active">
-                            {row.label}
-                            <ConfirmActionButton
-                              disabled={busy}
-                              renderTrigger={(ask) => (
-                                <IconButton
-                                  size="small"
-                                  className="permission-grant-chip-remove"
-                                  label={copy('撤销「{{name}}」', { name: row.label })}
-                                  icon={<X size={14} aria-hidden />}
-                                  onClick={ask}
-                                />
-                              )}
-                              confirmTitle={copy('撤销「{{name}}」？', { name: row.label })}
-                              confirmLabel={copy('撤销授权')}
-                              confirmContent={consequence}
-                              describeError={() => copy('撤销未确认，请核对最新状态。')}
-                              onConfirm={() => revokeDelegations(inEffect(row.delegations))}
-                            />
-                          </span>
-                        ) : (
-                          <span
-                            key={row.key}
-                            className="permission-grant-chip"
-                            data-state="inactive"
-                            title={copy(stateNames[row.state])}
-                          >
-                            {row.label}
-                          </span>
-                        )
-                      )}
-                    </span>
+                  <span className="permission-grant-copy">
+                    <strong>{name}</strong>
+                    {executor && <small>{executor}</small>}
                   </span>
                 </ListRow>
-              );
-            })}
+              </li>
+            ))}
           </ul>
         </section>
       )}
-      {rows.documents.length > 0 && (
-        <section className="permission-grant-section" aria-label={copy('文档任务')}>
-          <h2>{copy('文档任务')}</h2>
-          <ul className="permission-grant-list">
-            {rows.documents.map(({ grant, name, detail, state }) => (
-              <ListRow
-                key={grant.id}
-                className="permission-grant-row"
-                actions={
-                  state === 'active' ? (
-                    <RevokeMenu
+      {documents.length > 0 && (
+        <section className="permission-grant-section" aria-label={copy('文档任务授权')}>
+          <h2>{copy('文档任务授权')}</h2>
+          <ul className="permission-grant-list" role="list">
+            {documents.map((grant) => (
+              <li key={grant.id}>
+                <ListRow
+                  actions={
+                    <RevokeGrantButton
                       busy={busy}
-                      label={copy('撤销授权')}
-                      title={copy('撤销「{{name}}」的授权？', { name })}
-                      confirmLabel={copy('撤销授权')}
-                      content={consequence}
+                      name={grant.title}
                       onConfirm={() => revokeDocument(grant.id)}
                     />
-                  ) : (
-                    <span className="permission-grant-state">{copy(stateNames[state])}</span>
-                  )
-                }
-              >
-                <span className="permission-grant-copy">
-                  <strong>{name}</strong>
-                  {detail && <small>{detail}</small>}
-                </span>
-              </ListRow>
+                  }
+                >
+                  <span className="permission-grant-copy">
+                    <strong>{grant.title}</strong>
+                    <small>
+                      {documentNames[grant.format] && (
+                        <span>{copy(documentNames[grant.format])}</span>
+                      )}
+                      <span>{copy('有效至 {{v0}}', { v0: formatDateTime(grant.expiresAt) })}</span>
+                    </small>
+                  </span>
+                </ListRow>
+              </li>
             ))}
           </ul>
         </section>
@@ -806,45 +699,27 @@ function Grants({
   );
 }
 
-/** Revoking sits behind the row's overflow menu; the shared confirm dialog owns the execution. */
-function RevokeMenu({
+function RevokeGrantButton({
   busy,
-  label,
-  title,
-  confirmLabel,
-  content,
+  name,
   onConfirm
 }: {
   busy: boolean;
-  label: string;
-  title: string;
-  confirmLabel: string;
-  content: ReactNode;
+  name: string;
   onConfirm: () => Promise<unknown>;
 }) {
   return (
     <ConfirmActionButton
       disabled={busy}
-      renderTrigger={(ask) => (
-        <Dropdown
-          trigger={['click']}
-          menu={{
-            items: [{ key: 'revoke', label, danger: true }],
-            onClick: ({ domEvent }) => {
-              domEvent.stopPropagation();
-              ask();
-            }
-          }}
-        >
-          <IconButton label={copy('更多操作')} icon={<MoreHorizontal size={16} aria-hidden />} />
-        </Dropdown>
-      )}
-      confirmTitle={title}
-      confirmLabel={confirmLabel}
-      confirmContent={content}
+      aria-label={copy('撤销授权：{{name}}', { name })}
+      confirmTitle={copy('撤销「{{name}}」的授权？', { name })}
+      confirmLabel={copy('撤销授权')}
+      confirmContent={copy('撤销后，KeeCo 将不能再使用这项授权。')}
       describeError={() => copy('撤销未确认，请核对最新状态。')}
       onConfirm={onConfirm}
-    />
+    >
+      {copy('撤销授权')}
+    </ConfirmActionButton>
   );
 }
 

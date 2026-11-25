@@ -311,15 +311,25 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const selectedTables = (sheet.tables ?? []).filter((table) => {
+    const area = sheetReferenceRange(table.ref);
+    return (
+      area &&
+      selected &&
+      area.left <= selected.right &&
+      area.right >= selected.left &&
+      area.top <= selected.bottom &&
+      area.bottom >= selected.top
+    );
+  });
+  const selectedTable = selectedTables.length === 1 ? selectedTables[0] : undefined;
   const tableDisabled = Boolean(
-    locked || !selected || !commands.includes('setTable') || selected.bottom === selected.top
+    locked ||
+    !selected ||
+    !commands.includes('setTable') ||
+    selected.bottom === selected.top ||
+    selectedTables.length > 0
   );
-  const insertTable = () => {
-    if (tableDisabled || !selected) return;
-    void session.run('transact', {
-      commands: [{ type: 'setTable', sheetId: sheet.sheetId, range: selected.address }]
-    });
-  };
   // A custom sort names the header cell of each column so the reader can pick
   // the key without counting offsets; the index is relative to the selection.
   // The entries stay flat because a third menu level is hard to reach with a
@@ -450,38 +460,61 @@ export function OfficeSheetTools({
       <Icon size={14} />
     </TextButton>
   );
-  // Excel tables carry their own style. Every table/style pair is a leaf that
-  // reads "<table> · <style>": a nested third menu level does not open reliably
-  // inside the toolbar popover, so the list stays flat.
-  const tableStyleDisabled = locked || !commands.includes('setTableStyle');
+  const tableStyleDisabled =
+    locked ||
+    (selectedTable
+      ? !commands.includes('setTableStyle')
+      : tableDisabled || selectedTables.length > 0);
   const tableStyleAction = (
     <OfficeSheetMenuButton
       label={interfaceCopy('表格样式')}
       icon={Table2}
-      items={
-        sheet.tables?.length
-          ? sheet.tables.flatMap((table) =>
-              SHEET_TABLE_STYLES.map((style) => ({
-                key: `table-style:${table.name}:${style}`,
-                label: `${table.name} · ${style}${style === table.style ? ' ✓' : ''}`,
-                disabled: tableStyleDisabled,
+      items={[
+        ...SHEET_TABLE_STYLES.map((style) => ({
+          key: `table-style:${selectedTable?.name ?? 'selection'}:${style}`,
+          label: selectedTable
+            ? `${selectedTable.name} · ${style}${style === selectedTable.style ? ' ✓' : ''}`
+            : style,
+          disabled: tableStyleDisabled,
+          onClick: () => {
+            if (tableStyleDisabled || !selected) return;
+            void session.run('transact', {
+              commands: [
+                selectedTable
+                  ? {
+                      type: 'setTableStyle',
+                      sheetId: sheet.sheetId,
+                      tableName: selectedTable.name,
+                      styleName: style
+                    }
+                  : {
+                      type: 'setTable',
+                      sheetId: sheet.sheetId,
+                      range: selected.address,
+                      styleName: style
+                    }
+              ]
+            });
+          }
+        })),
+        ...(selectedTable
+          ? [
+              {
+                key: 'table-style:remove',
+                label: interfaceCopy('取消表格样式并转换为普通区域'),
+                disabled: locked || !commands.includes('removeTable'),
                 onClick: () => {
-                  if (tableStyleDisabled) return;
+                  if (locked || !commands.includes('removeTable')) return;
                   void session.run('transact', {
                     commands: [
-                      {
-                        type: 'setTableStyle',
-                        sheetId: sheet.sheetId,
-                        tableName: table.name,
-                        styleName: style
-                      }
+                      { type: 'removeTable', sheetId: sheet.sheetId, tableName: selectedTable.name }
                     ]
                   });
                 }
-              }))
-            )
-          : [{ key: 'table-style:none', label: interfaceCopy('这张表还没有表格'), disabled: true }]
-      }
+              }
+            ]
+          : [])
+      ]}
     />
   );
   const extended = (
@@ -566,8 +599,7 @@ export function OfficeSheetTools({
                 children: officeSheetInsertItems(
                   range,
                   false,
-                  chartDisabled ? undefined : insertChart,
-                  tableDisabled ? undefined : insertTable
+                  chartDisabled ? undefined : insertChart
                 )
               },
               {
@@ -724,7 +756,6 @@ export function OfficeSheetTools({
         <OfficeSheetInsertMenu
           range={range}
           insertChart={chartDisabled ? undefined : insertChart}
-          insertTable={tableDisabled ? undefined : insertTable}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -858,12 +889,10 @@ export function OfficeSheetTools({
 
 function OfficeSheetInsertMenu({
   range,
-  insertChart,
-  insertTable
+  insertChart
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType) => void;
-  insertTable?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -875,7 +904,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart, insertTable),
+        items: officeSheetInsertItems(range, true, insertChart),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

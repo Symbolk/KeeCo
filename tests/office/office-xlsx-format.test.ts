@@ -2332,6 +2332,37 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/还没有表格/);
   });
 
+  test.each([
+    '<tableStyleInfo showRowStripes="1"/>',
+    '<tableStyleInfo name="TableStyleMedium2" showRowStripes="1"></tableStyleInfo>',
+    ''
+  ])('restyles tables with optional or paired style markup: %s', (styleMarkup) => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const tabled = engine.apply(created, [
+      { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: '汇总表' }
+    ]).document;
+    const archive = new OoxmlPackage(tabled);
+    const tablePart = 'xl/tables/table1.xml';
+    const sourceXml = partText(tabled, tablePart);
+    const source = archive.replace(
+      tablePart,
+      bytes(sourceXml.replace(/<tableStyleInfo\b[^>]*\/>/, styleMarkup))
+    );
+    const saved = engine.apply(source, [
+      { type: 'setTableStyle', sheetId: 's1', tableName: '汇总表', styleName: 'TableStyleLight1' }
+    ]);
+    const root = parseXml(new OoxmlPackage(saved.document).part(tablePart));
+    const styles = directChildren(root, SHEET, 'tableStyleInfo');
+    expect(styles).toHaveLength(1);
+    expect(attr(styles[0]!, 'name')).toBe('TableStyleLight1');
+    expect(attr(styles[0]!, 'showRowStripes')).toBe(styleMarkup ? '1' : '0');
+    expect(attr(root, 'ref')).toBe('A1:B3');
+    expect(directChildren(root, SHEET, 'tableColumns')).toHaveLength(1);
+  });
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

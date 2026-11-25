@@ -18,13 +18,13 @@ export const permissionCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/command-permission',
+  plugin: '@keeco/plugins/permission-control',
   version: '0.1.0',
   action: { type: 'permission' }
 };
 
 export const permissionCommandPlugin: Plugin.Object = {
-  name: 'keeco-command-permission',
+  name: 'keeco-permission-control-command',
   inject: ['sessionCommands'],
   apply(ctx) {
     ctx.effect(

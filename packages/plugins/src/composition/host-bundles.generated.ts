@@ -19,6 +19,7 @@ export const hostBundles: Record<
   | 'meeting'
   | 'notifications'
   | 'documents'
+  | 'permission-control'
   | 'todos'
   | 'projects'
   | 'sessions'
@@ -15846,6 +15847,198 @@ export const hostBundles: Record<
       diagnostics: []
     },
     entries: [{ id: 'keeco-office', name: '@keeco/plugins/documents' }],
+    platforms: ['desktop', 'mobile', 'web']
+  },
+  'permission-control': {
+    supply: {
+      format: 'bundle',
+      packageKey: '@keeco/plugins/permission-control',
+      originalVersion: '0.1.0',
+      originalManifest: {
+        name: '@keeco/plugins',
+        version: '0.1.0',
+        private: true,
+        description: '权限许可',
+        type: 'module',
+        main: './dist/plugin.mjs',
+        exports: {
+          './permission-control': { import: './dist/plugin.mjs' },
+          './permission-control/package.json': './package.json'
+        },
+        files: [
+          'keeco.yaml',
+          'dist/plugin.mjs',
+          'cordis.patch.yml',
+          'keeco.v1alpha1.generated.patch.json'
+        ],
+        dependencies: { '@keeco/contracts': '0.1.0' },
+        keeco: {
+          runtime: {
+            schemaVersion: 1,
+            bundle: {
+              entry: './permission-control',
+              platforms: ['desktop', 'mobile', 'web'],
+              patch: ['cordis.patch.yml', 'keeco.v1alpha1.generated.patch.json']
+            }
+          }
+        },
+        extensions: {
+          'cn.ac.tlaic.keeco': {
+            i18n: {
+              defaultLocale: 'und',
+              translations: {
+                und: { name: '权限许可', description: '查看会话中工具调用的授权记录与执行结果。' },
+                en: {
+                  name: 'Permission control',
+                  description: 'Review tool approvals and execution outcomes from your sessions.'
+                }
+              }
+            }
+          }
+        }
+      },
+      digest: 'sha256:77c3f003f4d89df7b5ce118d0151e2c3016c719ff4909094c8bcf31f681206a7',
+      components: [
+        {
+          id: 'host',
+          kind: 'bundle-host',
+          name: '@keeco/plugins/permission-control',
+          assetPaths: [
+            'package.json',
+            'cordis.patch.yml',
+            'keeco.yaml',
+            'dist/plugin.mjs',
+            'keeco.v1alpha1.generated.patch.json'
+          ],
+          descriptor: {
+            format: 'bundle',
+            metadata: {
+              schemaVersion: 1,
+              bundle: {
+                entry: './permission-control',
+                platforms: ['desktop', 'mobile', 'web'],
+                patch: ['cordis.patch.yml', 'keeco.v1alpha1.generated.patch.json']
+              }
+            },
+            declaration: {
+              displayName: '权限许可',
+              summary: '查看会话中工具调用的授权记录与执行结果。',
+              purpose: 'platform',
+              specVersion: '1.1',
+              platforms: ['windows', 'macos', 'linux', 'ios', 'android', 'web'],
+              section: 'builtin',
+              translations: {
+                en: {
+                  displayName: 'Permission control',
+                  summary: 'Review tool approvals and execution outcomes from your sessions.'
+                }
+              },
+              capabilities: []
+            }
+          }
+        }
+      ],
+      files: [
+        {
+          path: 'package.json',
+          content: [
+            123, 34, 110, 97, 109, 101, 34, 58, 34, 64, 107, 101, 101, 99, 111, 47, 112, 108, 117,
+            103, 105, 110, 115, 34, 44, 34, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 48, 46,
+            49, 46, 48, 34, 44, 34, 112, 114, 105, 118, 97, 116, 101, 34, 58, 116, 114, 117, 101,
+            44, 34, 100, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 34, 58, 34, 230, 157, 131,
+            233, 153, 144, 232, 174, 184, 229, 143, 175, 34, 44, 34, 116, 121, 112, 101, 34, 58, 34,
+            109, 111, 100, 117, 108, 101, 34, 44, 34, 109, 97, 105, 110, 34, 58, 34, 46, 47, 100,
+            105, 115, 116, 47, 112, 108, 117, 103, 105, 110, 46, 109, 106, 115, 34, 44, 34, 101,
+            120, 112, 111, 114, 116, 115, 34, 58, 123, 34, 46, 47, 112, 101, 114, 109, 105, 115,
+            115, 105, 111, 110, 45, 99, 111, 110, 116, 114, 111, 108, 34, 58, 123, 34, 105, 109,
+            112, 111, 114, 116, 34, 58, 34, 46, 47, 100, 105, 115, 116, 47, 112, 108, 117, 103, 105,
+            110, 46, 109, 106, 115, 34, 125, 44, 34, 46, 47, 112, 101, 114, 109, 105, 115, 115, 105,
+            111, 110, 45, 99, 111, 110, 116, 114, 111, 108, 47, 112, 97, 99, 107, 97, 103, 101, 46,
+            106, 115, 111, 110, 34, 58, 34, 46, 47, 112, 97, 99, 107, 97, 103, 101, 46, 106, 115,
+            111, 110, 34, 125, 44, 34, 102, 105, 108, 101, 115, 34, 58, 91, 34, 107, 101, 101, 99,
+            111, 46, 121, 97, 109, 108, 34, 44, 34, 100, 105, 115, 116, 47, 112, 108, 117, 103, 105,
+            110, 46, 109, 106, 115, 34, 44, 34, 99, 111, 114, 100, 105, 115, 46, 112, 97, 116, 99,
+            104, 46, 121, 109, 108, 34, 44, 34, 107, 101, 101, 99, 111, 46, 118, 49, 97, 108, 112,
+            104, 97, 49, 46, 103, 101, 110, 101, 114, 97, 116, 101, 100, 46, 112, 97, 116, 99, 104,
+            46, 106, 115, 111, 110, 34, 93, 44, 34, 100, 101, 112, 101, 110, 100, 101, 110, 99, 105,
+            101, 115, 34, 58, 123, 34, 64, 107, 101, 101, 99, 111, 47, 99, 111, 110, 116, 114, 97,
+            99, 116, 115, 34, 58, 34, 48, 46, 49, 46, 48, 34, 125, 44, 34, 107, 101, 101, 99, 111,
+            34, 58, 123, 34, 114, 117, 110, 116, 105, 109, 101, 34, 58, 123, 34, 115, 99, 104, 101,
+            109, 97, 86, 101, 114, 115, 105, 111, 110, 34, 58, 49, 44, 34, 98, 117, 110, 100, 108,
+            101, 34, 58, 123, 34, 101, 110, 116, 114, 121, 34, 58, 34, 46, 47, 112, 101, 114, 109,
+            105, 115, 115, 105, 111, 110, 45, 99, 111, 110, 116, 114, 111, 108, 34, 44, 34, 112,
+            108, 97, 116, 102, 111, 114, 109, 115, 34, 58, 91, 34, 100, 101, 115, 107, 116, 111,
+            112, 34, 44, 34, 109, 111, 98, 105, 108, 101, 34, 44, 34, 119, 101, 98, 34, 93, 44, 34,
+            112, 97, 116, 99, 104, 34, 58, 91, 34, 99, 111, 114, 100, 105, 115, 46, 112, 97, 116,
+            99, 104, 46, 121, 109, 108, 34, 44, 34, 107, 101, 101, 99, 111, 46, 118, 49, 97, 108,
+            112, 104, 97, 49, 46, 103, 101, 110, 101, 114, 97, 116, 101, 100, 46, 112, 97, 116, 99,
+            104, 46, 106, 115, 111, 110, 34, 93, 125, 125, 125, 44, 34, 101, 120, 116, 101, 110,
+            115, 105, 111, 110, 115, 34, 58, 123, 34, 99, 110, 46, 97, 99, 46, 116, 108, 97, 105,
+            99, 46, 107, 101, 101, 99, 111, 34, 58, 123, 34, 105, 49, 56, 110, 34, 58, 123, 34, 100,
+            101, 102, 97, 117, 108, 116, 76, 111, 99, 97, 108, 101, 34, 58, 34, 117, 110, 100, 34,
+            44, 34, 116, 114, 97, 110, 115, 108, 97, 116, 105, 111, 110, 115, 34, 58, 123, 34, 117,
+            110, 100, 34, 58, 123, 34, 110, 97, 109, 101, 34, 58, 34, 230, 157, 131, 233, 153, 144,
+            232, 174, 184, 229, 143, 175, 34, 44, 34, 100, 101, 115, 99, 114, 105, 112, 116, 105,
+            111, 110, 34, 58, 34, 230, 159, 165, 231, 156, 139, 228, 188, 154, 232, 175, 157, 228,
+            184, 173, 229, 183, 165, 229, 133, 183, 232, 176, 131, 231, 148, 168, 231, 154, 132,
+            230, 142, 136, 230, 157, 131, 232, 174, 176, 229, 189, 149, 228, 184, 142, 230, 137,
+            167, 232, 161, 140, 231, 187, 147, 230, 158, 156, 227, 128, 130, 34, 125, 44, 34, 101,
+            110, 34, 58, 123, 34, 110, 97, 109, 101, 34, 58, 34, 80, 101, 114, 109, 105, 115, 115,
+            105, 111, 110, 32, 99, 111, 110, 116, 114, 111, 108, 34, 44, 34, 100, 101, 115, 99, 114,
+            105, 112, 116, 105, 111, 110, 34, 58, 34, 82, 101, 118, 105, 101, 119, 32, 116, 111,
+            111, 108, 32, 97, 112, 112, 114, 111, 118, 97, 108, 115, 32, 97, 110, 100, 32, 101, 120,
+            101, 99, 117, 116, 105, 111, 110, 32, 111, 117, 116, 99, 111, 109, 101, 115, 32, 102,
+            114, 111, 109, 32, 121, 111, 117, 114, 32, 115, 101, 115, 115, 105, 111, 110, 115, 46,
+            34, 125, 125, 125, 125, 125, 125
+          ],
+          digest: 'sha256:ae8e7871faf94b8861d6b872538b2b003ab09527b98ec9a2d97c7f8a0feefa87',
+          mediaType: 'application/json'
+        },
+        {
+          path: 'cordis.patch.yml',
+          content:
+            'LSBpbnNlcnQ6CiAgICAtIGlkOiBrZWVjby1wZXJtaXNzaW9uLWNvbnRyb2wKICAgICAgbmFtZTogJ0BrZWVjby9wbHVnaW5zL3Blcm1pc3Npb24tY29udHJvbCcK',
+          digest: 'sha256:cc0faacb021f9b1364cda9f87999102981781d35f05c0ed9f5cd1957a510f2c1',
+          mediaType: 'application/octet-stream'
+        },
+        {
+          path: 'keeco.yaml',
+          content:
+            'YXBpVmVyc2lvbjoga2VlY28uZGV2L3YxYWxwaGExCmtpbmQ6IFBsdWdpbgptZXRhZGF0YToKICBuYW1lOiBwZXJtaXNzaW9uLWNvbnRyb2wKICB2ZXJzaW9uOiAwLjEuMAogIGRpc3BsYXlOYW1lOiDmnYPpmZDorrjlj68KICBzdW1tYXJ5OiDmn6XnnIvkvJror53kuK3lt6XlhbfosIPnlKjnmoTmjojmnYPorrDlvZXkuI7miafooYznu5PmnpzjgIIKICBwdXJwb3NlOiBwbGF0Zm9ybQogIHNlY3Rpb246IGJ1aWx0aW4KICBpMThuOgogICAgZW46CiAgICAgIGRpc3BsYXlOYW1lOiBQZXJtaXNzaW9uIGNvbnRyb2wKICAgICAgc3VtbWFyeTogUmV2aWV3IHRvb2wgYXBwcm92YWxzIGFuZCBleGVjdXRpb24gb3V0Y29tZXMgZnJvbSB5b3VyIHNlc3Npb25zLgpzcGVjOgogIHBsYXRmb3JtczogW3dpbmRvd3MsIG1hY29zLCBsaW51eCwgaW9zLCBhbmRyb2lkLCB3ZWJdCg==',
+          digest: 'sha256:32597c0cab3fa39a0b3f098dca7beb2317a85912a02d2ef1e780a8ec07f4e858',
+          mediaType: 'application/octet-stream'
+        },
+        {
+          path: 'dist/plugin.mjs',
+          content:
+            'Ly8gcGFja2FnZXMvcGx1Z2lucy9zcmMvbW9kdWxlcy9wZXJtaXNzaW9uLWNvbnRyb2wvaW5kZXgudHMKaW1wb3J0IHsgcGVybWlzc2lvbkRpc3Bvc2l0aW9uLCB0b29sUGVybWlzc2lvblJ1bGUgfSBmcm9tICJAa2VlY28vY29udHJhY3RzIjsKCi8vIHBhY2thZ2VzL3BsdWdpbnMvc3JjL21vZHVsZXMvcGVybWlzc2lvbi1jb250cm9sL2NvbW1hbmQudHMKaW1wb3J0IHsgYXNzZXRMb2NhbGl6YXRpb24gfSBmcm9tICJAa2VlY28vY29udHJhY3RzIjsKdmFyIHBlcm1pc3Npb25Db21tYW5kRGVmaW5pdGlvbiA9IHsKICBpZDogInBlcm1pc3Npb24iLAogIGNvbW1hbmQ6ICIvcGVybWlzc2lvbiIsCiAgLi4uYXNzZXRMb2NhbGl6YXRpb24oewogICAgbmFtZTogIlx1Njc0M1x1OTY1MCIsCiAgICBkZXNjcmlwdGlvbjogIlx1NTIwN1x1NjM2Mlx1NjRDRFx1NEY1Q1x1NjI3OVx1NTFDNlx1NjVCOVx1NUYwRiIsCiAgICBpMThuOiB7CiAgICAgIGRlZmF1bHRMb2NhbGU6ICJ6aC1DTiIsCiAgICAgIHRyYW5zbGF0aW9uczogewogICAgICAgICJ6aC1DTiI6IHsgbmFtZTogIlx1Njc0M1x1OTY1MCIsIGRlc2NyaXB0aW9uOiAiXHU1MjA3XHU2MzYyXHU2NENEXHU0RjVDXHU2Mjc5XHU1MUM2XHU2NUI5XHU1RjBGIiB9LAogICAgICAgIGVuOiB7IG5hbWU6ICJQZXJtaXNzaW9ucyIsIGRlc2NyaXB0aW9uOiAiQ2hvb3NlIGhvdyBhY3Rpb25zIGFyZSBhcHByb3ZlZCIgfQogICAgICB9CiAgICB9CiAgfSksCiAgcGx1Z2luOiAiQGtlZWNvL3BsdWdpbnMvcGVybWlzc2lvbi1jb250cm9sIiwKICB2ZXJzaW9uOiAiMC4xLjAiLAogIGFjdGlvbjogeyB0eXBlOiAicGVybWlzc2lvbiIgfQp9OwoKLy8gcGFja2FnZXMvcGx1Z2lucy9zcmMvbW9kdWxlcy9wZXJtaXNzaW9uLWNvbnRyb2wvaW5kZXgudHMKdmFyIHBlcm1pc3Npb25Db250cm9sID0gT2JqZWN0LmZyZWV6ZSh7CiAgYXN5bmMgZGVjaWRlKGZhY3RzKSB7CiAgICBjb25zdCB7IGF1dGhvcml6YXRpb24sIG1hbmRhdG9yeVJlYXNvbiwgbW9kZSwgcmV2aXNpb246IGFwcHJvdmFsUmV2aXNpb24gfSA9IGZhY3RzOwogICAgY29uc3QgcnVsZSA9IHRvb2xQZXJtaXNzaW9uUnVsZSh7CiAgICAgIG1vZGUsCiAgICAgIHNpZGVFZmZlY3Q6IGZhY3RzLnNpZGVFZmZlY3QsCiAgICAgIGF1dGhvcml0eTogYXV0aG9yaXphdGlvbi5raW5kLAogICAgICBtYW5kYXRvcnk6ICEhbWFuZGF0b3J5UmVhc29uLAogICAgICBzZXNzaW9uT3duZWQ6IGZhY3RzLnNlc3Npb25Pd25lZCwKICAgICAgdGFza0NvdmVyc09wZXJhdGlvbjogZmFjdHMudGFza0NvdmVyc09wZXJhdGlvbgogICAgfSk7CiAgICBjb25zdCByZXZpZXcgPSBydWxlID09PSAicmV2aWV3IiA/IGF3YWl0IGZhY3RzLnJldmlldz8uKCkgOiB2b2lkIDA7CiAgICBjb25zdCBraW5kID0gcGVybWlzc2lvbkRpc3Bvc2l0aW9uKHJ1bGUsIHJldmlldz8uY2hvaWNlKTsKICAgIGNvbnN0IGJhc2lzID0gcnVsZSA9PT0gImFsbG93IiB8fCBydWxlID09PSAiYXNrIiA/ICJtb2RlIiA6IHJ1bGU7CiAgICBpZiAoa2luZCA9PT0gImFsbG93IikgcmV0dXJuIHsgcnVsZTogYmFzaXMsIGRlY2lzaW9uOiB7IGtpbmQsIGFwcHJvdmFsUmV2aXNpb24gfSB9OwogICAgaWYgKGtpbmQgPT09ICJkZW55IikgewogICAgICBjb25zdCByZWFzb24yID0gYXV0aG9yaXphdGlvbi5raW5kID09PSAiZGVuaWVkIiA/IGF1dGhvcml6YXRpb24ucmVhc29uIDogcmV2aWV3LnJlYXNvbjsKICAgICAgcmV0dXJuIHsgcnVsZTogYmFzaXMsIGRlY2lzaW9uOiB7IGtpbmQsIHJlYXNvbjogcmVhc29uMiB9IH07CiAgICB9CiAgICBjb25zdCBtaXNzaW5nID0gYXV0aG9yaXphdGlvbi5raW5kID09PSAibWlzc2luZyI7CiAgICBjb25zdCByZWFzb24gPSBtaXNzaW5nIHx8IG1hbmRhdG9yeVJlYXNvbiA/IFttaXNzaW5nICYmIGF1dGhvcml6YXRpb24ucmVhc29uLCBtYW5kYXRvcnlSZWFzb25dLmZpbHRlcihCb29sZWFuKS5qb2luKCIgIikgOiBydWxlID09PSAicmV2aWV3IiA/IHJldmlldz8ucmVhc29uID8/ICJcdTgxRUFcdTUyQThcdTVCQTFcdTY3RTVcdTY2ODJcdTRFMERcdTUzRUZcdTc1MjhcdUZGMENcdThCRjdcdTc4NkVcdThCQTRcdTY3MkNcdTZCMjFcdTY0Q0RcdTRGNUNcdTMwMDIiIDogbW9kZSA9PT0gImFsd2F5c19hc2siID8gIlx1NEY2MFx1OTAwOVx1NjJFOVx1NEU4Nlx1MzAwQ1x1NTlDQlx1N0VDOFx1OEJFMlx1OTVFRVx1MzAwRFx1RkYwQ1x1NkI2NFx1NURFNVx1NTE3N1x1NjRDRFx1NEY1Q1x1OTcwMFx1ODk4MVx1NEY2MFx1NzY4NFx1NTQwQ1x1NjEwRlx1MzAwMiIgOiAiXHU2QjY0XHU2NENEXHU0RjVDXHU0RjFBXHU2NUIwXHU1RUZBXHUzMDAxXHU0RkVFXHU2NTM5XHU2NTcwXHU2MzZFXHU2MjE2XHU0RUE3XHU3NTFGXHU1OTE2XHU5MEU4XHU1RjcxXHU1NENEXHVGRjBDXHU5NzAwXHU4OTgxXHU0RjYwXHU3Njg0XHU1NDBDXHU2MTBGXHUzMDAyIjsKICAgIHJldHVybiB7CiAgICAgIHJ1bGU6IGJhc2lzLAogICAgICBkZWNpc2lvbjogewogICAgICAgIGtpbmQsCiAgICAgICAgYXBwcm92YWxSZXZpc2lvbiwKICAgICAgICBvcGVyYXRpb25SaXNrOiBmYWN0cy5yaXNrLAogICAgICAgIC4uLm1pc3NpbmcgPyB7CiAgICAgICAgICByZXF1aXJlc0F1dGhvcml6YXRpb246IHRydWUsCiAgICAgICAgICAuLi5mYWN0cy5kZWxlZ2F0aW9uS2V5ID8geyBkZWxlZ2F0aW9uS2V5OiBmYWN0cy5kZWxlZ2F0aW9uS2V5IH0gOiB7fQogICAgICAgIH0gOiB7fSwKICAgICAgICBhcHByb3ZhbFJlYXNvbjogcnVsZSA9PT0gIm1hbmRhdG9yeSIgPyAibWFuZGF0b3J5LWNvbmZpcm1hdGlvbiIgOiBydWxlID09PSAiZGVsZWdhdGlvbiIgPyAiZGVsZWdhdGlvbi1yZXF1aXJlZCIgOiAib3BlcmF0aW9uLWNvbmZpcm1hdGlvbiIsCiAgICAgICAgcmVhc29uCiAgICAgIH0KICAgIH07CiAgfQp9KTsKdmFyIHBlcm1pc3Npb25Db250cm9sUHJvamVjdGlvbiA9IHsKICBrZXk6ICJrZWVjby5wZXJtaXNzaW9uLWNvbnRyb2wiLAogIHZlcnNpb246ICIwLjEuMCIsCiAgdWlTZXJ2aWNlOiAicGVybWlzc2lvbkNvbnRyb2wiCn07CnZhciBwZXJtaXNzaW9uQ29udHJvbFBsdWdpbiA9IHsKICBuYW1lOiAia2VlY28tcGVybWlzc2lvbi1jb250cm9sIiwKICBhcHBseShjdHgpIHsKICAgIGN0eC5wcm92aWRlKCJwZXJtaXNzaW9uQ29udHJvbCIsIHsgYXZhaWxhYmxlOiB0cnVlIH0pOwogIH0KfTsKdmFyIGluZGV4X2RlZmF1bHQgPSBwZXJtaXNzaW9uQ29udHJvbFBsdWdpbjsKZXhwb3J0IHsKICBpbmRleF9kZWZhdWx0IGFzIGRlZmF1bHQsCiAgcGVybWlzc2lvbkNvbW1hbmREZWZpbml0aW9uLAogIHBlcm1pc3Npb25Db250cm9sLAogIHBlcm1pc3Npb25Db250cm9sUGx1Z2luLAogIHBlcm1pc3Npb25Db250cm9sUHJvamVjdGlvbgp9Owo=',
+          digest: 'sha256:588de4435d826fc664d86de22a41ca07907805a58b9653321be6d639ee74ff9a',
+          mediaType: 'text/javascript'
+        },
+        {
+          path: 'keeco.v1alpha1.generated.patch.json',
+          content:
+            'W3sia2VlY28iOnsiZGlzcGxheU5hbWUiOiLmnYPpmZDorrjlj68iLCJzdW1tYXJ5Ijoi5p+l55yL5Lya6K+d5Lit5bel5YW36LCD55So55qE5o6I5p2D6K6w5b2V5LiO5omn6KGM57uT5p6c44CCIiwicHVycG9zZSI6InBsYXRmb3JtIiwic3BlY1ZlcnNpb24iOiIxLjEiLCJwbGF0Zm9ybXMiOlsid2luZG93cyIsIm1hY29zIiwibGludXgiLCJpb3MiLCJhbmRyb2lkIiwid2ViIl0sInNlY3Rpb24iOiJidWlsdGluIiwidHJhbnNsYXRpb25zIjp7ImVuIjp7ImRpc3BsYXlOYW1lIjoiUGVybWlzc2lvbiBjb250cm9sIiwic3VtbWFyeSI6IlJldmlldyB0b29sIGFwcHJvdmFscyBhbmQgZXhlY3V0aW9uIG91dGNvbWVzIGZyb20geW91ciBzZXNzaW9ucy4ifX0sImNhcGFiaWxpdGllcyI6W119fV0=',
+          digest: 'sha256:796f901b35996903d7549deb586eb342f8475bb0976da010e681b9c36b65dc60',
+          mediaType: 'application/json'
+        }
+      ],
+      directories: ['dist'],
+      diagnostics: [],
+      manifestIndex: {
+        root: 'Plugin/permission-control',
+        dependencies: {},
+        members: [
+          {
+            key: 'Plugin/permission-control',
+            owner: null,
+            kind: 'Plugin',
+            name: 'permission-control'
+          }
+        ]
+      }
+    },
+    entries: [{ id: 'keeco-permission-control', name: '@keeco/plugins/permission-control' }],
     platforms: ['desktop', 'mobile', 'web']
   },
   todos: {

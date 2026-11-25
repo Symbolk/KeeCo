@@ -12,10 +12,10 @@ import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/
 import type { DisplayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
 import { parseXml } from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
 
-function chartXml(plot: string, chart = '') {
+function chartXml(plot: string, chart = '', space = '') {
   return parseXml(
     utf8Encode(
-      `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart>${chart}<c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`
+      `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${space}<c:chart>${chart}<c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`
     )
   );
 }
@@ -198,4 +198,24 @@ test('reserves space for horizontal value-axis labels', () => {
   );
   expect(layout.bottom).toBeGreaterThanOrEqual(24);
   expect(layout.plotHeight).toBeLessThan(176);
+});
+
+test('reads chart text styles for axis and category labels', () => {
+  const styledValueAxis = `<c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="7000"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="888888"/></a:solidFill></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:valAx>`;
+  const styledCategoryAxis = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill><a:latin typeface="Arial"/></a:defRPr></a:pPr></a:p></c:txPr></c:catAx>`;
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${series([4200, 5100, 5800, 6500])}<c:axId val="1"/><c:axId val="2"/></c:barChart>${styledCategoryAxis}${styledValueAxis}`
+    )
+  )!;
+  expect(chart.axisLabelStyle).toMatchObject({
+    fontSizePt: 12,
+    color: '#64748B',
+    fontFamily: 'Arial'
+  });
+  expect(chart.categoryLabelStyle).toMatchObject({ fontSizePt: 12, color: '#64748B' });
+  const svg = renderChart(chart);
+  expect(svg).toContain('font-size="16.00"');
+  expect(svg).toContain('fill="#64748B"');
+  expect(svg).toContain('font-family="Arial, sans-serif"');
 });

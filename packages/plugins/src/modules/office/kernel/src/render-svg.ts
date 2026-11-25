@@ -1,6 +1,6 @@
 import { parseChart } from './render-chart.js';
 import { parseXml } from './xml.js';
-import { renderText } from './text-svg.js';
+import { cssFontFamily, renderText } from './text-svg.js';
 import { chartAxisScale, chartLayout, formatChartAxisValue } from './chart-layout.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
@@ -13,7 +13,7 @@ function escape(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-export { cssFontFamily } from './text-svg.js';
+export { cssFontFamily };
 function fillSvg(
   fill: DisplayFill | undefined,
   index: number
@@ -121,6 +121,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
           chart.series.flatMap((series) => series.values),
           chart.valueAxis
         );
+  const anyValueLabels = chart.showValues === true;
   const geometry = chartLayout(
     item.width,
     item.height,
@@ -128,9 +129,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
     chart.title,
     chart.categories,
     chart.series,
-    chart.showValues === true,
+    anyValueLabels,
     chart.showLegend,
-    axisScale
+    axisScale,
+    {
+      axis: chart.axisLabelStyle,
+      category: chart.categoryLabelStyle,
+      dataLabel: chart.dataLabelStyle,
+      title: chart.titleStyle,
+      legend: chart.legendStyle
+    }
   );
   const x = item.x + geometry.left,
     y = item.y + geometry.top;
@@ -152,29 +160,56 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const fraction = (value: number) => (value / scale - min / scale) / range;
   const zeroX = x + w * fraction(0),
     zeroY = y + h * (1 - fraction(0));
-  const valueLabel = (value: number, px: number, py: number, anchor: string) =>
-    chart.showValues
-      ? `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="12" fill="${ink}">${value}</text>`
-      : '';
+  const axisColor = chart.axisLabelStyle?.color ?? ink;
+  const categoryColor = chart.categoryLabelStyle?.color ?? axisColor;
+  const dataColor = chart.dataLabelStyle?.color ?? ink;
+  const titleColor = chart.titleStyle?.color ?? ink;
+  const legendColor = chart.legendStyle?.color ?? ink;
+  const axisFont = cssFontFamily(
+    chart.axisLabelStyle?.fontFamily ?? 'Arial',
+    chart.axisLabelStyle?.eaFontFamily
+  );
+  const categoryFont = cssFontFamily(
+    chart.categoryLabelStyle?.fontFamily ?? 'Arial',
+    chart.categoryLabelStyle?.eaFontFamily
+  );
+  const titleFont = cssFontFamily(
+    chart.titleStyle?.fontFamily ?? 'Arial',
+    chart.titleStyle?.eaFontFamily
+  );
+  const legendFont = cssFontFamily(
+    chart.legendStyle?.fontFamily ?? 'Arial',
+    chart.legendStyle?.eaFontFamily
+  );
+  const axisStroke = '#94A3B8';
+  const categoryAxisStroke = axisStroke;
+  const gridStroke = '#E2E8F0';
+  const axisStrokeWidth = 1;
+  const categoryAxisStrokeWidth = 1;
+  const gridStrokeWidth = 1;
   let body = `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" fill="${chart.background ?? 'none'}"/>`;
+  const areaSuffix = '';
   geometry.titles.forEach((line, index) => {
-    body += `<text x="${item.x + item.width / 2}" y="${item.y + 16 + index * 17}" text-anchor="middle" font-size="16" fill="${ink}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}" font-weight="${chart.titleStyle?.bold ? 700 : 400}" fill="${titleColor}">${escape(line)}</text>`;
   });
   geometry.legends.forEach((line, index) => {
-    body += `<text x="${item.x + 8}" y="${item.y + item.height - geometry.legends.length * 14 + index * 14}" font-size="13.33" fill="${ink}">${escape(line)}</text>`;
+    body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}" fill="${legendColor}">${escape(line)}</text>`;
   });
   geometry.labels.forEach((lines, index) =>
     lines.forEach((line, lineIndex) => {
       const horizontal = chart.kind === 'bar';
       const labelX = horizontal ? item.x + 4 : x + ((index + 0.5) * w) / chart.categories.length;
       const labelY = horizontal
-        ? y + (index * h) / chart.categories.length + 12 + lineIndex * 13
+        ? y +
+          (index * h) / chart.categories.length +
+          geometry.categoryPx * 0.8 +
+          lineIndex * geometry.categoryLineHeight
         : y +
           h +
-          13 +
-          lineIndex * 13 +
-          (chart.kind === 'column' && chart.showValues && min < 0 ? 14 : 0);
-      body += `<text x="${labelX}" y="${labelY}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="12" fill="${ink}">${escape(line)}</text>`;
+          geometry.categoryBaseline +
+          lineIndex * geometry.categoryLineHeight +
+          (chart.kind === 'column' && anyValueLabels && min < 0 ? 14 : 0);
+      body += `<text x="${labelX.toFixed(2)}" y="${labelY.toFixed(2)}" text-anchor="${horizontal ? 'start' : 'middle'}" font-size="${geometry.categoryPx.toFixed(2)}" font-family="${escape(categoryFont)}" fill="${categoryColor}">${escape(line)}</text>`;
     })
   );
   if (axisScale) {
@@ -183,28 +218,43 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       if (horizontal) {
         const px = x + fraction(tick) * w;
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
-          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#E2E8F0"/>`;
+          body += `<line x1="${px.toFixed(2)}" y1="${y.toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="#94A3B8"/><text x="${px.toFixed(2)}" y="${(y + h + 15).toFixed(2)}" text-anchor="middle" font-size="11" fill="${ink}">${formatChartAxisValue(tick)}</text>`;
+          body += `<line x1="${px.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${px.toFixed(2)}" y2="${(y + h + 4).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${px.toFixed(2)}" y="${(y + h + geometry.axisPx * 1.1).toFixed(2)}" text-anchor="middle" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}" fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       } else {
         const py = y + h * (1 - fraction(tick));
         if (chart.valueAxis?.showGridlines !== false && tick !== axisScale.min) {
-          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="#E2E8F0"/>`;
+          body += `<line x1="${x.toFixed(2)}" y1="${py.toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${py.toFixed(2)}" stroke="${gridStroke}" stroke-width="${gridStrokeWidth.toFixed(2)}"/>`;
         }
         if (chart.valueAxis?.visible !== false) {
-          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="#94A3B8"/><text x="${(x - 6).toFixed(2)}" y="${(py + 4).toFixed(2)}" text-anchor="end" font-size="11" fill="${ink}">${formatChartAxisValue(tick)}</text>`;
+          body += `<line x1="${(x - 4).toFixed(2)}" y1="${py.toFixed(2)}" x2="${x.toFixed(2)}" y2="${py.toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><text x="${(x - geometry.axisGap).toFixed(2)}" y="${(py + geometry.axisPx * 0.35).toFixed(2)}" text-anchor="end" font-size="${geometry.axisPx.toFixed(2)}" font-family="${escape(axisFont)}" fill="${axisColor}">${formatChartAxisValue(tick)}</text>`;
         }
       }
     }
     if (chart.valueAxis?.visible !== false) {
       body +=
         chart.kind === 'bar'
-          ? `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/><line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/>`
-          : `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/><line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="#94A3B8"/>`;
+          ? `<line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/><line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/>`
+          : `<line x1="${x.toFixed(2)}" y1="${y.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${axisStroke}" stroke-width="${axisStrokeWidth.toFixed(2)}"/><line x1="${x.toFixed(2)}" y1="${(y + h).toFixed(2)}" x2="${(x + w).toFixed(2)}" y2="${(y + h).toFixed(2)}" stroke="${categoryAxisStroke}" stroke-width="${categoryAxisStrokeWidth.toFixed(2)}"/>`;
     }
   }
+  const valueLabel = (
+    value: number,
+    px: number,
+    py: number,
+    anchor: string,
+    style = chart.dataLabelStyle
+  ) => {
+    const size = ((style?.fontSizePt ?? 10) * 4) / 3;
+    const color = style?.color ?? dataColor;
+    const family = cssFontFamily(
+      style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
+      style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
+    );
+    return `<text x="${px.toFixed(2)}" y="${py.toFixed(2)}" text-anchor="${anchor}" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${color}">${value}</text>`;
+  };
   if (chart.kind === 'pie' || chart.kind === 'doughnut') {
     const values = chart.series[0]?.values ?? [];
     const total = values.reduce((sum, value) => sum + Math.max(0, value), 0) || 1;
@@ -232,6 +282,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const labelRadius = inner ? inner + (r - inner) / 2 : r * 0.62;
         const labelX = cx + labelRadius * Math.cos(middle);
         const labelY = cy + labelRadius * Math.sin(middle);
+        const style = chart.dataLabelStyle;
+        const size = ((style?.fontSizePt ?? 10) * 4) / 3;
+        const colorText = style?.color ?? dataColor;
+        const family = cssFontFamily(
+          style?.fontFamily ?? chart.dataLabelStyle?.fontFamily ?? 'Arial',
+          style?.eaFontFamily ?? chart.dataLabelStyle?.eaFontFamily
+        );
         const parts: string[] = [];
         if (chart.showValues) parts.push(String(value));
         if (chart.showPercent) {
@@ -241,18 +298,18 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         if (chart.showCategoryName) parts.push(chart.categories[index] ?? '');
         if (chart.showSeriesName) parts.push(chart.series[0]?.name ?? '');
         if (parts.length) {
-          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + 4).toFixed(2)}" text-anchor="middle" font-size="12" fill="${ink}">${escape(parts.join(' · '))}</text>`;
+          body += `<text x="${labelX.toFixed(2)}" y="${(labelY + size * 0.35).toFixed(2)}" text-anchor="middle" font-size="${size.toFixed(2)}" font-family="${escape(family)}" fill="${colorText}">${escape(parts.join(' · '))}</text>`;
         }
       }
       angle = next;
     });
-    return body;
+    return body + areaSuffix;
   }
   if (min < 0) {
     body +=
       chart.kind === 'bar'
-        ? `<path d="M${zeroX},${y}v${h}" fill="none" stroke="#94A3B8"/>`
-        : `<path d="M${x},${zeroY}h${w}" fill="none" stroke="#94A3B8"/>`;
+        ? `<path d="M${zeroX},${y}v${h}" fill="none" stroke="${axisStroke}"/>`
+        : `<path d="M${x},${zeroY}h${w}" fill="none" stroke="${axisStroke}"/>`;
   }
   const groups = chart.categories.length || 1;
   const seriesCount = Math.max(1, chart.series.length);
@@ -266,15 +323,17 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         const width = Math.abs(end - zeroX);
         const top = y + index * slot + barH * seriesIndex;
         body += `<rect x="${Math.min(end, zeroX).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${barH.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
-        body += valueLabel(
-          value,
-          end + (value < 0 ? -3 : 3),
-          top + barH / 2 + 4,
-          value < 0 ? 'end' : 'start'
-        );
+        if (chart.showValues) {
+          body += valueLabel(
+            value,
+            end + (value < 0 ? -3 : 3),
+            top + barH / 2 + geometry.dataPx * 0.35,
+            value < 0 ? 'end' : 'start'
+          );
+        }
       });
     });
-    return body;
+    return body + areaSuffix;
   }
   const slot = w / groups;
   if (chart.kind === 'line' || chart.kind === 'area') {
@@ -296,7 +355,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
         }
       }
     });
-    return body;
+    return body + areaSuffix;
   }
   const barW = slot / (seriesCount + 0.6);
   chart.categories.forEach((_label, index) => {
@@ -306,12 +365,13 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
       const height = Math.abs(end - zeroY);
       const left = x + index * slot + barW * seriesIndex;
       body += `<rect x="${left.toFixed(2)}" y="${Math.min(end, zeroY).toFixed(2)}" width="${barW.toFixed(2)}" height="${height.toFixed(2)}" fill="${(seriesIndex === 0 && chart.pointColors?.[index]) || series.color}"/>`;
-      body += valueLabel(value, left + barW / 2, end + (value < 0 ? 12 : -3), 'middle');
+      if (chart.showValues) {
+        body += valueLabel(value, left + barW / 2, end + (value < 0 ? 12 : -3), 'middle');
+      }
     });
   });
-  return body;
+  return body + areaSuffix;
 }
-
 function renderSmartArt(item: DisplayItem, art: DisplaySmartArt): string {
   const gap = 8;
   const count = Math.max(1, art.nodes.length);

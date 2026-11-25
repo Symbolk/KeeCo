@@ -275,7 +275,8 @@ export function officeSheetQuickDataItems(
   ];
 }
 
-export type SheetResizeKind = 'row' | 'column' | 'defaultWidth' | 'autoWidth';
+export type SheetResizeKind =
+  'row' | 'column' | 'defaultWidth' | 'autoWidth' | 'autoHeight' | 'autoBoth';
 export type SheetResizeDisabled = boolean | ((kind: SheetResizeKind) => boolean);
 
 export function sheetResizeDisabled(
@@ -296,6 +297,10 @@ export function officeSheetSizeItems(
 ): Items {
   const isDisabled = (kind: SheetResizeKind) =>
     typeof disabled === 'function' ? disabled(kind) : disabled;
+  // Auto height reads column widths, auto width never needs row heights, and
+  // 自动调整 needs both commands.
+  const autoDisabled = (kind: 'autoHeight' | 'autoBoth') =>
+    isDisabled('row') || (kind === 'autoBoth' && isDisabled('column'));
   const pendingAuto = (key: string, label: string) => pending(key, label);
   const real = (key: string, label: string, kind: SheetResizeKind) =>
     resize
@@ -318,13 +323,32 @@ export function officeSheetSizeItems(
         onClick: () => resize('autoWidth')
       }
     : pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽'));
+  // Auto height wraps at each column's current width, so it needs the same
+  // measurement path as auto width and the engine's row-height command.
+  const autoRow = resize
+    ? {
+        key: 'view-size:auto-row',
+        label: interfaceCopy('自动设置行高'),
+        disabled: autoDisabled('autoHeight'),
+        title: interfaceCopy('自动设置行高'),
+        onClick: () => resize('autoHeight')
+      }
+    : pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高'));
   return [
     real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
-    pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高')),
+    autoRow,
     real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
     real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
     autoColumn,
-    pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
+    resize
+      ? {
+          key: 'view-size:auto-both',
+          label: interfaceCopy('自动调整行高与列宽'),
+          disabled: autoDisabled('autoBoth'),
+          title: interfaceCopy('自动调整行高与列宽'),
+          onClick: () => resize('autoBoth')
+        }
+      : pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
   ];
 }
 

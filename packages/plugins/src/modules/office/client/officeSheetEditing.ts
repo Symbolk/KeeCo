@@ -191,6 +191,53 @@ export function sheetAutoColumnWidths(
 }
 
 /**
+ * Fit each selected row to the text already loaded in the window. The estimate
+ * mirrors sheetAutoColumnWidths: a cell wraps at its column's current width, so
+ * the row needs as many lines as the widest cell spills over. Explicit line
+ * breaks count too. Excel's default row height is 15pt, and each extra wrapped
+ * line adds one more.
+ */
+const SHEET_DEFAULT_ROW_HEIGHT = 15;
+const SHEET_MAX_ROW_HEIGHT = 409;
+export function sheetAutoRowHeights(
+  cells: Map<string, SortableCell>,
+  range: { left: number; right: number; top: number; bottom: number },
+  columnWidths: Record<string, number> = {}
+): Array<{ row: number; height: number }> {
+  const heights: Array<{ row: number; height: number }> = [];
+  for (let row = range.top; row <= range.bottom; row += 1) {
+    let lines = 0;
+    let loaded = false;
+    for (let column = range.left; column <= range.right; column += 1) {
+      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      if (!cell) continue;
+      loaded = true;
+      const text =
+        cell.calculation === 'deferred'
+          ? '待重算'
+          : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
+      if (!text) continue;
+      const available = Math.max(1, columnWidths[sheetColumnName(column)] ?? 8.43);
+      // Wrapped lines: each explicit line break starts a new one, and each line
+      // wraps every `available` characters of width.
+      const needed = text
+        .split('\n')
+        .reduce(
+          (total, line) => total + Math.max(1, Math.ceil(sheetTextWidth(line) / available)),
+          0
+        );
+      lines = Math.max(lines, needed);
+    }
+    if (!loaded || lines <= 1) continue;
+    heights.push({
+      row,
+      height: Math.min(SHEET_MAX_ROW_HEIGHT, SHEET_DEFAULT_ROW_HEIGHT * lines)
+    });
+  }
+  return heights;
+}
+
+/**
  * Find matching loaded cells in row-major order, skipping formula cells.
  * The same results drive navigation and the count shown in the find panel.
  * Matching ignores case and trims the query, as replacement does.

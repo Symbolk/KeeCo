@@ -3074,17 +3074,30 @@ function restyleExcelTable(
     !/^TableStyle(?:Medium|Light|Dark)\d+$/.test(command.styleName)
   )
     throw new OfficeError('operationInvalid', `表格样式 ${command.styleName} 不在这份工作簿里。`);
-  const xml = new TextDecoder().decode(archive.part(part));
-  // Rewrite the name on the existing tableStyleInfo and keep its other flags.
-  const restyled = /<tableStyleInfo\b[^>]*\/>/.test(xml)
-    ? xml.replace(/<tableStyleInfo\b[^>]*\/>/, (node) =>
-        node.replace(/\bname="[^"]*"/, `name="${xmlAttribute(command.styleName)}"`)
-      )
-    : xml.replace(
-        '</table>',
-        `<tableStyleInfo name="${xmlAttribute(command.styleName)}" showFirstColumn="0" showLastColumn="0" showRowStripes="0" showColumnStripes="0"/></table>`
-      );
-  return archive.replace(part, new TextEncoder().encode(restyled));
+  const source = archive.part(part);
+  const root = parseXml(source);
+  const styleInfo = child(root, 'tableStyleInfo');
+  const encode = (value: string) => new TextEncoder().encode(value);
+  // Patch only the opening tag so paired tags, flags and child content survive.
+  // openMarkup also adds name when the existing element has no style assigned.
+  const restyled = styleInfo
+    ? applyBytePatches(source, [
+        {
+          start: styleInfo.start,
+          end: styleInfo.openEnd,
+          bytes: encode(openMarkup(styleInfo, { name: command.styleName }))
+        }
+      ])
+    : applyBytePatches(source, [
+        {
+          start: root.closeStart,
+          end: root.closeStart,
+          bytes: encode(
+            `<${root.prefix ? `${root.prefix}:` : ''}tableStyleInfo name="${xmlAttribute(command.styleName)}" showFirstColumn="0" showLastColumn="0" showRowStripes="0" showColumnStripes="0"/>`
+          )
+        }
+      ]);
+  return archive.replace(part, restyled);
 }
 
 function chartFormulaCells(

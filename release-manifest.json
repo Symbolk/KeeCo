@@ -1,6 +1,6 @@
 {
-  "release": "keeco-45ccc3cd117e",
-  "sourceDigest": "45ccc3cd117e5cb57b0fd1dc616fec5dd9584a5b8e244dff5879355829880913",
+  "release": "keeco-0b4a4c0d5901",
+  "sourceDigest": "0b4a4c0d5901d24ac720999df24068b2357c08999a97f31f830a611580aa7246",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -8920,7 +8920,7 @@
     },
     {
       "file": "packages/model-adapters/src/providers/anthropic.ts",
-      "sha256": "3f9f0b55dc141e50278df8fe506e772f585903611472fa8100c3f5754e593c67"
+      "sha256": "9c703a3793aa86986feb96863be00fbc91beb33a16efe901602e762b50638c2c"
     },
     {
       "file": "packages/model-adapters/src/providers/catalog.ts",
@@ -8988,11 +8988,11 @@
     },
     {
       "file": "packages/model-adapters/src/providers/openai-chat.ts",
-      "sha256": "51b020c76e5971e76bace8949ad949d5c8f4463032da137582f8dc9b03819d6e"
+      "sha256": "d378d264d41534f5fa7af9e0707dd36de90ae42c2f86d2a377b75593fc9ba2e8"
     },
     {
       "file": "packages/model-adapters/src/providers/openai-responses.ts",
-      "sha256": "cab86b0dc96c66ad98066df3a0b2bd6c5d39222991bf96ada467b97c8fbaf302"
+      "sha256": "877907f9e86e8839dc17a4e85ebfa1b57cb90c6126a4fd16df97d15b3ab21daf"
     },
     {
       "file": "packages/model-adapters/src/providers/output-budget.ts",
@@ -9008,7 +9008,7 @@
     },
     {
       "file": "packages/model-adapters/src/providers/parse.ts",
-      "sha256": "0fd39d2f7bd8ac78bf880faff23cd739016fbea3769c2919546ff522d6c67a78"
+      "sha256": "ccec49c099542ef8c6b1795e1475894de7c3743f739939571b1176d8f52247cc"
     },
     {
       "file": "packages/model-adapters/src/providers/plan.ts",
@@ -9032,7 +9032,7 @@
     },
     {
       "file": "packages/model-adapters/src/providers/translation.ts",
-      "sha256": "de7fb742f82631860c14074fb66c5a83bf279d1d99bda6ac911164101b8d7511"
+      "sha256": "d7ed8ab5ca6041a710d9812f5db2983e2a28378908abbab41ba3e0f5f12d3338"
     },
     {
       "file": "packages/model-adapters/src/providers/types.ts",

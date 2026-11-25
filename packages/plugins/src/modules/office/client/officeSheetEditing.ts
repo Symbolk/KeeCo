@@ -347,6 +347,14 @@ function escapeRegExp(value: string): string {
  * Sorting is a client-side reordering: the selection's cells are read, sorted by
  * the first column (numbers before text, like Excel), and written back with one
  * setRangeValues command. The header row stays in place when `header` is set.
+ *
+ * The sheet data omits cells that carry no value, formula or style, so an
+ * absent entry is not necessarily unloaded. `loadedRange` names the cells the
+ * caller has actually loaded: inside it an absent cell is a real blank that
+ * sorts as an empty value, and outside it the sort is refused so unloaded data
+ * is never rewritten as ''. Without `loadedRange` only present cells count as
+ * loaded, which keeps the conservative reading for callers that cannot describe
+ * their window.
  */
 export function sheetSortValues(
   cells: Map<string, SortableCell>,
@@ -355,7 +363,9 @@ export function sheetSortValues(
   descending: boolean,
   header: boolean,
   /** Zero-based column inside the range whose values drive the order. */
-  sortColumn = 0
+  sortColumn = 0,
+  /** Cells the caller has loaded; defaults to only the cells present in `cells`. */
+  loadedRange?: string
 ): { command: OfficeCommand; values: Record<string, string> } | undefined {
   const area = sheetRange(range);
   if (!area) return;
@@ -363,10 +373,20 @@ export function sheetSortValues(
   if (first >= area.bottom) return;
   const keyIndex = Math.trunc(sortColumn);
   if (!Number.isInteger(keyIndex) || keyIndex < 0 || keyIndex > area.right - area.left) return;
+  const loaded = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const known = (row: number, column: number) =>
+    cells.has(`${sheetColumnName(column)}${row}`) ||
+    Boolean(
+      loaded &&
+      row >= loaded.top &&
+      row <= loaded.bottom &&
+      column >= loaded.left &&
+      column <= loaded.right
+    );
   for (let row = area.top; row <= area.bottom; row += 1) {
     for (let column = area.left; column <= area.right; column += 1) {
       const cell = cells.get(`${sheetColumnName(column)}${row}`);
-      if (!cell || (row >= first && cell.truncated)) return;
+      if (!known(row, column) || (row >= first && cell?.truncated)) return;
     }
   }
   const textOf = (row: number, column: number) => {

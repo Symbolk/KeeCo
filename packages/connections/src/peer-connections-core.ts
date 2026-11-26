@@ -228,7 +228,7 @@ export class PeerConnectionsCore {
             : invitation.version !== 1 || invitation.endpoint !== reference.endpoint)))
     )
       throw new PeerTrustError('peer_certificate_mismatch');
-    if (invitation.expiresAt <= (await this.trust.time()))
+    if (!(await this.deadlineIsLive(invitation.expiresAt)))
       throw new PeerTrustError('peer_invitation_expired', 410);
     return invitation;
   }
@@ -327,6 +327,15 @@ export class PeerConnectionsCore {
       throw error;
     }
   }
+  private async deadlineIsLive(deadline: string | null | undefined): Promise<boolean> {
+    if (!deadline) return false;
+    const now = await this.trust.time();
+    const nowMs = Date.parse(now);
+    const at = Date.parse(deadline);
+    if (at <= nowMs) await this.trust.checkpointExpiries?.([deadline], now);
+    return at > nowMs;
+  }
+
   async acceptTransport(
     pair: PeerPair,
     socket: Duplex,
@@ -336,7 +345,10 @@ export class PeerConnectionsCore {
     if (
       (current.state !== 'paired' && !(route === 'control' && current.state === 'revoked')) ||
       (route === 'webrtc' &&
-        (!current.webRtcExpiresAt || current.webRtcExpiresAt <= (await this.trust.time())))
+        !(await this.deadlineIsLive(current.webRtcExpiresAt).catch((error: unknown) => {
+          socket.destroy();
+          throw error;
+        })))
     ) {
       socket.destroy();
       return;
@@ -347,11 +359,7 @@ export class PeerConnectionsCore {
         void this.trust
           .pair(pair.id)
           .then(async (live) => {
-            if (
-              live.state !== 'paired' ||
-              !live.webRtcExpiresAt ||
-              live.webRtcExpiresAt <= (await this.trust.time())
-            )
+            if (live.state !== 'paired' || !(await this.deadlineIsLive(live.webRtcExpiresAt)))
               socket.destroy();
           })
           .catch(() => socket.destroy());
@@ -380,7 +388,7 @@ export class PeerConnectionsCore {
           await this.trust.proof(current.localDeviceId, peer, current.id, route !== 'control');
           if (route === 'webrtc') {
             const live = await this.trust.pair(current.id);
-            if (!live.webRtcExpiresAt || live.webRtcExpiresAt <= (await this.trust.time()))
+            if (!(await this.deadlineIsLive(live.webRtcExpiresAt)))
               throw new PeerTrustError('peer_webrtc_not_approved');
           }
           return this.handle(current.localDeviceId, path, body, peer, remote, token);
@@ -823,7 +831,7 @@ export class PeerConnectionsCore {
           const peer = this.platform.readCertificate(invitation.certificate);
           if (peer.deviceId !== invitation.deviceId)
             throw new PeerTrustError('peer_certificate_mismatch');
-          if (invitation.expiresAt <= (await this.trust.time()))
+          if (!(await this.deadlineIsLive(invitation.expiresAt)))
             throw new PeerTrustError('peer_invitation_expired', 410);
           target = this.platform.endpoint(invitation.endpoint).hostname;
         }
@@ -905,7 +913,7 @@ export class PeerConnectionsCore {
         if (peer.deviceId !== invitation.deviceId)
           throw new PeerTrustError('peer_certificate_mismatch');
         if (action === 'preview') {
-          if (invitation.expiresAt <= (await this.trust.time()))
+          if (!(await this.deadlineIsLive(invitation.expiresAt)))
             throw new PeerTrustError('peer_invitation_expired', 410);
           return {
             deviceId: invitation.deviceId,
@@ -1083,6 +1091,16 @@ export class PeerConnectionsCore {
   private async status(token: string): Promise<PeerConnectionsStatus> {
     const device = await this.trust.local(token);
     const now = await this.trust.time();
+    const nowMs = Date.parse(now);
+    const pairs = await this.trust.pairs(token);
+    const expired = pairs.filter(
+      (pair) => pair.state === 'pending' && Date.parse(pair.expiresAt) <= nowMs
+    );
+    if (expired.length)
+      await this.trust.checkpointExpiries?.(
+        expired.map((pair) => pair.expiresAt),
+        now
+      );
     return {
       available: true,
       defaultDeviceLabel: this.platform.defaultDeviceLabel ?? '我的电脑',
@@ -1103,16 +1121,13 @@ export class PeerConnectionsCore {
             fingerprint: device.fingerprint,
             ...(this.platform.certificateLifecycle
               ? {
-                  certificate: this.platform.certificateLifecycle(
-                    device.certificate,
-                    Date.parse(now)
-                  )
+                  certificate: this.platform.certificateLifecycle(device.certificate, nowMs)
                 }
               : {})
           }
         : null,
       pairs: await Promise.all(
-        (await this.trust.pairs(token)).map(async (pair) => ({
+        pairs.map(async (pair) => ({
           id: pair.id,
           peerDeviceId: pair.peerDeviceId,
           invitationId: pair.invitationId,
@@ -1139,7 +1154,10 @@ export class PeerConnectionsCore {
             : {}),
           endpoint: pair.endpoint,
           direction: pair.direction,
-          state: pair.state === 'pending' && pair.expiresAt <= now ? 'expired' : pair.state,
+          state:
+            pair.state === 'pending' && Date.parse(pair.expiresAt) <= nowMs
+              ? 'expired'
+              : pair.state,
           acknowledged: pair.acknowledged,
           revocationPending: pair.revocationPending,
           relayRoutes: pair.relayRoutes ?? [],
@@ -1179,8 +1197,7 @@ export class PeerConnectionsCore {
   }
   private async icePolicy(pair: PeerPair, signal?: AbortSignal): Promise<PeerIcePolicy> {
     const policy = pair.connectionPolicy;
-    const now = await this.trust.time();
-    if (!pair.webRtcExpiresAt || pair.webRtcExpiresAt <= now)
+    if (!(await this.deadlineIsLive(pair.webRtcExpiresAt)))
       throw new PeerTrustError('peer_webrtc_not_approved', 409);
     if (policy?.mode === 'direct-preferred' && !(await this.trust.networkOfferIsLive(pair)))
       throw new PeerTrustError('peer_webrtc_not_approved', 409);
@@ -1201,7 +1218,7 @@ export class PeerConnectionsCore {
         live.state === 'paired' &&
         !!live.webRtcExpiresAt &&
         live.webRtcExpiresAt === pair.webRtcExpiresAt &&
-        live.webRtcExpiresAt > (await this.trust.time()) &&
+        (await this.deadlineIsLive(live.webRtcExpiresAt)) &&
         live.connectionPolicy?.generation === policy?.generation &&
         (policy?.mode !== 'direct-preferred' || (await this.trust.networkOfferIsLive(live))) &&
         this.network
@@ -1434,8 +1451,7 @@ export class PeerConnectionsCore {
         this.webRtc &&
         current.state === 'paired' &&
         current.connectionPolicy?.mode !== 'relay-only' &&
-        current.webRtcExpiresAt &&
-        current.webRtcExpiresAt > (await this.trust.time()) &&
+        (await this.deadlineIsLive(current.webRtcExpiresAt)) &&
         path !== '/v1/transports/webrtc'
       ) {
         try {
@@ -1695,7 +1711,7 @@ export class PeerConnectionsCore {
       if (
         !retry?.invitation ||
         !retry.request ||
-        retry.invitation.expiresAt <= (await this.trust.time())
+        !(await this.deadlineIsLive(retry.invitation.expiresAt))
       )
         throw new PeerTrustError('peer_invitation_expired', 410);
       receipt = parse(
@@ -1782,19 +1798,28 @@ export class PeerConnectionsCore {
         if (request.version === 2) {
           const generation = pair.connectionPolicy!.generation;
           if (request.phase === 'prepare') return { version: 2, generation };
-          const now = Date.parse(await this.trust.time());
-          for (const [nonce, expiry] of this.negotiations)
-            if (expiry <= now) this.negotiations.delete(nonce);
+          const sampled = await this.trust.time();
+          const now = Date.parse(sampled);
+          const deadline = Date.parse(request.expiresAt);
+          const expired: string[] = [];
+          for (const [nonce, expiry] of this.negotiations) {
+            if (expiry <= now) {
+              expired.push(new Date(expiry).toISOString());
+              this.negotiations.delete(nonce);
+            }
+          }
+          if (request.generation === generation && deadline <= now) expired.push(request.expiresAt);
+          if (expired.length) await this.trust.checkpointExpiries?.(expired, sampled);
           const key = pair.id + ':' + request.nonce;
           if (
             request.generation !== generation ||
-            Date.parse(request.expiresAt) <= now ||
-            Date.parse(request.expiresAt) > now + 30000 ||
+            deadline <= now ||
+            deadline > now + 30000 ||
             this.negotiations.has(key)
           )
             throw new PeerTrustError('peer_ice_negotiation_expired', 403);
           if (this.negotiations.size >= 256) throw new PeerTrustError('peer_rate_limited', 429);
-          this.negotiations.set(key, Date.parse(request.expiresAt));
+          this.negotiations.set(key, deadline);
           const sdp = await this.webRtc.answer(
             request.sdp,
             (stream) => this.acceptTransport(pair, stream, 'webrtc'),

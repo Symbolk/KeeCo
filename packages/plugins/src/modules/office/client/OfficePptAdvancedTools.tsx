@@ -1,3 +1,4 @@
+import { useOfficePptToolbarPreference } from './officePptToolbarPreference';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -26,8 +27,7 @@ import {
 import {
   OfficePptToolbarModeMenu,
   OfficePptToolbarRestore,
-  OfficePptCompactTools,
-  type OfficePptToolbarMode
+  OfficePptCompactTools
 } from './OfficePptToolbarMode';
 import {
   OfficePptToolbarFrame,
@@ -192,8 +192,8 @@ export function OfficePptAdvancedTools({
   useInterfaceLanguage();
   const [activeTab, setActiveTab] = useState('开始');
   const [notesOpen, setNotesOpen] = useState(false);
-  const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [toolbarMode, setToolbarMode] = useState<OfficePptToolbarMode>('professional');
+  const { toolbarHidden, setToolbarHidden, toolbarMode, setToolbarMode } =
+    useOfficePptToolbarPreference();
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );

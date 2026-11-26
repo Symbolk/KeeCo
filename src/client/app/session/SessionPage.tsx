@@ -1,3 +1,4 @@
+import { SessionPptToolbarScope } from '@keeco/plugins/documents/client/officeViewState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
@@ -175,10 +176,14 @@ export default function SessionPage() {
   const { user } = useAuth();
   return (
     <OfficePreviewProvider key={`${user?.tenantId}:${user?.id}`}>
-      <OpenOfficeFromNavigation />
-      <SessionAccessProvider>
-        <SessionPageContent />
-      </SessionAccessProvider>
+      <SessionPptToolbarScope.Provider
+        value={user ? `${user.tenantId}:${authSubjectId(user) ?? user.id}` : 'guest'}
+      >
+        <OpenOfficeFromNavigation />
+        <SessionAccessProvider>
+          <SessionPageContent />
+        </SessionAccessProvider>
+      </SessionPptToolbarScope.Provider>
     </OfficePreviewProvider>
   );
 }

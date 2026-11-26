@@ -1331,7 +1331,7 @@ export class SqliteRunStore implements RunStore {
     scope: RunScope,
     options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]> {
-    const params: SqliteValue[] = [scope.tenantId, scope.workspaceId, options.limit];
+    const params: SqliteValue[] = [scope.tenantId, scope.workspaceId];
     let clause = '';
     if (options.afterCreatedAt && options.afterRunId) {
       params.push(iso(options.afterCreatedAt), options.afterRunId);
@@ -1344,7 +1344,7 @@ export class SqliteRunStore implements RunStore {
     const result = await this.database.query(
       `SELECT * FROM agent_runs WHERE tenant_id = ? AND workspace_id = ? ${clause}
        ORDER BY created_at, id LIMIT ?`,
-      params
+      [...params, options.limit]
     );
     return result.rows.map((row) => toRun(row as RunRow));
   }

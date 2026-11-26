@@ -155,7 +155,24 @@ describe('asset localization', () => {
       assetLocalization({ name: { 'zh-cmn-Hans-CN': '普通话' } }).i18n?.translations['zh-Hans-CN']
         ?.name
     ).toBe('普通话');
-    expect(() => assetLocalization({ name: { 'zh-foo-bar': 'Bad' } })).toThrow();
+    expect(assetLocalization({ name: { 'zh-yue': '粵語' } }).i18n?.translations.yue?.name).toBe(
+      '粵語'
+    );
+    for (const invalidTag of ['zh-foo', 'zh-arb', 'ar-yue', 'zh-eng-US', 'zh-fra', 'zh-foo-bar']) {
+      expect(() => assetLocalization({ name: { [invalidTag]: 'Bad' } })).toThrow();
+    }
+    expect(
+      normalizeAssetI18n({
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-yue': { name: '粵語' }, yue: { name: '' } }
+      }).translations.yue?.name
+    ).toBe('粵語');
+    expect(
+      normalizeAssetI18n({
+        defaultLocale: 'zh-CN',
+        translations: { yue: { name: '' }, 'zh-yue': { name: '粵語' } }
+      }).translations.yue?.name
+    ).toBe('粵語');
 
     const blankExactWithRegional = assetLocalization({
       name: { 'zh-CN': '中文', en: '', 'en-GB': 'British' },

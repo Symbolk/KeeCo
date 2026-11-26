@@ -69,24 +69,27 @@ export function normalizeAssetI18n(value: unknown): AssetI18n {
   const input = record(value);
   const locales = record(input?.translations);
   if (!input || !locales) return assetI18nSchema.parse(value);
+  const translations: Record<string, unknown> = {};
+  for (const [locale, messages] of Object.entries(locales)) {
+    const canonical = assetLocale(locale);
+    const filtered = record(messages)
+      ? Object.fromEntries(
+          Object.entries(messages as Record<string, unknown>).filter(
+            ([, text]) => text !== undefined
+          )
+        )
+      : messages;
+    const existing = record(translations[canonical]);
+    const merged = record(filtered);
+    translations[canonical] = existing && merged ? { ...existing, ...merged } : filtered;
+  }
   return assetI18nSchema.parse({
     ...input,
     defaultLocale:
       typeof input.defaultLocale === 'string'
         ? assetLocale(input.defaultLocale)
         : input.defaultLocale,
-    translations: Object.fromEntries(
-      Object.entries(locales).map(([locale, messages]) => [
-        assetLocale(locale),
-        record(messages)
-          ? Object.fromEntries(
-              Object.entries(messages as Record<string, unknown>).filter(
-                ([, text]) => text !== undefined
-              )
-            )
-          : messages
-      ])
-    )
+    translations
   });
 }
 function optionalAssetI18n(value: unknown): AssetI18n | undefined {
@@ -305,15 +308,18 @@ function legacyLocalizedText(
       .sort()[0];
     return matched ? translations[matched] : undefined;
   };
-  const exactZh = pickNonBlank(['zh-CN', 'zh']);
-  const exactEn =
-    Object.hasOwn(translations, 'en') && translations.en!.trim() ? translations.en : undefined;
-  const zh = exactZh ?? pickNonBlank(['zh-Hans', 'zh-Hans-CN', 'zh-SG']);
-  const en = exactEn ?? pickNonBlank(['en-US', 'en-GB'], 'en-');
-  if (zh !== undefined && !translations['zh-CN']?.trim()) {
-    translations['zh-CN'] = zh;
-    if (translations.zh === zh) delete translations.zh;
-  }
+  const exactZh =
+    pickNonBlank(['zh-CN', 'zh']) ??
+    (Object.hasOwn(translations, 'zh-CN')
+      ? translations['zh-CN']
+      : Object.hasOwn(translations, 'zh')
+        ? translations.zh
+        : undefined);
+  const exactEn = Object.hasOwn(translations, 'en') ? translations.en : undefined;
+  const zh =
+    (exactZh?.trim() ? exactZh : undefined) ?? pickNonBlank(['zh-Hans', 'zh-Hans-CN', 'zh-SG']);
+  const en = (exactEn?.trim() ? exactEn : undefined) ?? pickNonBlank(['en-US', 'en-GB'], 'en-');
+  if (zh !== undefined && !translations['zh-CN']?.trim()) translations['zh-CN'] = zh;
   if (en !== undefined && !translations.en?.trim()) translations.en = en;
   const fallback = first(
     zh,
@@ -364,9 +370,12 @@ export function assetLocalization(value: unknown): AssetLocalization {
       ['exactZh', 'zh', explicitZh, 'zh-CN'],
       ['exactEn', 'en', explicitEn, 'en']
     ] as const) {
+      const explicitText = typeof explicit === 'string' && explicit.trim() ? explicit : undefined;
+      const exactText = old?.[exactKey];
       const text =
-        old?.[exactKey] ??
-        (typeof explicit === 'string' ? explicit : (old?.[fallbackKey] ?? explicit));
+        exactText !== undefined && (exactText.trim() !== '' || explicitText === undefined)
+          ? exactText
+          : (explicitText ?? old?.[fallbackKey] ?? explicit);
       if (text !== undefined) {
         if (typeof text !== 'string') throw new TypeError('Invalid localized text');
         (legacy.translations[locale] ??= {})[field] = text;

@@ -8,7 +8,8 @@ import {
   localizedAssetTags,
   mergeAssetLocalization,
   migrateAssetRecord,
-  migratePresentation
+  migratePresentation,
+  normalizeAssetI18n
 } from '@keeco/contracts';
 import {
   SkillImportService,
@@ -95,18 +96,55 @@ describe('asset localization', () => {
       assetLocalization({ name: { 'zh-HK': '香港名稱', 'zh-TW': '臺灣名稱' } }).name
     );
 
-    const grandfathered = assetLocalization({ name: { en_GB_oed: 'Classic English' } });
-    expect(grandfathered.name).toBe('Classic English');
+    const grandfathered = assetLocalization({
+      name: { 'zh-CN': '现代', en_GB_oed: 'Classic English' }
+    });
+    expect(grandfathered.name).toBe('现代');
     expect(localizedAsset(grandfathered, 'en-GB-oed').name).toBe('Classic English');
     expect(localizedAsset(grandfathered, 'en_GB_oed').name).toBe('Classic English');
     expect(() => assetLocalization({ name: { 'en-US-US': 'Malformed' } })).toThrow();
+
+    expect(
+      normalizeAssetI18n({
+        defaultLocale: 'en_GB_oed',
+        translations: {
+          'en-GB-oed': { name: 'Classic' },
+          'EN-GB-OED': { summary: 'Summary' }
+        }
+      })
+    ).toEqual({
+      defaultLocale: 'en-GB-oed',
+      translations: { 'en-GB-oed': { name: 'Classic', summary: 'Summary' } }
+    });
 
     expect(assetLocalization({ name: { en: 'Office' }, nameEn: null })).toMatchObject({
       name: 'Office',
       i18n: { translations: { en: { name: 'Office' } } }
     });
+    expect(assetLocalization({ name: { zh: '', en: 'English' }, nameZh: null })).toMatchObject({
+      name: 'English',
+      i18n: { translations: { 'zh-CN': { name: '' }, en: { name: 'English' } } }
+    });
+    expect(assetLocalization({ name: { 'en-GB': 'British' }, nameEn: null })).toMatchObject({
+      name: 'British',
+      i18n: { translations: { 'en-GB': { name: 'British' }, en: { name: 'British' } } }
+    });
     expect(assetLocalization({ name: { zh_cn: '中文', 'zh-CN': '' } }).name).toBe('中文');
     expect(assetLocalization({ name: { 'zh-CN': '', zh_cn: '中文' } }).name).toBe('中文');
+
+    const retainedGenericZh = assetLocalization({
+      name: { zh: '通用名称', en: 'English' },
+      i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { name: '' } } }
+    });
+    expect(localizedAsset(retainedGenericZh, 'zh-TW').name).toBe('通用名称');
+
+    expect(
+      assetLocalization({ name: { 'zh-Hans': '简体' }, nameZh: '' }).i18n?.translations['zh-CN']
+        ?.name
+    ).toBe('简体');
+    expect(
+      assetLocalization({ name: { 'en-GB': 'British' }, nameEn: '' }).i18n?.translations.en?.name
+    ).toBe('British');
 
     const explicitEnOverRegional = assetLocalization({
       name: { 'en-GB': 'British' },

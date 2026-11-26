@@ -245,7 +245,7 @@ const GROUPS = [
   'colors',
   'extLst'
 ];
-const DEFAULTS: Record<string, string[]> = {
+const DEFAULTS: Record<string, readonly string[]> = {
   fonts: [`<font xmlns="${NS}"><sz val="11"/><name val="Calibri"/></font>`],
   fills: [
     `<fill xmlns="${NS}"><patternFill patternType="none"/></fill>`,
@@ -301,7 +301,7 @@ export class XlsxStyleRegistry {
       this.records.set(group, records);
       this.appended.set(group, []);
       if (!records.length && DEFAULTS[group]) {
-        this.appended.set(group, DEFAULTS[group]!);
+        this.appended.set(group, [...DEFAULTS[group]!]);
         this.records.set(group, DEFAULTS[group]!.map(standalone));
       }
       this.indexes.set(

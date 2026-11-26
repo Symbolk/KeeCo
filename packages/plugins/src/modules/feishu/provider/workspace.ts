@@ -31,6 +31,19 @@ const documentRef = z
   .max(4096)
   .describe('飞书 /docx/ 链接或文档 ID。知识库链接请先解析节点，使用 docx 类型的 obj_token。');
 const docInput = z.strictObject({ documentId: documentRef });
+// Some providers serialize an array argument as a JSON string. Accept that
+// form so a correct call is not refused for a transport-level shape difference.
+const paragraphs = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  },
+  z.array(z.string().min(1).max(2000)).min(1).max(50)
+);
 const nodeRef = z.string().min(1).max(4096).describe('飞书 /wiki/ 链接或节点 token');
 const wikiNode = z.object({
   space_id: token,
@@ -110,8 +123,17 @@ function workspaceOperation<S extends z.ZodObject>(
     async invoke(input: unknown, exec: ConnectorExec) {
       exec.signal.throwIfAborted();
       const parsed = schema.safeParse(input);
-      if (!parsed.success)
-        throw new ConnectorInvokeError('feishu_invalid_input', '请核对飞书链接和操作参数。');
+      if (!parsed.success) {
+        const fields = [
+          ...new Set(parsed.error.issues.flatMap((issue) => issue.path.map(String)).filter(Boolean))
+        ];
+        throw new ConnectorInvokeError(
+          'feishu_invalid_input',
+          fields.length
+            ? `请核对飞书参数：${fields.join('、')} 的格式不正确。`
+            : '请核对飞书链接和操作参数。'
+        );
+      }
       try {
         const result = await run(parsed.data, exec);
         exec.signal.throwIfAborted();
@@ -292,7 +314,7 @@ const operations = [
     'append-paragraphs',
     '向飞书文档末尾追加段落',
     docInput.extend({
-      paragraphs: z.array(z.string().min(1).max(2000)).min(1).max(50)
+      paragraphs
     }),
     writeScopes,
     'external-unknown',

@@ -110,6 +110,55 @@ describe('Feishu documents and wikis through a single user connection', () => {
     ).resolves.toEqual({ documentId: docId, blockIds: ['p1'], revisionId: 2 });
   });
 
+  it('appends with a bare document id and a JSON-encoded paragraphs string', async () => {
+    const f = fixture(async (req) => {
+      const url = new URL(req.url);
+      expect(url.pathname).toBe('/open-apis/docx/v1/documents/dox123/blocks/dox123/children');
+      expect(await req.json()).toEqual({
+        index: -1,
+        children: [
+          { block_type: 2, text: { elements: [{ text_run: { content: '第一段' } }] } },
+          { block_type: 2, text: { elements: [{ text_run: { content: '第二段' } }] } }
+        ]
+      });
+      return {
+        children: [
+          { ...block('第一段'), block_id: 'p1' },
+          { ...block('第二段'), block_id: 'p2' }
+        ],
+        client_token: url.searchParams.get('client_token'),
+        document_revision_id: 2
+      };
+    });
+    await expect(
+      f.invoke('append-paragraphs', {
+        documentId: docId,
+        paragraphs: '["第一段","第二段"]'
+      })
+    ).resolves.toEqual({ documentId: docId, blockIds: ['p1', 'p2'], revisionId: 2 });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the invalid field when the append input is rejected', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    await expect(
+      f.invoke('append-paragraphs', { documentId: docId, paragraphs: 'not json' })
+    ).rejects.toMatchObject({
+      code: 'feishu_invalid_input',
+      message: expect.stringContaining('paragraphs')
+    });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('advertises append-paragraphs paragraphs as an array', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'append-paragraphs');
+    expect(operation?.inputSchema).toMatchObject({
+      properties: { paragraphs: { type: 'array' } }
+    });
+  });
+
   it.each(['mismatched receipt', 'provider failure'])(
     'reports an uncertain append without replay (%s)',
     async (mode) => {

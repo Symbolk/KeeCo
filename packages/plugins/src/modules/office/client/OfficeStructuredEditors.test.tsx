@@ -3598,6 +3598,36 @@ it('does not erase selected Excel cells when an image-only clipboard is pasted',
   ).toBe(true);
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
 });
+it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR values', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"\r""' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:A2'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A2' }) as HTMLInputElement).value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A2',
+        values: [['first\rsecond'], ['']]
+      }
+    ]
+  });
+});
 
 function painterFixture() {
   view.result!.inspect!.blocks = [

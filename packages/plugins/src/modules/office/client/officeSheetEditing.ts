@@ -189,7 +189,10 @@ export function stageSheetCommands(
     const pastePrefix = `paste:${sheetId}:`;
     const clearPrefix = `clear:${sheetId}:`;
     for (const [entryKey, entryCommands] of Object.entries(ordered)) {
-      if (entryKey.startsWith(pastePrefix) || entryKey.startsWith(clearPrefix)) {
+      if (
+        entryKey.startsWith(pastePrefix) ||
+        (entryKey.startsWith(clearPrefix) && (key.startsWith('clear:') || !commands.length))
+      ) {
         const next = entryCommands.flatMap((cmd) =>
           subtractRectFromRangeCommand(cmd, sheetId, cut)
         );

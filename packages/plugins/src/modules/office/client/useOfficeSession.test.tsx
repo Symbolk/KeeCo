@@ -1651,3 +1651,84 @@ it('keeps in-flight sheet key re-insertion order and range reconciliation across
     await secondSave;
   });
 });
+
+it('preserves inlineStr text type and clears an in-flight formula when restoring during save', async () => {
+  const inlineVersion = (number: number): OfficeDocument => ({
+    documentId: 'doc',
+    version: number,
+    digest: String(number).repeat(64),
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 'sheet-1',
+            name: '明细',
+            rowCount: 1,
+            cells: [
+              { cell: 'A1', value: '12345678901234.5', rawValue: '' },
+              { cell: 'B1', value: '原始文本', rawValue: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  latest = inlineVersion(4);
+  let finishSave!: (value: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'open') return inlineVersion(1);
+    if (operation === 'transact') {
+      return await new Promise<OfficeDocument>((resolve) => {
+        finishSave = resolve;
+      });
+    }
+    return latest;
+  });
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '账本.xlsx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() => {
+    result.current.stage(
+      'cell:sheet-1:A1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: 'edited' }],
+      'edited'
+    );
+    result.current.stage(
+      'paste:sheet-1:B1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'B1:B1',
+          values: [['=1+1']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:B1': '=1+1' }
+    );
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.run('transact', {});
+  });
+  await waitFor(() => expect(typeof finishSave).toBe('function'));
+  act(() => {
+    result.current.stage('cell:sheet-1:A1', [], '12345678901234.5');
+    result.current.stage('cell:sheet-1:B1', [], '原始文本');
+  });
+  latest = inlineVersion(5);
+  await act(async () => {
+    finishSave(latest);
+    await firstSave;
+  });
+  expect(result.current.staged).toEqual({
+    'cell:sheet-1:A1': [
+      { type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '12345678901234.5' }
+    ],
+    'cell:sheet-1:B1': [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 'sheet-1', cell: 'B1', value: '原始文本' }
+    ]
+  });
+});

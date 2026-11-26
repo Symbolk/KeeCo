@@ -20,7 +20,8 @@ import { useEditorDraft } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
 import { officeFailureMessage } from './officeFailureMessage';
 import { stageWordCommands, wordSegmentCommand } from './officeWordEditing';
-import { sheetCellInputValue, stageSheetCommands } from './officeSheetEditing';
+import { sheetCellInputValue, sheetReferenceRange, stageSheetCommands } from './officeSheetEditing';
+import { sheetCellPosition } from './officeSheetWindow';
 
 export interface OfficeSource {
   attachmentId?: string;
@@ -73,18 +74,69 @@ function canStageDuringSave(
   return false;
 }
 
-function cellValueCommand(key: string, value: string): OfficeCommand {
+function inspectedSheetCell(document: OfficeDocument | undefined, sheetId: string, cell: string) {
+  const sheet = document?.result?.inspect?.sheets?.find((item) => item.sheetId === sheetId);
+  return sheet?.cells.find((item) => item.cell.toUpperCase() === cell.toUpperCase());
+}
+
+function pendingWritesFormula(commands: unknown, sheetId: string, cell: string): boolean {
+  if (!Array.isArray(commands)) return false;
+  const pos = sheetCellPosition(cell);
+  const target = cell.toUpperCase();
+  let writesFormula = false;
+  for (const command of commands as OfficeCommand[]) {
+    if (command.sheetId !== sheetId) continue;
+    if (command.type === 'setCellFormula' && String(command.cell).toUpperCase() === target) {
+      writesFormula = true;
+    } else if (command.type === 'setTableCell' && String(command.cell).toUpperCase() === target) {
+      writesFormula = false;
+    } else if (command.type === 'setRangeValues' && pos) {
+      const bounds = sheetReferenceRange(String(command.range));
+      if (
+        bounds &&
+        pos.row >= bounds.top &&
+        pos.row <= bounds.bottom &&
+        pos.column >= bounds.left &&
+        pos.column <= bounds.right
+      ) {
+        const row = Array.isArray(command.values)
+          ? (command.values as unknown[][])[pos.row - bounds.top]
+          : undefined;
+        const val = Array.isArray(row) ? row[pos.column - bounds.left] : undefined;
+        if (val === null) writesFormula = false;
+        else if (command.parseFormulas && typeof val === 'string' && val.startsWith('='))
+          writesFormula = true;
+      }
+    }
+  }
+  return writesFormula;
+}
+
+function cellValueCommands(
+  key: string,
+  value: string,
+  document: OfficeDocument | undefined,
+  pendingCommands: unknown
+): OfficeCommand[] {
   const [, sheetId, cell] = key.split(':');
-  if (value === '') return { type: 'setRangeValues', sheetId, range: cell, values: [[null]] };
+  if (value === '') return [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }];
   if (value.startsWith('='))
-    return { type: 'setCellFormula', sheetId, cell, formula: value.slice(1) };
-  const typed = sheetCellInputValue(value);
-  return {
+    return [{ type: 'setCellFormula', sheetId, cell, formula: value.slice(1) }];
+  const inspected = inspectedSheetCell(document, sheetId, cell);
+  const preserveText =
+    inspected && !inspected.formula && inspected.rawValue !== undefined
+      ? inspected.rawValue !== value
+      : value.length >= 16;
+  const typed = preserveText ? value : sheetCellInputValue(value);
+  const writeCommand: OfficeCommand = {
     type: 'setTableCell',
     sheetId,
     cell,
     ...(typeof typed === 'number' ? { number: typed } : { value: typed })
   };
+  return pendingWritesFormula(pendingCommands, sheetId, cell)
+    ? [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }, writeCommand]
+    : [writeCommand];
 }
 
 /** Shared human/agent edit session. Only the native plugin commits bytes;
@@ -515,7 +567,7 @@ export function useOfficeSession(source: OfficeSource) {
           : key.startsWith('block:')
             ? [{ type: 'setTextBody' as const, blockId: key.slice('block:'.length), text: value }]
             : key.startsWith('cell:')
-              ? [cellValueCommand(key, value)]
+              ? cellValueCommands(key, value, current.current, pending.current?.input.commands)
               : commands
         : commands;
     const wasDirty = Object.values(draft.current.staged).some((items) => items.length > 0);

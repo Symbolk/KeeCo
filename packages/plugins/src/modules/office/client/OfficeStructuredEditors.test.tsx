@@ -3716,6 +3716,29 @@ it('routes 1x1 quoted CR clipboard payloads through single-cell change so merged
     ]
   });
 });
+it('preserves staged clear commands ahead of pasted values so cleared formulas can be overwritten', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="公式清除.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
+  pointCell('B1');
+  fireEvent.keyDown(gridCell('B1'), { key: 'Delete' });
+  fireEvent.paste(gridCell('B1'), { clipboardData: { getData: () => 'plain' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 's1', range: 'B1:B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: 'plain' }
+    ]
+  });
+});
 
 function painterFixture() {
   view.result!.inspect!.blocks = [

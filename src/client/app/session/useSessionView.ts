@@ -1056,19 +1056,38 @@ export function useSessionView(
 
   const pause = useCallback(() => stop('session'), [stop]);
   const resume = useCallback(async () => {
-    if (!sessionId || !state.session || accessRevoked.current) return;
+    const control = controlRef.current;
+    if (
+      !sessionId ||
+      !state.session ||
+      accessRevoked.current ||
+      control?.sessionId !== sessionId ||
+      activeSession.current !== sessionId ||
+      activeIdentity.current !== identity
+    )
+      return;
     setControlError(undefined);
     try {
-      await sessionControl(sessionId, {
-        controlToken: `continue-${userId}-${sessionId}-${state.session.controlRevision}`,
+      const result = await sessionControl(sessionId, {
+        controlToken: `continue-${userId}-${sessionId}-${control.controlRevision}`,
         action: 'continue',
-        expectedControlRevision: state.session.controlRevision
+        expectedControlRevision: control.controlRevision
       });
+      if (activeSession.current !== sessionId || activeIdentity.current !== identity) return;
+      if (result.controlRevision !== undefined) {
+        const latestControl =
+          controlRef.current?.sessionId === sessionId ? controlRef.current : control;
+        const controlRevision = Math.max(latestControl.controlRevision, result.controlRevision);
+        controlRef.current = { ...latestControl, controlRevision };
+        dispatch({ type: 'controlReceipt', sessionId, controlRevision });
+      }
     } catch (error) {
+      if (activeSession.current !== sessionId || activeIdentity.current !== identity) return;
+      rememberControlConflict(error);
       setControlError(error instanceof Error ? error.message : '恢复失败，请重试。');
     }
-    void loadDetail();
-  }, [sessionId, userId, state.session, loadDetail]);
+    if (!accessRevoked.current) void loadDetail();
+  }, [sessionId, userId, identity, state.session, loadDetail, rememberControlConflict]);
 
   const withdraw = useCallback(
     async (inputId: string) => {

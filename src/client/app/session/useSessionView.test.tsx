@@ -1435,3 +1435,112 @@ it('appends an existing input by durable control and uses its receipt revision f
     })
   );
 });
+
+it('tracks control receipt revisions across pause, resume, and subsequent queued edits', async () => {
+  const { sessionControl } = await import('./sessionApi');
+  mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+  vi.mocked(sessionControl)
+    .mockResolvedValueOnce({ ok: true, outcome: 'stopped', controlRevision: 1, stopEpoch: 1 })
+    .mockResolvedValueOnce({ ok: true, outcome: 'continued', controlRevision: 2 })
+    .mockResolvedValueOnce({ ok: true, outcome: 'edited', controlRevision: 3 });
+  const { result } = renderHook(() => useSessionView('s1'));
+  await waitFor(() => expect(result.current.state.status).toBe('ready'));
+  mocks.detail.mockImplementation(() => new Promise(() => {}));
+  await act(async () => {
+    await result.current.pause();
+    await result.current.resume();
+    await result.current.editQueued('q1', '恢复后编辑');
+  });
+  expect(sessionControl).toHaveBeenNthCalledWith(
+    1,
+    's1',
+    expect.objectContaining({
+      action: 'stop',
+      scope: 'session',
+      expectedControlRevision: 0
+    })
+  );
+  expect(sessionControl).toHaveBeenNthCalledWith(
+    2,
+    's1',
+    expect.objectContaining({
+      action: 'continue',
+      controlToken: 'continue-owner-s1-1',
+      expectedControlRevision: 1
+    })
+  );
+  expect(sessionControl).toHaveBeenNthCalledWith(
+    3,
+    's1',
+    expect.objectContaining({
+      action: 'edit_queued',
+      inputId: 'q1',
+      text: '恢复后编辑',
+      expectedControlRevision: 2
+    })
+  );
+});
+
+it('advances control revision from a 409 conflict on resume before retrying', async () => {
+  const { sessionControl } = await import('./sessionApi');
+  mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+  vi.mocked(sessionControl)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'control conflict', {
+        error: { code: 'control_revision_conflict', controlRevision: 4 }
+      })
+    )
+    .mockResolvedValueOnce({ ok: true, outcome: 'continued', controlRevision: 5 });
+  const { result } = renderHook(() => useSessionView('s1'));
+  await waitFor(() => expect(result.current.state.status).toBe('ready'));
+  mocks.detail.mockImplementation(() => new Promise(() => {}));
+  await act(async () => {
+    await result.current.resume();
+  });
+  expect(result.current.controlError).toBe('control conflict');
+  await act(async () => {
+    await result.current.resume();
+  });
+  expect(sessionControl).toHaveBeenNthCalledWith(
+    2,
+    's1',
+    expect.objectContaining({
+      action: 'continue',
+      controlToken: 'continue-owner-s1-4',
+      expectedControlRevision: 4
+    })
+  );
+  expect(result.current.controlError).toBeUndefined();
+});
+
+it('does not leak a failed resume error after switching to another session', async () => {
+  const { sessionControl } = await import('./sessionApi');
+  mocks.detail.mockImplementation(async (sessionId: string) => ({
+    ...detail(),
+    session: { ...detail().session, id: sessionId }
+  }));
+  mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+  let rejectResume!: (reason?: unknown) => void;
+  vi.mocked(sessionControl).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectResume = reject;
+      })
+  );
+  const { result, rerender } = renderHook(({ id }) => useSessionView(id), {
+    initialProps: { id: 's1' }
+  });
+  await waitFor(() => expect(result.current.state.session?.id).toBe('s1'));
+  let pending!: Promise<void>;
+  act(() => {
+    pending = result.current.resume();
+  });
+  await waitFor(() => expect(sessionControl).toHaveBeenCalledTimes(1));
+  rerender({ id: 's2' });
+  await waitFor(() => expect(result.current.state.session?.id).toBe('s2'));
+  await act(async () => {
+    rejectResume(new Error('旧会话恢复失败'));
+    await pending;
+  });
+  expect(result.current.controlError).toBeUndefined();
+});

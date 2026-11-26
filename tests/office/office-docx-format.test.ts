@@ -1430,3 +1430,96 @@ test('adds text columns inside a self-closing section exactly once', () => {
   expect(xml).toMatch(/<w:sectPr>.*<w:cols w:num="2"\/><\/w:sectPr>/);
   expect(engine.inspect(result.document).metadata).toMatchObject({ pageLayout: { columns: 2 } });
 });
+
+test('resolves multilevel list placeholders per referenced level, lvlOverride definitions, and Roman/decimalZero/Chinese formats', () => {
+  const engine = new DocxFormatEngine();
+  const numberingRel =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
+  const paragraph = (numId: number, ilvl: number, text: string) =>
+    `<w:p><w:pPr><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const numberingXml = `<w:numbering xmlns:w="${WORD}">
+    <w:abstractNum w:abstractNumId="1">
+      <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+      <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%1.%2."/></w:lvl>
+    </w:abstractNum>
+    <w:abstractNum w:abstractNumId="2">
+      <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/></w:lvl>
+      <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/></w:lvl>
+      <w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="lowerRoman"/><w:isLgl/><w:lvlText w:val="%1.%2.%3"/></w:lvl>
+    </w:abstractNum>
+    <w:abstractNum w:abstractNumId="3">
+      <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="chineseCounting"/><w:lvlText w:val="%1、"/></w:lvl>
+      <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="chineseCounting"/><w:lvlText w:val="（%2）"/></w:lvl>
+    </w:abstractNum>
+    <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+    <w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>
+    <w:num w:numId="3">
+      <w:abstractNumId w:val="1"/>
+      <w:lvlOverride w:ilvl="0">
+        <w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimalZero"/><w:lvlText w:val="%1."/></w:lvl>
+      </w:lvlOverride>
+    </w:num>
+    <w:num w:numId="4"><w:abstractNumId w:val="3"/></w:num>
+    <w:num w:numId="5">
+      <w:abstractNumId w:val="3"/>
+      <w:lvlOverride w:ilvl="0"><w:startOverride w:val="10"/></w:lvlOverride>
+    </w:num>
+    <w:num w:numId="6">
+      <w:abstractNumId w:val="3"/>
+      <w:lvlOverride w:ilvl="0"><w:startOverride w:val="101"/></w:lvlOverride>
+    </w:num>
+  </w:numbering>`;
+  const source = zipFromParts({
+    '[Content_Types].xml': contentTypes(),
+    'word/_rels/document.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${numberingRel}" Target="numbering.xml"/></Relationships>`
+    ),
+    'word/numbering.xml': bytes(numberingXml),
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body>${[
+        paragraph(1, 0, 'm0'),
+        paragraph(1, 1, 'm1a'),
+        paragraph(1, 1, 'm1b'),
+        paragraph(1, 0, 'm2'),
+        paragraph(1, 1, 'm2a'),
+        paragraph(2, 0, 'r1'),
+        paragraph(2, 0, 'r2'),
+        paragraph(2, 1, 'r2.1'),
+        paragraph(2, 2, 'r2.1.i'),
+        paragraph(2, 2, 'r2.1.ii'),
+        paragraph(3, 0, 'ov3'),
+        paragraph(3, 0, 'ov4'),
+        paragraph(4, 0, 'cn1'),
+        paragraph(4, 1, 'cn1-1'),
+        paragraph(4, 0, 'cn2'),
+        paragraph(5, 0, 'cn10'),
+        paragraph(5, 0, 'cn11'),
+        paragraph(6, 0, 'cn101')
+      ].join('')}</w:body></w:document>`
+    )
+  });
+  const blocks = engine.inspect(source).metadata['blocks'] as Array<{
+    text: string;
+    list?: { label: string; level: number; format: string };
+  }>;
+  expect(blocks.map((block) => block.list?.label)).toEqual([
+    '1.',
+    '1.a.',
+    '1.b.',
+    '2.',
+    '2.a.',
+    'I.',
+    'II.',
+    'II.1',
+    '2.1.i',
+    '2.1.ii',
+    '03.',
+    '04.',
+    '一、',
+    '（一）',
+    '二、',
+    '十、',
+    '十一、',
+    '一百零一、'
+  ]);
+});

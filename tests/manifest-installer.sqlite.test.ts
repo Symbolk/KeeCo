@@ -128,8 +128,8 @@ it('installs five resource kinds as one revision and preserves the old bindings 
       {
         ...files,
         'keeco.yaml': files['keeco.yaml']!.replace(
-          'version: 1.0.0\n  displayName: 飞书',
-          'version: 1.1.0\n  displayName: 飞书'
+          'version: 1.0.0\n  title: 飞书',
+          'version: 1.1.0\n  title: 飞书'
         )
       },
       first.digest

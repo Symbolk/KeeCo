@@ -23,7 +23,6 @@
   "files": [
     "keeco.yaml",
     "icon.svg",
-    "cordis.patch.yml",
     "dist/plugin.mjs",
     "skills",
     "dist/mobile.mjs",
@@ -36,7 +35,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop", "mobile", "web"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./documents"
       }
     }

@@ -12,7 +12,7 @@
     },
     "./permission-control/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "dist/plugin.mjs", "cordis.patch.yml"],
+  "files": ["keeco.yaml", "dist/plugin.mjs"],
   "dependencies": {
     "@keeco/contracts": "0.1.0"
   },
@@ -21,7 +21,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop", "mobile", "web"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./permission-control"
       }
     }

@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-codex-connection
-      name: '@keeco/plugins/codex'

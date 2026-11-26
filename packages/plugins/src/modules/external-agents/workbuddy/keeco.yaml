@@ -4,8 +4,8 @@ metadata:
   namespace: keeco
   name: workbuddy
   version: 0.1.0
-  displayName: WorkBuddy
-  summary: 处理文件、整理资料与协助办公
+  title: WorkBuddy
+  description: 处理文件、整理资料与协助办公
   icon: icon.png
   source: https://www.workbuddy.ai/
   section: builtin
@@ -17,9 +17,13 @@ metadata:
     keeco.dev/configured-protocol: A2A · stdio
   i18n:
     en:
-      displayName: WorkBuddy
-      summary: Work with files, organize information and collaborate on office tasks.
+      title: WorkBuddy
+      description: Work with files, organize information and collaborate on office tasks.
 spec:
+  patches:
+    insert:
+      - id: keeco-workbuddy-connection
+        name: '@keeco/plugins/workbuddy'
   platforms: [macos]
   operations:
     external.workbuddy.run:

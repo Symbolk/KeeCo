@@ -4,11 +4,11 @@ metadata:
   namespace: keeco
   name: hermes-agent
   version: 0.1.0
-  displayName: Hermes Agent
+  title: Hermes Agent
   references:
     - label: Hermes Agent · GitHub
       url: https://github.com/NousResearch/hermes-agent
-  summary: 检索资料、使用工具与执行任务
+  description: 检索资料、使用工具与执行任务
   icon: icon.svg
   source: https://hermes-agent.nousresearch.com/docs/getting-started/installation/
   section: builtin
@@ -18,9 +18,13 @@ metadata:
     keeco.dev/connection-protocol: ACP
   i18n:
     en:
-      displayName: Hermes Agent
-      summary: Find information, use tools and carry out tasks.
+      title: Hermes Agent
+      description: Find information, use tools and carry out tasks.
 spec:
+  patches:
+    insert:
+      - id: keeco-hermes-agent-connection
+        name: '@keeco/plugins/hermes-agent'
   platforms: [macos]
   operations:
     external.hermes-agent.run:

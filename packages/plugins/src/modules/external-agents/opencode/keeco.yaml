@@ -4,11 +4,11 @@ metadata:
   namespace: keeco
   name: opencode
   version: 0.1.0
-  displayName: OpenCode
+  title: OpenCode
   references:
     - label: OpenCode · GitHub
       url: https://github.com/anomalyco/opencode
-  summary: 编写代码、修改项目与运行命令
+  description: 编写代码、修改项目与运行命令
   icon: icon.svg
   source: https://opencode.ai/docs/
   section: builtin
@@ -18,9 +18,13 @@ metadata:
     keeco.dev/connection-protocol: ACP
   i18n:
     en:
-      displayName: OpenCode
-      summary: Write code, edit projects and run commands.
+      title: OpenCode
+      description: Write code, edit projects and run commands.
 spec:
+  patches:
+    insert:
+      - id: keeco-opencode-connection
+        name: '@keeco/plugins/opencode'
   platforms: [macos]
   operations:
     external.opencode.run:

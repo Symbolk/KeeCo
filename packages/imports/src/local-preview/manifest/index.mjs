@@ -212,8 +212,6 @@ function readResource(doc, i) {
   }
   // Keep the original extension maps available to callers of the alpha format.
   const legacy = {
-    displayName: metadata.annotations?.['keeco.dev/display-name'],
-    summary: metadata.annotations?.['keeco.dev/summary'],
     purpose: metadata.labels?.['keeco.dev/purpose'],
     section: metadata.labels?.['keeco.dev/section']
   };

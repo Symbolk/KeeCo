@@ -3,13 +3,17 @@ kind: Plugin
 metadata:
   name: permission-control
   version: 0.1.0
-  displayName: 权限许可
-  summary: 查看会话中工具调用的授权记录与执行结果。
+  title: 权限许可
+  description: 查看会话中工具调用的授权记录与执行结果。
   purpose: platform
   section: builtin
   i18n:
     en:
-      displayName: Permission control
-      summary: Review tool approvals and execution outcomes from your sessions.
+      title: Permission control
+      description: Review tool approvals and execution outcomes from your sessions.
 spec:
+  patches:
+    insert:
+      - id: keeco-permission-control
+        name: '@keeco/plugins/permission-control'
   platforms: [windows, macos, linux, ios, android, web]

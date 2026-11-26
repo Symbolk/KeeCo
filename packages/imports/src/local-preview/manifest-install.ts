@@ -119,7 +119,7 @@ export function composedManifestSupply(
     components.push({
       id: key,
       kind: 'manifest-member',
-      name: member.metadata.displayName ?? member.metadata.name,
+      name: member.metadata.title ?? member.metadata.name,
       assetPaths: member.spec.path ? [member.spec.path, 'keeco.yaml'] : ['keeco.yaml'],
       descriptor: {
         resourceKind: member.kind,

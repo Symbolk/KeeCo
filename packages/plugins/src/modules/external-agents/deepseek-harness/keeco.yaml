@@ -4,11 +4,11 @@ metadata:
   namespace: keeco
   name: deepseek-harness
   version: 0.1.0
-  displayName: DeepSeek Harness
+  title: DeepSeek Harness
   references:
     - label: DeepSeek Harness · 中文说明
       url: https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/README.zh.md
-  summary: 编写代码、执行任务与验证结果
+  description: 编写代码、执行任务与验证结果
   icon: icon.svg
   source: https://github.com/deepseek-ai/deepseek-harness
   section: builtin
@@ -18,9 +18,13 @@ metadata:
     keeco.dev/connection-protocol: ACP
   i18n:
     en:
-      displayName: DeepSeek Harness
-      summary: Write code, carry out tasks and verify results.
+      title: DeepSeek Harness
+      description: Write code, carry out tasks and verify results.
 spec:
+  patches:
+    insert:
+      - id: keeco-deepseek-harness-connection
+        name: '@keeco/plugins/deepseek-harness'
   platforms: [macos]
   operations:
     external.deepseek-harness.run:

@@ -199,7 +199,7 @@ export class S3ObjectStore implements ObjectStore {
   private objectUrl(key: string): string {
     const encoded = encodeKeyPath(key);
     if (this.config.forcePathStyle) {
-      return `${this.config.endpoint}/${this.config.bucket}/${encoded}`;
+      return `${this.endpointUrl.origin}/${this.config.bucket}/${encoded}`;
     }
     const host = this.endpointUrl.host;
     return `${this.endpointUrl.protocol}//${this.config.bucket}.${host}/${encoded}`;
@@ -207,7 +207,7 @@ export class S3ObjectStore implements ObjectStore {
 
   private bucketUrl(): string {
     if (this.config.forcePathStyle) {
-      return `${this.config.endpoint}/${this.config.bucket}`;
+      return `${this.endpointUrl.origin}/${this.config.bucket}`;
     }
     return `${this.endpointUrl.protocol}//${this.config.bucket}.${this.endpointUrl.host}`;
   }
@@ -260,10 +260,14 @@ export class S3ObjectStore implements ObjectStore {
       .join('&');
   }
 
+  private normalizedPrefix(): string {
+    return this.config.prefix.replace(/^\/+|\/+$/g, '');
+  }
+
   private fullKey(key: string): string {
     assertStoreKey(key);
-    const prefix = this.config.prefix.replace(/\/$/, '');
-    return `${prefix}/${key}`;
+    const prefix = this.normalizedPrefix();
+    return prefix ? `${prefix}/${key}` : key;
   }
 
   async ensureBucket(): Promise<void> {
@@ -318,9 +322,10 @@ export class S3ObjectStore implements ObjectStore {
   }
 
   async list(prefix: string): Promise<string[]> {
-    const logicalPrefix = this.fullKey(
-      prefix.replace(/\/$/, '') + (prefix.endsWith('/') || prefix === '' ? '/' : '')
-    );
+    if (prefix !== '') assertStoreKey(prefix);
+    const storePrefix = this.normalizedPrefix();
+    const strip = storePrefix ? `${storePrefix}/` : '';
+    const logicalPrefix = `${strip}${prefix}`;
     const keys: string[] = [];
     let continuationToken: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
@@ -335,8 +340,9 @@ export class S3ObjectStore implements ObjectStore {
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(text)?.[1];
       if (!truncated) {
-        const strip = this.config.prefix.replace(/\/$/, '') + '/';
-        return keys.sort().map((key) => key.slice(strip.length));
+        return keys
+          .map((key) => (strip && key.startsWith(strip) ? key.slice(strip.length) : key))
+          .sort();
       }
       if (!token)
         throw new ObjectStoreError('List truncated without a continuation token', 'list_truncated');

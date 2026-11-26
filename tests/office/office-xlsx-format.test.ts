@@ -299,6 +299,75 @@ describe('XLSX native formatting', () => {
     ).toEqual(['left', 'right', 'top', 'bottom', 'diagonal']);
   });
 
+  test('isolates default style collections across independent workbooks lacking xl/styles.xml', () => {
+    const engine = new XlsxFormatEngine();
+    const bareWorkbook = () =>
+      zipFromParts({
+        '[Content_Types].xml': bytes(
+          `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+        ),
+        'xl/workbook.xml': bytes(
+          `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId1"/></sheets></workbook>`
+        ),
+        'xl/_rels/workbook.xml.rels': bytes(
+          `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+        ),
+        'xl/worksheets/sheet1.xml': bytes(
+          `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>42</v></c></row></sheetData></worksheet>`
+        )
+      });
+
+    const first = engine.apply(bareWorkbook(), [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:A1',
+        style: {
+          fontName: 'LeakSourceFont',
+          fillColor: '#123456',
+          border: 'thin'
+        }
+      }
+    ]);
+    const firstStyles = new TextDecoder().decode(
+      new OoxmlPackage(first.document).part('xl/styles.xml')
+    );
+    expect(firstStyles).toContain('LeakSourceFont');
+    expect(firstStyles).toContain('FF123456');
+
+    const second = engine.apply(bareWorkbook(), [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:A1',
+        style: {
+          fontName: 'CleanTargetFont',
+          fillColor: '#654321'
+        }
+      }
+    ]);
+    const secondStylesXml = new TextDecoder().decode(
+      new OoxmlPackage(second.document).part('xl/styles.xml')
+    );
+    expect(secondStylesXml).toContain('CleanTargetFont');
+    expect(secondStylesXml).toContain('FF654321');
+    expect(secondStylesXml).not.toContain('LeakSourceFont');
+    expect(secondStylesXml).not.toContain('FF123456');
+    const secondRoot = parseXml(new OoxmlPackage(second.document).part('xl/styles.xml'));
+    expect(
+      directChildren(directChildren(secondRoot, SHEET, 'fonts')[0]!, SHEET, 'font')
+    ).toHaveLength(2);
+    expect(
+      directChildren(directChildren(secondRoot, SHEET, 'fills')[0]!, SHEET, 'fill')
+    ).toHaveLength(3);
+    expect(
+      directChildren(directChildren(secondRoot, SHEET, 'borders')[0]!, SHEET, 'border')
+    ).toHaveLength(1);
+    expect(
+      directChildren(directChildren(secondRoot, SHEET, 'cellXfs')[0]!, SHEET, 'xf')
+    ).toHaveLength(2);
+  });
+
   test('retains local namespace declarations when inheriting alignment from a named style', () => {
     const original = new OoxmlPackage(fixture());
     const source = original.replace(

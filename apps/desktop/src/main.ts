@@ -41,6 +41,7 @@ import {
   Tray,
   type Event as ElectronEvent,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -197,6 +198,8 @@ class DesktopHost {
   private nextCacheMaintenanceAtMs = 0;
   private hiddenSyncTimer: ReturnType<typeof setImmediate> | null = null;
   private window: BrowserWindow | null = null;
+  /** Hidden owner for native dialogs when the host has no visible window. */
+  private dialogOwner: BrowserWindow | null = null;
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
@@ -589,9 +592,9 @@ class DesktopHost {
           securityScopedBookmarks: process.mas === true,
           properties: ['openDirectory', 'createDirectory']
         };
-        const result = this.window
-          ? await dialog.showOpenDialog(this.window, options)
-          : await dialog.showOpenDialog(options);
+        const result = await this.showNativeDialog((owner) =>
+          owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options)
+        );
         const path = result.canceled ? null : (result.filePaths[0] ?? null);
         if (path && this.folderGrants)
           await this.folderGrants.remember(path, result.bookmarks?.[0]);
@@ -964,11 +967,57 @@ class DesktopHost {
       if (!this.origin || this.quitting) return;
       await shell.openExternal(this.origin);
     } catch {
-      await dialog.showMessageBox({
+      await this.showNativeMessageBox({
         type: 'warning',
         message: t('操作未完成，请确认本机服务可用后重试。')
       });
     }
+  }
+
+  /**
+   * A dev-browser host owns no visible window, so a parentless native dialog is
+   * not raised on Windows: the request arrives from an async chain (HTTP → API →
+   * socket → main) that no longer carries a foreground activation gesture, and
+   * the OS leaves an ownerless dialog behind the browser. Give the dialog a
+   * tiny hidden owner and focus it, which puts the dialog into that owner's
+   * z-order; with a real desktop window present, use it as the owner as before.
+   *
+   * The owner is created once and hidden between dialogs rather than destroyed:
+   * in dev-browser mode it is the only window, so destroying it would emit
+   * `window-all-closed` and quit the host.
+   */
+  private async showNativeDialog<T>(
+    show: (owner: BrowserWindow | undefined) => Promise<T>
+  ): Promise<T> {
+    if (this.window) return show(this.window);
+    const owner = this.dialogOwnerWindow();
+    try {
+      owner.show();
+      owner.focus();
+      return await show(owner);
+    } finally {
+      if (!owner.isDestroyed()) owner.hide();
+    }
+  }
+
+  private dialogOwnerWindow(): BrowserWindow {
+    if (this.dialogOwner && !this.dialogOwner.isDestroyed()) return this.dialogOwner;
+    const owner = new BrowserWindow({
+      show: false,
+      skipTaskbar: true,
+      frame: false,
+      focusable: true,
+      width: 1,
+      height: 1
+    });
+    this.dialogOwner = owner;
+    return owner;
+  }
+
+  private async showNativeMessageBox(options: MessageBoxOptions) {
+    return this.showNativeDialog((owner) =>
+      owner ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options)
+    );
   }
 
   private checkingUpdateFromMenu = false;

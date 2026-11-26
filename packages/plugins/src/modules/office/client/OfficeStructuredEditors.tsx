@@ -3635,7 +3635,7 @@ export function OfficeSheetEditor({
               {
                 key: 'tab-color',
                 label: interfaceCopy('标签颜色'),
-                disabled: locked || tabColorLocked,
+                disabled: tabsLocked || tabColorLocked,
                 children: [
                   ...SHEET_TAB_COLORS.map((color) => ({
                     key: `tab-color:${color.value}`,

@@ -1674,6 +1674,51 @@ it('colors a worksheet tab from the context menu and ignores re-picking it', asy
   );
 });
 
+it('colors a worksheet tab when structured content makes cells read-only', async () => {
+  const transacted = mockTabColorSheets();
+  const inspect = view.result!.inspect!;
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        ...inspect,
+        editable: false,
+        sheetStructureEditable: false,
+        sheetStructureConstraint: 'external_or_structured_references',
+        sheets: inspect.sheets!.map((sheet) => ({ ...sheet, editable: false }))
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  await openTabColorMenu();
+  fireEvent.click(screen.getByText('红色'));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
+  );
+});
+
+it('disables worksheet tab coloring when the workbook is protected', async () => {
+  const transacted = mockTabColorSheets();
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        ...view.result!.inspect!,
+        editable: false,
+        sheetStructureEditable: false,
+        sheetStructureConstraint: 'protected_workbook'
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  expect(
+    within(menu).getByText('标签颜色').closest('[role="menuitem"]')?.getAttribute('aria-disabled')
+  ).toBe('true');
+  expect(transacted).toEqual([]);
+});
+
 it('clears a colored worksheet tab and marks the active color', async () => {
   const transacted = mockTabColorSheets();
   // Start from an already colored tab, as if loaded from the document.

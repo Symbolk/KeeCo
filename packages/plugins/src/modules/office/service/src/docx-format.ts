@@ -361,6 +361,65 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   return format;
 }
 
+/** Outline level (0-based) for every paragraph style, resolved through basedOn
+ * and falling back to the built-in Heading/Title names. 9 means body text. */
+function styleOutlineLevels(archive: OoxmlPackage): Map<string, number> {
+  const levels = new Map<string, number>();
+  const part = stylePart(archive);
+  if (!part) return levels;
+  const root = parseXml(archive.part(part));
+  if (root.ns !== WORD || root.localName !== 'styles') return levels;
+  const definitions = new Map<string, XmlElement>();
+  for (const style of directChildren(root, WORD, 'style')) {
+    if (attribute(style, 'type') !== 'paragraph') continue;
+    const id = attribute(style, 'styleId');
+    if (id) definitions.set(id, style);
+  }
+  const resolve = (id: string, seen = new Set<string>()): number | undefined => {
+    const definition = definitions.get(id);
+    if (!definition || seen.has(id) || seen.size > 64) return undefined;
+    seen.add(id);
+    const props = child(definition, 'pPr');
+    const outline = props ? child(props, 'outlineLvl') : undefined;
+    if (outline) {
+      const level = Number(attribute(outline, 'val'));
+      if (Number.isInteger(level) && level >= 0 && level <= 8) return level;
+    }
+    const styleName = attribute(child(definition, 'name') ?? definition, 'val') || id;
+    const heading = /^heading\s*([1-9])$/i.exec(styleName);
+    if (heading) return Number(heading[1]) - 1;
+    const base = child(definition, 'basedOn');
+    return base ? resolve(attribute(base, 'val'), seen) : undefined;
+  };
+  for (const id of definitions.keys()) {
+    const level = resolve(id);
+    if (level !== undefined) levels.set(id, level);
+  }
+  return levels;
+}
+
+/** Heading level of a paragraph: a direct outlineLvl wins, then its style's
+ * resolved level, then the built-in Heading/Title style IDs. */
+function paragraphHeadingLevel(
+  paragraph: XmlElement,
+  styleLevels: Map<string, number>
+): number | undefined {
+  const props = child(paragraph, 'pPr');
+  if (!props) return undefined;
+  const outline = child(props, 'outlineLvl');
+  if (outline) {
+    const level = Number(attribute(outline, 'val'));
+    if (Number.isInteger(level) && level >= 0 && level <= 8) return level;
+  }
+  const style = child(props, 'pStyle');
+  const id = style ? attribute(style, 'val') : '';
+  if (!id) return undefined;
+  if (styleLevels.has(id)) return styleLevels.get(id);
+  const heading = /^heading\s*([1-9])$/i.exec(id);
+  if (heading) return Number(heading[1]) - 1;
+  return undefined;
+}
+
 function stylePart(archive: OoxmlPackage): string | undefined {
   let part = 'word/styles.xml';
   if (archive.has('word/_rels/document.xml.rels')) {
@@ -1001,6 +1060,19 @@ interface InsertParagraphCommand {
   text: string;
   /** Insert the paragraph as a horizontal line (a bottom border). */
   border?: 'horizontal';
+  /** Wrap the inserted text in an internal `#bookmark` hyperlink. */
+  link?: string;
+  /** Left indent in characters; used by table-of-contents entries. */
+  leftChars?: number;
+}
+
+/** Build a static table of contents: bookmark every heading and insert one
+ * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
+ * so a click jumps to the heading. */
+interface InsertTableOfContentsCommand {
+  type: 'insertTableOfContents';
+  /** Insert the generated entries after this paragraph; omit to append. */
+  afterBlockId?: string;
 }
 
 interface SplitParagraphCommand {
@@ -1101,6 +1173,7 @@ type WordCommand =
   | SegmentTextCommand
   | BulkCommand
   | InsertParagraphCommand
+  | InsertTableOfContentsCommand
   | SplitParagraphCommand
   | DeleteParagraphCommand
   | ParagraphRangeCommand
@@ -1281,7 +1354,8 @@ function textCommands(raw: unknown): WordCommand[] {
       const border = command['border'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'afterBlockId', 'style', 'text', 'border'].includes(key)
+          (key) =>
+            !['type', 'afterBlockId', 'style', 'text', 'border', 'link', 'leftChars'].includes(key)
         ) ||
         (command['afterBlockId'] !== undefined &&
           command['afterBlockId'] !== '' &&
@@ -1296,10 +1370,28 @@ function textCommands(raw: unknown): WordCommand[] {
         (border !== undefined &&
           (border !== 'horizontal' ||
             typeof command['text'] !== 'string' ||
-            command['text'].trim()))
+            command['text'].trim())) ||
+        (command['link'] !== undefined &&
+          (typeof command['link'] !== 'string' || !validWordLink(command['link']))) ||
+        (command['leftChars'] !== undefined &&
+          (typeof command['leftChars'] !== 'number' ||
+            !Number.isInteger(command['leftChars']) ||
+            command['leftChars'] < 0 ||
+            command['leftChars'] > 16))
       )
         throw new OfficeError('operationInvalid', 'Word paragraph insertion is invalid.');
       parsed.push(command as unknown as InsertParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'insertTableOfContents') {
+      if (
+        Object.keys(command).some((key) => !['type', 'afterBlockId'].includes(key)) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId']))
+      )
+        throw new OfficeError('operationInvalid', 'Word table of contents command is invalid.');
+      parsed.push(command as unknown as InsertTableOfContentsCommand);
       continue;
     }
     if (command['type'] === 'deleteParagraphRange' || command['type'] === 'replaceParagraphRange') {
@@ -1824,19 +1916,30 @@ function insertedParagraph(
   style: string,
   id: number,
   prefix: string,
-  border?: 'horizontal'
+  border?: 'horizontal',
+  link?: string,
+  leftChars?: number
 ): string {
   const name = (local: string): string => xmlName(prefix, local);
   const styleValue = escapeXmlText(style).replaceAll('"', '&quot;');
-  // pStyle precedes pBdr in the CT_PPr sequence.
+  // TOC entries carry the Hyperlink character style so they read as links.
+  const runProps = link ? `<${name('rPr')}><${name('rStyle')} w:val="Hyperlink"/></${name('rPr')}>` : '';
+  const run = text
+    ? `<${name('r')}>${runProps}${textParts(text, prefix)}</${name('r')}>`
+    : '';
+  // Wrap the run in an internal `#bookmark` hyperlink for TOC entries.
+  const content = link
+    ? `<${name('hyperlink')} xmlns:wl="${WORD}" wl:anchor="${escapeXmlText(link.replace(/^#/, '')).replaceAll('"', '&quot;')}">${run}</${name('hyperlink')}>`
+    : run;
+  // pStyle precedes pBdr precedes spacing precedes ind in the CT_PPr sequence.
   const props = [
     style ? `<${name('pStyle')} w:val="${styleValue}"/>` : '',
     border === 'horizontal'
       ? `<${name('pBdr')}><${name('bottom')} w:val="single" w:sz="6" w:space="1" w:color="auto"/></${name('pBdr')}>`
-      : ''
+      : '',
+    leftChars !== undefined ? `<${name('ind')} w:leftChars="${leftChars * 100}"/>` : ''
   ].join('');
   const pPr = props ? `<${name('pPr')}>${props}</${name('pPr')}>` : '';
-  const content = text ? `<${name('r')}>${textParts(text, prefix)}</${name('r')}>` : '';
   return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${pPr}${content}</${name('p')}>`;
 }
 
@@ -1870,6 +1973,122 @@ function insertAt(
       bytes: new TextEncoder().encode(`>${markup}</${body.rawName}>`)
     }
   ]);
+}
+
+/** Bookmark every heading and insert a matching table-of-contents entry for it.
+ * Each entry is a paragraph of the heading text wrapped in an internal
+ * `#bookmark` hyperlink, indented by its heading level. Bookmark names are
+ * `_Toc_<n>` and are unique per document; a heading that already carries any
+ * bookmark is reused instead of re-bookmarked. */
+function applyTableOfContents(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: InsertTableOfContentsCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  if (afterBlockId && !named.has(afterBlockId))
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  const styleLevels = styleOutlineLevels(archive);
+
+  // Every bookmark name already present anywhere in the document, so generated
+  // anchors never collide with existing ones.
+  const usedNames = new Set<string>();
+  const usedIds = new Set<number>();
+  walkElements(root, (node) => {
+    if (node.ns !== WORD || node.localName !== 'bookmarkStart') return;
+    const name = attr(node, 'name', WORD);
+    if (name) usedNames.add(name.toLowerCase());
+    const id = Number(attr(node, 'id', WORD));
+    if (Number.isSafeInteger(id)) usedIds.add(id);
+  });
+  let nextId = 0;
+  const allocateId = (): number => {
+    while (usedIds.has(nextId)) nextId += 1;
+    const id = nextId;
+    usedIds.add(id);
+    nextId += 1;
+    return id;
+  };
+
+  const headings: Array<{ paragraph: XmlElement; level: number; text: string; blockId: string }> =
+    [];
+  for (const paragraph of paragraphsUnder(body)) {
+    if (!editableParagraph(paragraph)) continue;
+    const level = paragraphHeadingLevel(paragraph, styleLevels);
+    if (level === undefined) continue;
+    const text = wordText(paragraph).trim();
+    if (!text) continue;
+    const blockId = ids.get(paragraph);
+    if (!blockId) continue;
+    headings.push({ paragraph, level, text, blockId });
+  }
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
+    );
+
+  // Attach a bookmark to each heading that does not already have a usable one.
+  // A reused bookmark must be a valid `#name` anchor target, or the entry link
+  // would be unreadable, so only reuse names that pass the link grammar.
+  let document = documentPart;
+  const bookmarkNames: string[] = [];
+  for (const [index, heading] of headings.entries()) {
+    const existing = wordParagraphBookmarks(heading.paragraph, wordText)[0]?.name;
+    if (existing && validWordLink(`#${existing}`)) {
+      bookmarkNames.push(existing);
+      continue;
+    }
+    let name = `_Toc_${index + 1}`;
+    while (usedNames.has(name.toLowerCase())) name = `_${name}`;
+    usedNames.add(name.toLowerCase());
+    const id = allocateId();
+    const startName = heading.paragraph.prefix
+      ? `${heading.paragraph.prefix}:bookmarkStart`
+      : 'bookmarkStart';
+    const endName = heading.paragraph.prefix
+      ? `${heading.paragraph.prefix}:bookmarkEnd`
+      : 'bookmarkEnd';
+    const safe = escapeXmlText(name).replaceAll('"', '&quot;');
+    const markers = `<${startName} w:id="${id}" w:name="${safe}"/><${endName} w:id="${id}"/>`;
+    const { paragraph } = paragraphById(document, heading.blockId);
+    document = applyBytePatches(document, [
+      {
+        start: paragraph.closeStart,
+        end: paragraph.closeStart,
+        bytes: new TextEncoder().encode(markers)
+      }
+    ]);
+    bookmarkNames.push(name);
+  }
+
+  // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
+  const updatedRoot = parseXml(document);
+  const updatedBody = child(updatedRoot, 'body')!;
+  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
+  const updatedNamed = new Map([...updatedIds].map(([paragraph, id]) => [id, paragraph]));
+  const updatedAnchor = afterBlockId ? updatedNamed.get(afterBlockId) : undefined;
+  const allocate = paragraphIdAllocator(updatedIds);
+  const prefix = updatedBody.prefix;
+  const entries = headings
+    .map((heading, index) =>
+      insertedParagraph(
+        heading.text,
+        '',
+        allocate(),
+        prefix,
+        undefined,
+        `#${bookmarkNames[index]}`,
+        Math.min(heading.level, 8)
+      )
+    )
+    .join('');
+  return insertAt(document, updatedBody, updatedAnchor, entries);
 }
 
 /** Merge only a contiguous plain-text selection, retaining both unselected run fragments.
@@ -2311,7 +2530,9 @@ function applyStructure(
       command.style ?? '',
       allocate(),
       prefix,
-      command.border
+      command.border,
+      command.link,
+      command.leftChars
     );
     const trailing =
       command.border === 'horizontal' && (anchor ? !following : true)
@@ -3819,6 +4040,7 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'insertTableOfContents',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4063,6 +4285,31 @@ export class DocxFormatEngine {
             border: {
               const: 'horizontal',
               description: 'Insert the paragraph as a horizontal line; text must be empty.'
+            },
+            link: {
+              type: 'string',
+              description: 'Wrap the text in an internal #bookmark hyperlink.'
+            },
+            leftChars: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 16,
+              description: 'Left indent in characters.'
+            }
+          }
+        },
+        insertTableOfContents: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Insert a static table of contents: bookmark every heading and add one hyperlinked entry paragraph per heading, indented by heading level. Requires at least one heading (a paragraph with a heading style or outline level). Inspect the saved revision to see the new entries.',
+          properties: {
+            type: { const: 'insertTableOfContents' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description: 'Insert the entries after this paragraph; omit to append to the body.'
             }
           }
         },
@@ -4089,7 +4336,7 @@ export class DocxFormatEngine {
         }
       },
       paragraphWorkflow:
-        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. Reusing the same afterBlockId inserts each paragraph immediately after that anchor, reversing their order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId.',
+        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. Reusing the same afterBlockId inserts each paragraph immediately after that anchor, reversing their order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId. insertParagraph accepts optional link ("#bookmark") to wrap its text in an internal hyperlink and leftChars for a left indent. insertTableOfContents bookmarks every heading and appends one hyperlinked entry paragraph per heading, indented by heading level; it requires at least one heading and is meant to run once near the top of the document.',
       tableWorkflow:
         'insertTable creates empty cells. Inspect the saved revision for each table-cell paragraph blockId, then write cell text with setTextBody using the new version and digest.',
       pictureTextWorkflow:
@@ -4380,6 +4627,10 @@ export class DocxFormatEngine {
         documentPart = applyStructure(documentPart, command, wordTableDesign(archive));
         continue;
       }
+      if (command.type === 'insertTableOfContents') {
+        documentPart = applyTableOfContents(archive, documentPart, command);
+        continue;
+      }
       const root = parseXml(documentPart);
       const body = child(root, 'body');
       if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
@@ -4419,7 +4670,14 @@ export class DocxFormatEngine {
       .filter((style): style is string => style !== undefined);
     for (const command of commands)
       if (command.type === 'splitParagraph' && command.nextStyle) styles.push(command.nextStyle);
-    if (commands.some((command) => command.type === 'setHyperlink' && command.url))
+    if (
+      commands.some(
+        (command) =>
+          (command.type === 'setHyperlink' && command.url) ||
+          (command.type === 'insertParagraph' && command.link) ||
+          command.type === 'insertTableOfContents'
+      )
+    )
       styles.push('Hyperlink');
     const styled = ensureDocxListStyles(ensureDocxStyles(updated, styles), styles);
     return this.inspect(styled);

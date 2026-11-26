@@ -53,6 +53,7 @@ import {
   PaintRoller,
   FileText,
   Italic,
+  List,
   Bookmark,
   MessageSquarePlus,
   Link2,
@@ -1007,6 +1008,36 @@ export function OfficeTextEditor({
             text: '',
             afterBlockId: selectedBlock.blockId,
             border: 'horizontal'
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A table of contents bookmarks every heading and appends one hyperlinked
+  // entry per heading. It is a whole-document command, so it needs no selection;
+  // it is disabled only while locked or without headings.
+  const hasHeadings = blocks.some((block) =>
+    block.outlineLevel !== undefined
+      ? block.outlineLevel < 9
+      : /^Heading[1-6]$/i.test(block.style ?? '')
+  );
+  const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
+  const insertToc = () => {
+    if (tocUnavailable) return;
+    cancelPainter();
+    // Place the entries after the leading title paragraph when there is one,
+    // otherwise append them to the end of the body.
+    const firstParagraph = blocks.find((block) => block.type === 'paragraph' && !block.table);
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertTableOfContents',
+            ...(firstParagraph ? { afterBlockId: firstParagraph.blockId } : {})
           }
         ]
       })
@@ -2443,6 +2474,22 @@ export function OfficeTextEditor({
       {interfaceCopy('分隔线')}
     </TextButton>
   );
+  const tocTool = (
+    <TextButton
+      type="text"
+      disabled={tocUnavailable}
+      title={
+        tocUnavailable
+          ? interfaceCopy('将段落设为标题样式后即可插入目录')
+          : interfaceCopy('为标题生成可点击跳转的文档目录')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertToc}
+    >
+      <List size={15} aria-hidden />
+      {interfaceCopy('文档目录')}
+    </TextButton>
+  );
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2502,7 +2549,8 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
-        dividerTool
+        dividerTool,
+        tocTool
       })}
     />
   );
@@ -2674,6 +2722,7 @@ export function OfficeTextEditor({
       />
       <OfficeWordTools
         dividerTool={dividerTool}
+        tocTool={tocTool}
         pageBreakTool={
           <TextButton
             type="text"
@@ -2977,6 +3026,26 @@ export function OfficeTextEditor({
         <div
           ref={wordPages}
           className="office-word-pages"
+          onClick={(event) => {
+            // A click on an internal #bookmark link jumps to the heading that
+            // carries that bookmark, then focuses it for continued editing.
+            const anchor = (event.target as Element | null)?.closest<HTMLElement>(
+              '[data-word-anchor]'
+            );
+            const target = anchor?.dataset.wordAnchor;
+            if (!target?.startsWith('#')) return;
+            const name = target.slice(1);
+            const owner = blocks.find((block) =>
+              block.bookmarks?.some((bookmark) => bookmark.name === name)
+            );
+            if (!owner) return;
+            event.preventDefault();
+            const node = [
+              ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+            ].find((item) => item.dataset.officeBlock === owner.blockId);
+            node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            node?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+          }}
           onScroll={(event) => {
             if (!wordScrollRestored()) return;
             const { scrollTop: top, scrollLeft: left } = event.currentTarget;

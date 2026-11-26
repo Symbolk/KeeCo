@@ -475,6 +475,8 @@ function EditableOfficeWordText({
         if (run.link) {
           span.classList.add('office-word-hyperlink');
           span.title = `${run.link} · Ctrl/⌘+K 编辑链接`;
+          // Internal #bookmark links jump to their target on click.
+          span.dataset.wordAnchor = run.link;
         }
         if (
           highlightRange &&

@@ -99,7 +99,8 @@ export function wordInsertItems({
   bookmarkTool,
   commentTool,
   pageBreakTool,
-  dividerTool
+  dividerTool,
+  tocTool
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -109,6 +110,7 @@ export function wordInsertItems({
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
+  tocTool?: ReactNode;
 }): WordMenuItem[] {
   return [
     {
@@ -158,7 +160,12 @@ export function wordInsertItems({
       icon: SeparatorHorizontal,
       children: wordBreakItems(pageBreakTool)
     },
-    { ...pending('toc', '文档目录'), icon: List },
+    {
+      key: 'toc',
+      label: tocTool ?? interfaceCopy('文档目录'),
+      icon: List,
+      disabled: !tocTool
+    },
     { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
     { ...pending('caption', '题注'), icon: AlignLeft },
     { key: 'page-number', label: interfaceCopy('页码'), icon: Hash, children: wordPageNumberItems }

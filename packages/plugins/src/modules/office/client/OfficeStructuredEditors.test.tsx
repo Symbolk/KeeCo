@@ -4526,6 +4526,49 @@ it('keeps OfficeSheetEditor hook order stable when transitioning between zero an
   expect(screen.getByText('暂无工作表')).toBeTruthy();
 });
 
+it('inserts a table of contents from the Insert menu and disables it without headings', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '标题', style: 'Heading1', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '正文', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  expect(toc.disabled).toBe(false);
+  fireEvent.click(toc);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableOfContents', afterBlockId: 'p1' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
+  // The default view has only a plain body paragraph.
+  render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  expect(toc.disabled).toBe(true);
+  fireEvent.click(toc);
+  expect(invokeOffice).not.toHaveBeenCalledWith('transact', expect.anything(), expect.anything());
+});
+
 it.each(['compact', 'professional', 'quick'])(
   'inserts a horizontal line through the %s Word insert menu',
   async (entry) => {

@@ -2591,3 +2591,114 @@ it('reopens the read-only watch lane during /resume once /state reports the agen
     vi.useRealTimers();
   }
 });
+
+it('keeps acquiring controller token and 60s keepalive when hidden takeover triggers WS reconnect', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'agent',
+    waitingOn: 'agent_step'
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let finishTakeover!: (response: Response) => void;
+  let tokenCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname;
+    if (pathname.endsWith('/takeover')) {
+      return new Promise((resolve) => {
+        finishTakeover = resolve;
+      });
+    }
+    if (pathname.endsWith('/controller-token')) tokenCalls++;
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '接管' }));
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    await act(async () => {
+      finishTakeover(
+        jsonResponse({ controlMode: 'human', nodeConfirmed: true, inFlightUnknown: [] })
+      );
+    });
+    expect(tokenCalls).toBe(1);
+
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    expect(tokenCalls).toBe(4);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('aborts a stalled /resume request on its 15s deadline and unblocks watch lane reconnect', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input'
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let resumeSignal: AbortSignal | null | undefined;
+  let viewCalls = 0;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname;
+    if (pathname.endsWith('/view')) viewCalls++;
+    if (pathname.endsWith('/resume')) {
+      resumeSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('The operation was aborted.', 'AbortError')),
+          { once: true }
+        );
+      });
+    }
+    return route(input, init);
+  });
+  try {
+    render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" active />);
+    await act(async () => {});
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+    });
+    expect(viewCalls).toBe(1);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '交还给智能体' })));
+    await act(async () => {
+      socket.onclose?.({ code: 1006, reason: 'network drop' });
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(resumeSignal?.aborted).toBe(false);
+    expect(viewCalls).toBe(1);
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(resumeSignal?.aborted).toBe(true);
+    expect(viewCalls).toBe(2);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

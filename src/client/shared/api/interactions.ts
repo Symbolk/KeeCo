@@ -348,7 +348,11 @@ export const interactionsApi = {
     ),
 
   takeover: (resourceId: string) =>
-    apiCommand<InteractionTakeoverResult>(interactionPath(resourceId, '/takeover')),
+    withRequestDeadline(undefined, 15000, (signal) =>
+      apiCommand<InteractionTakeoverResult>(interactionPath(resourceId, '/takeover'), undefined, {
+        signal
+      })
+    ),
 
   controllerToken: (resourceId: string) =>
     withRequestDeadline(undefined, 15000, (signal) =>
@@ -360,10 +364,12 @@ export const interactionsApi = {
     ),
 
   resume: (resourceId: string, workflow = false, expectedFence?: number) =>
-    apiCommand<InteractionResumeResult>(
-      interactionPath(resourceId, '/resume'),
-      expectedFence === undefined ? undefined : { expectedFence },
-      workflow ? { query: { workflow: true } } : undefined
+    withRequestDeadline(undefined, 15000, (signal) =>
+      apiCommand<InteractionResumeResult>(
+        interactionPath(resourceId, '/resume'),
+        expectedFence === undefined ? undefined : { expectedFence },
+        workflow ? { query: { workflow: true }, signal } : { signal }
+      )
     ),
 
   stop: (resourceId: string, reason: string) =>

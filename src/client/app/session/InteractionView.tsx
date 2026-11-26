@@ -217,6 +217,14 @@ export function InteractionView({
   }, []);
   const viewGeneration = useRef(0);
   const controlGeneration = useRef(0);
+  const actionGeneration = useRef(0);
+  const activeResourceRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeResourceRef.current = active ? resourceId : null;
+    return () => {
+      activeResourceRef.current = null;
+    };
+  }, [active, resourceId]);
   const acquiringTokenRef = useRef(false);
   const reconcilingTransferRef = useRef(false);
   const leaseResourceRef = useRef<string | null>(null);
@@ -286,6 +294,7 @@ export function InteractionView({
     accessExpired.current = true;
     viewGeneration.current++;
     controlGeneration.current++;
+    actionGeneration.current++;
     abortStateProbe();
     leaseResourceRef.current = null;
     setLeaseKeepalive(false);
@@ -559,7 +568,7 @@ export function InteractionView({
         if (state.controlMode !== 'human') {
           setLeaseKeepalive(false);
         }
-        if (state.controlMode === 'human') {
+        if (state.controlMode === 'human' && transfer?.kind !== 'resume') {
           const controlGen = controlGeneration.current;
           // Reconnect supersedes the heartbeat result, but its bounded request
           // must settle before bootstrap asks for another token.
@@ -754,6 +763,7 @@ export function InteractionView({
         factsRef.current = state;
         setFacts((previous) => (previous && previous.fence > state.fence ? previous : state));
         if (state.controlMode !== 'human' && (controllerRef.current || acquiringTokenRef.current)) {
+          actionGeneration.current++;
           controlGeneration.current++;
           inputEpoch.current++;
           setLeaseKeepalive(false);
@@ -1049,6 +1059,7 @@ export function InteractionView({
     if (transferring.current) return;
     transferring.current = true;
     const generation = viewGeneration.current;
+    const actionGen = ++actionGeneration.current;
     controlGeneration.current++;
     inputEpoch.current++;
     setBusy(true);
@@ -1057,15 +1068,19 @@ export function InteractionView({
     const controlSettled = new Promise<void>((resolve) => {
       settleControl = resolve;
     });
+    const isTakeoverOwner = () =>
+      activeResourceRef.current === resourceId &&
+      !accessExpired.current &&
+      actionGeneration.current === actionGen;
     const promise = Promise.resolve()
       .then(async () => {
         try {
-          // A reconnect may lose the token response while this account still owns
-          // the human lease. Recover its token instead of competing with itself.
+          // A reconnect may close the watch socket while this account already owns the
+          // fence, even in a hidden renderer; keep acquiring the token and lease keepalive.
           if (facts?.controlMode !== 'human') {
             try {
               const result = await interactionsApi.takeover(resourceId);
-              if (generation === viewGeneration.current) setTakeover(result);
+              if (isTakeoverOwner()) setTakeover(result);
             } catch (cause) {
               // Another window may already have taken over for this account. Only
               // the owner-scoped token endpoint can restore that existing lease.
@@ -1074,13 +1089,14 @@ export function InteractionView({
               ))
                 throw cause;
             }
-            if (generation !== viewGeneration.current) return;
+            if (!isTakeoverOwner()) return;
             setHandback(null);
           }
           const token = await interactionsApi.controllerToken(resourceId);
-          if (generation !== viewGeneration.current) return;
+          if (!isTakeoverOwner()) return;
           controlGeneration.current++;
           leaseResourceRef.current = resourceId;
+          controllerRef.current = token.controllerToken;
           setLeaseKeepalive(true);
           setControllerToken(token.controllerToken);
         } finally {
@@ -1090,8 +1106,7 @@ export function InteractionView({
         if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
       })
       .catch((cause) => {
-        if (generation === viewGeneration.current)
-          setError(cause instanceof Error ? cause.message : String(cause));
+        if (isTakeoverOwner()) setError(cause instanceof Error ? cause.message : String(cause));
       })
       .finally(() => {
         if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
@@ -1106,6 +1121,7 @@ export function InteractionView({
     if (transferring.current) return;
     transferring.current = true;
     const generation = viewGeneration.current;
+    actionGeneration.current++;
     controlGeneration.current++;
     inputEpoch.current++;
     setBusy(true);
@@ -1159,6 +1175,7 @@ export function InteractionView({
   ]);
 
   const handleStop = useCallback(async () => {
+    actionGeneration.current++;
     inputEpoch.current++;
     setBusy(true);
     setError(null);

@@ -257,12 +257,14 @@ export default function TerminalPanel({
         term.options.disableStdin = !control.current;
         if (term.cols !== frame.info.cols || term.rows !== frame.info.rows)
           term.resize(frame.info.cols, frame.info.rows);
+        // Advance sequence once xterm queues the frame so aborting this read on
+        // takeover before term.write finishes does not replay the same bytes.
+        sequence.current = frame.sequence;
         if (frame.frame) {
           if (frame.frame.type === 'snapshot') term.reset();
           await new Promise<void>((resolve) => term.write(frame.frame!.data, resolve));
         }
         if (canceled || readController.signal.aborted || activeRead !== currentRead) return;
-        sequence.current = frame.sequence;
         if (frame.info.state === 'close-failed')
           setError(interfaceCopy('结束进程尚未确认，请重试。'));
         if (frame.info.state === 'closed') {

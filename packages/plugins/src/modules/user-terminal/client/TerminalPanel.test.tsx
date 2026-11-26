@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import TerminalPanel from './TerminalPanel';
 import { readTerminal, terminalCommand } from './terminalApi';
 
-const terminal = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
+const terminal = vi.hoisted(() => ({
+  options: {} as Record<string, unknown>,
+  writeCb: undefined as ((data: string, cb?: () => void) => void) | undefined
+}));
 
 vi.mock('@xterm/xterm', () => {
   class FakeTerminal {
@@ -24,7 +27,9 @@ vi.mock('@xterm/xterm', () => {
     onData = vi.fn(() => ({ dispose: vi.fn() }));
     resize = vi.fn();
     reset = vi.fn();
-    write = vi.fn((_data: string, cb?: () => void) => cb?.());
+    write = vi.fn((data: string, cb?: () => void) =>
+      terminal.writeCb ? terminal.writeCb(data, cb) : cb?.()
+    );
     focus = vi.fn();
     dispose = vi.fn();
   }
@@ -74,6 +79,7 @@ const renderTerminal = () =>
 
 describe('TerminalPanel visibility throttling', () => {
   afterEach(() => {
+    terminal.writeCb = undefined;
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -545,5 +551,60 @@ describe('TerminalPanel visibility throttling', () => {
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(read).toHaveBeenNthCalledWith(3, 'term-1', 2, 'lease-1', expect.any(AbortSignal));
     expect(screen.queryByText('只读')).toBeNull();
+  });
+
+  it('advances sequence once term.write queues a frame so takeover does not replay async writes', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const pendingCallbacks: Array<() => void> = [];
+    const written: string[] = [];
+    terminal.writeCb = (data, cb) => {
+      written.push(data);
+      if (cb) pendingCallbacks.push(cb);
+    };
+    vi.mocked(terminalCommand).mockImplementation(async (_id, cmd) => {
+      if (cmd.action === 'attach') return { lease: cmd.takeControl ? 'lease-1' : null };
+      return { info: runningFrame(1).info };
+    });
+    const afterCursors: (number | undefined)[] = [];
+    let pollCount = 0;
+    vi.mocked(readTerminal).mockImplementation(async (_id, after, lease) => {
+      afterCursors.push(after);
+      pollCount++;
+      if (pollCount === 1) {
+        return {
+          ...runningFrame(1, false),
+          frame: { type: 'snapshot', data: 'boot\r\n' }
+        };
+      }
+      if (pollCount === 2) {
+        return {
+          ...runningFrame(2, false),
+          frame: { type: 'data', data: 'once-only' }
+        };
+      }
+      return runningFrame(2, lease === 'lease-1');
+    });
+
+    renderTerminal();
+    await act(async () => {});
+    expect(written).toEqual(['boot\r\n']);
+    await act(async () => pendingCallbacks.shift()?.());
+
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(written).toEqual(['boot\r\n', 'once-only']);
+    expect(pendingCallbacks).toHaveLength(1);
+
+    // Takeover aborts activeRead while xterm's async write callback is still pending.
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '接管输入' })));
+    await act(async () => pendingCallbacks.shift()?.());
+
+    expect(afterCursors).toEqual([undefined, 1, 2]);
   });
 });

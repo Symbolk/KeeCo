@@ -1,3 +1,4 @@
+import { planScheduleEdit, shouldStopRuns } from './schedule-edit.js';
 import { createHash } from 'node:crypto';
 import { SqliteOwnerError, type SqliteDatabase, type SqliteStatement } from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
@@ -213,6 +214,16 @@ export class SqliteAutomationStore implements AutomationStore {
           ]
         }
       ]);
+      await applyDomainMigrations(db, 'automation-catchup-inputs', [
+        {
+          version: 1,
+          statements: [
+            {
+              sql: 'CREATE TABLE automation_catchup_inputs(task_id TEXT NOT NULL REFERENCES automation_tasks(id) ON DELETE CASCADE, through_at TEXT NOT NULL, input TEXT NOT NULL, PRIMARY KEY(task_id,through_at))'
+            }
+          ]
+        }
+      ]);
     });
     return new SqliteAutomationStore(db, options.now ?? (() => new Date()), options.project);
   }
@@ -421,20 +432,7 @@ export class SqliteAutomationStore implements AutomationStore {
       if (current) assertAutomationDefinition(current, command.expectedDefinitionDigest);
       const definition = applyCommand(command, current);
       const now = this.now();
-      // The stored nextDueAt is the durable catch-up cursor; materializeDue advances it one
-      // occurrence per pass. Editing an unrelated field must not re-arm it past missed runs.
-      const rearm =
-        !current ||
-        definition.enabled !== current.enabled ||
-        digest(normalizeSchedule(definition.schedule)) !==
-          digest(normalizeSchedule(current.schedule));
-      const next = !definition.enabled
-        ? null
-        : rearm
-          ? nextOccurrence(definition.schedule, now)
-          : current.nextDueAt
-            ? new Date(current.nextDueAt)
-            : null;
+      const { next, reset, snapshot } = planScheduleEdit(current, definition, now);
       definition.enabled =
         definition.enabled && (next !== null || definition.schedule.kind === 'change');
       const task: StoredTask = {
@@ -462,7 +460,17 @@ export class SqliteAutomationStore implements AutomationStore {
               params: [task.id, task.tenantId, task.ownerUserId, JSON.stringify(task)]
             }
       ];
-      if (!definition.enabled)
+      if (current && reset)
+        statements.push({
+          sql: 'DELETE FROM automation_catchup_inputs WHERE task_id=?',
+          params: [task.id]
+        });
+      if (snapshot)
+        statements.push({
+          sql: 'INSERT INTO automation_catchup_inputs(task_id,through_at,input) VALUES(?,?,?) ON CONFLICT(task_id,through_at) DO NOTHING',
+          params: [task.id, snapshot.through.toISOString(), JSON.stringify(snapshot.input)]
+        });
+      if (shouldStopRuns(task, command))
         statements.push(
           ...this.skip(await this.pendingUnstartedRunsForTask(task.id), task.id, 'task_paused')
         );
@@ -501,6 +509,7 @@ export class SqliteAutomationStore implements AutomationStore {
           params: [JSON.stringify(task), id, JSON.stringify(current)],
           expectRows: 1
         },
+        { sql: 'DELETE FROM automation_catchup_inputs WHERE task_id=?', params: [id] },
         ...this.skip(await this.pendingUnstartedRunsForTask(id), id, 'task_deleted')
       ]);
     });
@@ -602,7 +611,14 @@ export class SqliteAutomationStore implements AutomationStore {
       }
       const statements: SqliteStatement[] = [];
       for (const task of due) {
-        const next = nextOccurrence(task.schedule, new Date(task.nextDueAt!));
+        const scheduled = new Date(task.nextDueAt!);
+        const next = nextOccurrence(task.schedule, scheduled);
+        const snapshot = (
+          await this.db.query(
+            'SELECT through_at,input FROM automation_catchup_inputs WHERE task_id=? AND through_at>=? ORDER BY through_at LIMIT 1',
+            [task.id, scheduled.toISOString()]
+          )
+        ).rows[0];
         const run: StoredRun = {
           run: {
             id: newEntityId(),
@@ -617,7 +633,9 @@ export class SqliteAutomationStore implements AutomationStore {
             reason: null,
             createdAt: nowIso
           },
-          input: definitionOf(task),
+          input: snapshot
+            ? (JSON.parse(String(snapshot.input)) as TaskDefinition)
+            : definitionOf(task),
           prepared: null,
           fence: 0,
           attempts: 0,
@@ -653,6 +671,11 @@ export class SqliteAutomationStore implements AutomationStore {
             expectRows: 1
           }
         );
+        if (snapshot && (!next || next.toISOString() > String(snapshot.through_at)))
+          statements.push({
+            sql: 'DELETE FROM automation_catchup_inputs WHERE task_id=? AND through_at=?',
+            params: [task.id, String(snapshot.through_at)]
+          });
       }
       if (statements.length) await this.db.transaction(statements);
       return due.length;

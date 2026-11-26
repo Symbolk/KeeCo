@@ -1,3 +1,8 @@
+import {
+  checkCatchupEdit,
+  checkOnceZoneEdit,
+  checkRescheduleAfterEdit
+} from './helpers/automation-edit-catchup.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,6 +80,36 @@ it('re-anchors the cursor when the schedule itself changes', async () => {
     );
     // A real schedule edit resumes from now instead of replaying the old backlog.
     expect(moved.nextDueAt).toBe('2026-10-04T02:00:00.000Z');
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('freezes overdue execution inputs across edits and receipt retries', async () => {
+  const { root, db, store, actor, advance } = await fixture();
+  try {
+    await checkCatchupEdit(store, actor, advance);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps an overdue one-shot when only its display timezone changes', async () => {
+  const { root, db, store, actor, advance } = await fixture();
+  try {
+    await checkOnceZoneEdit(store, actor, advance);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('drops obsolete catch-up inputs when a new schedule fires inside their interval', async () => {
+  const { root, db, store, actor, advance } = await fixture();
+  try {
+    await checkRescheduleAfterEdit(store, actor, advance);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

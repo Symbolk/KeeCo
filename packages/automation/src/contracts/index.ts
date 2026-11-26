@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { runBudgetSchema, agentResearchSchema } from '@keeco/contracts';
 import { scheduleSchema } from './schedule.js';
-export { scheduleSchema, type Schedule } from './schedule.js';
+export { canScheduleOnce, scheduleSchema, type Schedule } from './schedule.js';
 
 export const actorSchema = z.strictObject({
   tenantId: z.string().trim().min(1),

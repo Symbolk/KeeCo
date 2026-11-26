@@ -1,3 +1,8 @@
+import {
+  checkCatchupEdit,
+  checkOnceZoneEdit,
+  checkRescheduleAfterEdit
+} from './helpers/automation-edit-catchup.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -275,6 +280,24 @@ describePg('automation durable owner-scoped work', () => {
       task.id
     );
     expect(moved.nextDueAt).toBe('2026-09-25T02:00:00.000Z');
+  });
+
+  it('freezes overdue execution inputs across edits and receipt retries', async () => {
+    await checkCatchupEdit(store, actor, (value) => {
+      now = new Date(value);
+    });
+  });
+
+  it('keeps an overdue one-shot when only its display timezone changes', async () => {
+    await checkOnceZoneEdit(store, actor, (value) => {
+      now = new Date(value);
+    });
+  });
+
+  it('drops obsolete catch-up inputs when a new schedule fires inside their interval', async () => {
+    await checkRescheduleAfterEdit(store, actor, (value) => {
+      now = new Date(value);
+    });
   });
 
   it('rolls back occurrence creation if schedule advancement fails', async () => {

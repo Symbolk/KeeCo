@@ -6,6 +6,8 @@ import {
 } from './dispatcher.js';
 import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/contracts';
 import type { AutomationResourceChoice, AutomationResourceRef } from './contracts/index.js';
+import { canScheduleOnce } from './contracts/schedule.js';
+import { shouldStopRuns } from './schedule-edit.js';
 import type { AutomationStore } from './store-port.js';
 import {
   applyCommand,
@@ -246,7 +248,11 @@ export class AutomationHost extends Service {
         if (
           !recorded &&
           definition.schedule.kind === 'once' &&
-          new Date(definition.schedule.runAt!).getTime() <= this.now().getTime()
+          !canScheduleOnce(
+            definition.schedule.runAt,
+            this.now().getTime(),
+            current?.enabled && current.schedule.kind === 'once' ? current.nextDueAt : null
+          )
         ) {
           throw new AutomationError(
             'automation_schedule_exhausted',
@@ -278,10 +284,8 @@ export class AutomationHost extends Service {
       }
       const task = await this.store.write(actor, input, taskId, guard);
       if (task.schedule.kind === 'change') this.nextCheck = 0;
-      // B08: disabling a task (pause, or an exhausted one-shot) also stops its
-      // admitted in-flight occurrences; pending unclaimed work was already
-      // skipped inside the write transaction.
-      if (taskId && !task.enabled) await this.cancelInFlight(actor, taskId, 'task_paused');
+      if (taskId && shouldStopRuns(task, input))
+        await this.cancelInFlight(actor, taskId, 'task_paused');
       return task;
     });
   }

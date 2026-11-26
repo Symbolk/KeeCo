@@ -931,6 +931,41 @@ describe('AutomationPage interactions', () => {
     );
   });
 
+  it('saves a timezone-only edit for an overdue pending one-shot', async () => {
+    const save = vi.fn();
+    const runAt = '2001-01-02T01:00:00.000Z';
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AntdApp>
+          <AutomationEditorPage
+            mode="edit"
+            task={fromAutomationTaskWire(
+              task({
+                nextDueAt: runAt,
+                schedule: { kind: 'once', runAt, timezone: 'Asia/Shanghai' }
+              })
+            )}
+            onCancel={() => {}}
+            onSave={save}
+          />
+        </AntdApp>
+      </QueryClientProvider>
+    );
+    const zone = screen.getByRole('combobox', { name: '时区' });
+    fireEvent.mouseDown(zone);
+    fireEvent.mouseUp(zone);
+    fireEvent.click(await screen.findByText('东京'));
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patchFields: ['schedule'],
+          frequency: expect.objectContaining({ runAt, timezone: 'Asia/Tokyo' })
+        })
+      )
+    );
+  });
+
   it('shows a one-shot instant in its saved timezone and preserves that instant', async () => {
     const save = vi.fn();
     const runAt = '2035-01-02T01:00:00.000Z';

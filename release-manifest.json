@@ -1,6 +1,6 @@
 {
-  "release": "keeco-28f8486a1dc0",
-  "sourceDigest": "28f8486a1dc0993347dc2acf90cc03aedf61179b7fdcca3172e2580f8b263359",
+  "release": "keeco-2aca1d0be6e9",
+  "sourceDigest": "2aca1d0be6e9b25253f5b9063c813e2f15cef499f0a10a283c3c4d0d6ef8ea52",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -904,7 +904,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "ec65c4d123cfa3c4cc5c38561357b14a86b6e522bdd12b2b02cec8f881714e5d"
+      "sha256": "dca01d6f930ffdd3657a9cb392fd170425559a31805640b857dc4e4e79ddcd3c"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -1028,7 +1028,7 @@
     },
     {
       "file": "apps/api/src/local-peer-delegation.ts",
-      "sha256": "7e2754f076a9f478d2848e1c9e8594f71bfd8e54bbd970e754cd4adf7652c828"
+      "sha256": "4d867fa724a2d64c5955d5e9a9f7a9dabcd739423e83b07a77855703bb04fa85"
     },
     {
       "file": "apps/api/src/local-peer-handoff.ts",
@@ -1044,7 +1044,7 @@
     },
     {
       "file": "apps/api/src/local-peer-relay.ts",
-      "sha256": "ce4788ba66301d2c2534de122ac325c0508d4accde393574ca261289b8b1467f"
+      "sha256": "6e136388031755093a70375ad9fed7329e8dc6230ca641fc8eb454b8fba04f90"
     },
     {
       "file": "apps/api/src/local-peer-sessions.ts",
@@ -1056,7 +1056,7 @@
     },
     {
       "file": "apps/api/src/local-peer-sync.ts",
-      "sha256": "bc589b3ae4dedea1f6da6eb5e9a85ad6668753899d2cd963992794696b497f4a"
+      "sha256": "464033193c89aeadf72450bfbab965f7641612f9dea2292dbae6460225f4890c"
     },
     {
       "file": "apps/api/src/local-performance.ts",
@@ -1304,7 +1304,7 @@
     },
     {
       "file": "apps/api/src/native-running-agents.ts",
-      "sha256": "5e552b4d51ee7b82fa48542d52edb84fecc7534ed7081384be16a89b201ea03c"
+      "sha256": "fbb7455ab6378383f88a69864201a721cf1209bfd8ff0f21f0a6631b6f2f1e27"
     },
     {
       "file": "apps/api/src/notifications.ts",
@@ -1660,7 +1660,7 @@
     },
     {
       "file": "apps/api/src/session-events.ts",
-      "sha256": "c14c00bac8e692e492f847a967807fff1c1e69530e88ad307e28ea43a139fdf9"
+      "sha256": "15fc8797f1791f91cb869d8921956d9d0a5d72efadb1bb3cc41a8dfc10e32ad4"
     },
     {
       "file": "apps/api/src/session-feedback.ts",
@@ -2544,7 +2544,7 @@
     },
     {
       "file": "apps/mobile/host/mobile-relay.ts",
-      "sha256": "32d72a963d3fb7f350d407705d045e0116a617710c95a8c065e8993dcd22b275"
+      "sha256": "afc72735c89aa17914d430c2cca41b24568d163e3df4ebe12b57fd52e6e927d8"
     },
     {
       "file": "apps/mobile/host/native-bridge-host.ts",
@@ -5648,7 +5648,7 @@
     },
     {
       "file": "packages/connections/src/peer-connections-core.ts",
-      "sha256": "98e626ab046f08a90388ef91e01a61caf36043060981da5c0a0f96e1095b5578"
+      "sha256": "6e58ef16ce223783798bc04523b73c9c181a2375be101dd39cb38acf1fe129af"
     },
     {
       "file": "packages/connections/src/peer-connections.ts",
@@ -8368,11 +8368,11 @@
     },
     {
       "file": "packages/identity/src/peer-authorization-sqlite.ts",
-      "sha256": "38d07b7237ef26bb376600e44f70d4b4612c995e7fa75034a6373d71f4987186"
+      "sha256": "4d4135c72807aba79c8ff2289c63b57af81bbd7f0ea7dc593fc4b07ca6a364c8"
     },
     {
       "file": "packages/identity/src/peer-trust-sqlite.ts",
-      "sha256": "bd3cbfa59cef4b06697b8340f0721f424f8ef288de4a4ac8c5c0797f593e2ab9"
+      "sha256": "5211251e8cbad0895092ae816ad7a11772af2d02c93642074cdb59bc375ca8e7"
     },
     {
       "file": "packages/identity/src/peer-trust.ts",
@@ -8476,7 +8476,7 @@
     },
     {
       "file": "packages/identity/src/sqlite-schema.ts",
-      "sha256": "90fcd44e1b560085b0417642bb0a1afa9cd44ada450d55dda600641e5dd83777"
+      "sha256": "df75f0d1005892b8a1db16dba7c99bc40a4f212ad718550aa84378a80463191f"
     },
     {
       "file": "packages/identity/src/sqlite.ts",
@@ -8504,7 +8504,7 @@
     },
     {
       "file": "packages/identity/src/trust-clock.ts",
-      "sha256": "9ca47fc3554d8841e07876667688f02226451aecbfc44727e8976c34d94d400a"
+      "sha256": "b9f378f9f131c72027e3f1b919149ce735520e6f095a2ed66fdef05a8d18e376"
     },
     {
       "file": "packages/identity/tsconfig.json",
@@ -17992,7 +17992,7 @@
     },
     {
       "file": "packages/plugins/src/modules/project-files/peer-files.ts",
-      "sha256": "9f8d3cd6f0d68805c16c74c2c2b6e0ad7fd24fa2139b8e219091b9859172d647"
+      "sha256": "5fa54fec7106fdbb6a2233a7f00a9b1393062e0b0327e08e0d1807945b97c863"
     },
     {
       "file": "packages/plugins/src/modules/project-files/peer-handoff-tools.ts",
@@ -20868,15 +20868,15 @@
     },
     {
       "file": "packages/storage/src/sqlite-statements.ts",
-      "sha256": "d70060c388d7f0b13ed69db6382a05debf7f102ed125b3fb367fe52d8c82c6e8"
+      "sha256": "3cabccda7d0abdb09fad081be900b3e9931ad4a9ea552f29ca844ce9787011aa"
     },
     {
       "file": "packages/storage/src/sqlite-worker.ts",
-      "sha256": "ca0771a889a37523e131a22da8c092aa29ec5f29a1d152ddda565de8ea7e47ee"
+      "sha256": "67a20dac3d8e0875e59d8934eca4ce185f9fd7fce9c5ea8e9c0515b0b57f270e"
     },
     {
       "file": "packages/storage/src/sqlite.ts",
-      "sha256": "262692835aa8e6d5391e44185368496d63abe3bab86d8111fff4ada4ddfbcabc"
+      "sha256": "8575e6288b4b2d8ca9c843996f1f01fc18aee642f6276a68132c129b87523478"
     },
     {
       "file": "packages/storage/tsconfig.json",

@@ -236,6 +236,20 @@ describe('Feishu documents and wikis through a single user connection', () => {
     }
   );
 
+  it('accepts a numeric string pageSize for list-wiki-spaces', async () => {
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      expect(url.pathname).toBe('/open-apis/wiki/v2/spaces');
+      expect(url.searchParams.get('page_size')).toBe('1');
+      return { items: [{ name: 'Team', space_id: '12345' }], has_more: false };
+    });
+    await expect(f.invoke('list-wiki-spaces', { pageSize: '1' })).resolves.toMatchObject({
+      items: [{ space_id: '12345' }],
+      nextPageToken: null
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects extra fields, foreign origins, wrong link types and non-advancing Wiki cursors', async () => {
     const f = fixture(() => ({ items: [], has_more: true, page_token: 'same' }));
     for (const nodeToken of [

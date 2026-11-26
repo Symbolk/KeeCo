@@ -184,7 +184,7 @@ const operations = [
     '列出飞书知识空间',
     z.strictObject({
       pageToken: cursor.optional(),
-      pageSize: z.number().int().min(1).max(50).optional()
+      pageSize: z.coerce.number().int().min(1).max(50).optional()
     }),
     wikiScopes('wiki:space:retrieve'),
     'none',

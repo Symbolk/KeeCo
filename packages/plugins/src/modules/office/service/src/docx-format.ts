@@ -2521,13 +2521,16 @@ function wordPropertyPatches(
     const values = property.values ?? {};
     const existing = directChildren(container, property.ns ?? WORD, property.localName)[0];
     if (existing && property.children) {
-      // Replace nested properties together so a style change rewrites every child.
-      patches.push({
-        start: existing.start,
-        end: existing.end,
-        bytes: encode(wordPropertyMarkup(container.prefix, property, resolveWordAttrPrefix(ancestors)))
-      });
-      continue;
+      // Update only the requested children, preserving other borders and extensions.
+      patches.push(
+        ...wordPropertyPatches(
+          documentPart,
+          existing,
+          property.children,
+          ['top', 'left', 'bottom', 'right', 'between', 'bar'],
+          [...ancestors, existing]
+        )
+      );
     }
     if (existing) {
       const existingBinding = resolveWordAttrPrefix(ancestors, existing);

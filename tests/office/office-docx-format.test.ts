@@ -498,6 +498,43 @@ describe('Word format computation', () => {
     ).toThrow(/paragraph formatting/);
   });
 
+  test.each([false, true])(
+    'preserves other borders and extensions with an existing bottom: %s',
+    (hasBottom) => {
+      const engine = new DocxFormatEngine();
+      const retained = [
+        '<w:top w:val="double" w:sz="12"/>',
+        '<w:left w:val="single"/>',
+        '<w:right w:val="dashed"/>',
+        '<w:between w:val="single"/>',
+        '<ext:custom ext:value="keep"/>'
+      ];
+      const source = zipFromParts({
+        '[Content_Types].xml': contentTypes(),
+        'word/document.xml': bytes(
+          `<w:document xmlns:w="${WORD}" xmlns:ext="urn:border-extension"><w:body><w:p><w:pPr><w:pBdr ext:owner="keep">${retained.slice(0, 2).join('')}${hasBottom ? '<w:bottom w:val="double" ext:detail="keep"/>' : ''}${retained.slice(2).join('')}</w:pBdr></w:pPr><w:r><w:t>边框</w:t></w:r></w:p></w:body></w:document>`
+        )
+      });
+      let document = source;
+      for (const border of ['horizontal', 'none'] as const) {
+        const result = engine.apply(document, [
+          { type: 'setParagraphStyle', blockId: 'p1', border }
+        ]);
+        const xml = new TextDecoder().decode(
+          new OoxmlPackage(result.document).part('word/document.xml')
+        );
+        for (const markup of retained) expect(xml).toContain(markup);
+        expect(xml).toContain('<w:pBdr ext:owner="keep">');
+        if (hasBottom) expect(xml).toContain('ext:detail="keep"');
+        expect(xml.match(/<w:bottom\b/g)).toHaveLength(1);
+        expect(xml).toContain(`w:val="${border === 'horizontal' ? 'single' : 'none'}"`);
+        expect(xml.indexOf('<w:left')).toBeLessThan(xml.indexOf('<w:bottom'));
+        expect(xml.indexOf('<w:bottom')).toBeLessThan(xml.indexOf('<w:right'));
+        document = result.document;
+      }
+    }
+  );
+
   test('places the paragraph border after pStyle when both apply', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

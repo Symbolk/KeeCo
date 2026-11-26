@@ -1,3 +1,8 @@
+import {
+  OfficeReferenceSettings,
+  OfficeReferenceSettingsProvider,
+  useOfficeReferenceSettings
+} from '../../packages/plugins/src/modules/office/client/OfficeReferenceSettings';
 import { useRetainedPortal } from '../../src/client/shared/hooks/useRetainedPortal';
 import { createRoot } from 'react-dom/client';
 import { App } from '../../src/client/components/basic';
@@ -6,6 +11,26 @@ import { setupI18n } from '../../src/client/shared/i18n';
 import { OfficeDocumentEditor } from '../../packages/plugins/src/modules/office/client/OfficeDocumentEditor';
 
 void setupI18n('zh-CN');
+function References() {
+  useOfficeReferenceSettings({
+    references: [
+      {
+        selection: {
+          documentId: 'reference-doc',
+          version: 1,
+          digest: 'reference',
+          format: 'docx',
+          name: '报告.docx',
+          label: '第一段',
+          blockId: 'p1'
+        },
+        annotations: []
+      }
+    ],
+    onFocus: () => {}
+  });
+  return <OfficeReferenceSettings documentId="reference-doc" />;
+}
 
 function RetainedDocumentTabs() {
   const retained = useRetainedPortal();
@@ -21,6 +46,7 @@ function RetainedDocumentTabs() {
                   <OfficeDocumentEditor
                     documentId="statusbar-deck"
                     name={location.search.includes('xlsx') ? '状态栏.xlsx' : '状态栏.pptx'}
+                    onRequestAgentEdit={() => {}}
                     docked
                     onClose={() => {}}
                   />
@@ -58,7 +84,13 @@ createRoot(document.getElementById('root')!).render(
           className="files-workbench-content"
           style={location.search.includes('session') ? { display: 'contents' } : undefined}
         >
-          <RetainedDocumentTabs />
+          {location.search.includes('references') ? (
+            <OfficeReferenceSettingsProvider>
+              <References />
+            </OfficeReferenceSettingsProvider>
+          ) : (
+            <RetainedDocumentTabs />
+          )}
         </div>
       </div>
     </App>

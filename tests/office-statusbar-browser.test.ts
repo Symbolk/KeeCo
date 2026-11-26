@@ -68,7 +68,9 @@ beforeAll(async () => {
         'packages/plugins/src/modules/office/client/OfficeSuite.css',
         'packages/plugins/src/modules/office/client/OfficeToolbarChrome.css',
         'packages/plugins/src/modules/projects/client/workspace/WorkspaceFiles.css',
-        'src/client/app/session/SessionTabs.css'
+        'src/client/app/session/SessionTabs.css',
+        'src/client/components/basic/ListItemButton.css',
+        'packages/plugins/src/modules/office/client/OfficeReferenceSettings.css'
       ].map(styles)
     )
   ).join('\n');
@@ -424,4 +426,97 @@ test.each(['light', 'dark'])(
     }
   },
   60000
+);
+
+test.each(['light', 'dark'])(
+  'reference hover paints a background and border in %s theme',
+  async (mode) => {
+    const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${origin}?references&${mode}`);
+      await page.evaluate((mode) => {
+        const tokens = {
+          '--keeco-color-bg-container': mode === 'dark' ? '#141414' : '#ffffff',
+          '--keeco-color-primary': mode === 'dark' ? '#a394ed' : '#5e4bc8',
+          '--keeco-color-split': mode === 'dark' ? '#424242' : '#e8eaed',
+          '--keeco-color-text-body': mode === 'dark' ? '#eeeeee' : '#22252b',
+          '--keeco-space-2': '8px',
+          '--keeco-radius-md': '8px'
+        };
+        Object.entries(tokens).forEach(([name, value]) =>
+          document.documentElement.style.setProperty(name, value)
+        );
+      }, mode);
+      await page.getByRole('button', { name: '查看 1 处引用' }).click();
+      const item = page.getByRole('button', { name: '报告.docx 第一段' });
+      await item.waitFor();
+      const colors = () =>
+        item.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return {
+            background: style.backgroundColor,
+            border: style.borderTopColor,
+            width: style.borderTopWidth,
+            type: style.borderTopStyle
+          };
+        });
+      const resting = await colors();
+      await item.hover();
+      await expect.poll(async () => (await colors()).background).not.toBe(resting.background);
+      const hover = await colors();
+      expect(hover.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(hover.border).not.toBe('rgba(0, 0, 0, 0)');
+      expect(hover.width).toBe('1px');
+      expect(hover.type).toBe('solid');
+      await item.screenshot({ path: `.vitest/reference-hover-${mode}.png` });
+      await page.route('**/api/**', async (route) => {
+        const operation = route.request().url().split('/').at(-1);
+        await route.fulfill({
+          json: {
+            documentId: 'statusbar-deck',
+            version: 1,
+            digest: 'statusbar',
+            format: 'pptx',
+            result:
+              operation === 'render'
+                ? { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"/>' }
+                : { inspect: { slides: [{ slideId: 's1', elements: [] }], layouts: ['cover'] } }
+          }
+        });
+      });
+      await page.goto(`${origin}?session&${mode}`);
+      await page.evaluate((mode) => {
+        const tokens = {
+          '--keeco-color-bg-container': mode === 'dark' ? '#141414' : '#ffffff',
+          '--keeco-color-primary': mode === 'dark' ? '#a394ed' : '#5e4bc8',
+          '--keeco-color-split': mode === 'dark' ? '#424242' : '#e8eaed',
+          '--keeco-color-text-body': mode === 'dark' ? '#eeeeee' : '#22252b'
+        };
+        Object.entries(tokens).forEach(([name, value]) =>
+          document.documentElement.style.setProperty(name, value)
+        );
+      }, mode);
+      const cite = page.getByRole('button', { name: '引用本页', exact: true });
+      await cite.waitFor();
+      await cite.hover();
+      await expect
+        .poll(() => cite.evaluate((el) => getComputedStyle(el).borderTopColor))
+        .not.toBe('rgba(0, 0, 0, 0)');
+      const appearance = await cite.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          background: style.backgroundColor,
+          border: style.borderTopWidth,
+          type: style.borderTopStyle
+        };
+      });
+      expect(appearance.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(appearance.border).toBe('1px');
+      expect(appearance.type).toBe('solid');
+      await cite.screenshot({ path: `.vitest/reference-page-hover-${mode}.png` });
+    } finally {
+      await context.close();
+    }
+  }
 );

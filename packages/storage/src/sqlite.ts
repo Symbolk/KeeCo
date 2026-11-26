@@ -38,6 +38,15 @@ export interface SqliteResult {
 // indexed state value. Keep worker IPC bounded, while allowing that value to
 // grow to the document host's existing 32 MiB transfer limit.
 const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
+const DEFAULT_REQUEST_DEADLINE_MS = 15_000;
+const DEFAULT_MIGRATION_DEADLINE_MS = 120_000;
+
+export interface SqliteOpenOptions {
+  /** Overrides the 15s worker request deadline for bounded deadline tests. */
+  requestDeadlineMs?: number;
+  /** Overrides the 120s deadline for verified pre-migration backups and DDL batches. */
+  migrationDeadlineMs?: number;
+}
 const WRITE_VERBS = new Set([
   'INSERT',
   'UPDATE',
@@ -462,7 +471,9 @@ export class SqliteDatabase {
   private readonly locks = new Map<string, Promise<unknown>>();
   private constructor(
     private readonly worker: Worker,
-    readonly path: string
+    readonly path: string,
+    private readonly requestDeadlineMs = DEFAULT_REQUEST_DEADLINE_MS,
+    private readonly migrationDeadlineMs = DEFAULT_MIGRATION_DEADLINE_MS
   ) {}
 
   /** Subscribe to committed SQL batches without making listeners part of the write path. */
@@ -495,7 +506,9 @@ export class SqliteDatabase {
     }
   }
 
-  static async open(filename: string): Promise<SqliteDatabase> {
+  static async open(filename: string, options: SqliteOpenOptions = {}): Promise<SqliteDatabase> {
+    const requestDeadlineMs = options.requestDeadlineMs ?? DEFAULT_REQUEST_DEADLINE_MS;
+    const migrationDeadlineMs = options.migrationDeadlineMs ?? DEFAULT_MIGRATION_DEADLINE_MS;
     const full = resolve(filename);
     await mkdir(dirname(full), { recursive: true, mode: 0o700 });
     const path = await realpath(full).catch(() =>
@@ -506,10 +519,13 @@ export class SqliteDatabase {
       resourceLimits: { maxOldGenerationSizeMb: 128 },
       execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type'))
     });
-    const database = new SqliteDatabase(worker, path);
+    const database = new SqliteDatabase(worker, path, requestDeadlineMs, migrationDeadlineMs);
     let readyTimer: ReturnType<typeof setTimeout>;
     const ready = new Promise<void>((resolveReady, reject) => {
-      readyTimer = setTimeout(() => reject(new SqliteOwnerError('sqlite_open_deadline')), 15_000);
+      readyTimer = setTimeout(
+        () => reject(new SqliteOwnerError('sqlite_open_deadline')),
+        Math.max(DEFAULT_REQUEST_DEADLINE_MS, requestDeadlineMs)
+      );
       worker.once('message', (message) =>
         message.ready
           ? resolveReady()
@@ -587,7 +603,8 @@ export class SqliteDatabase {
     transaction = false,
     close = false,
     backupPath?: string,
-    hostFacts?: SqliteBackupHostFacts
+    hostFacts?: SqliteBackupHostFacts,
+    deadlineMs = this.requestDeadlineMs
   ): Promise<{ results: SqliteResult[]; manifest?: SqliteBackupManifest }> {
     const guards =
       !close && !backupPath
@@ -636,7 +653,7 @@ export class SqliteDatabase {
       const timer = setTimeout(() => {
         this.fail(new SqliteOwnerError('sqlite_request_deadline'));
         void this.worker.terminate();
-      }, 15_000);
+      }, deadlineMs);
       this.pending.set(id, {
         resolve: (answer) =>
           resolveRequest(
@@ -672,7 +689,14 @@ export class SqliteDatabase {
   }
   /** No async callback transactions: commands cannot interleave at await points. */
   transaction(statements: SqliteStatement[]): Promise<SqliteResult[]> {
-    return this.send(statements, true).then((answer) => {
+    return this.executeTransaction(statements, this.requestDeadlineMs);
+  }
+
+  private executeTransaction(
+    statements: SqliteStatement[],
+    deadlineMs: number
+  ): Promise<SqliteResult[]> {
+    return this.send(statements, true, false, undefined, undefined, deadlineMs).then((answer) => {
       if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
       return answer.results;
     });
@@ -717,14 +741,15 @@ export class SqliteDatabase {
    */
   async verifiedBackup(
     filename: string,
-    hostFacts?: SqliteBackupHostFacts
+    hostFacts?: SqliteBackupHostFacts,
+    deadlineMs = this.requestDeadlineMs
   ): Promise<SqliteBackupManifest> {
     const target = resolve(filename);
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     const file = await open(target, 'wx', 0o600);
     await file.close();
     try {
-      const answer = await this.send([], false, false, target, hostFacts);
+      const answer = await this.send([], false, false, target, hostFacts, deadlineMs);
       if (!answer.manifest || answer.manifest.integrity !== 'ok')
         throw new SqliteOwnerError('sqlite_corrupt', 'backup verification failed');
       return answer.manifest;
@@ -755,7 +780,11 @@ export class SqliteDatabase {
       // Domains can migrate lazily after user writes. Keep the immediate pre-migration
       // state rather than reusing a startup snapshot that could omit those writes.
       const directory = await mkdtemp(this.path + '.migration-');
-      const backup = await this.verifiedBackup(resolve(directory, 'before.sqlite'));
+      const backup = await this.verifiedBackup(
+        resolve(directory, 'before.sqlite'),
+        undefined,
+        this.migrationDeadlineMs
+      );
       const point: { directory: string; record: MigrationBackupRecord } = {
         directory,
         record: {
@@ -770,17 +799,20 @@ export class SqliteDatabase {
       };
       await recordMigrationBackup(point.directory, point.record);
       this.hasMigrationBaseline = true;
-      await this.transaction([
-        ...statements,
-        {
-          sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
-          params: [domain, version, checksum]
-        },
-        {
-          sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
-          params: [domain, version]
-        }
-      ]);
+      await this.executeTransaction(
+        [
+          ...statements,
+          {
+            sql: 'INSERT INTO keeco_domain_migrations(domain,version,checksum) VALUES(?,?,?)',
+            params: [domain, version, checksum]
+          },
+          {
+            sql: 'INSERT INTO keeco_schema_versions(domain,version) VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET version=excluded.version',
+            params: [domain, version]
+          }
+        ],
+        this.migrationDeadlineMs
+      );
       point.record.state = 'committed';
       await recordMigrationBackup(point.directory, point.record);
       // Retention failure must not change the truth of the committed migration.

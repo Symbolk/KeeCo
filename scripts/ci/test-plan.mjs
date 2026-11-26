@@ -29,7 +29,8 @@ const sqliteFiles = [
   'tests/capability-grant-authority.sqlite.test.ts',
   'tests/model-catalog-sqlite.test.ts',
   'tests/artifact-guarded-import.sqlite.test.ts',
-  'tests/sqlite-automation.test.ts'
+  'tests/sqlite-automation.test.ts',
+  'tests/thermal-performance-indexes.test.ts'
 ];
 
 export function suiteDefinitions(directory = root, macos = false, scope = 'system') {

@@ -2768,6 +2768,81 @@ it('ignores hidden AbortError from post-handback refreshState', async () => {
     });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText(/aborted/i)).toBeNull();
+
+    // Deferred post-handback refresh replays once visibility returns.
+    abortStateNext = false;
+    abortStateStarted = false;
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    resolveHandback();
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('defers post-handback state probe when view hides before workflow callback settles', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input'
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let stateCallsAfterHide = 0;
+  let counting = false;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    if (counting && String(input).endsWith('/state')) stateCallsAfterHide += 1;
+    return route(input, init);
+  });
+
+  let resolveHandback!: () => void;
+  const handbackPromise = new Promise<void>((resolve) => {
+    resolveHandback = resolve;
+  });
+  try {
+    render(
+      <InteractionView
+        resourceId="r1"
+        resourceKind="browser"
+        layout="workspace"
+        active
+        onWorkflowHandback={() => handbackPromise}
+      />
+    );
+    await act(async () => {});
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '交还给智能体' }));
+      await Promise.resolve();
+    });
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    counting = true;
+    await act(async () => {
+      resolveHandback();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(stateCallsAfterHide).toBe(0);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(stateCallsAfterHide).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByRole('alert')).toBeNull();
   } finally {
     resolveHandback();
     vi.useRealTimers();

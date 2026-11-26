@@ -235,4 +235,62 @@ describe('LocalProjectChanges ignored directories', () => {
       }
     }
   );
+
+  it('watches recreated tracked files missing at startup and ignores unauthorized external .git files', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-missing-tracked-')));
+    const unlinkedRepo = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-unlinked-')));
+    const outsideGitDir = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-outside-git-')));
+    roots.push(root, unlinkedRepo, outsideGitDir);
+
+    execFileSync('git', ['init', '-q', root]);
+    await mkdir(join(root, '.serverless/sub'), { recursive: true });
+    await writeFile(join(root, '.serverless/sub/handler.js'), 'v1');
+    execFileSync('git', ['-C', root, 'add', '.serverless/sub/handler.js']);
+    await rm(join(root, '.serverless/sub/handler.js'));
+
+    // Force Chokidar path too so nearest-existing-parent watching is exercised on macOS and Linux.
+    const changes = new LocalProjectChanges(
+      { access: async () => ({ path: root, revision: 1, validate: async () => {} }) },
+      { entries: 1000 }
+    );
+    try {
+      await vi.waitFor(async () => {
+        expect((await changes.observe(actor, 'proj-missing')).state).toBe('watching');
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      const before = await changes.observe(actor, 'proj-missing');
+      await writeFile(join(root, '.serverless/sub/handler.js'), 'recreated-v2');
+      await vi.waitFor(
+        async () => {
+          expect((await changes.observe(actor, 'proj-missing')).revision).not.toBe(before.revision);
+        },
+        { timeout: 5000 }
+      );
+    } finally {
+      await changes.dispose();
+    }
+
+    // Spoofed .git file without reciprocal worktree metadata must not attach external index watchers.
+    execFileSync('git', ['init', '-q', outsideGitDir]);
+    await writeFile(join(outsideGitDir, 'tracked.txt'), 'v1');
+    execFileSync('git', ['-C', outsideGitDir, 'add', 'tracked.txt']);
+    await writeFile(join(unlinkedRepo, '.git'), `gitdir: ${join(outsideGitDir, '.git')}\n`);
+    const spoofing = new LocalProjectChanges({
+      access: async () => ({ path: unlinkedRepo, revision: 1, validate: async () => {} })
+    });
+    try {
+      await vi.waitFor(async () => {
+        expect((await spoofing.observe(actor, 'proj-spoof')).state).toBe('watching');
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      const start = await spoofing.observe(actor, 'proj-spoof');
+      await writeFile(join(outsideGitDir, 'tracked2.txt'), 'v2');
+      execFileSync('git', ['-C', outsideGitDir, 'add', 'tracked2.txt']);
+      await new Promise((r) => setTimeout(r, 400));
+      expect((await spoofing.observe(actor, 'proj-spoof')).revision).toBe(start.revision);
+    } finally {
+      await spoofing.dispose();
+    }
+  });
 });

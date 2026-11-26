@@ -16,6 +16,7 @@ import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
 
 import {
+  ApiError,
   apiCommand,
   apiErrorFromResponse,
   apiGet,
@@ -23,6 +24,7 @@ import {
   apiResponse
 } from '@keeco/shared/api';
 import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 import type {
   CreateSessionDraftResponse,
@@ -187,16 +189,32 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
         serverNow?: string;
       }>(path, { signal });
     }
-    const res = await withRequestDeadline(signal, 30000, (deadlineSignal) =>
-      apiResponse(path, { method: 'GET', recoverRead: true, signal: deadlineSignal })
-    );
-    if (!res.ok) throw await apiErrorFromResponse(res);
-    const body = (await res.json()) as {
-      interactions: import('@keeco/contracts').ConnectionInteractionView[];
-      serverNow?: string;
-    };
-    const serverNow = res.headers.get('x-keeco-server-now') ?? res.headers.get('date') ?? undefined;
-    return serverNow && body.serverNow === undefined ? { ...body, serverNow } : body;
+    try {
+      return await withRequestDeadline(signal, 30000, async (deadlineSignal) => {
+        const res = await apiResponse(path, {
+          method: 'GET',
+          recoverRead: true,
+          signal: deadlineSignal
+        });
+        if (!res.ok) throw await apiErrorFromResponse(res);
+        const text = await res.text();
+        const body = text
+          ? (JSON.parse(text) as {
+              interactions: import('@keeco/contracts').ConnectionInteractionView[];
+              serverNow?: string;
+            })
+          : { interactions: [] };
+        const serverNow =
+          res.headers.get('x-keeco-server-now') ?? res.headers.get('date') ?? undefined;
+        return serverNow && body.serverNow === undefined ? { ...body, serverNow } : body;
+      });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new ApiError(408, interfaceCopy('读取超时，请重试'), { code: 'request_timeout' });
+      }
+      throw error;
+    }
   }
   function respondConnectionRequest(
     runId: string,

@@ -1187,6 +1187,7 @@ class DesktopHost {
 
   private scheduleReminderLockExpiry(): void {
     this.clearReminderLockExpiryTimer();
+    if (this.quitting) return;
     const delayMs = this.agendaNotifications?.nextExpiryDelayMs?.();
     if (delayMs === null || delayMs === undefined) return;
     this.reminderLockExpiryTimer = setTimeout(() => {
@@ -1691,6 +1692,7 @@ class DesktopHost {
     this.clearCacheMaintenanceTimer();
     this.clearHiddenSyncTimer();
     this.clearReminderLease();
+    this.clearReminderLockExpiryTimer();
     this.cancelRendererExitConfirmation?.();
     this.cancelRendererExitConfirmation = null;
     if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);

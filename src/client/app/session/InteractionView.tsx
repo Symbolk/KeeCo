@@ -230,6 +230,8 @@ export function InteractionView({
   const leaseResourceRef = useRef<string | null>(null);
   const [leaseKeepalive, setLeaseKeepalive] = useState(false);
   const visibilityEpoch = useRef(0);
+  const deferredRefreshRef = useRef(false);
+  const refreshStateRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const factsRef = useRef(facts);
   factsRef.current = facts;
   const stateProbeRef = useRef<{
@@ -245,8 +247,12 @@ export function InteractionView({
     current?.controller.abort();
   }, []);
   useEffect(() => {
+    deferredRefreshRef.current = false;
+  }, [active, resourceId]);
+  useEffect(() => {
     if (!active) {
       abortStateProbe();
+      deferredRefreshRef.current = false;
       leaseResourceRef.current = null;
       setLeaseKeepalive(false);
       return;
@@ -256,6 +262,10 @@ export function InteractionView({
         abortStateProbe();
       } else {
         visibilityEpoch.current++;
+        if (deferredRefreshRef.current) {
+          deferredRefreshRef.current = false;
+          void refreshStateRef.current();
+        }
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -1013,7 +1023,13 @@ export function InteractionView({
 
   const refreshState = useCallback(async () => {
     const generation = viewGeneration.current;
+    const isHidden = () => document.visibilityState === 'hidden';
     abortStateProbe();
+    if (isHidden()) {
+      deferredRefreshRef.current = true;
+      return;
+    }
+    deferredRefreshRef.current = false;
     try {
       const current = await probeState();
       if (generation === viewGeneration.current) {
@@ -1024,13 +1040,16 @@ export function InteractionView({
       if (
         (cause instanceof DOMException || cause instanceof Error) &&
         cause.name === 'AbortError' &&
-        document.visibilityState === 'hidden'
-      )
+        isHidden()
+      ) {
+        deferredRefreshRef.current = true;
         return;
+      }
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [probeState, abortStateProbe]);
+  refreshStateRef.current = refreshState;
 
   /** 重新观察：目标列表与 pointer 引用的 revision 都取最新一次。 */
   const refreshObservation = useCallback(async () => {
@@ -1118,7 +1137,12 @@ export function InteractionView({
           settleControl();
         }
         await refreshState();
-        if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
+        if (
+          generation === viewGeneration.current &&
+          !browserWorkspace &&
+          document.visibilityState !== 'hidden'
+        )
+          await refreshObservation();
       })
       .catch((cause) => {
         if (isTakeoverOwner()) setError(cause instanceof Error ? cause.message : String(cause));
@@ -1170,7 +1194,12 @@ export function InteractionView({
         if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
         if (generation !== viewGeneration.current) return;
         await refreshState();
-        if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
+        if (
+          !browserWorkspace &&
+          generation === viewGeneration.current &&
+          document.visibilityState !== 'hidden'
+        )
+          await refreshObservation();
       })
       .catch(async (cause) => {
         setError(cause instanceof Error ? cause.message : String(cause));

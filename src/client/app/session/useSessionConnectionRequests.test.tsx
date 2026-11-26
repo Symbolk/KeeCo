@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ConnectionInteractionView } from '@keeco/contracts';
-import { ApiError } from '@keeco/shared/api';
+import { ApiError, apiCommand, apiGet, apiRequest } from '@keeco/shared/api';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { createApplicationUI } from '../plugins/runtime';
 import { createSessionApi } from './sessionApi';
@@ -227,4 +227,45 @@ it('drops expired connection requests at deadline even during transient poll err
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('keeps getSessionConnectionRequests body parsing under the 30s read deadline and forwards caller aborts', async () => {
+  const api = createSessionApi({
+    apiGet,
+    apiCommand,
+    apiRequest,
+    apiResponse: async () =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: () => Promise.reject(new DOMException('timed out reading body', 'TimeoutError'))
+      }) as unknown as Response
+  });
+  await expect(api.getSessionConnectionRequests('session-1')).rejects.toMatchObject({
+    status: 408,
+    body: { code: 'request_timeout' }
+  });
+
+  const controller = new AbortController();
+  const stalledApi = createSessionApi({
+    apiGet,
+    apiCommand,
+    apiRequest,
+    apiResponse: async (_path, opts) =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+              once: true
+            });
+          })
+      }) as unknown as Response
+  });
+  const pending = stalledApi.getSessionConnectionRequests('session-1', controller.signal);
+  controller.abort(new DOMException('unmounted', 'AbortError'));
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 });

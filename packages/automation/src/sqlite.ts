@@ -519,34 +519,37 @@ export class SqliteAutomationStore implements AutomationStore {
   async inFlight(actor: AutomationActor, id: string) {
     actor = actorSchema.parse(actor);
     const { rows } = await this.db.query(
-      `SELECT 0 AS non_sql, facts FROM automation_runs
+      `SELECT facts FROM automation_runs
        WHERE task_id=?
          AND tenant_id=?
          AND owner_user_id=?
          AND ${jsonFieldExpr('facts', '$.run.status')} = 'running'
-         AND ${jsonType('$.run.agentExecutionId')} IS NOT 'null'
-       UNION ALL
-       SELECT 1 AS non_sql, facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
-       WHERE NOT json_valid(facts)
-         AND task_id=?`,
-      [id, actor.tenantId, actor.userId, id]
+         AND ${jsonType('$.run.agentExecutionId')} IS NOT 'null'`,
+      [id, actor.tenantId, actor.userId]
     );
-    return rows
-      .flatMap((row) => {
-        const parsed =
-          Number(row.non_sql) === 1
-            ? parseNonSqlJson<StoredRun>(row.facts)
-            : (JSON.parse(String(row.facts)) as StoredRun);
-        return parsed?.run ? [parsed.run] : [];
-      })
-      .filter(
-        (r) =>
-          r.tenantId === actor.tenantId &&
-          r.ownerUserId === actor.userId &&
-          r.taskId === id &&
-          r.status === 'running' &&
-          r.agentExecutionId !== null
-      );
+    const seen = new Set<string>();
+    const runs: AutomationRun[] = [];
+    for (const row of rows) {
+      const parsed = JSON.parse(String(row.facts)) as StoredRun;
+      if (parsed?.run && !seen.has(parsed.run.id)) {
+        seen.add(parsed.run.id);
+        runs.push(parsed.run);
+      }
+    }
+    for (const row of await this.nonSqlRuns(id, true)) {
+      if (!seen.has(row.run.id)) {
+        seen.add(row.run.id);
+        runs.push(row.run);
+      }
+    }
+    return runs.filter(
+      (r) =>
+        r.tenantId === actor.tenantId &&
+        r.ownerUserId === actor.userId &&
+        r.taskId === id &&
+        r.status === 'running' &&
+        r.agentExecutionId !== null
+    );
   }
   async materializeDue(limit = 50) {
     return this.db.coordinate('automation', async () => {
@@ -708,7 +711,7 @@ export class SqliteAutomationStore implements AutomationStore {
             [task.id]
           )
         ).rows[0] ||
-        (await this.nonSqlRuns(task.id)).some(isActiveRun)
+        (await this.nonSqlRuns(task.id, true)).length > 0
       )
         return false;
       const now = this.now();

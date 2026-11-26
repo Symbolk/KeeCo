@@ -1011,5 +1011,39 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     ]);
     const claimed = await store.claim();
     expect(claimed?.run.id).toBe(activeId);
+
+    const runningId = '01900000-0000-7000-8001-00000000999a';
+    const runningExecId = newEntityId();
+    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+      runningId,
+      created.id,
+      actor.tenantId,
+      actor.userId,
+      '2026-10-17T09:59:30.000Z',
+      JSON.stringify({
+        run: {
+          id: runningId,
+          tenantId: actor.tenantId,
+          ownerUserId: actor.userId,
+          taskId: created.id,
+          status: 'running',
+          scheduledAt: '2026-10-17T09:59:30.000Z',
+          startedAt: '2026-10-17T09:59:31.000Z',
+          finishedAt: null,
+          agentExecutionId: runningExecId,
+          reason: null,
+          createdAt: '2026-10-17T09:59:30.000Z'
+        },
+        input: taskInput,
+        deep,
+        prepared: null,
+        fence: 1,
+        attempts: 1,
+        leaseUntil: '2026-10-17T10:05:00.000Z',
+        availableAt: 0
+      })
+    ]);
+    const inFlightRuns = await store.inFlight(actor, created.id);
+    expect(inFlightRuns.map((run) => run.id)).toContain(runningId);
   });
 });

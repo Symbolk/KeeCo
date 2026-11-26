@@ -3,11 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { lstatSync, watch as watchNative } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { watch } from 'chokidar';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
+import { localGitMetadata } from '../projects/local-git-metadata.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,7 +53,8 @@ type Observation = {
   refreshingTracked?: boolean;
   pendingTrackedRefresh?: boolean;
   queuedTrackedOnSync?:
-    ((delta: { added: string[]; removed: string[]; indexPath: string | null }) => void) | undefined;
+    | ((delta: { removed: string[]; watchTargets: Set<string>; indexPath: string | null }) => void)
+    | undefined;
 };
 const ignoredDirectories = new Set([
   'node_modules',
@@ -80,7 +82,7 @@ const ignoredDirectories = new Set([
 ]);
 const ignoredPath = (
   name: string,
-  stats?: { isDirectory(): boolean },
+  stats?: { isDirectory(): boolean; isSymbolicLink?(): boolean },
   trackedFiles?: ReadonlySet<string>,
   trackedDirs?: ReadonlySet<string>
 ) => {
@@ -92,7 +94,10 @@ const ignoredPath = (
       ignoredDirectories.has(part) && (index < parts.length - 1 || stats?.isDirectory())
   );
   if (inIgnoredDir) {
-    if (stats?.isDirectory()) return !trackedDirs?.has(normalized);
+    if (stats?.isSymbolicLink?.()) return true;
+    // Chokidar invokes ignored(path) without stats prior to stat(); keep tracked dirs eligible.
+    if (!stats) return !(trackedFiles?.has(normalized) || trackedDirs?.has(normalized));
+    if (stats.isDirectory()) return !trackedDirs?.has(normalized);
     return !trackedFiles?.has(normalized);
   }
   return (
@@ -103,83 +108,148 @@ const ignoredPath = (
 type TrackedSnapshot = {
   files: Set<string>;
   dirs: Set<string>;
+  watchTargets: Set<string>;
   indexPath: string | null;
 };
 
-async function isInsideRealRootNoSymlinks(
+type GitMetadataResolver = (root: string) => Promise<{ gitDir: string } | null>;
+
+const isExternalIndex = (root: string, indexPath: string) => {
+  const relIndex = relative(root, indexPath);
+  return relIndex.startsWith('..') || isAbsolute(relIndex);
+};
+
+async function fallbackValidateGitRoot(selected: string) {
+  const path = await realpath(selected);
+  const info = await lstat(path);
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new ProjectError('project_unavailable', 'Git 元数据不可用或工作树关联已变化。');
+  }
+  return { path, device: String(info.dev), inode: String(info.ino) };
+}
+
+async function inspectTrackedPath(
   root: string,
   realRoot: string,
   relUnixPath: string,
-  dirSafeCache: Map<string, boolean>
-): Promise<boolean> {
+  dirStateCache: Map<string, 'dir' | 'missing' | 'unsafe'>
+): Promise<{ allowed: false } | { allowed: true; watchTarget: string | null }> {
   const parts = relUnixPath.split('/').filter(Boolean);
-  if (!parts.length) return false;
+  if (!parts.length || parts.some((part) => part === '.' || part === '..')) {
+    return { allowed: false };
+  }
   let current = root;
+  let nearestExistingParent = root;
+  let ancestorMissing = false;
   for (let i = 0; i < parts.length - 1; i++) {
     current = join(current, parts[i]!);
-    const cached = dirSafeCache.get(current);
-    if (cached === false) return false;
-    if (cached === undefined) {
-      const info = await lstat(current).catch(() => null);
-      const ok = !!info && info.isDirectory() && !info.isSymbolicLink();
-      dirSafeCache.set(current, ok);
-      if (!ok) return false;
+    let state = dirStateCache.get(current);
+    if (state === undefined) {
+      try {
+        const info = await lstat(current);
+        state = info.isDirectory() && !info.isSymbolicLink() ? 'dir' : 'unsafe';
+      } catch (error) {
+        state = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unsafe';
+      }
+      dirStateCache.set(current, state);
     }
+    if (state === 'unsafe') return { allowed: false };
+    if (state === 'missing') {
+      ancestorMissing = true;
+      break;
+    }
+    nearestExistingParent = current;
+  }
+  if (ancestorMissing) {
+    return {
+      allowed: true,
+      watchTarget: nearestExistingParent === root ? null : nearestExistingParent
+    };
   }
   const fullPath = join(root, ...parts);
-  const resolved = await realpath(fullPath).catch(() => null);
-  return !!resolved && resolved.startsWith(realRoot + sep);
+  try {
+    const info = await lstat(fullPath);
+    if (info.isSymbolicLink() || !info.isFile()) return { allowed: false };
+    const resolved = await realpath(fullPath).catch(() => null);
+    if (!resolved || !resolved.startsWith(realRoot + sep)) return { allowed: false };
+    return { allowed: true, watchTarget: fullPath };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return {
+        allowed: true,
+        watchTarget: nearestExistingParent === root ? null : nearestExistingParent
+      };
+    }
+    return { allowed: false };
+  }
 }
 
-async function readTrackedInIgnoredDirs(root: string): Promise<TrackedSnapshot | null> {
-  // Skip non-Git folders so platforms with a git shim (e.g. macOS Xcode CLT stub) never spawn git unnecessarily.
-  const gitMarker = await lstat(join(root, '.git')).catch(() => null);
-  if (!gitMarker) return null;
+async function readTrackedInIgnoredDirs(
+  root: string,
+  resolveGitMetadata: GitMetadataResolver
+): Promise<TrackedSnapshot> {
+  const empty: TrackedSnapshot = {
+    files: new Set(),
+    dirs: new Set(),
+    watchTargets: new Set(),
+    indexPath: null
+  };
   try {
+    const metadata = await resolveGitMetadata(root);
+    if (!metadata) return empty;
     const execOptions = {
       timeout: 3000,
       maxBuffer: 8 * 1024 * 1024,
       env: gitSafeEnv(),
       windowsHide: true
     };
-    const [{ stdout }, indexResult, realRoot] = await Promise.all([
-      execFileAsync('git', ['-C', root, ...GIT_SAFE_ARGS, 'ls-files', '-z'], execOptions),
+    const [{ stdout }, realRoot] = await Promise.all([
       execFileAsync(
         'git',
-        ['-C', root, ...GIT_SAFE_ARGS, 'rev-parse', '--git-path', 'index'],
+        [
+          '-C',
+          root,
+          '--git-dir',
+          metadata.gitDir,
+          '--work-tree',
+          root,
+          ...GIT_SAFE_ARGS,
+          'ls-files',
+          '-z'
+        ],
         execOptions
-      ).catch(() => ({ stdout: '' })),
+      ),
       realpath(root)
     ]);
-    const rawIndex = indexResult.stdout.trim();
-    const resolvedIndex = rawIndex
-      ? isAbsolute(rawIndex)
-        ? rawIndex
-        : resolve(root, rawIndex)
-      : null;
-    const indexStat = resolvedIndex ? await lstat(resolvedIndex).catch(() => null) : null;
-    const indexPath =
-      resolvedIndex && indexStat && indexStat.isFile() && !indexStat.isSymbolicLink()
-        ? resolvedIndex
-        : null;
+    const candidateIndex = join(metadata.gitDir, 'index');
+    let indexPath: string | null = null;
+    try {
+      const indexStat = await lstat(candidateIndex);
+      if (indexStat.isFile() && !indexStat.isSymbolicLink()) indexPath = candidateIndex;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') indexPath = candidateIndex;
+    }
     const files = new Set<string>();
     const dirs = new Set<string>();
-    const dirSafeCache = new Map<string, boolean>();
+    const watchTargets = new Set<string>();
+    const dirStateCache = new Map<string, 'dir' | 'missing' | 'unsafe'>();
     for (const raw of stdout.split('\0')) {
       if (!raw) continue;
       const parts = raw.split('/');
       if (!parts.slice(0, -1).some((part) => ignoredDirectories.has(part))) continue;
-      if (!(await isInsideRealRootNoSymlinks(root, realRoot, raw, dirSafeCache))) continue;
+      const inspected = await inspectTrackedPath(root, realRoot, raw, dirStateCache);
+      if (!inspected.allowed) continue;
       files.add(raw);
+      if (inspected.watchTarget) watchTargets.add(inspected.watchTarget);
       let current = dirname(raw);
       while (current && current !== '.') {
         dirs.add(current);
         current = dirname(current);
       }
     }
-    return { files, dirs, indexPath };
+    return { files, dirs, watchTargets, indexPath };
   } catch {
-    return null;
+    return empty;
   }
 }
 
@@ -193,7 +263,8 @@ export class LocalProjectChanges {
   private active = true;
   private readonly sweep: ReturnType<typeof setInterval>;
   constructor(
-    private readonly folders: Pick<LocalProjectFolders, 'access'>,
+    private readonly folders: Pick<LocalProjectFolders, 'access'> &
+      Partial<Pick<LocalProjectFolders, 'gitMetadata'>>,
     private readonly limits: { entries?: number } = {}
   ) {
     this.sweep = setInterval(() => {
@@ -202,6 +273,11 @@ export class LocalProjectChanges {
         if (entry.touched < horizon) this.retire(key, entry);
     }, 15_000);
     this.sweep.unref();
+  }
+  private resolveGitMetadata(root: string) {
+    return this.folders.gitMetadata
+      ? this.folders.gitMetadata(root, true)
+      : localGitMetadata(root, fallbackValidateGitRoot, true);
   }
   private retire(key: string, entry: Observation) {
     if (this.observations.get(key) === entry) this.observations.delete(key);
@@ -218,7 +294,11 @@ export class LocalProjectChanges {
   private refreshTrackedIgnored(
     key: string,
     entry: Observation,
-    onSync?: (delta: { added: string[]; removed: string[]; indexPath: string | null }) => void
+    onSync?: (delta: {
+      removed: string[];
+      watchTargets: Set<string>;
+      indexPath: string | null;
+    }) => void
   ) {
     if (entry.refreshingTracked) {
       entry.pendingTrackedRefresh = true;
@@ -227,21 +307,25 @@ export class LocalProjectChanges {
     }
     entry.refreshingTracked = true;
     entry.pendingTrackedRefresh = false;
-    void readTrackedInIgnoredDirs(entry.root)
+    void readTrackedInIgnoredDirs(entry.root, (root) => this.resolveGitMetadata(root))
       .then((snapshot) => {
-        if (!snapshot || !this.active || this.observations.get(key) !== entry) return;
+        if (!this.active || this.observations.get(key) !== entry) return;
         const prevFiles = entry.trackedFiles;
         entry.trackedFiles = snapshot.files;
         entry.trackedDirs = snapshot.dirs;
         entry.trackedIndexPath = snapshot.indexPath;
         if (onSync) {
-          const added = [...snapshot.files].filter((file) => !prevFiles?.has(file));
           const removed = prevFiles
             ? [...prevFiles].filter((file) => !snapshot.files.has(file))
             : [];
-          onSync({ added, removed, indexPath: snapshot.indexPath });
+          onSync({
+            removed,
+            watchTargets: snapshot.watchTargets,
+            indexPath: snapshot.indexPath
+          });
         }
       })
+      .catch(() => {})
       .finally(() => {
         entry.refreshingTracked = false;
         if (entry.pendingTrackedRefresh && this.active && this.observations.get(key) === entry) {
@@ -261,46 +345,76 @@ export class LocalProjectChanges {
       this.closeWatcher(entry);
     };
     const isGitIndexEvent = (nameOrRel: string, fullPath?: string) => {
-      if (nameOrRel === '.git/index' || nameOrRel === `.git${sep}index`) return true;
+      if (nameOrRel === '.git' || nameOrRel === '.git/index' || nameOrRel === `.git${sep}index`) {
+        return true;
+      }
       return !!entry.trackedIndexPath && fullPath === entry.trackedIndexPath;
     };
     // macOS supplies recursive FSEvents for a directory with one watcher.
     if (process.platform === 'darwin' && this.limits.entries === undefined) {
       try {
+        let closed = false;
         let externalIndexWatcher: ReturnType<typeof watchNative> | undefined;
         let watchedExternalIndexPath: string | null = null;
-        const watchStats = (name: string) => ({
-          isDirectory: () => {
-            try {
-              return lstatSync(join(root, name)).isDirectory();
-            } catch {
-              return false;
-            }
+        const watchStats = (name: string) => {
+          try {
+            const info = lstatSync(join(root, name));
+            return {
+              isDirectory: () => info.isDirectory(),
+              isSymbolicLink: () => info.isSymbolicLink()
+            };
+          } catch {
+            return {
+              isDirectory: () => false,
+              isSymbolicLink: () => false
+            };
           }
-        });
+        };
+        const clearExternalIndexWatcher = () => {
+          const external = externalIndexWatcher;
+          externalIndexWatcher = undefined;
+          watchedExternalIndexPath = null;
+          external?.close();
+        };
         const syncNativeTracked = () =>
           this.refreshTrackedIgnored(key, entry, ({ indexPath }) => {
-            if (!indexPath || watchedExternalIndexPath === indexPath) return;
-            const relIndex = relative(root, indexPath);
-            if (!relIndex.startsWith('..') && !isAbsolute(relIndex)) return;
-            externalIndexWatcher?.close();
+            if (
+              closed ||
+              entry.state === 'unavailable' ||
+              !this.active ||
+              this.observations.get(key) !== entry
+            ) {
+              return;
+            }
+            if (!indexPath || !isExternalIndex(root, indexPath)) {
+              clearExternalIndexWatcher();
+              return;
+            }
+            if (watchedExternalIndexPath === indexPath) return;
+            clearExternalIndexWatcher();
             watchedExternalIndexPath = indexPath;
             const indexName = basename(indexPath);
-            externalIndexWatcher = watchNative(
-              dirname(indexPath),
-              { persistent: false },
-              (_, filename) => {
-                if (filename === null || filename === indexName) {
-                  entry.revision += 1;
-                  syncNativeTracked();
+            try {
+              const nextWatcher = watchNative(
+                dirname(indexPath),
+                { persistent: false },
+                (_, filename) => {
+                  if (closed) return;
+                  if (filename === null || filename === indexName) {
+                    entry.revision += 1;
+                    syncNativeTracked();
+                  }
                 }
-              }
-            );
-            externalIndexWatcher.on('error', () => {
-              externalIndexWatcher?.close();
-              externalIndexWatcher = undefined;
-              watchedExternalIndexPath = null;
-            });
+              );
+              nextWatcher.on('error', () => {
+                if (externalIndexWatcher !== nextWatcher) return;
+                clearExternalIndexWatcher();
+              });
+              externalIndexWatcher = nextWatcher;
+            } catch {
+              clearExternalIndexWatcher();
+              unavailable();
+            }
           });
         syncNativeTracked();
         const watcher = watchNative(root, { recursive: true, persistent: false }, (_, name) => {
@@ -315,7 +429,8 @@ export class LocalProjectChanges {
             entry.revision += 1;
         });
         entry.close = () => {
-          externalIndexWatcher?.close();
+          closed = true;
+          clearExternalIndexWatcher();
           watcher.close();
         };
         watcher.on('error', unavailable);
@@ -354,41 +469,44 @@ export class LocalProjectChanges {
         return true;
       }
     });
-    const chokidarTracked = new Set<string>();
+    const watchedTargets = new Set<string>();
     let watchedExternalIndex: string | null = null;
     const syncTracked = () =>
-      this.refreshTrackedIgnored(key, entry, ({ added, removed, indexPath }) => {
+      this.refreshTrackedIgnored(key, entry, ({ removed, watchTargets, indexPath }) => {
         if (stopped) return;
         if (removed.length) {
           const toUnwatch: string[] = [];
           for (const file of removed) {
-            chokidarTracked.delete(file);
-            toUnwatch.push(join(root, file));
+            const abs = join(root, file);
+            watchedTargets.delete(abs);
+            toUnwatch.push(abs);
           }
           void watcher.unwatch(toUnwatch);
         }
-        if (added.length) {
-          const toWatch: string[] = [];
-          for (const file of added) {
-            chokidarTracked.add(file);
-            toWatch.push(join(root, file));
+        const toWatch: string[] = [];
+        for (const target of watchTargets) {
+          if (!watchedTargets.has(target)) {
+            watchedTargets.add(target);
+            toWatch.push(target);
           }
-          watcher.add(toWatch);
         }
-        if (indexPath && watchedExternalIndex !== indexPath) {
-          const relIndex = relative(root, indexPath);
-          if (relIndex.startsWith('..') || isAbsolute(relIndex)) {
+        if (toWatch.length) watcher.add(toWatch);
+        if (indexPath && isExternalIndex(root, indexPath)) {
+          if (watchedExternalIndex !== indexPath) {
             if (watchedExternalIndex) void watcher.unwatch(watchedExternalIndex);
             watchedExternalIndex = indexPath;
             watcher.add(indexPath);
           }
+        } else if (watchedExternalIndex) {
+          void watcher.unwatch(watchedExternalIndex);
+          watchedExternalIndex = null;
         }
       });
     syncTracked();
     entry.close = () => {
       stopped = true;
       entries.clear();
-      chokidarTracked.clear();
+      watchedTargets.clear();
       const closing = watcher.close();
       // Chokidar removes listeners during close while discovery can still report errors.
       watcher.on('error', () => {});
@@ -404,6 +522,11 @@ export class LocalProjectChanges {
         }
       }
       if (event === 'unlink' || event === 'unlinkDir') entries.delete(rel);
+      const relUnix = sep === '/' ? rel : rel.split(sep).join('/');
+      if ((event === 'unlink' || event === 'add') && entry.trackedFiles?.has(relUnix)) {
+        if (event === 'unlink') watchedTargets.delete(path);
+        syncTracked();
+      }
       const isDirEvent = event === 'addDir' || event === 'unlinkDir';
       if (
         ignoredPath(rel, { isDirectory: () => isDirEvent }, entry.trackedFiles, entry.trackedDirs)

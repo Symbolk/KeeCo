@@ -2013,29 +2013,54 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
   it('rejects millisecond-vs-Z WebRTC, relay, and network-offer expiry ordering bugs when saving consent', async () => {
     const h = await openPeerTrustHarness('2026-10-17T10:00:00.500Z');
     const pair = await h.pairPeer();
-    // DB clock ends in .500Z and deadline ends in :00Z; instant comparison rejects expired Z timestamps.
+    const link = await h.addConnectedLink();
+
     await expect(
-      h.trust.configureWebRtc(h.boot.token, pair.id, '2026-10-17T10:00:00Z')
-    ).rejects.toThrow();
+      h.trust.configureWebRtc(h.boot.token, pair.id, '2026-10-17T10:05:00Z')
+    ).resolves.toBeUndefined();
+    await expect(
+      h.trust.configureNetworkOffer(h.boot.token, pair.id, {
+        connectionId: link.connectionId,
+        instanceId: link.instanceId,
+        deviceId: link.deviceId,
+        baseUrl: link.baseUrl,
+        expiresAt: '2026-10-17T10:05:00Z'
+      })
+    ).resolves.toBeUndefined();
     await expect(
       h.trust.configureRelay(h.boot.token, pair.id, [
         {
-          connectionId: newEntityId(),
-          instanceId: newEntityId(),
+          connectionId: link.connectionId,
+          instanceId: link.instanceId,
+          remoteDeviceId: pair.peerDeviceId,
+          expiresAt: '2026-10-17T10:05:00Z'
+        }
+      ])
+    ).resolves.toBeUndefined();
+
+    // DB clock ends in .500Z and deadline ends in :00Z; instant comparison rejects expired Z timestamps.
+    await expect(
+      h.trust.configureWebRtc(h.boot.token, pair.id, '2026-10-17T10:00:00Z')
+    ).rejects.toMatchObject({ code: 'peer_webrtc_policy_invalid' });
+    await expect(
+      h.trust.configureRelay(h.boot.token, pair.id, [
+        {
+          connectionId: link.connectionId,
+          instanceId: link.instanceId,
           remoteDeviceId: pair.peerDeviceId,
           expiresAt: '2026-10-17T10:00:00Z'
         }
       ])
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: 'peer_relay_policy_invalid' });
     await expect(
       h.trust.configureNetworkOffer(h.boot.token, pair.id, {
-        connectionId: newEntityId(),
-        instanceId: newEntityId(),
-        deviceId: newEntityId(),
-        baseUrl: 'https://relay.example.test',
+        connectionId: link.connectionId,
+        instanceId: link.instanceId,
+        deviceId: link.deviceId,
+        baseUrl: link.baseUrl,
         expiresAt: '2026-10-17T10:00:00Z'
       })
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: 'peer_relay_policy_invalid' });
   });
 
   it('keeps cached lifetimeMs credential deadline fixed across hits and independent of lagging remote expiresAt', async () => {

@@ -794,4 +794,37 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     expect((await store.claim(60_000))?.run.id).toBe(missingExecRunId);
     expect(await store.claim(60_000)).toBeNull();
   });
+
+  it('sets PostgreSQL migration statement_timeout and extends SQLite migration deadline beyond requestDeadlineMs', async () => {
+    const pgSql = await readFile(
+      new URL('../migrations/0426_thermal_performance_indexes.sql', import.meta.url),
+      'utf8'
+    );
+    expect(pgSql).toMatch(/SET LOCAL statement_timeout = '5min';/);
+
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-migration-deadline-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const db = await SqliteDatabase.open(join(dir, 'deadline.sqlite'), {
+      requestDeadlineMs: 30,
+      migrationDeadlineMs: 5000
+    });
+    cleanups.push(() => db.close());
+
+    await db.migrate('deadline-test', 1, [
+      {
+        sql: `CREATE TABLE deadline_rows AS
+              WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000)
+              SELECT sum(x) AS total FROM cnt`
+      }
+    ]);
+    expect(
+      (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='deadline-test'"))
+        .rows[0]?.['version']
+    ).toBe(1);
+    await expect(
+      db.query(
+        'WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1500000) SELECT sum(x) AS total FROM cnt'
+      )
+    ).rejects.toThrow('sqlite_request_deadline');
+  });
 });

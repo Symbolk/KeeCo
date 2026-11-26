@@ -1,6 +1,9 @@
 -- Forward-only hot-path PostgreSQL indexes for unsettled budget reservations,
 -- human decision expiry sweeps, external plugin uploads, and active agent runs.
 -- Uses IF NOT EXISTS so repeated runs remain idempotent.
+-- Migration index builds may exceed the default 5s pool statement_timeout on populated databases.
+
+SET LOCAL statement_timeout = '5min';
 
 CREATE INDEX IF NOT EXISTS resource_budget_reservations_unsettled_idx
   ON resource_budget_reservations (expires_at, id)

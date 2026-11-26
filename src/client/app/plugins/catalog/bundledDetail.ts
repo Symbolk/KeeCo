@@ -5,7 +5,7 @@ import { recordingCatalogDetail } from '@keeco/plugins/meeting/client';
 import { connectionCatalogDetail } from '@keeco/plugins/connections/client/catalogDetail';
 import { feishuCatalogDetail } from '@keeco/plugins/feishu/client/catalogDetail';
 import { knowledgeSubscriptionCatalogDetail } from '@keeco/plugins/knowledge-subscription/client';
-import { communityCatalogDetail } from '@keeco/plugins/lingji-community/client/catalogDetail';
+import { communityCatalogDetail } from '@keeco/plugins/linkee-community/client/catalogDetail';
 import { memoryCatalogDetail } from '@keeco/plugins/memory/client/catalogDetail';
 import { officeCatalogDetail } from '@keeco/plugins/office/client/catalogDetail';
 import { permissionCatalogDetail } from '@keeco/plugins/permission-control/client';

@@ -147,7 +147,7 @@ it('previews members of all four declared groups before installing their Bundle'
 
 it('previews a versioned KeeCo resource with a short external use before any installation', async () => {
   const yaml =
-    'apiVersion: keeco.dev/v1alpha1\nkind: Skill\nmetadata:\n  name: notes\n  icon: mark.svg\n  displayName: Meeting brief\n  summary: 汇总下一场会议的议程。\n  i18n:\n    zh-CN: {displayName: 会议简报}\n    zh: {displayName: 会议简报}\nspec:\n  path: SKILL.md\n  dependencies: {linkeemem: {package: linkeemem, version: "~0.1.0"}}\n  uses:\n    skills:\n      - linkeemem';
+    'apiVersion: keeco.dev/v1alpha1\nkind: Skill\nmetadata:\n  name: notes\n  icon: mark.svg\n  title: Meeting brief\n  description: 汇总下一场会议的议程。\n  i18n:\n    zh-CN: {title: 会议简报}\n    zh: {title: 会议简报}\nspec:\n  path: SKILL.md\n  dependencies: {linkeemem: {package: linkeemem, version: "~0.1.0"}}\n  uses:\n    skills:\n      - linkeemem';
   render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
   const input = screen.getByLabelText('插件目录') as HTMLInputElement;
   await waitFor(() => expect(input.disabled).toBe(false));
@@ -238,7 +238,7 @@ it('switches names, descriptions and resource-local tags for all five manifest k
       ['Pre-meeting brief', 'Meeting preparation'],
       ['Feishu calendar lookup', 'Read-only lookup'],
       ['Feishu meeting notes', 'Meeting notes'],
-      ['Daily agenda brief', 'Daily briefing'],
+      ['List meeting titles', 'Meeting titles'],
       ['Extract action items', 'Action items']
     ] as const)
       expect(row(name).getByText(tag)).toBeTruthy();

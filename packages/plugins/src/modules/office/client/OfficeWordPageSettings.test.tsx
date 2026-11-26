@@ -111,6 +111,64 @@ it('sends explicit page dimensions for paper presets the engine has no name for'
   expect(command.pageLayout.heightPt).toBeCloseTo(41.99 / (2.54 / 72), 2);
 });
 
+it('preserves custom dimensions close to A4', () => {
+  const run = vi.fn();
+  const session = { run } as unknown as OfficeSession;
+  render(<OfficeWordPageSettings layout={layout} session={session} onClose={() => {}} />);
+  fireEvent.click(screen.getByText('纸张', { exact: true }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: '宽度' }), {
+    target: { value: '21.1' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  const command = run.mock.calls[0][1].commands[0];
+  expect(command.pageLayout.pageSize).toBeUndefined();
+  expect(command.pageLayout.widthPt).toBeCloseTo(21.1 / (2.54 / 72), 5);
+  expect(command.pageLayout.heightPt).toBeCloseTo(layout.heightPt, 5);
+});
+
+it.each(['纵向', '横向'])('recognizes saved A3 paper when reopened in %s', async (orientation) => {
+  // The engine names only A4/Letter and stores other sizes in 0.05 pt increments.
+  const saved = {
+    ...layout,
+    pageSize: 'custom',
+    orientation: orientation === '纵向' ? ('portrait' as const) : ('landscape' as const),
+    widthPt: orientation === '纵向' ? 841.9 : 1190.25,
+    heightPt: orientation === '纵向' ? 1190.25 : 841.9
+  };
+  const run = vi.fn();
+  const session = { run } as unknown as OfficeSession;
+  const { unmount } = render(
+    <OfficeWordPageSettings layout={layout} session={session} onClose={() => {}} />
+  );
+  fireEvent.click(screen.getByText('纸张', { exact: true }));
+  await selectOption(screen.getByRole('combobox', { name: '纸张大小' }), 'A3');
+  fireEvent.click(screen.getByRole('button', { name: orientation }));
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  const command = run.mock.calls[0][1].commands[0];
+  expect(command.pageLayout.widthPt).toBeCloseTo(saved.widthPt, 0);
+  expect(command.pageLayout.heightPt).toBeCloseTo(saved.heightPt, 0);
+  unmount();
+  render(<OfficeWordPageSettings layout={saved} session={session} onClose={() => {}} />);
+  fireEvent.click(screen.getByText('纸张', { exact: true }));
+  expect(
+    within(screen.getByRole('combobox', { name: '纸张大小' }).parentElement!).getByText('A3')
+  ).toBeTruthy();
+});
+
+it('labels unmatched saved dimensions as 自定义 without snapping to A4', () => {
+  render(
+    <OfficeWordPageSettings
+      layout={{ ...layout, pageSize: 'custom', widthPt: 21.1 / (2.54 / 72) }}
+      onClose={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByText('纸张', { exact: true }));
+  expect(
+    within(screen.getByRole('combobox', { name: '纸张大小' }).parentElement!).getByText('自定义')
+  ).toBeTruthy();
+  expect(number('宽度')).toBe(21.1);
+});
+
 it('opens the same panel from compact and professional tools and discards drafts on document deactivation', async () => {
   const run = vi.fn(),
     stage = vi.fn();

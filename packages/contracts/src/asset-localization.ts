@@ -228,6 +228,27 @@ function mergeI18n(
     translations[locale] = { ...translations[locale], ...messages };
   return { defaultLocale: next.defaultLocale, translations };
 }
+/** Historical field maps may carry full locale tags (zh-CN, en-US); fold them onto
+ * the canonical short keys before strict parsing instead of rejecting the asset. */
+function legacyLocalizedText(
+  value: unknown,
+  max: number
+): { zh?: string | undefined; en?: string | undefined } {
+  const source = record(value) ?? {};
+  const pick = (candidates: readonly string[]) => {
+    for (const key of candidates) {
+      const text = source[key];
+      if (text !== undefined) return z.string().max(max).parse(text);
+    }
+    return undefined;
+  };
+  const zh = pick(['zh', 'zh-CN', 'zh_cn', 'zh-Hans', 'zh-Hans-CN']);
+  const en = pick(['en', 'en-US', 'en-GB', 'en_us']);
+  return localizedTextSchema(max).parse({
+    ...(zh !== undefined ? { zh } : {}),
+    ...(en !== undefined ? { en } : {})
+  });
+}
 /** Normalize mutable input. Existing scalar source fields are never replaced by translations. */
 export function assetLocalization<T>(
   value: T
@@ -247,9 +268,7 @@ export function assetLocalization(value: unknown): AssetLocalization {
   for (const field of fields) {
     const raw = input[field] ?? original[field];
     const old =
-      raw !== undefined && typeof raw !== 'string'
-        ? localizedTextSchema(128 * 1024).parse(raw)
-        : {};
+      raw !== undefined && typeof raw !== 'string' ? legacyLocalizedText(raw, 128 * 1024) : {};
     for (const [language, locale] of [
       ['zh', 'zh-CN'],
       ['en', 'en']

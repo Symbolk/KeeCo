@@ -299,7 +299,8 @@ it(
             '查看知识空间',
             '解析知识库链接',
             '浏览知识库目录',
-            '浏览云盘文件夹'
+            '浏览云盘文件夹',
+            '读取飞书电子表格范围'
           ].sort()
         );
         expect(report.json().scopeTitles['docx:document:readonly']).toBe('读取文档');

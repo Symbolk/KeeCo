@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from 'vitest';
+import { type ConnectorExec } from '@keeco/connections';
+import { createFeishuSheetsConnector } from '../packages/plugins/src/modules/feishu/provider/sheets.js';
+
+const spreadsheetToken = 'sht123';
+const range = 'Sheet1!A1:B2';
+const connector = createFeishuSheetsConnector();
+
+function fixture(reply: (req: Request) => unknown | Promise<unknown>) {
+  const send = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await reply(new Request(input, init));
+    return response instanceof Response ? response : Response.json({ code: 0, data: response });
+  });
+  const exec: ConnectorExec = {
+    authority: { runId: 'run', callId: 'call', idempotencyKey: 'run:call' },
+    signal: AbortSignal.timeout(5000),
+    fetch: Object.assign(send, { boundOrigins: ['https://open.feishu.cn'] }),
+    markEffectStarted: () => {
+      throw Error('The gateway marks effects at send time');
+    }
+  };
+  return { send, invoke: (id: string, input: unknown) => connector.invoke(id, input, exec) };
+}
+
+const rangeReply = {
+  spreadsheetToken,
+  revision: 1,
+  valueRange: {
+    range,
+    majorDimension: 'ROWS',
+    values: [
+      ['Name', 'Value'],
+      ['Alpha', '1']
+    ]
+  }
+};
+
+describe('Feishu spreadsheet range reading through the user connection', () => {
+  it('reads a range by bare token', async () => {
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      expect(decodeURIComponent(url.pathname)).toBe(
+        `/open-apis/sheets/v2/spreadsheets/${spreadsheetToken}/values/${range}`
+      );
+      expect(url.searchParams.get('valueRenderOption')).toBe('ToString');
+      expect(url.searchParams.get('dateTimeRenderOption')).toBe('FormattedString');
+      return rangeReply;
+    });
+    await expect(f.invoke('read-sheet-range', { spreadsheetToken, range })).resolves.toEqual(
+      rangeReply
+    );
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a /sheets/ link and resolves it to the spreadsheet token', async () => {
+    const f = fixture((req) => {
+      expect(new URL(req.url).pathname).toContain(`/spreadsheets/${spreadsheetToken}/`);
+      return rangeReply;
+    });
+    await expect(
+      f.invoke('read-sheet-range', {
+        spreadsheetToken: 'https://team.feishu.cn/sheets/sht123?from=share',
+        range
+      })
+    ).resolves.toEqual(rangeReply);
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an invalid spreadsheet reference before calling Feishu', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    await expect(
+      f.invoke('read-sheet-range', {
+        spreadsheetToken: 'https://example.com/sheets/sht123',
+        range
+      })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('maps a missing-scope business code', async () => {
+    const f = fixture(() =>
+      Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 })
+    );
+    await expect(f.invoke('read-sheet-range', { spreadsheetToken, range })).rejects.toMatchObject({
+      code: 'feishu_scope_missing'
+    });
+  });
+
+  it('maps a not-found business code', async () => {
+    const f = fixture(() => Response.json({ code: 981003, msg: 'not found' }));
+    await expect(f.invoke('read-sheet-range', { spreadsheetToken, range })).rejects.toMatchObject({
+      code: 'feishu_folder_not_found'
+    });
+  });
+
+  it('advertises the token or link and the read scope alternatives', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'read-sheet-range');
+    expect(operation?.inputSchema).toMatchObject({
+      type: 'object',
+      required: ['spreadsheetToken', 'range']
+    });
+    expect(operation?.requiredScopes).toEqual([]);
+    expect(operation?.requiredScopeAlternatives).toEqual([
+      ['sheets:spreadsheet:readonly'],
+      ['sheets:spreadsheet'],
+      ['drive:drive:readonly'],
+      ['drive:drive']
+    ]);
+  });
+});

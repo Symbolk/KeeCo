@@ -426,6 +426,15 @@ spec:
             title: Browse a Drive folder
             description: List the files and folders inside a selected Feishu Drive folder, or the root folder when no folder is selected.
             requirements: Connect a Feishu user account and grant Drive folder access.
+    feishu-sheets.read-sheet-range:
+      order: 18
+      requirements: 连接个人飞书账号，并授权电子表格读取。
+      metadata:
+        i18n:
+          en:
+            title: Read a spreadsheet range
+            description: Read cell values from a Feishu spreadsheet range such as Sheet1!A1:B2.
+            requirements: Connect a Feishu user account and grant spreadsheet read access.
   operationGroups:
     calendar:
       order: 1
@@ -514,6 +523,17 @@ spec:
             description: Browse Feishu Drive folders and their files.
       operations:
         - feishu-drive.list-files
+    sheets:
+      order: 8
+      title: 电子表格
+      description: 读取飞书电子表格的指定单元格范围。
+      metadata:
+        i18n:
+          en:
+            title: Spreadsheets
+            description: Read a cell range from a Feishu spreadsheet.
+      operations:
+        - feishu-sheets.read-sheet-range
   operations:
     calendar.list-calendars:
       kind: application
@@ -992,6 +1012,34 @@ spec:
           scopeAlternatives:
             space:document:retrieve:
               - space:document:retrieve
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-sheets.read-sheet-range:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书电子表格范围
+      description: 读取电子表格中指定范围的单元格值，例如 Sheet1!A1:B2。
+      connector: feishu-sheets
+      operation: read-sheet-range
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/sheets-read-range
+      permissions:
+        feishu.spreadsheet:
+          resourceType: feishu.spreadsheet
+          action: read-sheet-range
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            sheets:spreadsheet:readonly:
+              - sheets:spreadsheet:readonly
+            sheets:spreadsheet:
+              - sheets:spreadsheet
             drive:drive:readonly:
               - drive:drive:readonly
             drive:drive:

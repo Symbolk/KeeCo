@@ -216,6 +216,26 @@
       },
       "additionalProperties": false
     },
+    "sheets-read-range": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        },
+        "range": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "读取范围，例如 Sheet1!A1:B2"
+        }
+      },
+      "required": ["spreadsheetToken", "range"],
+      "additionalProperties": false
+    },
     "read-sheet-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

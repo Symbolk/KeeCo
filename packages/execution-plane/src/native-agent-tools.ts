@@ -1,4 +1,4 @@
-import { permissionSource } from '@keeco/plugins/permissions';
+import { permissionSource } from '@keeco/plugin-permissions';
 import {
   registerDiscoveryFilter,
   registerSessionInitialTools,
@@ -98,7 +98,8 @@ export interface NativeAgentToolOptions {
     authorize: (run: RunRecord, capability: string, args: Record<string, unknown>) => Promise<void>
   ): (run: RunRecord) => Promise<SessionCatalogSummary[]>;
   availableAutomaticTools?(
-    binding: NonNullable<RunRecord['binding']>
+    binding: NonNullable<RunRecord['binding']>,
+    capabilities?: readonly string[]
   ): Promise<ReadonlySet<string>>;
   runtimeCatalog?(
     principal: NonNullable<RunRecord['input']['principal']>,
@@ -473,7 +474,10 @@ export class NativeAgentTools implements ExecutionTarget {
         .map((id) => [id, this.permissions!.definition(id, run)?.capability ?? id] as const)
         .filter(([, capability]) => pins.has(capability));
       if (candidates.length) {
-        const allowed = await this.options.availableAutomaticTools(run.binding);
+        const allowed = await this.options.availableAutomaticTools(
+          run.binding,
+          candidates.map(([, capability]) => capability)
+        );
         for (const [id, capability] of candidates) if (!allowed.has(capability)) visible.delete(id);
       }
     }

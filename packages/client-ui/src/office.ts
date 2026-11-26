@@ -124,6 +124,8 @@ export interface DocxBlock {
     underline?: boolean;
     strike?: boolean;
     highlight?: string;
+    /** Character background fill as #RRGGBB; absent when the run has none. */
+    shading?: string;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
@@ -154,6 +156,7 @@ export interface XlsxSheet {
 
   sheetId: string;
   name: string;
+  visibility?: 'hidden' | 'veryHidden';
   rowCount: number;
   columnCount?: number;
   cells: {
@@ -175,9 +178,33 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
+  /** Tab color as #RRGGBB; absent when the tab is uncolored, or when it is
+   * colored through a theme or indexed color that carries no rgb value. */
+  tabColor?: string;
+  /** True when the tab has any tabColor, including theme or indexed colors
+   * that expose no rgb value; use it to offer clearing such a color. */
+  tabColored?: boolean;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
+  defaultRowHeight?: number;
   hiddenColumns?: string[];
+  /** One-based row numbers the workbook marks hidden, within the loaded window. */
+  hiddenRows?: number[];
+  /** Excel table objects on this sheet, each with its range and style name. */
+  tables?: {
+    name: string;
+    ref: string;
+    style: string;
+    headerRows?: number;
+    totalRows?: number;
+    rowStripes?: boolean;
+    columnStripes?: boolean;
+    firstColumn?: boolean;
+    lastColumn?: boolean;
+    styleRules?: { type: string; size: number; format: XlsxCellFormat }[];
+  }[];
+  /** Workbook tab visibility; a hidden sheet stays in the file but has no tab. */
+  hidden?: boolean;
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 
@@ -238,6 +265,7 @@ export interface OfficeInspectResult {
   readOnlyCode?: string;
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
+  sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';
   annotationEditable?: boolean;
   pageRotationEditable?: boolean;
   pageStructureEditable?: boolean;
@@ -411,6 +439,7 @@ export type OfficeOperation =
   | 'confirm'
   | 'reject'
   | 'undo'
+  | 'redo'
   | 'export'
   | 'listproposals'
   | 'listtemplates'
@@ -422,7 +451,9 @@ export type OfficeOperation =
   | 'getdefaults'
   | 'setdefaults'
   | 'listbrands'
-  | 'savebrand';
+  | 'savebrand'
+  | 'revokebrand'
+  | 'confirmbrand';
 
 export type OfficeCommand = { type: string; [key: string]: unknown };
 
@@ -523,6 +554,7 @@ export interface OfficeGenerationPage {
   steps?: OfficeGenerationStep[] | undefined;
 }
 export interface OfficeGeneration {
+  baseVersion?: number | undefined;
   id: string;
   title: string;
   format: DocumentFormat;

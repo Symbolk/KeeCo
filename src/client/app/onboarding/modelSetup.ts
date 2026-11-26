@@ -6,8 +6,11 @@ import {
 import { apiCommand } from '@keeco/shared/api/client';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
-import { omniRouteModelDeclaration } from '@keeco/contracts/omniroute/model-declarations';
 import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
+import {
+  recommendedModelConfig,
+  recommendedModelFields
+} from '@keeco/shared/selfModelRecommendation';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { checkModelReadiness, modelCheckFailure } from './modelReadiness';
 
@@ -72,12 +75,11 @@ export async function saveModelSetup(
       discoveredModels = discovered.data;
       // Discovery is advisory. Only real language inference can mark a candidate usable.
       const listed = discovered.data.map((model) => model.id);
-      const preferred = preset
-        ? [
-            preset.suggestedModel,
-            ...listed.filter((id) => omniRouteModelDeclaration(preset.id, id))
-          ]
-        : listed;
+      const suggested = preset?.suggestedModel;
+      const preferred =
+        suggested && listed.includes(suggested)
+          ? [suggested, ...listed.filter((id) => id !== suggested)]
+          : listed;
       candidates = [...new Set(preferred)]
         .filter((id) => !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id))
         .slice(0, 3);
@@ -106,8 +108,15 @@ export async function saveModelSetup(
       modelId: progress.providerKey,
       upstreamModelId,
       name: metadata?.displayName || upstreamModelId,
-      ...(metadata?.contextLength ? { contextLength: metadata.contextLength } : {}),
-      ...(capacity ? { maxOutputTokens: capacity } : {}),
+      ...recommendedModelFields(
+        recommendedModelConfig({
+          baseUrl: values.baseUrl,
+          upstreamModelId,
+          discovered: metadata
+        }),
+        values.protocol,
+        { maxOutputTokens: capacity }
+      ),
       modelTypes: ['text'],
       protocol: values.protocol
     };

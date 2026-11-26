@@ -1,3 +1,5 @@
+import { registerWorkspaceSearchRoutes } from './workspace-search.js';
+import { SqliteWorkspaceSearch } from './workspace-search-sqlite.js';
 import { coreFilePermissions } from './core-file-permissions.js';
 import {
   executionValueDigest,
@@ -14,6 +16,7 @@ import {
   localizedAssetField
 } from '@keeco/contracts';
 import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   ConnectorConnectionInteractions,
   ConnectorToolPreparation,
@@ -97,11 +100,12 @@ import {
 import {
   CommunityError,
   communitySkillSource,
-  createLingjiCommunityPlugin,
+  createLinkeeCommunityPlugin,
   defaultCommunity
-} from '@keeco/plugins/lingji-community';
+} from '@keeco/plugins/linkee-community';
 import { memoryProjection } from '@keeco/plugins/memory';
 import { openLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
+import { hostedLinkeeMem } from './local-hosted-linkeemem.js';
 import { createMemoryServerHost } from '@keeco/plugins/memory/host/server';
 import {
   createNotificationsPlugin,
@@ -152,6 +156,7 @@ import { registerNativeMediaRoutes } from './gateway-native.js';
 import { installGeneratedBundle } from './generated-bundle.js';
 import { hostManagementAuthentication } from './host-management-authentication.js';
 import { registerKnowledgePlanRoutes } from './knowledge-subscription-routes.js';
+import { registerKnowledgeTtsModelsRoute } from './knowledge-subscription-routes.js';
 import { localAgendaAuthority } from './local-agenda-authority.js';
 import { LocalArtifactHandoff } from './local-artifact-handoff.js';
 import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
@@ -190,7 +195,7 @@ import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { managementRequestContext } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { createMeetingTaskPort } from './meeting-task.js';
-import { browsableMemoryLibraries } from './memory-library-content.js';
+import { browsableMemoryLibraries, memoryLibraryUIBindings } from './memory-library-content.js';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { nativePluginHostPeers } from './native-plugin-runtime.js';
@@ -230,6 +235,10 @@ import {
   type SessionCatalogStore
 } from './session-catalog.js';
 import { installedSessionSkillProvider } from './session-skill-providers.js';
+import {
+  SessionPluginContextCache,
+  sessionPluginContextIdentity
+} from './session-plugin-context.js';
 import { sharedMemoryMcp } from './shared-memory-mcp.js';
 import { sharedPersonalPluginTools } from './shared-personal-plugin-tools.js';
 import { managementStorage } from './storage/management-storage.js';
@@ -258,12 +267,8 @@ import {
 import { AsrError } from '@keeco/asr';
 import { automationCreatorNativeTools, createAutomationCreatorPlugin } from '@keeco/automation';
 import { configPath, loadConfig, resolveCalendarProductApps, type AppConfig } from '@keeco/config';
-import {
-  ConnectedPeerSessions,
-  ConnectorInvokeError,
-  RepositorySubmissions,
-  repositorySubmissionsTable
-} from '@keeco/connections';
+import { ConnectedPeerSessions, ConnectorInvokeError } from '@keeco/connections';
+import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/repository-hosting';
 import type {
   LocalRuntimeCapability,
   LocalRuntimeStatus,
@@ -412,7 +417,7 @@ import {
   createSecretInputAuthMethod,
   personalHostFacts
 } from '@keeco/plugins/connections';
-import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
+import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   createDataPluginHost,
   dataChatCapabilities,
@@ -431,11 +436,10 @@ import {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentSetup,
   ExternalProjectGrants,
-  createClaudeCordisPlugin,
-  createCodexCordisPlugin,
-  createDesktopAgentCordisPlugin,
+  externalAgentPlugins,
+  loadExternalConnection,
   createNativeAgentCatalogPlugin,
-  createOpenCodeCordisPlugin,
+  type ExternalConnectionHost,
   openExternalAgentStore,
   projectExternalActivity
 } from '@keeco/plugins/external-agents';
@@ -443,7 +447,6 @@ import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/fe
 import { fileBuiltinTools } from './core-file-tools.js';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createGithubProviderPlugin } from '@keeco/plugins/github';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
 import {
   createMeetingPlugin,
   createSqliteMeetingStore,
@@ -549,10 +552,26 @@ import {
   type LocalActor
 } from './app-core.js';
 import { synthesizeApplicationSpeech } from './application-host-speech.js';
+import { gatewayTtsSynthesize, resolveGatewayTts } from './gateway-tts.js';
+import {
+  renderHostVideo,
+  type HostVideoRenderInput,
+  type HostVideoRenderResult
+} from './host-video-render.js';
+
+function renderHostVideoInput(value: unknown): HostVideoRenderInput {
+  const parsed = value as Partial<HostVideoRenderInput>;
+  return {
+    images: Array.isArray(parsed?.images) ? parsed.images : [],
+    audio: typeof parsed?.audio === 'string' ? parsed.audio : '',
+    subtitles: typeof parsed?.subtitles === 'string' ? parsed.subtitles : ''
+  };
+}
 import {
   initializeHostBundle,
   readHostBundle,
-  restoreLocalBundleResources
+  restoreLocalBundleResources,
+  supportsHostPlatform
 } from './builtin-bundles.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
@@ -572,6 +591,7 @@ import {
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
+import { readCatalogOnce } from './catalog-read-once.js';
 import { dataSourceDependencies, hasDataSourceDependencies } from './data-dependencies.js';
 import { dataPluginPermissionScope } from './data-plugin-permission-scope.js';
 import {
@@ -714,7 +734,7 @@ import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { hydrateSessionItems, localSessionAgentProfile } from './session-item-hydration.js';
 import { mountSessionMeetings } from './session-meetings.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
-import { CatalogSpeechModels } from './speech-models.js';
+import { CatalogSpeechModels, listTtsSpeechModels } from './speech-models.js';
 import { registerSyncTransportRoutes } from './sync-transport.js';
 import { mountTencentMeetingConnection } from './tencent-meeting-connection.js';
 import { registerUserTerminalRoutes } from './user-terminals.js';
@@ -1026,7 +1046,7 @@ export interface PersonalLocalOptions {
   repositoryHosting?: Partial<
     Record<
       import('@keeco/contracts').RepositoryProvider,
-      import('@keeco/connections').RepositoryHostingOptions
+      import('@keeco/repository-hosting').RepositoryHostingOptions
     >
   >;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
@@ -1904,7 +1924,14 @@ export async function startPersonalLocal(
       }
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
-  const lingjiPlugin = localHostPlugin('@keeco/plugins/lingji-community');
+  let ttsSpeechList:
+    | ((
+        actor: LocalActor
+      ) => Promise<
+        Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
+      >)
+    | undefined;
+  const linkeePlugin = localHostPlugin('@keeco/plugins/linkee-community');
   const resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async (
     request
   ) => {
@@ -1914,9 +1941,9 @@ export async function startPersonalLocal(
       subjectId: request.localActor.userId,
       subjectKind: 'user' as const
     };
-    if (!runtime.context.get('lingjiCommunity') || !(await lingjiPlugin.resolve(actor)))
+    if (!runtime.context.get('linkeeCommunity') || !(await linkeePlugin.resolve(actor)))
       return null;
-    return { actor, service: runtime.context.lingjiCommunity };
+    return { actor, service: runtime.context.linkeeCommunity };
   };
   const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
@@ -1951,6 +1978,7 @@ export async function startPersonalLocal(
   let localPluginModelClient: import('@keeco/agent-runtime').ModelClient | null = null;
   let localDataDependencies: ReturnType<typeof dataSourceDependencies> | undefined;
   let pluginContributions: LocalPluginContribution[] = [];
+  const sessionPluginContexts = new SessionPluginContextCache();
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
   let localGraphCompositions: GraphSessionCompositions | undefined;
@@ -1994,7 +2022,11 @@ export async function startPersonalLocal(
           localBindingAuthority = createPersonalLocalSubmissionResolver({
             components: localPluginComponents({
               owner: memoizedOwner,
-              authority: builtinComponentAuthority
+              authority: builtinComponentAuthority,
+              context: async (actor) => {
+                if (!pluginPlatform) throw new Error('plugin_context_unavailable');
+                return pluginPlatform.store.userComponentContext(actor.tenantId, actor.subjectId);
+              }
             }),
             applicationSources: localResourceSourceBindings({
               installations: runtime.context.pluginResources.installations,
@@ -2076,6 +2108,11 @@ export async function startPersonalLocal(
             ],
             sessionComposition: (principal, selections) =>
               composeLocalPlugins(principal, selections),
+            sessionPluginContext: async (principal, selections) =>
+              sessionPluginContexts.read(
+                await sessionPluginContextKey(principal, ['composition', selections]),
+                () => composeLocalPlugins(principal, selections, true)
+              ),
             scope
           });
           const resolveForSubmission =
@@ -2116,8 +2153,25 @@ export async function startPersonalLocal(
           options.projectDependencies
         )
       : [];
+  const agentPlatform =
+    process.platform === 'darwin'
+      ? 'macos'
+      : process.platform === 'win32'
+        ? 'windows'
+        : process.platform;
+  const desktopAgents =
+    options.hostKey && options.hostProfile !== 'mobile'
+      ? externalAgentPlugins.filter(
+          (item) =>
+            item.platforms.some((platform) => platform === agentPlatform) &&
+            (!item.executable || (options.admissionRuns && secrets))
+        )
+      : [];
   const runtime = await createLocalPlatformRuntime({
-    workspaceEntries: workspacePlugins.map(({ id, name }) => ({ id, name })),
+    workspaceEntries: [
+      ...workspacePlugins.map(({ id, name }) => ({ id, name })),
+      ...desktopAgents.map(({ entry }) => ({ ...entry, disabled: true }))
+    ],
     sqliteFilename: layout.databaseFile,
     beforeDatabaseMigrations: (db) => pinLegacyOwnerDatabase(db, layout.backupsDir),
     localOwner: {
@@ -2207,7 +2261,11 @@ export async function startPersonalLocal(
         }
       : {})
   });
-  const commandPlugins = new SessionCommandPlugins(runtime.context);
+  const commandPlugins = new SessionCommandPlugins(
+    runtime.context,
+    (id) =>
+      pluginPlatform?.hostBundles?.lifetime('@keeco/plugins/permission-control', id).active === true
+  );
   const database = runtime.context.sqliteDatabase;
   // Desktop hosts delegate public HTTPS routing to the OS proxy through the
   // private control channel. A headless/CLI/container personal host has no such
@@ -2526,7 +2584,7 @@ export async function startPersonalLocal(
     );
   if (credentialStore)
     await runtime.composition.mount({
-      name: '@keeco/plugins/credentials',
+      name: '@keeco/credentials',
       plugin: createCredentialsPlugin(credentialStore)
     });
   // 2026-10-30 身份、设备与连接器的插件设计：统一授权端口（§4.2）+
@@ -2695,11 +2753,6 @@ export async function startPersonalLocal(
       }
     ]);
   }
-  if (credentialStore)
-    await runtime.composition.mount({
-      name: '@keeco/plugins/http-request',
-      plugin: createHttpRequestProviderPlugin()
-    });
   if (credentialStore) {
     const mountedConnections = runtime.context.connections;
     if (!mountedConnections.management) throw new Error('connection_management_unavailable');
@@ -2788,8 +2841,8 @@ export async function startPersonalLocal(
   if (options.hostProfile !== 'mobile')
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/lingji-community',
-        plugin: createLingjiCommunityPlugin(
+        name: '@keeco/plugins/linkee-community',
+        plugin: createLinkeeCommunityPlugin(
           config.pluginCommunity ?? defaultCommunity,
           credentialStore
         )
@@ -2812,18 +2865,19 @@ export async function startPersonalLocal(
           }
         }
       : undefined;
-    const cloneJobs: import('@keeco/connections').RepositoryHostingOptions['cloneJobs'] = clone
-      ? {
-          list: (actor) => runtime.context.localRepositoryClones.list(actor),
-          get: (actor, id) => runtime.context.localRepositoryClones.get(actor, id),
-          cancel: (actor, id) => runtime.context.localRepositoryClones.cancel(actor, id),
-          reviewRecovery: (id, authority) =>
-            runtime.context.localRepositoryClones.reviewRecovery(id, authority),
-          recover: (id, revision, authority) =>
-            runtime.context.localRepositoryClones.recover(id, revision, authority)
-        }
-      : undefined;
-    const push: import('@keeco/connections').RepositoryPushHost | undefined = options.hostKey
+    const cloneJobs: import('@keeco/repository-hosting').RepositoryHostingOptions['cloneJobs'] =
+      clone
+        ? {
+            list: (actor) => runtime.context.localRepositoryClones.list(actor),
+            get: (actor, id) => runtime.context.localRepositoryClones.get(actor, id),
+            cancel: (actor, id) => runtime.context.localRepositoryClones.cancel(actor, id),
+            reviewRecovery: (id, authority) =>
+              runtime.context.localRepositoryClones.reviewRecovery(id, authority),
+            recover: (id, revision, authority) =>
+              runtime.context.localRepositoryClones.recover(id, revision, authority)
+          }
+        : undefined;
+    const push: import('@keeco/repository-hosting').RepositoryPushHost | undefined = options.hostKey
       ?.chooseProjectDirectory
       ? {
           review: (input) => runtime.context.localRepositoryPushes.review(input),
@@ -3250,6 +3304,17 @@ export async function startPersonalLocal(
       policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [principal]),
       credentials: new ProviderCredentialResolver(await secrets.box())
     });
+    const ttsList = (actor: LocalActor) =>
+      listTtsSpeechModels(
+        {
+          store: speechCatalog,
+          policy: new PersonalLocalModelAccessPolicy(speechCatalog, async (principal) => [
+            principal
+          ])
+        },
+        { tenantId: actor.tenantId, userId: actor.userId }
+      );
+    ttsSpeechList = ttsList;
     await mountLocalAsr(app, {
       validateLegacyStream: async (actor) => {
         if (
@@ -3643,17 +3708,123 @@ export async function startPersonalLocal(
                     return knowledgePlans.preview(owner, input.arguments, input.signal);
                   if (operation === 'knowledge.sources.add')
                     return knowledgePlans.addSource(owner, input.arguments);
+                  if (operation === 'knowledge.speech.get')
+                    return Promise.all([
+                      knowledgePlans.speechPrefs(owner),
+                      Promise.resolve(
+                        ttsSpeechList
+                          ? ttsSpeechList(owner)
+                          : Promise.resolve(
+                              [] as {
+                                modelId: string;
+                                name: string;
+                                source: string;
+                                upstreamModelId: string;
+                              }[]
+                            )
+                      ),
+                      Promise.resolve(knowledgePlans.speechDefaults()),
+                      Promise.resolve(process.platform === 'darwin')
+                    ]).then(([prefs, models, defaults, macSupported]) => ({
+                      current: prefs,
+                      models,
+                      defaults,
+                      macSupported
+                    }));
+                  if (operation === 'knowledge.speech.save')
+                    return knowledgePlans.saveSpeechPrefs(owner, input.arguments);
                   const { planId, ...fields } = input.arguments;
                   return knowledgePlans.save(owner, fields, z.uuidv7().optional().parse(planId));
                 },
                 artifactContext: () => briefContext.context(),
                 readArtifact: (id) => briefContext.read(id),
-                speech: (value) =>
-                  synthesizeApplicationSpeech(value, {
-                    configuration: registration.configuration,
+                videoRender: (value) => {
+                  const { ffmpeg, ffprobe } = registration.configuration;
+                  if (!ffmpeg || !ffprobe) throw new Error('app_host_video_unavailable');
+                  return renderHostVideo({
+                    ffmpeg,
+                    ffprobe,
+                    input: renderHostVideoInput(value),
                     signal: input.signal,
                     assertCurrent: input.assertCurrent
-                  }),
+                  }) as Promise<HostVideoRenderResult>;
+                },
+                speech: async (value) => {
+                  // User preference (plugin page) wins over the operator config;
+                  // neither present falls back to the operator default below.
+                  const prefs = knowledgePlans
+                    ? await knowledgePlans.speechPrefs(owner).catch(() => null)
+                    : null;
+                  const provider = prefs?.provider ?? registration.configuration['speechProvider'];
+                  const ttsModel =
+                    provider === 'gateway-tts'
+                      ? (prefs?.modelId ?? registration.configuration['speechTtsModel'])
+                      : undefined;
+                  const voice = prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
+                  // An explicitly saved-but-empty voice means the user reset it
+                  // by switching provider/model and has not picked a new one.
+                  if (prefs && !voice) {
+                    throw Object.assign(new Error('app_host_speech_unavailable'), {
+                      userGuidance:
+                        '更换配音方式或语音模型后尚未选择音色。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域（或会话中说“配置配音”）选择音色后再生成视频。'
+                    });
+                  }
+                  const effectiveVoice =
+                    voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
+                  let gatewayTts;
+                  if (
+                    provider === 'gateway-tts' &&
+                    ttsModel &&
+                    secrets &&
+                    catalogServices.get()?.catalog
+                  ) {
+                    const resolved = await resolveGatewayTts(
+                      {
+                        store: catalogServices.get()!.catalog,
+                        credentials: new ProviderCredentialResolver(await secrets.box()),
+                        principal: { tenantId: owner.tenantId, userId: owner.userId }
+                      },
+                      ttsModel
+                    );
+                    if (resolved)
+                      gatewayTts = {
+                        modelId: resolved.binding.route.upstreamModelId,
+                        voice: effectiveVoice,
+                        synthesize: gatewayTtsSynthesize(
+                          {
+                            store: catalogServices.get()!.catalog,
+                            credentials: new ProviderCredentialResolver(await secrets.box()),
+                            principal: { tenantId: owner.tenantId, userId: owner.userId }
+                          },
+                          resolved.binding
+                        )
+                      };
+                    else {
+                      // A selected model that no longer resolves must surface as an
+                      // actionable speech error, not a generic backend failure.
+                      throw Object.assign(new Error('app_host_speech_route_changed'), {
+                        userGuidance:
+                          '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
+                      });
+                    }
+                  }
+                  if (provider === 'gateway-tts' && !ttsModel) {
+                    throw Object.assign(new Error('app_host_speech_unavailable'), {
+                      userGuidance:
+                        '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
+                    });
+                  }
+                  return synthesizeApplicationSpeech(value, {
+                    configuration: {
+                      ...registration.configuration,
+                      speechProvider: provider ?? 'macos-speech',
+                      speechVoice: effectiveVoice || 'Tingting'
+                    },
+                    signal: input.signal,
+                    assertCurrent: input.assertCurrent,
+                    ...(gatewayTts ? { gatewayTts } : {})
+                  });
+                },
                 projectSource: async (value) => {
                   if (
                     !kleinPlugins ||
@@ -3991,8 +4162,14 @@ export async function startPersonalLocal(
       (listing, actor, check, signal) =>
         knowledgeHost.preview(listing, pluginNetwork, actor.tenantId, check, signal)
     );
+    // Voice-model saves must reference an authorized TTS route (selection,
+    // not free text). Same resolver the tts-models listing route uses.
+    if (ttsSpeechList)
+      knowledgePlans.ttsModelIds = async (actor) =>
+        (await ttsSpeechList(actor)).map((model) => model.modelId);
     await knowledgePlans.initialize();
     registerKnowledgePlanRoutes(app, knowledgePlans);
+    if (ttsSpeechList) registerKnowledgeTtsModelsRoute(app, ttsSpeechList);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({
         installGenerated: (input) => {
@@ -4007,7 +4184,7 @@ export async function startPersonalLocal(
         kleinPlugins,
         kleinTools,
         createKleinPlugin,
-        'skills/klein-compile/SKILL.md'
+        'skills/klein-author/SKILL.md'
       );
     }
     appweavePlugins = new AppWeaveHost({
@@ -4027,7 +4204,7 @@ export async function startPersonalLocal(
       appweavePlugins,
       appweaveTools,
       createAppWeavePlugin,
-      'skills/appweave/SKILL.md'
+      'guides/appweave.md'
     );
   }
   registerNotificationRoutes(app, {
@@ -4041,6 +4218,16 @@ export async function startPersonalLocal(
   const deliverLocalTodoReminders = async () => {
     const owner = await owners.current();
     if (!owner || owner.ownerId !== todoOwner.ownerId) return;
+    // A disabled installation has no background work. Recheck on each tick so
+    // enabling it resumes reminders without restarting the host.
+    if (
+      !(await todoPlugin.context({
+        tenantId: owner.tenantId,
+        subjectId: owner.userId,
+        subjectKind: 'user'
+      }))
+    )
+      return;
     const proof = await localExecutionPrincipal(owner);
     const invocation = {
       kind: 'background' as const,
@@ -4136,9 +4323,19 @@ export async function startPersonalLocal(
     discovery: null,
     resolveActor: (request) => request.localActor ?? null
   });
+  const externalPluginActive = (provider: import('@keeco/contracts').ExternalAgentProvider) =>
+    pluginPlatform?.hostBundles?.lifetime('@keeco/plugins/' + provider).active === true;
   if (options.hostKey) {
+    for (const { entry } of desktopAgents.filter((item) => !item.executable)) {
+      const module = await import(entry.name);
+      await runtime.composition.mountAll([{ name: entry.name, plugin: module.default }]);
+    }
     const catalogFiber = runtime.context.plugin(
       createNativeAgentCatalogPlugin({
+        enabled: (provider) =>
+          desktopAgents.some((item) => item.definition.provider === provider)
+            ? externalPluginActive(provider)
+            : provider !== 'kimi-work' && options.admissionRuns !== true,
         ...(options.nativeAgentLibrary ? { library: options.nativeAgentLibrary } : {}),
         db: database,
         projects,
@@ -5307,14 +5504,15 @@ export async function startPersonalLocal(
         'calendar',
         'enterprise-link',
         'device-link',
+        'permission-control',
+        ...desktopAgents.map(({ definition }) => definition.provider),
         ...(options.hostProfile === 'mobile'
           ? []
           : [
               'feishu' as const,
               'github' as const,
               'gitee' as const,
-              'lingji-community' as const,
-              'http-request' as const,
+              'linkee-community' as const,
               'tencent-meeting' as const,
               'appweave' as const,
               'knowledge-subscription' as const,
@@ -5343,7 +5541,10 @@ export async function startPersonalLocal(
       const enabled =
         (bundle.supply.packageKey !== '@keeco/plugins/knowledge-subscription' ||
           !!config.knowledgeSubscription) &&
-        (!bundle.platforms.length || bundle.platforms.includes(options.hostProfile ?? 'desktop')) &&
+        supportsHostPlatform(
+          bundle,
+          options.hostProfile === 'mobile' ? 'mobile' : process.platform
+        ) &&
         bundle.entries.every((entry) =>
           available.some((row) => row.id === entry.id && row.name === entry.name && row.registered)
         );
@@ -5356,10 +5557,15 @@ export async function startPersonalLocal(
   };
   const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>
     localMcp?.existingMemoryClient(actor, id, url) ?? Promise.resolve(id);
+  const hostedMemory = memoryTarget
+    ? hostedLinkeeMem(join(layout.root, 'plugins', 'linkeemem'), frameworkHome, () => localMcp)
+    : undefined;
+  if (hostedMemory) app.addHook('onClose', () => hostedMemory.close());
   const memoryServer =
     pluginMcpSharing && memoryTarget
       ? createMemoryServerHost({
           target: memoryTarget,
+          hosted: hostedMemory,
           controls: runtimePluginControls,
           listener: pluginMcpSharing,
           currentOwner: () => owners.current(),
@@ -5625,7 +5831,16 @@ export async function startPersonalLocal(
           }
         return result;
       },
-      async (actor, id) => (await localFolders?.sessionFolder(actor, id))?.id ?? null
+      async (actor, sessionId) => {
+        const folder = await localFolders?.sessionFolder(actor, sessionId);
+        if (folder) return folder.id;
+        const projectId = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+        if (!projectId) return null;
+        const project = await projects.get(actor, projectId);
+        if (project.lifecycle !== 'active') return null;
+        // A project may be rebound to another local directory during a run.
+        return `project:${project.id}:${project.folderRevision ?? 0}`;
+      }
     );
     const declaredPermissions = [
       ...coreFilePermissions('desktop'),
@@ -6635,9 +6850,17 @@ export async function startPersonalLocal(
     });
     if (secrets)
       localMcp = await openLocalStandardPlugins({
+        onCatalogChange: () => sessionPluginContexts.invalidate(),
         stdioContributions: pluginContributions.map((contribution) => contribution.stdio),
         writeMedia: documentModelOutputWriter(sessionAttachments),
-        ...(memoryTarget ? { resolveHttpEndpoint: memoryTarget.resolve } : {}),
+        ...(memoryTarget
+          ? {
+              resolveHttpEndpoint: (context) => {
+                const hosted = hostedMemory?.resolve(context);
+                return hosted === undefined ? memoryTarget.resolve(context) : hosted;
+              }
+            }
+          : {}),
         commandReady: (id) => commandPlugins.isOwnedReady(id),
         skillReady: (tenantId, revisionId) =>
           skillServices.owner.isRevisionReady(tenantId, revisionId),
@@ -6843,6 +7066,270 @@ export async function startPersonalLocal(
         plugin: createDataPluginHost(localData)
       }
     ]);
+    // Only the desktop host composition may mount external execution. A cloud
+    // backend or a renderer capability flag cannot activate this plugin.
+    const externalAgentPath =
+      options.hostKey && secrets
+        ? [
+            dirname(process.execPath),
+            '/usr/local/bin',
+            '/opt/homebrew/bin',
+            '/usr/bin',
+            '/bin',
+            '/usr/sbin',
+            '/sbin',
+            join(userInfo().homedir, '.local', 'bin'),
+            join(userInfo().homedir, '.npm-global', 'bin')
+          ].join(delimiter)
+        : '';
+    const externalTools: import('@keeco/plugins/catalog').BuiltinToolContribution[] = [];
+    if (options.hostKey && secrets) {
+      externalDiscovery = new DesktopExternalAgentDiscovery(
+        config.personal?.externalAgents ?? {},
+        layout.root,
+        externalAgentPath,
+        externalPluginActive
+      );
+      const discovery = externalDiscovery;
+      const setup = new DesktopExternalAgentSetup(database, discovery, externalAgentPath, secrets);
+      await setup.initialize();
+      externalSetup = setup;
+      app.addHook('onClose', () => setup.close());
+      registerExternalAgentRoutes(
+        app,
+        discovery,
+        localPermissions,
+        setup,
+        nativeLibrary,
+        nativeCatalogLinks
+      );
+      registeredAgents = await openProtocolAgentRegistry(
+        database,
+        externalAgentPath,
+        localProviderFetch
+      );
+      registerProtocolAgentRoutes(app, registeredAgents);
+      const projectGrants = new ExternalProjectGrants(database, layout.root);
+      await projectGrants.initialize();
+      if (options.hostKey.chooseProjectDirectory)
+        registerExternalProjectRoutes(
+          app,
+          projectGrants,
+          () => options.hostKey!.chooseProjectDirectory!(),
+          nativeCatalogLinks,
+          async (actor, projectId) => {
+            const project = await projects.get(actor, projectId);
+            if (project.localFolder)
+              return runtime.context.localProjectFolders.access(actor, projectId);
+            const source = (await nativeCatalogLinks?.sources(actor, 'project', [projectId]))?.[
+              projectId
+            ];
+            if (project.folderRevision || !source?.projectPath) return undefined;
+            return {
+              path: source.projectPath,
+              async validate() {
+                const current = await projects.get(actor, projectId);
+                const currentSource = (
+                  await nativeCatalogLinks?.sources(actor, 'project', [projectId])
+                )?.[projectId];
+                if (current.folderRevision || currentSource?.projectPath !== source.projectPath)
+                  throw new Error('project_directory_changed');
+              }
+            };
+          },
+          async (actor, sessionId) =>
+            (await projects.sessionProjects(actor, [sessionId]))[sessionId]
+        );
+      const fallback = (provider: string) => ({
+        executable: join(layout.root, 'external-agents', 'not-installed', provider),
+        home: join(layout.root, 'external-agents', provider, 'profile'),
+        workspaceRoot: join(layout.root, 'external-agents', provider, 'workspaces'),
+        writable: false,
+        timeoutMs: 180_000
+      });
+      // Open once: recovery belongs to host startup, not each plugin mount.
+      const store = await openExternalAgentStore(database);
+      externalStore = store;
+      const permissions = localPermissions;
+      const authority: import('@keeco/plugins/external-agents').ExternalAgentAuthority = {
+        memory: createExternalMemoryBroker({
+          database,
+          runs: runs.store,
+          memory: () => (runtime.context.get('memory') ? (localMemory?.provider ?? null) : null)
+        }),
+        async present(run, activity) {
+          await projectExternalActivity(sessions.store, { tenantId: run.tenantId }, activity, run);
+        },
+        async modelAccess(run, identifier) {
+          const catalog = catalogServices.get()?.catalog;
+          if (!catalog || !secrets || !run.input.principal)
+            throw new Error('external_agent_model_authority_required');
+          const principal = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+          const policy = new PersonalLocalModelAccessPolicy(catalog, async (actor) => [actor]);
+          const binding = await resolveNativeBinding(catalog, policy, principal, identifier);
+          const protocol = binding.route.protocol;
+          if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat')
+            throw new Error('external_agent_model_protocol_unsupported');
+          const invoke = await localDataGateway(
+            database,
+            catalog,
+            new ProviderCredentialResolver(await secrets.box())
+          );
+          return {
+            identifier,
+            protocol,
+            contextLength: binding.model.contextLength ?? 128_000,
+            maxOutputTokens: binding.model.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
+            async call(request) {
+              await validateNativeBinding(catalog, policy, principal, binding);
+              return invoke({
+                ...principal,
+                modelIdentifier: identifier,
+                request: {
+                  ...request,
+                  validateInput: async (signal) => {
+                    await request.validateInput?.(signal);
+                    await validateNativeBinding(catalog, policy, principal, binding);
+                  }
+                }
+              });
+            }
+          };
+        },
+        approveFile: createExternalFileApproval(database, runs.store),
+        async nativeSession(run, provider, project) {
+          const sessionId = run.input.sessionContext?.sessionId;
+          if (!sessionId || !run.input.principal) return undefined;
+          const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+          const source = (await nativeCatalogLinks?.sources(actor, 'session', [sessionId]))?.[
+            sessionId
+          ];
+          if (!source) return undefined;
+          if (
+            !source.resumeSupported ||
+            source.provider !== provider ||
+            !source.sessionRef ||
+            !project ||
+            source.projectPath !== project.path
+          )
+            throw new Error('native_session_authorization_required');
+          // Refresh provenance before dispatch. A changed/missing native cwd cannot reuse the grant.
+          const current = (await nativeLibrary!.read(source.provider)).sessions.find(
+            (entry) => entry.externalRef === source.sessionRef
+          );
+          if (!current || current.projectPath !== project.path)
+            throw new Error('native_session_project_changed');
+          await project.validate();
+          // Capture the native prefix before dispatch even when the user sends
+          // directly without first opening the transcript in the UI.
+          if (
+            ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
+              provider
+            )
+          ) {
+            await nativeCatalogLinks!.freezeHistory(actor, sessionId);
+          }
+          return source.sessionRef;
+        },
+        async projectAccess(run, provider) {
+          const id = run.input.sessionContext?.externalProjectGrantId;
+          const sessionId = run.input.sessionContext?.sessionId;
+          if (!id) {
+            if (run.input.principal && sessionId) {
+              const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+              const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+              if (parent) {
+                const source = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
+                  parent
+                ];
+                if ((await projects.get(actor, parent)).localFolder || source?.projectPath)
+                  throw new Error('project_grant_required');
+              }
+            }
+            return undefined;
+          }
+          if (!run.input.principal || !sessionId)
+            throw new Error('project_grant_identity_required');
+          const accountId = (await permissions.identity(permissionSource(run.input.principal)))
+            .subjectId;
+          const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+          const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+          const access = await projectGrants.resolve(accountId, provider, id, sessionId, parent);
+          const validate = async () => {
+            await access.validate();
+            if ((await projects.sessionProjects(actor, [sessionId]))[sessionId] !== parent)
+              throw new Error('project_grant_path_mismatch');
+          };
+          const source = parent
+            ? (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[parent]
+            : undefined;
+          const parentProject = parent ? await projects.get(actor, parent) : undefined;
+          if (parentProject?.localFolder) {
+            const folder = await runtime.context.localProjectFolders!.access(actor, parent!);
+            if (folder.path !== access.path) throw new Error('project_grant_path_mismatch');
+            return {
+              ...access,
+              validate: async () => {
+                await validate();
+                await folder.validate();
+              }
+            };
+          }
+          if (parentProject?.folderRevision) throw new Error('project_folder_unlinked');
+          if (
+            (source?.projectPath && source.projectPath !== access.path) ||
+            (access.projectId && !source?.projectPath)
+          )
+            throw new Error('native_project_grant_path_mismatch');
+          return {
+            ...access,
+            validate: async () => {
+              await validate();
+              if (!parent || !source?.projectPath) return;
+              const current = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
+                parent
+              ];
+              if (current?.projectPath !== access.path)
+                throw new Error('native_project_grant_path_mismatch');
+            }
+          };
+        },
+        async authorize(run, capability, args, callId) {
+          await permissions.assertCall(run, capability, args, callId);
+          if (!run.input.principal) throw new Error('external_agent_principal_required');
+          return (await permissions.identity(permissionSource(run.input.principal))).subjectId;
+        }
+      };
+      const host: ExternalConnectionHost = {
+        shared: {
+          environment: { PATH: externalAgentPath, HOME: layout.root },
+          store,
+          runs: runs.store,
+          authority
+        },
+        configured: config.personal?.externalAgents ?? {},
+        fallback,
+        configuration: async (owner, provider) => {
+          await discovery.require(provider);
+          return setup.configuration(owner, provider);
+        }
+      };
+      for (const release of desktopAgents.filter((item) => item.executable)) {
+        const plugin = await loadExternalConnection(release, host);
+        await runtime.composition.mountAll([{ name: release.entry.name, plugin }]);
+        externalTools.push(...plugin.sessionTools(runtime.context));
+      }
+      externalTools.push(
+        protocolAgentRunTool({
+          registry: registeredAgents,
+          workspaceRoot: join(layout.root, 'protocol-agents'),
+          fetch: localProviderFetch,
+          store,
+          authority,
+          runs: runs.store
+        })
+      );
+    }
     const bundleActor = {
       tenantId: applicationOwner.tenantId,
       subjectId: applicationOwner.userId,
@@ -6855,6 +7342,7 @@ export async function startPersonalLocal(
           app.log.warn({ err: error, plugin: contribution.id }, 'Plugin restore failed')
         );
     await initializeLocalBundles(pluginPlatform.service, bundleActor);
+    await externalDiscovery?.scan();
     registerApplicationSettingsRoutes(
       app,
       async (request, id) => {
@@ -7112,7 +7600,7 @@ export async function startPersonalLocal(
                     throw new Error('authoring_unauthorized');
                 },
                 selections: async (actor) =>
-                  (await readLocalCordisCatalog(actor))
+                  (await readLocalCordisCatalog(actor, false, true))
                     .flatMap((d) =>
                       d.sessionExecution?.selection ? [d.sessionExecution.selection] : []
                     )
@@ -7130,7 +7618,7 @@ export async function startPersonalLocal(
                 }
               }),
               resolvePluginExecution: async (actor, content) => {
-                const documents = await readLocalCordisCatalog(actor);
+                const documents = await readLocalCordisCatalog(actor, false, true);
                 const plugins: SessionPluginSelection[] = [];
                 for (const requested of content.pluginSelections) {
                   const selection = documents
@@ -7325,296 +7813,6 @@ export async function startPersonalLocal(
     const managementTools = ['project', 'session'].flatMap((domain) =>
       workManagementToolsFor(domain as 'project' | 'session', () => management)
     );
-    // Only the desktop host composition may mount external execution. A cloud
-    // backend or a renderer capability flag cannot activate this plugin.
-    const externalAgentPath =
-      options.hostKey && secrets
-        ? [
-            dirname(process.execPath),
-            '/usr/local/bin',
-            '/opt/homebrew/bin',
-            '/usr/bin',
-            '/bin',
-            '/usr/sbin',
-            '/sbin',
-            join(userInfo().homedir, '.local', 'bin'),
-            join(userInfo().homedir, '.npm-global', 'bin')
-          ].join(delimiter)
-        : '';
-    const externalTools: import('@keeco/plugins/catalog').BuiltinToolContribution[] = [];
-    if (options.hostKey && secrets) {
-      externalDiscovery = new DesktopExternalAgentDiscovery(
-        config.personal?.externalAgents ?? {},
-        layout.root,
-        externalAgentPath
-      );
-      const discovery = externalDiscovery;
-      await discovery.scan();
-      const setup = new DesktopExternalAgentSetup(database, discovery, externalAgentPath, secrets);
-      await setup.initialize();
-      externalSetup = setup;
-      app.addHook('onClose', () => setup.close());
-      registerExternalAgentRoutes(
-        app,
-        discovery,
-        localPermissions,
-        setup,
-        nativeLibrary,
-        nativeCatalogLinks
-      );
-      registeredAgents = await openProtocolAgentRegistry(
-        database,
-        externalAgentPath,
-        localProviderFetch
-      );
-      registerProtocolAgentRoutes(app, registeredAgents);
-      const projectGrants = new ExternalProjectGrants(database, layout.root);
-      await projectGrants.initialize();
-      if (options.hostKey.chooseProjectDirectory)
-        registerExternalProjectRoutes(
-          app,
-          projectGrants,
-          () => options.hostKey!.chooseProjectDirectory!(),
-          nativeCatalogLinks,
-          async (actor, projectId) => {
-            if (!(await projects.get(actor, projectId)).localFolder)
-              throw new Error('project_folder_unavailable');
-            return runtime.context.localProjectFolders.access(actor, projectId);
-          }
-        );
-      const fallback = (provider: string) => ({
-        executable: join(layout.root, 'external-agents', 'not-installed', provider),
-        home: join(layout.root, 'external-agents', provider, 'profile'),
-        workspaceRoot: join(layout.root, 'external-agents', provider, 'workspaces'),
-        writable: false,
-        timeoutMs: 180_000
-      });
-      // Open once: recovery belongs to host startup, not each plugin mount.
-      const store = await openExternalAgentStore(database);
-      externalStore = store;
-      const permissions = localPermissions;
-      const authority: import('@keeco/plugins/external-agents').ExternalAgentAuthority = {
-        memory: createExternalMemoryBroker({
-          database,
-          runs: runs.store,
-          memory: () => (runtime.context.get('memory') ? (localMemory?.provider ?? null) : null)
-        }),
-        async present(run, activity) {
-          await projectExternalActivity(sessions.store, { tenantId: run.tenantId }, activity, run);
-        },
-        async modelAccess(run, identifier) {
-          const catalog = catalogServices.get()?.catalog;
-          if (!catalog || !secrets || !run.input.principal)
-            throw new Error('external_agent_model_authority_required');
-          const principal = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const policy = new PersonalLocalModelAccessPolicy(catalog, async (actor) => [actor]);
-          const binding = await resolveNativeBinding(catalog, policy, principal, identifier);
-          const protocol = binding.route.protocol;
-          if (protocol !== 'anthropic.messages' && protocol !== 'openai.chat')
-            throw new Error('external_agent_model_protocol_unsupported');
-          const invoke = await localDataGateway(
-            database,
-            catalog,
-            new ProviderCredentialResolver(await secrets.box())
-          );
-          return {
-            identifier,
-            protocol,
-            contextLength: binding.model.contextLength ?? 128_000,
-            maxOutputTokens: binding.model.maxOutputTokens ?? 8192,
-            async call(request) {
-              await validateNativeBinding(catalog, policy, principal, binding);
-              return invoke({
-                ...principal,
-                modelIdentifier: identifier,
-                request: {
-                  ...request,
-                  validateInput: async (signal) => {
-                    await request.validateInput?.(signal);
-                    await validateNativeBinding(catalog, policy, principal, binding);
-                  }
-                }
-              });
-            }
-          };
-        },
-        approveFile: createExternalFileApproval(database, runs.store),
-        async nativeSession(run, provider, project) {
-          const sessionId = run.input.sessionContext?.sessionId;
-          if (!sessionId || !run.input.principal) return undefined;
-          const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const source = (await nativeCatalogLinks?.sources(actor, 'session', [sessionId]))?.[
-            sessionId
-          ];
-          if (!source) return undefined;
-          if (
-            !source.resumeSupported ||
-            source.provider !== provider ||
-            !source.sessionRef ||
-            !project ||
-            source.projectPath !== project.path
-          )
-            throw new Error('native_session_authorization_required');
-          // Refresh provenance before dispatch. A changed/missing native cwd cannot reuse the grant.
-          const current = (await nativeLibrary!.read(source.provider)).sessions.find(
-            (entry) => entry.externalRef === source.sessionRef
-          );
-          if (!current || current.projectPath !== project.path)
-            throw new Error('native_session_project_changed');
-          await project.validate();
-          // Capture the native prefix before dispatch even when the user sends
-          // directly without first opening the transcript in the UI.
-          if (
-            ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
-              provider
-            )
-          ) {
-            await nativeCatalogLinks!.freezeHistory(actor, sessionId);
-          }
-          return source.sessionRef;
-        },
-        async projectAccess(run, provider) {
-          const id = run.input.sessionContext?.externalProjectGrantId;
-          if (!id) {
-            if (run.input.principal && run.input.sessionContext?.sessionId) {
-              const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-              const sessionId = run.input.sessionContext.sessionId;
-              const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
-              if (parent && (await projects.get(actor, parent)).localFolder)
-                throw new Error('project_grant_required');
-            }
-            return undefined;
-          }
-          if (!run.input.principal || !run.input.sessionContext?.sessionId)
-            throw new Error('project_grant_identity_required');
-          const accountId = (await permissions.identity(permissionSource(run.input.principal)))
-            .subjectId;
-          const access = await projectGrants.resolve(
-            accountId,
-            provider,
-            id,
-            run.input.sessionContext.sessionId
-          );
-          const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const parents = await projects.sessionProjects(actor, [
-            run.input.sessionContext.sessionId
-          ]);
-          const parent = parents[run.input.sessionContext.sessionId];
-          const source = parent
-            ? (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[parent]
-            : undefined;
-          const parentProject = parent ? await projects.get(actor, parent) : undefined;
-          if (parentProject?.localFolder) {
-            const folder = await runtime.context.localProjectFolders!.access(actor, parent!);
-            if (folder.path !== access.path) throw new Error('project_grant_path_mismatch');
-            return {
-              ...access,
-              validate: async () => {
-                await access.validate();
-                await folder.validate();
-              }
-            };
-          }
-          if (parentProject?.folderRevision) throw new Error('project_folder_unlinked');
-          if (source?.projectPath && source.projectPath !== access.path)
-            throw new Error('native_project_grant_path_mismatch');
-          return access;
-        },
-        async authorize(run, capability, args, callId) {
-          await permissions.assertCall(run, capability, args, callId);
-          if (!run.input.principal) throw new Error('external_agent_principal_required');
-          return (await permissions.identity(permissionSource(run.input.principal))).subjectId;
-        }
-      };
-      const shared = {
-        environment: { PATH: externalAgentPath, HOME: layout.root },
-        store,
-        runs: runs.store,
-        authority
-      };
-      const plugins = [
-        ...(
-          ['zcode', 'workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent', 'cursor'] as const
-        ).map((provider) =>
-          createDesktopAgentCordisPlugin({
-            ...shared,
-            config: {
-              ...fallback(provider),
-              provider,
-              entrypoint: '/not-installed',
-              resourceRoot: '/not-installed',
-              egressHosts: []
-            },
-            resolveConfig: async (accountId) => {
-              await discovery.require(provider);
-              const configured = await setup.configuration(accountId, provider);
-              if (!('entrypoint' in configured) || !('resourceRoot' in configured))
-                throw new Error('external_agent_runtime_required');
-              return {
-                ...configured,
-                provider,
-                entrypoint: String(configured.entrypoint),
-                resourceRoot: String(configured.resourceRoot),
-                egressHosts: configured.egressHosts ?? []
-              };
-            }
-          })
-        ),
-        createCodexCordisPlugin({
-          ...shared,
-          config: config.personal?.externalAgents?.codex ?? fallback('codex'),
-          resolveConfig: async (accountId) => {
-            await discovery.require('codex');
-            return setup.configuration(accountId, 'codex');
-          }
-        }),
-        createClaudeCordisPlugin({
-          ...shared,
-          config: config.personal?.externalAgents?.claudeCode ?? fallback('claude-code'),
-          resolveConfig: async (accountId) => {
-            await discovery.require('claude-code');
-            return setup.configuration(accountId, 'claude-code');
-          }
-        }),
-        createOpenCodeCordisPlugin({
-          ...shared,
-          config: config.personal?.externalAgents?.opencode ?? {
-            ...fallback('opencode'),
-            egressHosts: []
-          },
-          resolveConfig: async (accountId) => {
-            await discovery.require('opencode');
-            return setup.configuration(accountId, 'opencode') as Promise<
-              import('@keeco/plugins/external-agents').OpenCodeConnectionConfig
-            >;
-          }
-        })
-      ];
-      for (const plugin of plugins) {
-        const fiber = runtime.context.plugin(plugin);
-        await fiber;
-        app.addHook('onClose', () => fiber.dispose());
-      }
-      externalTools.push(
-        protocolAgentRunTool({
-          registry: registeredAgents,
-          workspaceRoot: join(layout.root, 'protocol-agents'),
-          fetch: localProviderFetch,
-          store,
-          authority,
-          runs: runs.store
-        }),
-        ...runtime.context.codexConnection.tools,
-        ...runtime.context.claudeConnection.tools,
-        ...runtime.context.openCodeConnection.tools,
-        ...runtime.context.zcodeConnection.tools,
-        ...runtime.context.workbuddyConnection.tools,
-        ...runtime.context.deepseekHarnessConnection.tools,
-        ...runtime.context.openClawConnection.tools,
-        ...runtime.context.hermesAgentConnection.tools,
-        ...runtime.context.cursorConnection.tools
-      );
-    }
     const modelOperations = secrets
       ? await localDataGateway(
           database,
@@ -7683,8 +7881,9 @@ export async function startPersonalLocal(
       instructions: () => localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
-      availableAutomaticTools: (binding) =>
-        localBindingAuthority?.availableAutomaticTools(binding) ?? Promise.resolve(new Set()),
+      availableAutomaticTools: (binding, capabilities) =>
+        localBindingAuthority?.availableAutomaticTools(binding, capabilities) ??
+        Promise.resolve(new Set()),
       runtimeCatalog: (principal, model) =>
         sessionRuntimeSummaries(localDelegates, principal, model),
       installedSkillCatalog: async (run) => {
@@ -8094,11 +8293,26 @@ export async function startPersonalLocal(
       ...(localFolders ? { folderGitReads: localFolders } : {}),
       ...(projectApplicationGuard ? { projectApplication: projectApplicationGuard } : {})
     });
-  const readLocalCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
+  const sessionPluginContextKey = async (
+    principal: import('@keeco/agent-runtime').ExecutionPrincipal,
+    input: unknown
+  ) =>
+    executionValueDigest([
+      sessionPluginContextIdentity(principal),
+      await pluginPlatform?.store.contextRevision(principal.tenantId),
+      runtime.composition.snapshot(),
+      localMcp?.catalogRevision,
+      input
+    ]);
+  const readLocalCordisCatalog = async (
+    actor: { tenantId: string; userId: string },
+    prepareCommands = true,
+    metadataOnly = false
+  ) => {
     const owner = await resolveActor();
     if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
       throw new Error('local_plugin_actor_mismatch');
-    if (localData)
+    if (localData && prepareCommands)
       await commandPlugins.list({
         tenantId: actor.tenantId,
         subjectId: actor.userId,
@@ -8117,14 +8331,17 @@ export async function startPersonalLocal(
     return [
       ...withSessionExecutions(documents, [], capabilities),
       ...(localData
-        ? await localData.catalog({
-            tenantId: actor.tenantId,
-            subjectId: actor.userId,
-            subjectKind: 'user'
-          })
+        ? await localData.catalog(
+            {
+              tenantId: actor.tenantId,
+              subjectId: actor.userId,
+              subjectKind: 'user'
+            },
+            metadataOnly
+          )
         : []),
-      ...(localMcp?.session ? await localMcp.session.catalog(actor) : []),
-      ...(localBundles ? await localBundles.catalog(actor) : [])
+      ...(localMcp?.session ? await localMcp.session.catalog(actor, metadataOnly) : []),
+      ...(localBundles ? await localBundles.catalog(actor, metadataOnly) : [])
     ];
   };
   const localInstalledSkills = async (actor: { tenantId: string; userId: string }) => {
@@ -8136,7 +8353,7 @@ export async function startPersonalLocal(
       !localSkills
     )
       throw new Error('skill_catalog_unavailable');
-    return localSkills.listInstalled(owner);
+    return localSkills.listInstalled(owner, true);
   };
   await runtime.context.plugin({
     name: 'session-capability-providers',
@@ -8171,7 +8388,7 @@ export async function startPersonalLocal(
       const current = await resolveActor();
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
     },
-    plugins: readLocalCordisCatalog,
+    plugins: (actor) => readLocalCordisCatalog(actor, false, true),
     skills: (actor) => sessionSkills.list(actor),
     agents: () => localAgents ?? null,
     externalAgents: async () => (await externalDiscovery?.scan()) ?? [],
@@ -8182,12 +8399,13 @@ export async function startPersonalLocal(
         subjectId: actor.userId,
         subjectKind: 'user' as const
       };
-      if (!pluginPlatform || !(await lingjiPlugin.resolve(scope))) return null;
+      if (!pluginPlatform || !(await linkeePlugin.resolve(scope))) return null;
       await pluginPlatform.service.assertAction(scope, 'read');
-      return runtime.context.get('lingjiCommunity') ?? null;
+      return runtime.context.get('linkeeCommunity') ?? null;
     }
   });
   if (localMcp) await localMcp.mount(readLocalCordisCatalog);
+  void memoryServer?.resumeHosted();
   async function composeLocalPluginsLazy(
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
     selections: readonly SessionPluginSelection[]
@@ -8196,7 +8414,8 @@ export async function startPersonalLocal(
   }
   const composeLocalPlugins = async (
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
-    selections: readonly SessionPluginSelection[]
+    selections: readonly SessionPluginSelection[],
+    metadataOnly = false
   ) => {
     const dataSelections = selections.filter(isDataSelection);
     if (dataSelections.length > 1) throw new Error('Duplicate data plugin selection');
@@ -8209,7 +8428,7 @@ export async function startPersonalLocal(
     const bundleSelections: SessionPluginSelection[] = [],
       otherSelections: SessionPluginSelection[] = [];
     for (const selection of selections.filter((row) => !isDataSelection(row))) {
-      if (localBundles && (await localBundles.handles(actor, selection)))
+      if (localBundles && (await localBundles.handles(actor, selection, true)))
         bundleSelections.push(selection);
       else otherSelections.push(selection);
     }
@@ -8223,9 +8442,15 @@ export async function startPersonalLocal(
       ],
       principal,
       otherSelections,
-      readLocalCordisCatalog,
+      (actor) => readLocalCordisCatalog(actor, false, true),
       runtime.composition,
-      localMcp?.session,
+      localMcp?.session
+        ? {
+            handles: (actor, selection) => localMcp!.session!.handles(actor, selection, true),
+            compose: (principal, selection) =>
+              localMcp!.session!.compose(principal, selection, metadataOnly)
+          }
+        : undefined,
       undefined,
       async (selection, requested) => {
         if (!isKnowledgeSubscription(selection)) return requested;
@@ -8235,21 +8460,88 @@ export async function startPersonalLocal(
           { ownerId, tenantId: actor.tenantId, userId: actor.subjectId },
           requested
         );
-      }
+      },
+      metadataOnly
     );
     for (const selection of bundleSelections) {
-      const projected = await localBundles!.compose(principal, selection);
+      const projected = await localBundles!.compose(principal, selection, metadataOnly);
       result.tools.push(...projected.tools);
       result.composition.push(...projected.composition);
     }
     for (const selection of dataSelections) {
       if (!localData) throw new Error('Data plugin unavailable');
-      const data = await localData.compose(principal, selection);
+      const data = await localData.compose(principal, selection, metadataOnly);
       result.tools.push(...data.tools);
       result.composition.push(...data.composition);
     }
     return result;
   };
+  const workspaceSearch = new SqliteWorkspaceSearch(database, config.runtime.workspaceId);
+  registerWorkspaceSearchRoutes(app, {
+    resolveActor: (request) => request.localActor ?? null,
+    sourcesForRequest: (request, actor) => [
+      {
+        category: 'sessions',
+        search: (query, take) =>
+          database.withReadConsumerGuard(() =>
+            sessionApplicationGuard.withPermissions(actor, ['sessions.read'], () =>
+              workspaceSearch.sessions(actor, query, take)
+            )
+          )
+      },
+      ...(projectApplicationGuard
+        ? [
+            {
+              category: 'projects' as const,
+              search: (query: string, take: number) =>
+                database.withReadConsumerGuard(() =>
+                  projectApplicationGuard!.withPermissions(actor, ['projects.read'], () =>
+                    projects.search(actor, query, take).then((rows) =>
+                      rows.map((row) => ({
+                        id: row.id,
+                        kind: 'project',
+                        title: row.name,
+                        excerpt: row.description.slice(0, 180),
+                        location: '',
+                        updated_at: new Date(row.updatedAt),
+                        matched_field: row.name.toLocaleLowerCase().includes(query)
+                          ? ('title' as const)
+                          : ('content' as const)
+                      }))
+                    )
+                  )
+                )
+            }
+          ]
+        : []),
+      ...(runtime.context.get('personalFiles')
+        ? [
+            {
+              category: 'files' as const,
+              search: async (query: string, take: number) => {
+                const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+                if (principal?.kind !== 'local-owner') throw new Error('files_owner_required');
+                const rows = await database.withReadConsumerGuard(() =>
+                  runtime.context.personalFiles
+                    .forInvocation({ kind: 'human', principal })
+                    .search(actor, { query, take })
+                );
+                return rows.map((row) => ({
+                  id: row.id,
+                  kind: row.kind,
+                  title: row.name,
+                  excerpt: row.excerpt,
+                  location: '',
+                  ...(row.parentId ? { parent_id: row.parentId } : {}),
+                  updated_at: new Date(row.updatedAt),
+                  matched_field: row.matchedField
+                }));
+              }
+            }
+          ]
+        : [])
+    ]
+  });
   registerSessionPluginRoutes(app, {
     catalog: null,
     cordis: readLocalCordisCatalog,
@@ -8444,8 +8736,18 @@ export async function startPersonalLocal(
     // lane) consumes this same instance. Single process, so the plain hub
     // suffices (the API lane's Redis-relay subclass is cross-process only).
     const previewHub = new SessionPreviewHub();
-    const loadLocalSessionComposition = (binding: Parameters<typeof sessionPluginComposition>[0]) =>
-      sessionPluginComposition(
+    const loadLocalSessionComposition = (
+      binding: Parameters<typeof sessionPluginComposition>[0]
+    ) => {
+      // Every entry in one composition resolves against the same actor-scoped
+      // catalog, and the projection is a full directory recompute per call.
+      // Read it once per composition load: the memo lives and dies with this
+      // run's binding, so admission revalidation on later runs still sees
+      // fresh install/config/version state.
+      const readCompositionCatalog = readCatalogOnce(
+        (actor: { tenantId: string; userId: string }) => readLocalCordisCatalog(actor, false, true)
+      );
+      return sessionPluginComposition(
         binding,
         [
           ...(localTools ? [localTools] : []),
@@ -8493,7 +8795,7 @@ export async function startPersonalLocal(
             });
           }
           const registration = await resolveSealedSessionModule(entry, runtime.composition, null);
-          const documents = await readLocalCordisCatalog({
+          const documents = await readCompositionCatalog({
             tenantId: binding.principal.tenantId,
             userId: binding.principal.subject.id
           });
@@ -8506,6 +8808,7 @@ export async function startPersonalLocal(
         },
         withLocalBindingCommitGuard
       );
+    };
     localGraphCompositions = new GraphSessionCompositions({
       owner: runtime.context,
       plugins: loadLocalSessionComposition,
@@ -8581,7 +8884,7 @@ export async function startPersonalLocal(
               port: new SqliteRunToolApprovalPort(database),
               policy: async (input) => {
                 await peerDelegation?.assertRun(input.runId, input.tenantId);
-                const decision = await createRunToolApprovalPolicy(
+                return createRunToolApprovalPolicy(
                   runs.store,
                   createSqliteSessionApprovalPolicy(
                     database,
@@ -8590,18 +8893,15 @@ export async function startPersonalLocal(
                     () => localAuthoring?.sessionOwnedTools() ?? []
                   ),
                   localPermissions
-                )(input);
-                if (
-                  decision.kind === 'allow' &&
-                  (await peerDelegation?.requiresApproval(input.runId, input.tenantId))
-                )
-                  return {
-                    kind: 'ask',
-                    requiresAuthorization: true,
-                    approvalReason: 'mandatory-confirmation',
-                    reason: '设备任务授权要求逐次批准此操作。'
-                  };
-                return decision;
+                )({
+                  ...input,
+                  mandatoryReason: (await peerDelegation?.requiresApproval(
+                    input.runId,
+                    input.tenantId
+                  ))
+                    ? '设备任务授权要求逐次批准此操作。'
+                    : input.mandatoryReason
+                });
               }
             }
           }
@@ -9035,6 +9335,20 @@ export async function startPersonalLocal(
   registerUIPluginState(app, {
     authenticated: (request) => !!request.localActor,
     snapshot: () => runtime.composition.snapshot(),
+    clientBindings: (request, bindings) =>
+      memoryLibraryUIBindings(
+        bindings,
+        localMcp?.session,
+        () =>
+          request.localActor
+            ? {
+                tenantId: request.localActor.tenantId,
+                subjectId: request.localActor.userId,
+                subjectKind: 'user'
+              }
+            : null,
+        'trusted-local'
+      ),
     clientModules: (request) =>
       request.localActor && pluginPlatform
         ? pluginPlatform.clientAssets.snapshot({
@@ -9305,23 +9619,39 @@ export async function startPersonalLocal(
                   id !== 'external.registered.run' &&
                   !producerContributions.some((tool) => tool.id === id)
               ),
-              catalogDelegates: localDelegates,
+              catalogDelegates: async (principal, target) =>
+                target
+                  ? localDelegates(principal, target)
+                  : sessionPluginContexts.read(
+                      await sessionPluginContextKey(principal, 'catalog'),
+                      () => localDelegates(principal),
+                      30_000
+                    ),
+              onDemandPluginContext: true,
               namedSkill: async (principal, reference) =>
                 (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
                   ?.selections ?? [],
-              defaultSessionPlugins: (principal, nativeTools) =>
-                withPluginOwnerScope(async () => {
-                  const documents = await readLocalCordisCatalog({
-                    tenantId: principal.tenantId,
-                    userId: principal.subject.id
-                  });
-                  return [
-                    ...readySessionSelections(documents, nativeTools).filter(
-                      (item) => !isDataSelection(item)
-                    ),
-                    ...(localData ? await localData.defaultSessionPlugins(principal) : [])
-                  ];
-                }),
+              defaultSessionPlugins: async (principal, nativeTools) => {
+                const key = await sessionPluginContextKey(principal, ['defaults', nativeTools]);
+                return sessionPluginContexts.read(key, () =>
+                  withPluginOwnerScope(async () => {
+                    const documents = await readLocalCordisCatalog(
+                      {
+                        tenantId: principal.tenantId,
+                        userId: principal.subject.id
+                      },
+                      false,
+                      true
+                    );
+                    return [
+                      ...readySessionSelections(documents, nativeTools).filter(
+                        (item) => !isDataSelection(item)
+                      ),
+                      ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
+                    ];
+                  })
+                );
+              },
               ...(externalDiscovery && localPermissions
                 ? {
                     externalAgents: {

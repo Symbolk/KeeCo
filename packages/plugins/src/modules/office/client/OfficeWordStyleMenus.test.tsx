@@ -71,3 +71,32 @@ it('dismisses only the inner gallery on Escape and removes nested galleries when
   mounted.rerender(workspace(false));
   expect(screen.queryByRole('group', { name: '数字编号样式' })).toBeNull();
 });
+
+it('applies and clears the matching list style from the toolbar button', () => {
+  const onToggle = vi.fn();
+  const mounted = render(<OfficeWordListMenu kind="bullet" style="Normal" onToggle={onToggle} />);
+  const button = screen.getByRole('button', { name: '项目符号' });
+  expect(button.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(button);
+  expect(onToggle).toHaveBeenLastCalledWith('ListBullet');
+  mounted.rerender(<OfficeWordListMenu kind="bullet" style="ListBullet" onToggle={onToggle} />);
+  const active = screen.getByRole('button', { name: '项目符号' });
+  expect(active.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(active);
+  expect(onToggle).toHaveBeenLastCalledWith('Normal');
+});
+
+it('keeps the numbered list button disabled without a paragraph and mirrors ListNumber', () => {
+  const onToggle = vi.fn();
+  const mounted = render(
+    <OfficeWordListMenu kind="number" style="ListNumber" onToggle={onToggle} disabled />
+  );
+  const disabled = screen.getByRole('button', { name: '数字编号' }) as HTMLButtonElement;
+  expect(disabled.disabled).toBe(true);
+  expect(disabled.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(disabled);
+  expect(onToggle).not.toHaveBeenCalled();
+  mounted.rerender(<OfficeWordListMenu kind="number" style="Normal" onToggle={onToggle} />);
+  fireEvent.click(screen.getByRole('button', { name: '数字编号' }));
+  expect(onToggle).toHaveBeenLastCalledWith('ListNumber');
+});

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InteractionView } from './InteractionView';
@@ -837,6 +837,43 @@ it('shows how to take control when a viewer clicks the browser', async () => {
   fireEvent.click(await openWorkspaceFrame());
   expect(screen.getByRole('alert').textContent).toBe('请先点击“接管”，再操作网页。');
   expect(actionBodies()).toHaveLength(0);
+});
+
+it('floats the agent status and takeover button over the page, not in the toolbar', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'agent_step' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await openWorkspaceFrame();
+  const card = screen.getByRole('group', { name: '浏览器控制' });
+  expect(card.dataset.mode).toBe('agent');
+  expect(within(card).getByRole('status').textContent).toBe('智能体操作中');
+  const takeover = within(card).getByRole('button', { name: '接管' });
+  expect(
+    screen
+      .getByRole('navigation', { name: '浏览器导航' })
+      .closest('.workspace-browser-toolbar')
+      ?.contains(takeover)
+  ).toBe(false);
+});
+
+it('collapses the floating card to the handback button once the human holds control', async () => {
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'agent',
+    waitingOn: 'agent_step'
+  };
+  installFetchRoutes(routes);
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await openWorkspaceFrame();
+  const card = screen.getByRole('group', { name: '浏览器控制' });
+
+  routes.mode = 'human';
+  routes.waitingOn = 'human_input';
+  fireEvent.click(within(card).getByRole('button', { name: '接管' }));
+  const handback = await within(card).findByRole('button', { name: '交还给智能体' });
+  expect(card.dataset.mode).toBe('human');
+  expect(within(card).queryByRole('status')).toBeNull();
+  expect(within(card).queryByRole('button', { name: '接管' })).toBeNull();
+  expect(handback.querySelector('.workspace-browser-handoff-label')).toBeNull();
 });
 
 it('refreshes the agent pointer on the first motion paint and keeps one request per burst', async () => {

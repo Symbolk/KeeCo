@@ -24,6 +24,32 @@ import {
 } from './standard-types.js';
 import type { PluginComponentBinding } from './standard-types.js';
 
+function freezeStandardSnapshot<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeStandardSnapshot(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function validateStandardState(state: StandardState, tenantId: string, ownerKey: string): void {
+  for (const values of Object.values(state)) {
+    if (values.some((value: { tenantId: string }) => value.tenantId !== tenantId))
+      throw new StandardPluginError('conflict', 'Cross-partition standard state');
+  }
+  for (const field of ['packages', 'installations', 'revisions'] as const)
+    if (state[field].some((record) => !record.owner || pluginOwnerKey(record.owner) !== ownerKey))
+      throw new StandardPluginError('conflict', 'Cross-owner plugin record');
+  for (const field of ['packages', 'installations', 'imports', 'audits'] as const) {
+    if (new Set(state[field].map((r) => r.id)).size !== state[field].length)
+      throw new StandardPluginError('conflict', 'Duplicate standard identity');
+  }
+  for (const field of ['installations', 'imports'] as const) {
+    if (new Set(state[field].map((r) => r.idempotencyKey)).size !== state[field].length)
+      throw new StandardPluginError('conflict', 'Duplicate idempotency key');
+  }
+}
+
 /** Keep unchanged package history in SQLite. Only changed array entries cross the
  * worker boundary; the revision check and the serving projection share one transaction. */
 function updateStandardState(
@@ -68,9 +94,10 @@ function updateStandardState(
  * all service instances share its coordination locks. Owner IO never holds a SQL transaction. */
 export class SqliteStandardPluginStore implements StandardPluginStore {
   readonly standardDurability = 'sqlite' as const;
-  private readonly standardStateCache = new Map<
-    string,
-    { tenantId: string; revision: number; state: StandardState }
+  private readonly readSnapshots = new Map<string, { revision: number; state: StandardState }>();
+  private readonly componentContexts = new WeakMap<
+    StandardState,
+    Map<string, Map<string, PluginComponentBinding | null>>
   >();
   private constructor(
     private readonly db: SqliteDatabase,
@@ -192,40 +219,83 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       pluginOwnerSchema.parse(await ownerOf(tenantId))
     );
   }
+  async contextRevision(tenantId: string): Promise<string> {
+    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
+    const row = (
+      await this.db.query(
+        'SELECT owner,tenant_id,revision FROM standard_plugin_state WHERE owner_key=?',
+        [ownerKey]
+      )
+    ).rows[0];
+    if (
+      row &&
+      (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
+    )
+      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+    return JSON.stringify([ownerKey, tenantId, row?.revision ?? 0]);
+  }
+  private async ownerStateRow(tenantId: string, ownerKey: string, cachedRevision = -1) {
+    // Keep each transfer below the SQLite worker's 16 MiB result limit.
+    const chunkBytes = 8 * 1024 * 1024;
+    const row = (
+      await this.db.query(
+        `SELECT owner,tenant_id,revision,
+          CASE WHEN revision=? THEN NULL ELSE substr(CAST(state AS BLOB),1,?) END AS state
+         FROM standard_plugin_state WHERE owner_key=?`,
+        [cachedRevision, chunkBytes, ownerKey]
+      )
+    ).rows[0];
+    if (!row) return;
+    if (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
+      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+    const revision = Number(row.revision);
+    if (row.state === null) return { revision, state: null };
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let chunk = row.state;
+    let text = '';
+    for (let offset = 1; chunk instanceof Uint8Array; offset += chunkBytes) {
+      const full = chunk.byteLength === chunkBytes;
+      text += decoder.decode(chunk, { stream: full });
+      if (!full) return { revision, state: text };
+      // A concurrent writer must never splice two revisions into one snapshot.
+      const part = await this.db.query(
+        `SELECT substr(CAST(state AS BLOB),?,?) AS part FROM standard_plugin_state
+         WHERE owner_key=? AND tenant_id=? AND revision=?`,
+        [offset + chunkBytes, chunkBytes, ownerKey, tenantId, revision]
+      );
+      if (!part.rows.length) throw new StandardPluginError('cas_conflict', 'Plugin state changed');
+      chunk = part.rows[0]!.part!;
+    }
+    throw new StandardPluginError('conflict', 'Invalid plugin state bytes');
+  }
+  async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
+    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
+    const cached = this.readSnapshots.get(ownerKey);
+    const row = await this.ownerStateRow(tenantId, ownerKey, cached?.revision);
+    if (!row) {
+      this.readSnapshots.delete(ownerKey);
+      return structuredClone(read(freezeStandardSnapshot(emptyStandardState())));
+    }
+    let state = cached?.state;
+    if (row.state !== null) {
+      state = JSON.parse(String(row.state)) as StandardState;
+      validateStandardState(state, tenantId, ownerKey);
+      freezeStandardSnapshot(state);
+    }
+    if (!state) throw new StandardPluginError('conflict', 'Plugin snapshot unavailable');
+    if (this.readSnapshots.size >= 8 && !this.readSnapshots.has(ownerKey))
+      this.readSnapshots.delete(this.readSnapshots.keys().next().value!);
+    this.readSnapshots.set(ownerKey, { revision: Number(row.revision), state });
+    return structuredClone(read(state));
+  }
   async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
     const owner = await this.ownerOf(tenantId);
     const ownerKey = pluginOwnerKey(owner);
     return this.db.coordinate(`standard-state:${ownerKey}`, async () => {
-      const row = (
-        await this.db.query(
-          'SELECT owner,tenant_id,revision,state FROM standard_plugin_state WHERE owner_key=?',
-          [ownerKey]
-        )
-      ).rows[0];
-      if (
-        row &&
-        (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
-      )
-        throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+      const row = await this.ownerStateRow(tenantId, ownerKey);
       const state: StandardState = row ? JSON.parse(String(row.state)) : emptyStandardState();
       const result = structuredClone(mutate(state));
-      for (const values of Object.values(state)) {
-        if (values.some((value: { tenantId: string }) => value.tenantId !== tenantId))
-          throw new StandardPluginError('conflict', 'Cross-partition standard state');
-      }
-      for (const field of ['packages', 'installations', 'revisions'] as const)
-        if (
-          state[field].some((record) => !record.owner || pluginOwnerKey(record.owner) !== ownerKey)
-        )
-          throw new StandardPluginError('conflict', 'Cross-owner plugin record');
-      for (const field of ['packages', 'installations', 'imports', 'audits'] as const) {
-        if (new Set(state[field].map((r) => r.id)).size !== state[field].length)
-          throw new StandardPluginError('conflict', 'Duplicate standard identity');
-      }
-      for (const field of ['installations', 'imports'] as const) {
-        if (new Set(state[field].map((r) => r.idempotencyKey)).size !== state[field].length)
-          throw new StandardPluginError('conflict', 'Duplicate idempotency key');
-      }
+      validateStandardState(state, tenantId, ownerKey);
       const serialized = JSON.stringify(state);
       // Discovery and invocation revalidation must not write the whole owner
       // document. The coordination lock still serializes real mutations.
@@ -252,110 +322,27 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       return result;
     });
   }
-  /** Read-only snapshot. The revision cache avoids reparsing the owner document; every
-   * mutation advances the stored revision inside its own transaction. */
-  async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
-    const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
-    const meta = (
-      await this.db.query('SELECT revision FROM standard_plugin_state WHERE owner_key=?', [ownerKey])
-    ).rows[0];
-    if (!meta) return structuredClone(read(emptyStandardState()));
-    const cached = this.standardStateCache.get(ownerKey);
-    if (cached && cached.tenantId === tenantId && cached.revision === Number(meta.revision))
-      return structuredClone(read(cached.state));
-    const row = (
-      await this.db.query(
-        'SELECT owner,tenant_id,revision,state FROM standard_plugin_state WHERE owner_key=?',
-        [ownerKey]
-      )
-    ).rows[0];
-    if (!row) return structuredClone(read(emptyStandardState()));
-    if (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
-      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
-    const state: StandardState = JSON.parse(String(row.state));
-    this.standardStateCache.set(ownerKey, {
-      tenantId,
-      revision: Number(row.revision),
-      state
-    });
-    return structuredClone(read(state));
-  }
-  /** Owner and parsed state for authorization lookups. Only the revision counter is read
-   * while the parsed owner document is cached. */
-  private async authorizationState(
-    tenantId: string
-  ): Promise<{ owner: PluginOwner; state: StandardState } | null> {
-    const owner = await this.ownerOf(tenantId);
-    const ownerKey = pluginOwnerKey(owner);
-    const meta = (
-      await this.db.query('SELECT revision FROM standard_plugin_state WHERE owner_key=?', [ownerKey])
-    ).rows[0];
-    if (!meta) return null;
-    const cached = this.standardStateCache.get(ownerKey);
-    if (cached && cached.tenantId === tenantId && cached.revision === Number(meta.revision))
-      return { owner, state: cached.state };
-    const row = (
-      await this.db.query(
-        'SELECT owner,tenant_id,revision,state FROM standard_plugin_state WHERE owner_key=?',
-        [ownerKey]
-      )
-    ).rows[0];
-    if (!row) return null;
-    if (row.tenant_id !== tenantId || pluginOwnerKey(JSON.parse(String(row.owner))) !== ownerKey)
-      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
-    const state: StandardState = JSON.parse(String(row.state));
-    this.standardStateCache.set(ownerKey, {
-      tenantId,
-      revision: Number(row.revision),
-      state
-    });
-    return { owner, state };
-  }
-  /** Row filters mirror the serving projection predicate. */
-  private installationScopeOf(
-    owner: PluginOwner,
-    state: StandardState,
-    tenantId: string,
-    installationId: string
-  ) {
-    const matches = state.installations.filter(
-      (installation) =>
-        installation.id === installationId &&
-        installation.tenantId === tenantId &&
-        installation.owner?.kind === owner.kind &&
-        installation.owner?.id === owner.id &&
-        typeof installation.scopeKind === 'string'
-    );
-    if (matches.length !== 1) return null;
-    const installation = matches[0];
-    if (!installation) return null;
-    return {
-      scopeKind: installation.scopeKind,
-      scopeId: installation.scopeId === null ? null : String(installation.scopeId)
-    };
-  }
-  /** Scope lookup for authorization. */
-  async installationScope(tenantId: string, installationId: string) {
-    const snapshot = await this.authorizationState(tenantId);
-    if (!snapshot) return null;
-    return this.installationScopeOf(snapshot.owner, snapshot.state, tenantId, installationId);
-  }
-  /** Batch scope lookup: one owner/revision read serves every installation id. */
+  /** Batch scope lookup at one validated owner revision. */
   async installationScopes(tenantId: string, installationIds: readonly string[]) {
-    const scopes = new Map<string, { scopeKind: string; scopeId: string | null }>();
-    if (!installationIds.length) return scopes;
-    const snapshot = await this.authorizationState(tenantId);
-    if (!snapshot) return scopes;
-    for (const installationId of new Set(installationIds)) {
-      const scope = this.installationScopeOf(
-        snapshot.owner,
-        snapshot.state,
-        tenantId,
-        installationId
-      );
-      if (scope) scopes.set(installationId, scope);
-    }
-    return scopes;
+    const ids = new Set(installationIds);
+    if (!ids.size) return new Map<string, { scopeKind: string; scopeId: string | null }>();
+    return this.readStandard(tenantId, (state) =>
+      new Map(
+        state.installations
+          .filter((row) => ids.has(row.id) && typeof row.scopeKind === 'string')
+          .map((row) => [row.id, { scopeKind: row.scopeKind, scopeId: row.scopeId }])
+      )
+    );
+  }
+  async installationScope(tenantId: string, installationId: string) {
+    // Authorization still reads the current owner and durable revision on every
+    // call. Avoid reparsing the entire package/audit document for each installed
+    // plugin while listing a catalog; readStandard validates tenant/owner identity.
+    return this.readStandard(tenantId, (state) => {
+      const row = state.installations.find((installation) => installation.id === installationId);
+      if (!row || typeof row.scopeKind !== 'string') return null;
+      return { scopeKind: row.scopeKind, scopeId: row.scopeId };
+    });
   }
   /** Repeated by the original domain DB at each read/write and before disclosure.
    * A management request may revoke intent while a consumer awaits network IO. */
@@ -384,6 +371,71 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
     };
   }
   /** Read the atomically maintained serving projection without copying package bytes or audit history. */
+  async userComponentContext(tenantId: string, subjectId: string) {
+    return this.readStandard(tenantId, (state) => {
+      let subjects = this.componentContexts.get(state);
+      if (!subjects) this.componentContexts.set(state, (subjects = new Map()));
+      const cached = subjects.get(subjectId);
+      if (cached) return cached;
+      const context = new Map<string, PluginComponentBinding | null>();
+      const revisions = new Map(state.revisions.map((row) => [row.packageId, row]));
+      const controls = new Map(state.controls.map((row) => [row.installationId, row]));
+      const packages = new Map(state.packages.map((row) => [row.id, row]));
+      const approvals = new Map<string, boolean>();
+      for (const audit of state.audits)
+        if (['code_approved', 'code_revoked'].includes(audit.action))
+          approvals.set(
+            JSON.stringify([audit.detail.packageId, audit.detail.digest]),
+            audit.action === 'code_approved'
+          );
+      for (const installation of state.installations) {
+        const control = controls.get(installation.id);
+        const revision = revisions.get(installation.packageId);
+        const pkg = packages.get(installation.packageId);
+        if (
+          installation.scopeKind !== 'user' ||
+          installation.scopeId !== subjectId ||
+          installation.desiredState !== 'enabled' ||
+          installation.revokedAt !== null ||
+          !['active', 'partially_active'].includes(installation.observedState) ||
+          control?.phase !== 'idle' ||
+          !revision ||
+          pkg?.status !== 'available' ||
+          !approvals.get(JSON.stringify([pkg.id, revision.digest]))
+        )
+          continue;
+        const component = revision.components.find((row) => row.id === 'host');
+        const acquisition = control.acquisitions.find((row) => row.componentId === 'host');
+        if (
+          component?.kind !== 'bundle-host' ||
+          !acquisition?.resourceId ||
+          acquisition.released ||
+          acquisition.failure ||
+          acquisition.controlVersion !== installation.controlVersion ||
+          acquisition.packageId !== pkg.id
+        )
+          continue;
+        context.set(
+          pkg.packageKey,
+          context.has(pkg.packageKey)
+            ? null
+            : pluginComponentBindingSchema.parse({
+                installationId: installation.id,
+                packageId: pkg.id,
+                packageKey: pkg.packageKey,
+                packageDigest: revision.digest,
+                controlVersion: installation.controlVersion,
+                componentId: component.id,
+                resourceId: acquisition.resourceId
+              })
+        );
+      }
+      subjects.set(subjectId, context);
+      return context;
+    });
+  }
+
+  /** Invocation reads remain live; the discovery context never grants use. */
   async resolveUserComponent(
     tenantId: string,
     subjectId: string,

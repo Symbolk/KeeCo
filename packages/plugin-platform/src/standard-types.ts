@@ -1,4 +1,5 @@
 import type { PluginInstallationRecord, PluginPackageRecord } from './types.js';
+import type { ManifestInstallIndex } from '@keeco/imports/local-preview';
 import type { PluginOwner } from '@keeco/contracts';
 
 export interface StandardActor {
@@ -71,12 +72,15 @@ export interface StandardComponent {
     | 'trusted-service'
     | 'session-command'
     | 'client-module'
-    | 'bundle-host';
+    | 'bundle-host'
+    | 'manifest-member';
   name: string;
   assetPaths: string[];
   descriptor: Record<string, unknown>;
 }
 export interface StandardRevision {
+  format?: StandardPackageSupply['format'];
+  manifestIndex?: ManifestInstallIndex;
   owner: PluginOwner;
   packageId: string;
   tenantId: string;
@@ -92,7 +96,8 @@ export interface StandardRevision {
 }
 /** Only immutable copied bytes from the imports boundary, never a filesystem path to reopen. */
 export interface StandardPackageSupply {
-  format: 'bundle' | 'agent-plugins';
+  manifestIndex?: ManifestInstallIndex;
+  format: 'bundle' | 'agent-plugins' | 'keeco-manifest';
   packageKey: string;
   digest: string;
   originalVersion: string | null;
@@ -194,7 +199,27 @@ export interface StandardAcquisition {
   /** A failed contribution is isolated only after its owner confirms release. */
   failure?: StandardResourceFailureReason;
 }
+export interface InstalledManifestBinding {
+  packageId: string;
+  version: string | null;
+  digest: string;
+  providers: Record<
+    string,
+    { installationId: string; packageId: string; version: string | null; digest: string }
+  >;
+  uses: { member: string; alias: string; target: string; dependency: string | null }[];
+}
+export interface ManifestOrigin {
+  url: string;
+  root: string;
+  members: string[];
+  namespace?: string;
+}
 export interface StandardControl {
+  /** Historical closures are immutable, including after an upgrade or provider revocation. */
+  manifestBindings?: InstalledManifestBinding[];
+  pendingManifestBinding?: InstalledManifestBinding;
+  manifestOrigins?: { packageId: string; origin: ManifestOrigin }[];
   installationId: string;
   tenantId: string;
   phase: 'idle' | 'activating' | 'releasing' | 'activation_failed' | 'release_failed';
@@ -251,6 +276,18 @@ export interface StandardPluginStore {
     run: () => Promise<T>
   ): Promise<T>;
 }
+
+/** Select current facts; stores without a read projection retain their transaction semantics. */
+export function readStandardState<T>(
+  store: StandardPluginStore,
+  tenantId: string,
+  select: (state: StandardState) => T
+): Promise<T> {
+  return store.readStandard
+    ? store.readStandard(tenantId, select)
+    : store.transactStandard(tenantId, select);
+}
+
 export type StandardResourceFailureReason =
   | 'connection_approval_required'
   | 'connection_approval_changed'
@@ -260,6 +297,7 @@ export type StandardResourceFailureReason =
   | 'manifest_plugin_declaration_unsupported'
   | 'bundle_contract_required'
   | 'credentials_unavailable'
+  | 'manifest_dependency_unresolved'
   | 'host_unavailable'
   | 'permission_denied'
   | 'package_changed'

@@ -1451,6 +1451,51 @@ it('compares saved versions without replacing the editable document and returns 
   );
 });
 
+it('merges sheet formula and range controls into the document statusbar', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  const editor = rendered.container.querySelector<HTMLElement>('.office-grid-editor')!;
+  const status = screen.getByRole('contentinfo', { name: '文档状态栏' });
+  const row = status.querySelector('.office-document-statusbar-row')!;
+  expect(row.querySelector('.office-sheet-status-formula-slot .office-formula-bar')).not.toBeNull();
+  expect(row.querySelector('.office-grid-pages')).toBeNull();
+  expect(editor.querySelector('.office-formula-bar')).toBeNull();
+  expect(editor.querySelector('.office-grid-pages')).toBeNull();
+  const navigation = row.querySelector('.office-sheet-status-navigation-slot')!;
+  expect(navigation.nextElementSibling?.className).toBe('office-sheet-status-tabs-slot');
+  expect(navigation.nextElementSibling?.querySelector('[role="tablist"]')).not.toBeNull();
+  expect(editor.querySelector('.office-sheet-tabs')).toBeNull();
+  expect(screen.queryByRole('button', { name: '下一段' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '导航' }));
+  expect(
+    document.querySelector('.office-sheet-range-navigation .office-grid-pages')
+  ).not.toBeNull();
+  expect(
+    (await screen.findByRole('button', { name: '上一段' })) as HTMLButtonElement
+  ).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: '前一组列' })).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: '下一段' }));
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: '跳转到单元格' })).toHaveProperty('value', 'A51')
+  );
+  fireEvent.keyDown(screen.getByRole('button', { name: '下一段' }), { key: 'Escape' });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '导航' }).getAttribute('aria-expanded')).toBe('false')
+  );
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '导航' }));
+});
+
 it('opens the newly added worksheet and resets the cell address', async () => {
   const sheet = {
     sheetId: 's1',
@@ -1480,6 +1525,234 @@ it('opens the newly added worksheet and resets the cell address', async () => {
   );
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1'
+  );
+});
+
+it('moves a worksheet one tab at a time from the tab context menu', async () => {
+  const sheets = ['数据', '汇总', '明细'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['moveSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      // Mirror the engine: only tab order changes, ids and cells stay.
+      const order = [...sheets];
+      for (const command of commands) {
+        const from = order.findIndex((sheet) => sheet.sheetId === command['sheetId']);
+        const [moving] = order.splice(from, 1);
+        order.splice(Number(command['toIndex']), 0, moving!);
+      }
+      view = {
+        ...view,
+        version: 2,
+        digest: 'moved',
+        result: { inspect: { kind: 'xlsx', sheets: order } }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '汇总' }));
+  let menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('左移工作表'));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+        .slice(0, 3)
+    ).toEqual(['汇总', '数据', '明细'])
+  );
+  expect(transacted).toEqual([[{ type: 'moveSheet', sheetId: 's2', toIndex: 0 }]]);
+  fireEvent.contextMenu(screen.getByRole('tab', { name: '汇总' }));
+  menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('右移工作表'));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+        .slice(0, 3)
+    ).toEqual(['数据', '汇总', '明细'])
+  );
+  expect(transacted.at(-1)).toEqual([{ type: 'moveSheet', sheetId: 's2', toIndex: 1 }]);
+});
+
+it('disables tab moves at the ends and hides them without the engine command', async () => {
+  const sheets = ['数据', '汇总'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['moveSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  // The first tab cannot move left but can move right.
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  const disabled = (label: string) =>
+    within(menu).getByText(label).closest('li')?.getAttribute('aria-disabled');
+  expect(disabled('左移工作表')).toBe('true');
+  expect(disabled('右移工作表')).not.toBe('true');
+});
+
+function mockTabColorSheets() {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setSheetTabColor'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      const color = commands[0]?.['color'];
+      view = {
+        ...view,
+        version: 2,
+        digest: 'colored',
+        result: {
+          inspect: {
+            kind: 'xlsx',
+            sheets: [color ? { ...sheet, tabColor: String(color), tabColored: true } : { ...sheet }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  return transacted;
+}
+
+async function openTabColorMenu() {
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }, { timeout: 10_000 }));
+  const menu = await screen.findByRole('menu', {}, { timeout: 10_000 });
+  fireEvent.mouseEnter(within(menu).getByText('标签颜色'));
+  return screen.findByText('红色', {}, { timeout: 10_000 });
+}
+
+it('colors a worksheet tab from the context menu and ignores re-picking it', async () => {
+  const transacted = mockTabColorSheets();
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+
+  // A fresh tab offers no clear entry; picking a color writes it.
+  await openTabColorMenu();
+  expect(screen.getByText('无颜色').closest('li')?.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByText('红色'));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
+  );
+  // The tab paints its color with a bar rather than the shared underline.
+  await waitFor(() =>
+    expect(
+      screen.getByRole('tab', { name: '数据' }).classList.contains('office-sheet-tab-colored')
+    ).toBe(true)
+  );
+  const tab = screen.getByRole('tab', { name: '数据' });
+  expect(tab.closest('.office-sheet-status-tabs-slot')).not.toBeNull();
+  expect(tab.closest('.office-grid-editor')).toBeNull();
+  expect(tab.style.getPropertyValue('--office-sheet-tab-color')).toBe('#DE3C36');
+});
+
+it('colors a worksheet tab when structured content makes cells read-only', async () => {
+  const transacted = mockTabColorSheets();
+  const inspect = view.result!.inspect!;
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        ...inspect,
+        editable: false,
+        sheetStructureEditable: false,
+        sheetStructureConstraint: 'external_or_structured_references',
+        sheets: inspect.sheets!.map((sheet) => ({ ...sheet, editable: false }))
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  await openTabColorMenu();
+  fireEvent.click(screen.getByText('红色'));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
+  );
+});
+
+it('disables worksheet tab coloring when the workbook is protected', async () => {
+  const transacted = mockTabColorSheets();
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        ...view.result!.inspect!,
+        editable: false,
+        sheetStructureEditable: false,
+        sheetStructureConstraint: 'protected_workbook'
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  expect(
+    within(menu).getByText('标签颜色').closest('[role="menuitem"]')?.getAttribute('aria-disabled')
+  ).toBe('true');
+  expect(transacted).toEqual([]);
+});
+
+it('clears a colored worksheet tab and marks the active color', async () => {
+  const transacted = mockTabColorSheets();
+  // Start from an already colored tab, as if loaded from the document.
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 1,
+            columnCount: 1,
+            cells: [],
+            tabColor: '#DE3C36',
+            tabColored: true,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  await openTabColorMenu();
+  // The current color is marked, and clearing it is now offered.
+  expect(screen.getByText('无颜色').closest('li')?.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(screen.getByText('无颜色'));
+  await waitFor(() =>
+    expect(transacted.at(-1)).toEqual([{ type: 'setSheetTabColor', sheetId: 's1' }])
   );
 });
 
@@ -1954,6 +2227,49 @@ it('maps legacy Office extensions onto native editable formats', () => {
   expect(resolveOfficeDocumentFormat('台账.xls', 'xlsm')).toBe('xlsx');
   expect(resolveOfficeDocumentFormat('deck.pptm')).toBe('pptx');
   expect(resolveOfficeDocumentFormat('unknown.rtf')).toBeUndefined();
+});
+
+it('hides the active worksheet and keeps the visible fallback selected after unhiding', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setSheetVisibility'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const data = { sheetId: 's1', name: '数据', rowCount: 1, columnCount: 1, cells: [] };
+  const summary = { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [] };
+  const update = (visibility?: 'hidden') => {
+    view = {
+      ...view,
+      format: 'xlsx',
+      result: {
+        inspect: {
+          kind: 'xlsx',
+          editable: false,
+          sheetStructureEditable: true,
+          sheets: [{ ...data, ...(visibility ? { visibility } : {}) }, summary]
+        }
+      }
+    };
+    return view;
+  };
+  update();
+  vi.mocked(invokeOffice).mockImplementation(async (operation, args) => {
+    if (operation !== 'transact') return view;
+    const [command] = args.commands as Array<{ visibility: 'hidden' | 'visible' }>;
+    if (!command) throw new Error('expected a worksheet command');
+    view = { ...view, version: view.version + 1, digest: `book-${view.version + 1}` };
+    return update(command.visibility === 'hidden' ? 'hidden' : undefined);
+  });
+
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏工作表' }));
+  await waitFor(() => expect(screen.queryByRole('tab', { name: '数据' })).toBeNull());
+  const fallback = screen.getByRole('tab', { name: '汇总' });
+  expect(fallback.getAttribute('aria-selected')).toBe('true');
+  fireEvent.contextMenu(fallback, { clientX: 20, clientY: 20 });
+  fireEvent.mouseEnter(await screen.findByText('取消隐藏工作表'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '数据' }));
+  expect(await screen.findByRole('tab', { name: '数据' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '汇总' }).getAttribute('aria-selected')).toBe('true');
 });
 
 it('opens a converted .doc as Word and explains the layout may simplify', async () => {

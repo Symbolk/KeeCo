@@ -250,11 +250,14 @@ describe('unified session view store', () => {
     expect(state.needsResync).toBe(true);
   });
 
-  it('recovers the live connection on heartbeat without reviving a revoked grant', () => {
+  it('keeps the stream offline through a snapshot refresh and recovers on heartbeat', () => {
     const beat = { type: 'envelope' as const, envelope: { kind: 'heartbeat' as const, at: 'now' } };
-    expect(
-      sessionViewReducer({ ...initialSessionViewState, connection: 'offline' }, beat).connection
-    ).toBe('live');
+    const state = reduce([
+      { type: 'connection', value: 'offline' },
+      { type: 'detailLoaded', detail: detail([]), items: [] }
+    ]);
+    expect(state.connection).toBe('offline');
+    expect(sessionViewReducer(state, beat).connection).toBe('live');
     expect(
       sessionViewReducer({ ...initialSessionViewState, connection: 'revoked' }, beat).connection
     ).toBe('revoked');

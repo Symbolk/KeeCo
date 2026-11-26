@@ -23,7 +23,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import SessionTimeline from './SessionTimeline';
 import { SessionAccessProvider, remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { externalAgentNames } from '@keeco/contracts';
-import { externalAgentIcons, externalAgentProfile } from '../../shared/assets/logos/coding-agents';
+import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
 import type { SessionDetail, SessionItemView } from './types';
 import * as sessionApi from './sessionApi';
@@ -286,7 +286,7 @@ describe('SessionTimeline', () => {
     ]);
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
     const reference = screen.getByRole('button', { name: '插件：Report' });
-    expect(reference.closest('.sess-message-bubble')?.textContent).toBe('@REPORT 查看报告');
+    expect(reference.closest('.sess-message-bubble')?.textContent).toBe('REPORT 查看报告');
     fireEvent.click(reference);
     fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
     expect(screen.getByRole('dialog', { name: '插件详情' })).toBeTruthy();
@@ -316,9 +316,66 @@ describe('SessionTimeline', () => {
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
     const chip = screen.getByRole('button', { name: '插件：Reports' });
     expect(chip.querySelector('img')?.getAttribute('src')).toBe('/assets/reports.svg');
-    expect(chip.closest('.sess-message-bubble')?.textContent).toBe(
-      '@Reports 发给 a@Reports.example'
-    );
+    expect(
+      chip.closest('.sess-message-bubble')?.querySelector('.session-message-plugin-body')
+        ?.textContent
+    ).toBe('发给 a@Reports.example');
+  });
+
+  it('fits a prefix and its overflow button in two rows while keeping inline references in the body', async () => {
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('session-message-plugin-probe')) return new DOMRect(0, 0, 190);
+        if (this.parentElement?.classList.contains('session-message-plugin-probe')) {
+          return new DOMRect(
+            0,
+            0,
+            this.classList.contains('session-message-plugin-more') ? 34 : 88
+          );
+        }
+        return measure.call(this);
+      });
+    const names = ['知识订阅', 'Office', '待办', 'LinkeeMem', '日程', '项目'];
+    try {
+      render(
+        <SessionTimeline
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          state={stateWith([
+            item('input:plugins', 'user_message', {
+              excerpt: '用 @Office 整理简报',
+              plugins: names.map((name) => ({ name, version: '1', operations: ['read'] }))
+            })
+          ])}
+        />
+      );
+      const strip = within(screen.getByRole('group', { name: '本轮插件' }));
+      expect(strip.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        '知识订阅',
+        '待办',
+        'LinkeeMem',
+        '+2'
+      ]);
+      expect(screen.getByRole('button', { name: '插件：Office' }).parentElement?.textContent).toBe(
+        '用 Office 整理简报'
+      );
+      const more = strip.getByRole('button', { name: '查看全部 6 个本轮插件' });
+      fireEvent.click(more);
+      const list = await screen.findByRole('dialog', { name: '本轮插件' });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent)
+      ).toEqual(names);
+      fireEvent.click(within(list).getByRole('button', { name: '项目' }));
+      const details = await screen.findByRole('dialog', { name: '插件详情' });
+      expect(within(details).getByText('read')).toBeTruthy();
+      expect(within(details).queryByRole('button', { name: '移除引用' })).toBeNull();
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it('does not invent application history for messages without a snapshot and explains unreadable records', () => {
@@ -723,7 +780,7 @@ describe('SessionTimeline', () => {
       ).map((node) => node.textContent)
     ).toEqual(['先发送的消息', '后发送的历史消息']);
   });
-  it('shows the main agent name once per run across steers and paginated history', () => {
+  it('keeps reply authors accessible without heading rows across steers and paginated history', () => {
     const agentProfile = { agentId: 'writing-agent', name: '写作助手' };
     const messages = [
       item('q1', 'user_message', { inputSeq: 1, text: '起草说明' }),
@@ -747,16 +804,16 @@ describe('SessionTimeline', () => {
     const view = render(<SessionTimeline {...props} state={stateWith(messages)} />);
     const rounds = [...view.container.querySelectorAll('.sess-round')];
     expect(rounds.map((round) => round.querySelectorAll('.sess-turn-head').length)).toEqual([
-      1, 0, 1
+      0, 0, 0
     ]);
-    expect(screen.getAllByText('写作助手')).toHaveLength(2);
+    expect(screen.queryByText('写作助手')).toBeNull();
+    expect(screen.getAllByRole('article', { name: '写作助手 的回复' })).toHaveLength(3);
     expect(screen.queryByText('KeeCo')).toBeNull();
     expect(rounds[1]?.textContent).toContain('请用中文');
     expect(rounds[1]?.textContent).toContain('这是中文说明。');
     view.rerender(<SessionTimeline {...props} state={stateWith(messages.slice(2))} />);
-    expect(view.container.querySelector('.sess-round .sess-turn-head')?.textContent).toBe(
-      '写作助手'
-    );
+    expect(view.container.querySelector('.sess-turn-head')).toBeNull();
+    expect(screen.getAllByRole('article', { name: '写作助手 的回复' })).toHaveLength(2);
   });
 
   it('shows the bound agent for its processing and reply without relabelling default-assistant history', () => {
@@ -812,6 +869,22 @@ describe('SessionTimeline', () => {
     expect(scroll.scrollTop).toBe(800);
     expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
     expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
+  });
+
+  it('floats its tail over the end of the transcript, as the last thing in the scroll area', () => {
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const state = stateWith([current]);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+    render(<SessionTimeline {...props} tail={<p>会话状态</p>} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    const tail = scroll.querySelector(':scope > .sess-scroll-tail');
+    expect(tail?.textContent).toBe('会话状态');
+    expect(tail?.previousElementSibling).toBe(scroll.querySelector('.sess-column'));
+    expect(scroll.lastElementChild).toBe(tail);
+    // Nothing floats there when the page has no status to show.
+    const bare = render(<SessionTimeline {...props} />);
+    const bareScroll = within(bare.container).getByLabelText('会话时间线');
+    expect(bareScroll.querySelector('.sess-scroll-tail')?.childElementCount).toBe(0);
   });
 
   it('avoids duplicate positioning and preserves manual disclosure and reading positions', () => {
@@ -1216,7 +1289,7 @@ describe('SessionTimeline', () => {
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expectFailureCard(within(turn).getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(turn.textContent).toBe('KeeCo模型没能完成这次回复' + retryHint);
+    expect(turn.textContent).toBe('模型没能完成这次回复' + retryHint);
     expect(turn.querySelector('button, details')).toBeNull();
   });
 
@@ -1279,6 +1352,19 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
     expect(screen.queryByText(/HTTP|1210|复制问题信息|查看详情/)).toBeNull();
+  });
+
+  it('explains when a reply reached the output limit', () => {
+    const rows = [
+      item('run1', 'notice', {
+        runId: 'r1',
+        lastEventType: 'run.settled',
+        status: 'failed',
+        failure: { code: 'bridge_settled_failed', message: 'provider_truncated' }
+      })
+    ];
+    render(<SessionTimeline state={stateWith(rows)} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByText('模型输出达到长度上限，回复不完整。')).toBeTruthy();
   });
 
   it('continues from the completed browser read belonging to the interrupted run', async () => {
@@ -1422,9 +1508,7 @@ describe('SessionTimeline', () => {
       view.rerender(<SessionTimeline {...props} state={state} />);
       const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
       expectFailureCard(within(turn).getByRole('status'), '这次回复未完成', retryHint);
-      expect(turn.textContent).toBe(
-        (presentation === 'full' ? 'KeeCo' : '') + '这次回复未完成' + retryHint
-      );
+      expect(turn.textContent).toBe('这次回复未完成' + retryHint);
       expect(turn.querySelector('button, details')).toBeNull();
     }
   );
@@ -1644,7 +1728,7 @@ describe('SessionTimeline', () => {
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(screen.getAllByRole('article', { name: 'KeeCo 的回复' })).toHaveLength(1);
-    expect(screen.getAllByText('KeeCo')).toHaveLength(1);
+    expect(screen.queryByText('KeeCo')).toBeNull();
     expect(screen.getAllByRole('region', { name: '处理过程' })).toHaveLength(1);
     expect(turn.textContent).toContain('报告已完成。');
     const card = await screen.findByRole('button', { name: /报告\.html/ });
@@ -1779,7 +1863,8 @@ describe('SessionTimeline', () => {
     const props = { draft: false, onSurfaceApplied: vi.fn(), agentProfile: profile };
     const live = { liveRun: { runId: 'current', status: 'running' } };
     const view = render(<SessionTimeline {...props} state={stateWith(messages, live)} />);
-    expect(screen.getAllByText(profile.name)).toHaveLength(1);
+    expect(screen.queryByText(profile.name)).toBeNull();
+    expect(screen.getByRole('article', { name: `${profile.name} 的回复` })).toBeTruthy();
     expect(screen.queryByText('KeeCo')).toBeNull();
     view.rerender(
       <SessionTimeline
@@ -1798,7 +1883,10 @@ describe('SessionTimeline', () => {
         )}
       />
     );
-    expect(screen.getAllByText(profile.name)).toHaveLength(1);
+    expect(screen.queryByText(profile.name)).toBeNull();
+    expect(
+      screen.getAllByRole('article', { name: `${profile.name} 的回复` }).length
+    ).toBeGreaterThan(0);
     expect(screen.getByText('补充材料')).toBeTruthy();
   });
   it('keeps the running plan between its actual steps and one status at the bottom', () => {
@@ -1854,6 +1942,47 @@ describe('SessionTimeline', () => {
         node.getAttribute('data-process-item-id')
       )
     ).toEqual(['c1', 'plan:r1', 'c2']);
+  });
+  it('leaves the running checklist to the status row and keeps it as the record once the turn ends', async () => {
+    const items = [
+      item('u', 'user_message', { text: '规划行程', sourceInputSeq: 1 }),
+      item('plan:r1', 'plan', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        steps: [
+          { text: '查资料', status: 'completed' },
+          { text: '排行程', status: 'in_progress' }
+        ]
+      }),
+      item('c2', 'call', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        tool: 'web.search',
+        status: 'running'
+      })
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn(), hoistLivePlan: true };
+    const view = render(
+      <SessionTimeline {...props} state={stateWith(items, { liveRun: { id: 'r1' } })} />
+    );
+    const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
+    expect(within(turn).queryByRole('region', { name: '计划' })).toBeNull();
+    expect(turn.textContent).not.toContain('排行程');
+    expect(turn.querySelector('[data-process-item-id="c2"]')).toBeTruthy();
+    items.push(
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        answeringInputSeq: 1,
+        lastEventType: 'run.settled',
+        status: 'succeeded'
+      })
+    );
+    view.rerender(<SessionTimeline {...props} state={stateWith(items)} />);
+    const toggle = screen.getByRole('button', { name: '工作过程' });
+    if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
+    const plan = await screen.findByRole('region', { name: '计划' });
+    expect(plan.textContent).toContain('1/2');
+    expect(plan.hasAttribute('data-live')).toBe(false);
   });
   it('shows a file as it is being written, then hands over to the recorded call', () => {
     const args = JSON.stringify({
@@ -2854,9 +2983,9 @@ describe('SessionTimeline rounds and branching', () => {
   });
 });
 
-it.each(Object.entries(externalAgentIcons))(
-  'uses the %s avatar from the reply source instead of the session fallback',
-  (provider, avatarUrl) => {
+it.each(Object.entries(externalAgentNames))(
+  'labels %s replies with their source without an avatar heading',
+  (provider, name) => {
     render(
       <SessionTimeline
         state={stateWith([
@@ -2872,14 +3001,14 @@ it.each(Object.entries(externalAgentIcons))(
         agentProfile={{ name: 'Another agent', avatarUrl: '/different-agent.svg' }}
       />
     );
-    const name = externalAgentNames[provider as keyof typeof externalAgentNames];
     const reply = screen.getByRole('article', { name: `${name} 的回复` });
-    expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(avatarUrl);
+    expect(reply.querySelector('img')).toBeNull();
+    expect(within(reply).queryByText(name)).toBeNull();
   }
 );
 
 it.each(Object.entries(externalAgentNames))(
-  'keeps the %s avatar while external processing has no final answer',
+  'keeps the %s accessible author while external processing has no final answer',
   (provider, name) => {
     render(
       <SessionTimeline
@@ -2896,9 +3025,7 @@ it.each(Object.entries(externalAgentNames))(
       />
     );
     const reply = screen.getByRole('article', { name: `${name} 的回复` });
-    expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
-      externalAgentIcons[provider as keyof typeof externalAgentIcons]
-    );
+    expect(reply.querySelector('.sess-turn-head')).toBeNull();
   }
 );
 
@@ -2917,10 +3044,8 @@ it.each(Object.entries(externalAgentNames))(
         ]}
       />
     );
-    expect(screen.getByText(name)).toBeTruthy();
-    expect(document.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
-      externalAgentIcons[provider as keyof typeof externalAgentIcons]
-    );
+    expect(screen.getByRole('article', { name: `${name} 的回复` })).toBeTruthy();
+    expect(screen.queryByText(name)).toBeNull();
     expect(screen.getByText('Native answer')).toBeTruthy();
     expect(screen.queryByText('暂无可展示的记录')).toBeNull();
   }
@@ -3119,29 +3244,23 @@ it('keeps the coordinator process in the main conversation and links only the me
     />
   );
   const card = screen.getByRole('button', { name: '查看报价员的会话' });
-  const count = screen.getByRole('button', { name: '参与智能体 1' });
   const answer = screen.getByText('选乙');
   expect(
     screen.getByText('核对报价').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy();
   expect(card.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(answer.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(
-    card.compareDocumentPosition(screen.getByText('收到')) & Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
-  expect(
-    screen.getByText('已记录').compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
   expect(card.getAttribute('data-content-kind')).toBe('file');
   expect(card.textContent).toContain('由KeeCo委派');
-  expect(count.getAttribute('aria-expanded')).toBe('false');
+  // Members and their tasks are summarized in the status row above the composer.
+  expect(screen.queryByRole('button', { name: /参与智能体/ })).toBeNull();
+  expect(screen.queryByLabelText('协作活动', { exact: true })).toBeNull();
   fireEvent.click(card);
   expect(onOpen).toHaveBeenCalledWith('delegation:price', '报价员');
   expect(screen.getByText(/核对两种价格/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '查看KeeCo的会话' })).toBeNull();
   view.rerender(<SessionTimeline {...props} />);
   expect(screen.getByText(/核对两种价格/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /参与智能体|查看报价员的会话/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /查看报价员的会话/ })).toBeNull();
 });
 
 it('folds only the designated background run and its plan while keeping replies readable', () => {

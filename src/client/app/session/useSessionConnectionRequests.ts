@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
@@ -60,9 +60,10 @@ export function useSessionConnectionRequests({
           (request) => request.status === 'pending' || request.status === 'selected'
         )
       : [];
-  const refresh = async () => {
-    if (active && live.current.active && live.current.token === token) await query.refetch();
-  };
+  const { refetch } = query;
+  const refresh = useCallback(async () => {
+    if (active && live.current.active && live.current.token === token) await refetch();
+  }, [active, token, refetch]);
   const respond = async (
     request: ConnectionInteractionView,
     response: ConnectionInteractionResponse
@@ -108,6 +109,7 @@ export function useSessionConnectionRequests({
     requests,
     respond,
     refresh,
+    refreshing: query.isFetching,
     error:
       active && query.isError
         ? query.error instanceof Error

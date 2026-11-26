@@ -40,6 +40,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   SessionContextService,
+  goalAdmissionFence,
   isGoalContinuationActor,
   SessionItemProjection,
   readingPositionOf,
@@ -192,6 +193,65 @@ export type SessionHistoryRefresh = (input: {
   changed: boolean;
 }>;
 
+/** A message the user sent now leaves a held queue on its own. */
+const sentNow = (input: { queuePosition: number | null } | null | undefined) =>
+  (input?.queuePosition ?? 0) < 0;
+
+const MAINLINE_INPUT_KEY = 'session-input:';
+
+/** The lineage of one Run; a full RunRecord satisfies it. */
+export interface ReleasedRun {
+  tenantId: string;
+  idempotencyKey: string;
+  parentRunId?: string | null;
+  input: { sessionContext?: { sessionId?: string; parentRunId?: string | null } | null };
+}
+
+/**
+ * Whether the Run may act while the Session queue is held: it claimed the
+ * message the user sent now, or descends through its parents from a Run that
+ * did. The ledger reads the same release before dispatch; this tells the
+ * Session service whether to start the work at all.
+ */
+export async function releasedFromHeldQueue(
+  readers: {
+    getRun(runId: string): Promise<ReleasedRun | null>;
+    getSession(
+      scope: { tenantId: string },
+      sessionId: string
+    ): Promise<{ dispatchPaused?: boolean } | null>;
+    getInput(
+      scope: { tenantId: string },
+      sessionId: string,
+      inputId: string
+    ): Promise<{ queuePosition: number | null } | null>;
+  },
+  tenantId: string,
+  sessionId: string,
+  runId: string
+): Promise<boolean> {
+  const scope = { tenantId };
+  if (!(await readers.getSession(scope, sessionId))?.dispatchPaused) return true;
+  const seen = new Set<string>();
+  for (let id: string | undefined = runId; id && !seen.has(id);) {
+    seen.add(id);
+    const run = await readers.getRun(id);
+    if (!run || run.tenantId !== tenantId || run.input.sessionContext?.sessionId !== sessionId)
+      return false;
+    id = run.parentRunId ?? run.input.sessionContext?.parentRunId ?? undefined;
+    if (id) continue;
+    // A mainline Run is released by the message it claimed.
+    if (!run.idempotencyKey.startsWith(MAINLINE_INPUT_KEY)) return false;
+    const input = await readers.getInput(
+      scope,
+      sessionId,
+      run.idempotencyKey.slice(MAINLINE_INPUT_KEY.length)
+    );
+    return sentNow(input);
+  }
+  return false;
+}
+
 export function createAgentRunSessionExecutionPort(options: {
   refreshHistory?: SessionHistoryRefresh;
   runs: AgentRunService;
@@ -202,6 +262,8 @@ export function createAgentRunSessionExecutionPort(options: {
   >;
   workspaceId: string;
   nativeTools: readonly string[];
+  /** The trusted host supplies versioned discovery context and checks use on demand. */
+  onDemandPluginContext?: boolean;
   /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
   defaultSessionPlugins?: (
     principal: ExecutionPrincipal,
@@ -1035,7 +1097,7 @@ export function createAgentRunSessionExecutionPort(options: {
             await options.session.admission.listInputs(
               { tenantId: principal.tenantId },
               input.sessionId,
-              { afterSeq: sequence - 1, limit: 1 }
+              { afterSeq: sequence - 1, limit: 1, withAuthorityCeiling: true }
             )
           )[0];
           if (recorded?.inputSeq === sequence)
@@ -1251,6 +1313,14 @@ export function createAgentRunSessionExecutionPort(options: {
         {
           principal,
           plugins,
+          onDemandPluginContext:
+            options.onDemandPluginContext === true &&
+            ordinaryNative &&
+            !scopedPreset &&
+            !plugins.length &&
+            !skills?.length &&
+            !input.connectors?.length &&
+            !documentReferences.length,
           ...(automaticPlugins?.length ? { automaticPlugins } : {}),
           includeConnectionTools:
             !scopedPreset &&
@@ -1375,6 +1445,7 @@ export function createAgentRunSessionExecutionPort(options: {
                     ? { pluginComposition: inheritedComposition }
                     : {}),
                   workspaceSkillDiscovery: undefined,
+                  onDemandPluginContext: undefined,
                   catalogCandidates: [],
                   ...(catalogSelection ? { pluginComposition: [], catalogConsultation: true } : {}),
                   tools:
@@ -1691,20 +1762,20 @@ export function createAgentRunSessionExecutionPort(options: {
             const members = await options.session!.store.listMemberships(scope, session.id);
             const current =
               fresh && readingPositionOf(fresh, members, 'human', principal.subject.id);
-            if (
-              !fresh ||
-              fresh.lifecycle !== 'open' ||
-              fresh.dispatchPaused ||
-              fresh.stopEpoch !== input.stopEpoch ||
-              current?.audience !== 'owner' ||
-              current.historyFromInputSeq > 1
-            )
-              throw new Error('session_auto_compaction_unauthorized');
             const freshInput = await options.session!.admission.getInput(
               scope,
               session.id,
               input.inputId
             );
+            if (
+              !fresh ||
+              fresh.lifecycle !== 'open' ||
+              (fresh.dispatchPaused && !sentNow(freshInput)) ||
+              fresh.stopEpoch !== input.stopEpoch ||
+              current?.audience !== 'owner' ||
+              current.historyFromInputSeq > 1
+            )
+              throw new Error('session_auto_compaction_unauthorized');
             if (
               !freshInput ||
               ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(freshInput.status)
@@ -1946,7 +2017,7 @@ export function createAgentRunSessionExecutionPort(options: {
               if (
                 !fresh ||
                 fresh.lifecycle !== 'open' ||
-                fresh.dispatchPaused ||
+                (fresh.dispatchPaused && !sentNow(original)) ||
                 fresh.stopEpoch !== input.stopEpoch ||
                 fresh.policyRevision !== session.policyRevision ||
                 !readingPositionOf(fresh, members, 'human', principal.subject.id) ||
@@ -2109,7 +2180,7 @@ export function createAgentRunSessionExecutionPort(options: {
               if (
                 !fresh ||
                 fresh.lifecycle !== 'open' ||
-                fresh.dispatchPaused ||
+                (fresh.dispatchPaused && !sentNow(original)) ||
                 fresh.stopEpoch !== input.stopEpoch ||
                 fresh.policyRevision !== session.policyRevision ||
                 !visible ||
@@ -2219,6 +2290,7 @@ export function createAgentRunSessionExecutionPort(options: {
               | undefined
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
         );
+        const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
         const initial = executionOptions.initialTools ?? [];
         if (
           currentAttachmentPartial &&
@@ -2256,6 +2328,9 @@ export function createAgentRunSessionExecutionPort(options: {
                 questionResponseMode,
                 ...(continuedToolNames.length ? { continuedToolNames } : {})
               }
+            : {}),
+          ...(goalFence
+            ? { goalContinuation: { goalId: goalFence.goalId, wake: goalFence.wake } }
             : {}),
           executionOptions,
           digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections)),
@@ -2453,12 +2528,32 @@ export function createAgentRunSessionExecutionPort(options: {
             ...(run.input.sessionContext
               ? {
                   sessionId: run.input.sessionContext.sessionId,
-                  sourceInputSeq: run.input.sessionContext.sourceInputSeq
+                  sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                  ...(run.input.sessionContext.answeringInputSeq !== undefined
+                    ? { answeringInputSeq: run.input.sessionContext.answeringInputSeq }
+                    : {}),
+                  ...(run.input.sessionContext.executionOptions?.taskMode
+                    ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
+                    : {})
                 }
               : {}),
             ...(run.input.principal ? { principalId: run.input.principal.subject.id } : {})
           }
         : null;
+    },
+    async releasedFromHeldQueue(tenantId, sessionId, runId) {
+      const session = options.session;
+      if (!session) return false;
+      return releasedFromHeldQueue(
+        {
+          getRun: (id) => options.runStore.getRun(id),
+          getSession: (scope, id) => session.store.getSession(scope, id),
+          getInput: (scope, id, inputId) => session.admission.getInput(scope, id, inputId)
+        },
+        tenantId,
+        sessionId,
+        runId
+      );
     }
   };
 }

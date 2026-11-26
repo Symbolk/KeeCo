@@ -137,7 +137,7 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
     state.packages = structuredClone(
       [...this.packages.values()].filter(
         (row) =>
-          row.tenantId === tenantId && ['agent-plugins', 'bundle'].includes(row.sourceNamespace)
+          row.tenantId === tenantId && ['agent-plugins', 'bundle', 'keeco-manifest'].includes(row.sourceNamespace)
       )
     );
     state.installations = structuredClone(

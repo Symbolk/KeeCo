@@ -31,10 +31,9 @@ export function isPluginPath(path) {
 }
 
 export function classifyPaths(paths) {
-  const sources = paths.filter((path) => path !== 'release-manifest.json');
-  if (!sources.length) return 'system';
-  if (sources.every(isPluginPath)) return 'plugins';
-  const kinds = new Set(sources.map(pathScope));
+  if (!paths.length) return 'system';
+  if (paths.every(isPluginPath)) return 'plugins';
+  const kinds = new Set(paths.map(pathScope));
   if (kinds.has('system')) return 'system';
   // A product change mixed with host UI may alter their integration contract.
   if (kinds.has('plugins') && kinds.has('client')) return 'system';
@@ -133,7 +132,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       `CI impact scope: **${scope}**.\n\nRequired jobs: ${
         Object.keys(policy)
           .filter((name) => policy[name])
-          .join(', ') || 'source manifest only'
+          .join(', ') || 'none (scope gate only)'
       }.\n`
     );
 }

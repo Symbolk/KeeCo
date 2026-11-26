@@ -1,5 +1,20 @@
-import type { OfficeCommand, XlsxCellFormat } from '@keeco/shared/api/types/office';
+import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetCellPosition } from './officeSheetWindow';
+
+/** Split the workbook's sheet list into the tabs the strip shows and the ones
+ * the 取消隐藏 submenu offers. Hidden tabs keep their order so unhiding one
+ * puts it back where it was. */
+export function officeSheetTabs(sheets: XlsxSheet[]): {
+  visible: XlsxSheet[];
+  hidden: XlsxSheet[];
+} {
+  return {
+    visible: sheets.filter((sheet) => !sheet.visibility && !sheet.hidden),
+    hidden: sheets.filter(
+      (sheet) => sheet.visibility === 'hidden' || (!sheet.visibility && sheet.hidden)
+    )
+  };
+}
 
 export function sheetColumnName(column: number): string {
   let name = '';
@@ -41,6 +56,13 @@ export function sheetReferenceRange(value: string) {
 export function parseSheetClipboard(text: string): string[][] {
   if (text.length > 1_000_000) throw new Error('粘贴内容过大，请分成较小区域。');
   const rows: string[][] = [[]];
+  let columns = 1;
+  const appendField = (value: string) => {
+    const row = rows.at(-1)!;
+    row.push(value);
+    columns = Math.max(columns, row.length);
+    if (rows.length * columns > 5000) throw new Error('一次最多粘贴 5000 个单元格。');
+  };
   let field = '',
     quoted = false;
   const source = text.replace(/\r\n?/g, '\n');
@@ -52,16 +74,14 @@ export function parseSheetClipboard(text: string): string[][] {
         index++;
       } else quoted = !quoted;
     } else if (!quoted && (char === '\t' || char === '\n')) {
-      rows.at(-1)!.push(field);
+      appendField(field);
       field = '';
       if (char === '\n') rows.push([]);
     } else field += char;
   }
   if (quoted) throw new Error('粘贴内容的引号没有闭合。');
-  rows.at(-1)!.push(field);
-  if (source.endsWith('\n') && rows.at(-1)?.length === 1 && rows.at(-1)?.[0] === '') rows.pop();
-  const columns = Math.max(1, ...rows.map((row) => row.length));
-  if (rows.length * columns > 5000) throw new Error('一次最多粘贴 5000 个单元格。');
+  if (source.endsWith('\n') && rows.at(-1)?.length === 0 && field === '') rows.pop();
+  else appendField(field);
   return rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? ''));
 }
 
@@ -104,17 +124,56 @@ type SortableCell = {
   formula?: string;
   truncated?: boolean;
   calculation?: string;
+  format?: XlsxCellFormat;
 };
 
-/** Built-in number formats arrive as ids; the format painter writes the code back. */
+/**
+ * Excel stores built-in number formats as an id and only redeclares the code in
+ * `numFmts` when the workbook overrides it, so an untouched date, scientific or
+ * text cell carries nothing but `numberFormatId`. Resolving the id here is what
+ * lets the toolbar name the format and the painter copy it. Accounting ids
+ * 41–44 use the standard built-in codes; explicit workbook codes take precedence.
+ * Currency ids 5–8 remain unresolved because their codes depend on the locale.
+ */
 const SHEET_NUMBER_FORMATS: Record<number, string> = {
   1: '0',
   2: '0.00',
   3: '#,##0',
   4: '#,##0.00',
   9: '0%',
-  10: '0.00%'
+  10: '0.00%',
+  11: '0.00E+00',
+  12: '# ?/?',
+  13: '# ??/??',
+  // Matches the service's built-in table, which also names id 14 for agents.
+  14: 'm/d/yyyy',
+  15: 'd-mmm-yy',
+  16: 'd-mmm',
+  17: 'mmm-yy',
+  18: 'h:mm AM/PM',
+  19: 'h:mm:ss AM/PM',
+  20: 'h:mm',
+  21: 'h:mm:ss',
+  22: 'm/d/yy h:mm',
+  37: '#,##0 ;(#,##0)',
+  38: '#,##0 ;[Red](#,##0)',
+  39: '#,##0.00;(#,##0.00)',
+  40: '#,##0.00;[Red](#,##0.00)',
+  41: '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)',
+  42: '_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)',
+  44: '_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)',
+  45: 'mm:ss',
+  46: '[h]:mm:ss',
+  47: 'mmss.0',
+  48: '##0.0E+0',
+  49: '@'
 };
+
+/** Format code a built-in number-format id stands for; empty when the workbook has to name it. */
+export function sheetNumberFormat(id: number): string {
+  return SHEET_NUMBER_FORMATS[id] ?? '';
+}
 const SHEET_FORMAT_FIELDS = [
   'bold',
   'italic',
@@ -146,7 +205,7 @@ export function sheetFormatPatch(
   const numberFormat =
     typeof source.numberFormat === 'string'
       ? source.numberFormat
-      : (SHEET_NUMBER_FORMATS[Number(source.numberFormatId ?? 0)] ?? '');
+      : sheetNumberFormat(Number(source.numberFormatId ?? 0));
   if (numberFormat) patch.numberFormat = numberFormat;
   return patch;
 }
@@ -164,12 +223,15 @@ function sheetTextWidth(text: string): number {
 
 /**
  * Fit each selected column to the widest value already loaded in the window.
+ * The browser supplies font-measured widths in column units; callers without a
+ * rendered cell fall back to the character-width estimate.
  * Only cells the reader can see are measured, so a column whose longest value
  * sits outside the current window keeps its previous width.
  */
 export function sheetAutoColumnWidths(
   cells: Map<string, SortableCell>,
-  range: { left: number; right: number; top: number; bottom: number }
+  range: { left: number; right: number; top: number; bottom: number },
+  measureWidth?: (text: string, address: string) => number | undefined
 ): Array<{ column: string; width: number }> {
   const widths: Array<{ column: string; width: number }> = [];
   for (let column = range.left; column <= range.right; column += 1) {
@@ -181,7 +243,11 @@ export function sheetAutoColumnWidths(
         cell.calculation === 'deferred'
           ? '待重算'
           : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
-      widest = Math.max(widest, sheetTextWidth(text));
+      const measured = measureWidth?.(text, `${sheetColumnName(column)}${row}`);
+      widest = Math.max(
+        widest,
+        measured ?? Math.max(...text.split(/\r\n?|\n/).map(sheetTextWidth))
+      );
     }
     if (!widest) continue;
     const width = Math.min(SHEET_MAX_COLUMN_WIDTH, Math.max(SHEET_MIN_COLUMN_WIDTH, widest + 2));
@@ -190,51 +256,139 @@ export function sheetAutoColumnWidths(
   return widths;
 }
 
+export function sheetAutoRowHeights(
+  cells: ReadonlyMap<string, SortableCell>,
+  range: { left: number; right: number; top: number; bottom: number },
+  columnWidths: Readonly<Record<string, number>> = {},
+  defaultHeight = 15
+): Array<{ row: number; height: number }> {
+  const heights: Array<{ row: number; height: number }> = [];
+  for (let row = range.top; row <= range.bottom; row += 1) {
+    let height = defaultHeight;
+    for (let column = range.left; column <= range.right; column += 1) {
+      const name = sheetColumnName(column);
+      const cell = cells.get(`${name}${row}`);
+      if (!cell) continue;
+      const text =
+        cell.calculation === 'deferred'
+          ? '待重算'
+          : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
+      if (!text) continue;
+      const fontSize = cell.format?.fontSizePt ?? 11;
+      const fontScale = Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
+      const width = Math.max(1, columnWidths[name] ?? 8.43);
+      let lines = 0;
+      for (const line of text.split(/\r\n?|\n/)) {
+        lines += cell.format?.wrapText
+          ? Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / width))
+          : 1;
+      }
+      height = Math.max(height, lines * defaultHeight * fontScale);
+    }
+    heights.push({ row, height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height) });
+  }
+  return heights;
+}
+
 /**
- * Find the next loaded cell whose display text contains `needle`, scanning
- * row-major from the cell after `after` and wrapping to the top. Only the
- * cells already loaded in the window are searched, so the result is always a
- * cell the reader can jump to without another round trip.
+ * Find matching loaded cells in row-major order, skipping formula cells.
+ * The same results drive navigation and the count shown in the find panel.
+ * Matching ignores case and trims the query, as replacement does.
  */
-export function sheetFindCell(
-  cells: Map<string, SortableCell>,
-  needle: string,
-  after?: string
-): string | undefined {
+export function sheetFindMatches(cells: Map<string, SortableCell>, needle: string): string[] {
   const query = needle.trim().toLowerCase();
-  if (!query) return;
-  const start = after ? sheetCellPosition(after) : undefined;
-  const entries = [...cells.entries()]
-    .map(([address, cell]) => {
-      const position = sheetCellPosition(address);
-      const text = cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
-      return position ? { address, position, text: text.toLowerCase() } : undefined;
-    })
+  if (!query) return [];
+  return [...cells.entries()]
     .filter(
-      (
-        entry
-      ): entry is { address: string; position: { row: number; column: number }; text: string } =>
-        entry !== undefined && entry.text.includes(query)
+      ([, cell]) =>
+        !cell.formula && (cell.value ?? cell.rawValue ?? '').toLowerCase().includes(query)
+    )
+    .map(([address]) => ({ address, position: sheetCellPosition(address) }))
+    .filter(
+      (entry): entry is { address: string; position: { row: number; column: number } } =>
+        entry.position !== undefined
     )
     .sort((left, right) =>
       left.position.row !== right.position.row
         ? left.position.row - right.position.row
         : left.position.column - right.position.column
-    );
-  if (!entries.length) return;
-  if (!start) return entries[0]!.address;
-  const later = entries.find(
-    (entry) =>
-      entry.position.row > start.row ||
-      (entry.position.row === start.row && entry.position.column > start.column)
+    )
+    .map((entry) => entry.address);
+}
+
+/** Find the next match after the active cell, wrapping to the first match. */
+export function sheetFindCell(
+  cells: Map<string, SortableCell>,
+  needle: string,
+  after?: string
+): string | undefined {
+  const entries = sheetFindMatches(cells, needle);
+  const start = after ? sheetCellPosition(after) : undefined;
+  if (!start) return entries[0];
+  return (
+    entries.find((address) => {
+      const position = sheetCellPosition(address)!;
+      return (
+        position.row > start.row || (position.row === start.row && position.column > start.column)
+      );
+    }) ?? entries[0]
   );
-  return (later ?? entries[0]!).address;
+}
+
+/**
+ * Replace every occurrence of `needle` in the loaded cells' text with
+ * `replacement`, the text half of Excel's 查找和替换. Matching is the same as
+ * sheetFindCell (trimmed, case-insensitive), but the whole needle is replaced
+ * every time it appears, keeping the rest of the cell intact.
+ *
+ * Formula cells are skipped: their text is a computed value, and rewriting it
+ * would silently discard the formula. Cells that would exceed the 32767
+ * character limit are skipped too. Returns undefined when nothing matched.
+ */
+export function sheetReplaceValues(
+  cells: Map<string, SortableCell>,
+  sheetId: string,
+  find: string,
+  replacement: string
+): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
+  const needle = find.trim().toLowerCase();
+  if (!needle) return;
+  const changed: Record<string, string> = {};
+  const commands: OfficeCommand[] = [];
+  let replaced = 0;
+  for (const [address, cell] of cells) {
+    if (cell.formula) continue;
+    const text = cell.value ?? cell.rawValue ?? '';
+    if (!text.toLowerCase().includes(needle)) continue;
+    // Escape the needle so a search for "." or "*" is literal, then replace
+    // every hit at once; a loop over split/join keeps the original casing of
+    // the surrounding text.
+    const next = text.replaceAll(new RegExp(escapeRegExp(needle), 'giu'), () => replacement);
+    if (next === text || [...next].length > 32767) continue;
+    changed[`cell:${sheetId}:${address}`] = next;
+    commands.push({ type: 'setRangeValues', sheetId, range: address, values: [[next]] });
+    replaced += 1;
+  }
+  if (!replaced) return;
+  return { commands, values: changed, replaced };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
  * Sorting is a client-side reordering: the selection's cells are read, sorted by
  * the first column (numbers before text, like Excel), and written back with one
  * setRangeValues command. The header row stays in place when `header` is set.
+ *
+ * The sheet data omits cells that carry no value, formula or style, so an
+ * absent entry is not necessarily unloaded. `loadedRange` names the cells the
+ * caller has actually loaded: inside it an absent cell is a real blank that
+ * sorts as an empty value, and outside it the sort is refused so unloaded data
+ * is never rewritten as ''. Without `loadedRange` only present cells count as
+ * loaded, which keeps the conservative reading for callers that cannot describe
+ * their window.
  */
 export function sheetSortValues(
   cells: Map<string, SortableCell>,
@@ -243,7 +397,9 @@ export function sheetSortValues(
   descending: boolean,
   header: boolean,
   /** Zero-based column inside the range whose values drive the order. */
-  sortColumn = 0
+  sortColumn = 0,
+  /** Cells the caller has loaded; defaults to only the cells present in `cells`. */
+  loadedRange?: string
 ): { command: OfficeCommand; values: Record<string, string> } | undefined {
   const area = sheetRange(range);
   if (!area) return;
@@ -251,9 +407,20 @@ export function sheetSortValues(
   if (first >= area.bottom) return;
   const keyIndex = Math.trunc(sortColumn);
   if (!Number.isInteger(keyIndex) || keyIndex < 0 || keyIndex > area.right - area.left) return;
+  const loaded = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const known = (row: number, column: number) =>
+    cells.has(`${sheetColumnName(column)}${row}`) ||
+    Boolean(
+      loaded &&
+      row >= loaded.top &&
+      row <= loaded.bottom &&
+      column >= loaded.left &&
+      column <= loaded.right
+    );
   for (let row = area.top; row <= area.bottom; row += 1) {
     for (let column = area.left; column <= area.right; column += 1) {
-      if (!cells.has(`${sheetColumnName(column)}${row}`)) return;
+      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      if (!known(row, column) || (row >= first && cell?.truncated)) return;
     }
   }
   const textOf = (row: number, column: number) => {
@@ -291,9 +458,10 @@ export function sheetSortValues(
     row.map((value, columnIndex) => {
       const address = `${sheetColumnName(area.left + columnIndex)}${first + rowIndex}`;
       values[`cell:${sheetId}:${address}`] = value;
-      const number = numeric(value);
-      // Preserve identifiers and leading zeros by only converting plain numbers.
-      return number !== undefined && value.replace(/[-.]/g, '').length <= 15 ? number : value;
+      // Match paste and split: keep numeric-looking identifiers and leading zeros.
+      return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
+        ? Number(value)
+        : value;
     })
   );
   return {
@@ -356,7 +524,8 @@ export function sheetSplitValues(
   for (let row = area.top; row <= area.bottom; row += 1) {
     const cell = cells.get(`${sheetColumnName(area.left)}${row}`);
     if (!known(row, area.left) || cell?.formula || cell?.truncated) return;
-    const text = cell?.rawValue ?? cell?.value ?? '';
+    // rawValue is the shared-string index, or '' for inline text; value holds the text.
+    const text = cell?.value ?? cell?.rawValue ?? '';
     const parts = text.split(separator);
     width = Math.max(width, parts.length);
     rows.push(parts);
@@ -372,7 +541,7 @@ export function sheetSplitValues(
         !known(row, column) ||
         existing?.formula ||
         existing?.truncated ||
-        (existing?.rawValue ?? existing?.value ?? existing?.displayValue ?? '') !== ''
+        (existing?.value ?? existing?.rawValue ?? existing?.displayValue ?? '') !== ''
       )
         return;
     }
@@ -395,4 +564,39 @@ export function sheetSplitValues(
     values,
     range: address
   };
+}
+
+/**
+ * Number formats offered in the format menu. The first group is what most
+ * sheets need; the rest mirror Excel's own built-ins. The label is the
+ * translator key, the value is the OOXML format code the engine stores — any
+ * code works, so this table is the only place to add one.
+ */
+export const SHEET_NUMBER_FORMAT_OPTIONS: ReadonlyArray<{ code: string; label: string }> = [
+  { code: '', label: '常规' },
+  { code: '0', label: '整数' },
+  { code: '0.00', label: '两位小数' },
+  { code: '0%', label: '百分比' },
+  { code: '0.00%', label: '百分比 · 两位小数' },
+  { code: '#,##0.##', label: '千位分隔' },
+  { code: '#,##0.00', label: '千位分隔 · 两位小数' },
+  // Currency symbols are literal text, so the format quotes them as Excel does.
+  { code: '"¥"#,##0.00', label: '货币 · 两位小数' },
+  { code: '#,##0.00_);[Red](#,##0.00)', label: '会计专用 · 两位小数' },
+  { code: '0.00E+00', label: '科学计数' },
+  { code: 'yyyy-mm-dd', label: '日期' },
+  { code: 'yyyy-mm-dd hh:mm', label: '日期和时间' },
+  { code: 'hh:mm:ss', label: '时间' },
+  { code: '@', label: '文本' }
+];
+
+/**
+ * Menu entries for the format dropdown. A format the sheet already carries but
+ * the table does not list is appended so the select never shows a blank label.
+ */
+export function sheetNumberFormatOptions(current: string): Array<{ value: string; label: string }> {
+  const options = SHEET_NUMBER_FORMAT_OPTIONS.map(({ code, label }) => ({ value: code, label }));
+  if (!SHEET_NUMBER_FORMAT_OPTIONS.some(({ code }) => code === current))
+    options.push({ value: current, label: current });
+  return options;
 }

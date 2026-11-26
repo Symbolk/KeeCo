@@ -23,20 +23,59 @@ it('browses colors without applying them and lets the main action reuse the last
   expect(change).toHaveBeenLastCalledWith('#FF0000');
 });
 
-it('allows inspecting the shading palette without pretending that shading or reset is implemented', async () => {
+it('applies a character shading fill and clears it through 无颜色', async () => {
   const change = vi.fn();
-  render(<OfficeWordColorTool kind="shading" onChange={change} />);
+  render(
+    <OfficeWordColorTool kind="shading" value="#FFFF00" recent={['#FF0000']} onChange={change} />
+  );
+  // The main button reuses the most recent fill.
+  expect(screen.getByRole('button', { name: '底纹颜色' }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '底纹颜色' }));
+  expect(change).toHaveBeenLastCalledWith('#FF0000');
+  fireEvent.click(screen.getByRole('button', { name: '底纹颜色 更多选项' }));
+  const colors = await screen.findByRole('listbox', { name: '底纹颜色标准色' });
+  fireEvent.click(within(colors).getByRole('option', { name: '#FF0000' }));
+  expect(change).toHaveBeenLastCalledWith('#FF0000');
+});
+
+it('clears the fill through 无颜色 and stays inert without a handler', async () => {
+  const change = vi.fn();
+  render(<OfficeWordColorTool kind="shading" value="#FFFF00" onChange={change} />);
+  fireEvent.click(screen.getByRole('button', { name: '底纹颜色 更多选项' }));
+  fireEvent.click(await screen.findByRole('button', { name: '无颜色' }));
+  expect(change).toHaveBeenLastCalledWith('none');
+
+  cleanup();
+  render(<OfficeWordColorTool kind="shading" />);
+
   expect(screen.getByRole('button', { name: '底纹颜色' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '底纹颜色 更多选项' }));
   const colors = await screen.findByRole('listbox', { name: '底纹颜色标准色' });
-  const red = within(colors).getByRole('option', { name: '#FF0000' });
-  expect(red.hasAttribute('disabled')).toBe(true);
-  fireEvent.click(red);
-  expect(change).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: '无颜色' }).hasAttribute('disabled')).toBe(true);
-  expect(screen.getByRole('button', { name: '底纹颜色更多颜色' }).hasAttribute('disabled')).toBe(
+  expect(within(colors).getByRole('option', { name: '#FF0000' }).hasAttribute('disabled')).toBe(
     true
   );
+});
+
+it('resets the text color to the inherited color through 默认', async () => {
+  const change = vi.fn();
+  render(<OfficeWordColorTool kind="text" value="#2972F4" onChange={change} />);
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const reset = await screen.findByRole('button', { name: '默认' });
+  expect(reset.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(reset);
+  expect(change).toHaveBeenLastCalledWith('none');
+});
+
+it('does not treat a cleared color as the current swatch', async () => {
+  render(<OfficeWordColorTool kind="text" value="none" recent={['#FF0000']} onChange={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const tones = await screen.findByRole('listbox', { name: '文字颜色分级色' });
+  // No swatch claims to be the current color when it is the inherited one.
+  expect(
+    within(tones)
+      .getAllByRole('option')
+      .filter((option) => option.getAttribute('aria-selected') === 'true')
+  ).toHaveLength(0);
 });
 
 it('opens the existing custom picker from More colors and returns focus without applying a color', async () => {

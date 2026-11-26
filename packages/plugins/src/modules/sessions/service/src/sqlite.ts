@@ -6,6 +6,7 @@ import {
   assertProcessReplay
 } from './process-event-integrity.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
+import { listedSessionSql } from './catalog-listing-sqlite.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 /**
  * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
@@ -576,17 +577,27 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
       ]);
     // The companion pump pages through run-raised questions by ID within each session.
-    await this.database.migrate('sessions', 5, [
-      {
-        sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
+    if (version <= 4)
+      await this.database.migrate('sessions', 5, [
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
           ON session_questions (tenant_id, session_id, question_id)
           WHERE status='asked' AND asked_by_run IS NOT NULL`
-      }
+        }
+      ]);
+    // v6 (migration 0422): a queued message can take a position ahead of its
+    // sequence, when the user sends it now or moves it by hand. Always submitted
+    // so the driver can reject a database created by a newer runtime.
+    await this.database.migrate('sessions', 6, [
+      { sql: 'ALTER TABLE session_inputs ADD COLUMN queue_position INTEGER' }
     ]);
     await this.database.migrate('session-import-origin', 1, [
       {
         sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'
       }
+    ]);
+    await this.database.migrate('session-external-history', 1, [
+      { sql: 'ALTER TABLE sessions ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
     ]);
   }
 
@@ -816,8 +827,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
         const statements: SessionSqlStatement[] = [
           {
-            sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at)
-            VALUES (?,?,?,?,?,'open',?,?,?)
+            sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at,external_history)
+            VALUES (?,?,?,?,?,'open',?,?,?,?)
             ON CONFLICT(id) DO NOTHING`,
             params: [
               input.sessionId,
@@ -827,7 +838,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
               input.ownerId,
               input.title,
               input.now.getTime(),
-              input.now.getTime()
+              input.now.getTime(),
+              input.management?.externalHistory ? 1 : 0
             ]
           }
         ];
@@ -1096,7 +1108,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     params.push(limit + 1);
     const result = await this.database.query(
       `SELECT s.* FROM sessions s
-       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned'
+       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
          AND EXISTS (SELECT 1 FROM session_memberships m
            WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human'
              AND m.status='active' AND (${subjectClause}))
@@ -2086,6 +2098,10 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       if (patch.attention !== undefined) {
         sets.push('attention=?');
         params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
+      }
+      if (patch.stopEpoch !== undefined) {
+        sets.push('stop_epoch=?');
+        params.push(patch.stopEpoch);
       }
       params.push(goalId, sessionId, scope.tenantId, patch.expectedRevision);
       const fence = patch.sessionFence;

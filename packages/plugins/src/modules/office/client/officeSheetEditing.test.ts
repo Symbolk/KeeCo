@@ -1,11 +1,28 @@
 import { expect, it } from 'vitest';
 import {
   sheetFormatPatch,
+  sheetNumberFormat,
   sheetSplitValues,
   sheetFindCell,
+  sheetFindMatches,
   sheetAutoColumnWidths,
-  sheetSortValues
+  sheetAutoRowHeights,
+  sheetSortValues,
+  sheetNumberFormatOptions,
+  sheetReplaceValues,
+  officeSheetTabs
 } from './officeSheetEditing';
+
+it('fits wrapped rows and emits the sheet default again after the text shrinks', () => {
+  const range = { top: 1, bottom: 2, left: 1, right: 1 };
+  const data = new Map([['A1', { value: 'first\nsecond', format: { wrapText: true } }]]);
+  expect(sheetAutoRowHeights(data, range, { A: 12 }, 16.8)).toEqual([
+    { row: 1, height: 34 },
+    { row: 2, height: 16.8 }
+  ]);
+  data.set('A1', { value: 'short', format: { wrapText: true } });
+  expect(sheetAutoRowHeights(data, range, { A: 12 }, 16.8)[0]).toEqual({ row: 1, height: 16.8 });
+});
 
 function cells(values: Record<string, string>) {
   return new Map(
@@ -101,6 +118,69 @@ it('sorts by a later column when a custom sort key is chosen', () => {
 
 it('does nothing when the selected range is not fully loaded', () => {
   expect(sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)).toBeUndefined();
+  expect(
+    sheetSortValues(cells({ A1: 'b' }), 's1', 'A1:A4', false, false, 0, 'A1:A2')
+  ).toBeUndefined();
+});
+
+it('sorts blanks that the loaded range covers instead of aborting', () => {
+  // Blank cells carry no value, formula or style, so the sheet omits them from
+  // its data. Inside the loaded range they are real blanks and sort as ''.
+  const sorted = sheetSortValues(
+    cells({ A1: 'b', A2: 'c' }),
+    's1',
+    'A1:A4',
+    false,
+    false,
+    0,
+    'A1:A4'
+  );
+  expect(sorted?.command).toMatchObject({
+    range: 'A1:A4',
+    values: [[''], [''], ['b'], ['c']]
+  });
+});
+
+it('sorts data rows when the header row is blank but loaded', () => {
+  const sorted = sheetSortValues(
+    cells({ A2: 'b', A3: 'a' }),
+    's1',
+    'A1:A3',
+    false,
+    true,
+    0,
+    'A1:A3'
+  );
+  expect(sorted?.command).toMatchObject({
+    range: 'A2:A3',
+    values: [['a'], ['b']]
+  });
+});
+
+it('moves numeric-looking identifiers without converting them into numbers', () => {
+  const sorted = sheetSortValues(
+    cells({ A1: '2', B1: '00123', A2: '1', B2: '1e3' }),
+    's1',
+    'A1:B2',
+    false,
+    false
+  );
+  expect(sorted?.command).toMatchObject({
+    values: [
+      [1, '1e3'],
+      [2, '00123']
+    ]
+  });
+});
+
+it('does not write a selection containing a truncated value', () => {
+  const sheet = new Map([
+    ['A1', { value: '2' }],
+    ['B1', { value: 'partial', truncated: true }],
+    ['A2', { value: '1' }],
+    ['B2', { value: 'whole' }]
+  ]);
+  expect(sheetSortValues(sheet, 's1', 'A1:B2', false, false)).toBeUndefined();
 });
 
 it('fits each selected column to its widest loaded value', () => {
@@ -112,6 +192,16 @@ it('fits each selected column to its widest loaded value', () => {
     { column: 'A', width: 6 },
     { column: 'B', width: 6 }
   ]);
+});
+
+it('fits multiline cells to the widest line', () => {
+  const widths = sheetAutoColumnWidths(cells({ A1: 'short\r\n表格标题\nend', A2: 'another' }), {
+    left: 1,
+    right: 1,
+    top: 1,
+    bottom: 2
+  });
+  expect(widths).toEqual([{ column: 'A', width: 10 }]);
 });
 
 it('skips empty columns and clamps the estimate to the sheet limits', () => {
@@ -163,6 +253,27 @@ it('translates a built-in number-format id back into its format code', () => {
   expect(sheetFormatPatch({ numberFormatId: 0 })).toEqual({});
 });
 
+it('resolves the built-in ids an untouched workbook leaves without a format code', () => {
+  // Text, date and scientific cells reach the client as ids only, because
+  // Excel does not redeclare built-in formats in numFmts.
+  expect(sheetNumberFormat(49)).toBe('@');
+  expect(sheetNumberFormat(14)).toBe('m/d/yyyy');
+  expect(sheetNumberFormat(11)).toBe('0.00E+00');
+  expect(sheetNumberFormat(21)).toBe('h:mm:ss');
+  expect(sheetNumberFormat(40)).toBe('#,##0.00;[Red](#,##0.00)');
+  expect(sheetNumberFormat(0)).toBe('');
+  expect(sheetFormatPatch({ numberFormatId: 49 })).toEqual({ numberFormat: '@' });
+  expect(sheetFormatPatch({ numberFormatId: 14 })).toEqual({ numberFormat: 'm/d/yyyy' });
+  // The toolbar select must show that code rather than falling back to 常规.
+  expect(sheetNumberFormatOptions(sheetNumberFormat(49)).some(({ value }) => value === '@')).toBe(
+    true
+  );
+  expect(sheetNumberFormatOptions(sheetNumberFormat(14)).at(-1)).toEqual({
+    value: 'm/d/yyyy',
+    label: 'm/d/yyyy'
+  });
+});
+
 it('finds the next matching cell in row-major order and wraps to the top', () => {
   const sheet = cells({ A1: '苹果', B1: '香蕉', A2: '苹果汁', B2: '橙子' });
   expect(sheetFindCell(sheet, '苹果')).toBe('A1');
@@ -174,13 +285,19 @@ it('finds the next matching cell in row-major order and wraps to the top', () =>
   expect(sheetFindCell(sheet, '   ')).toBeUndefined();
 });
 
-it('matches cell formulas by their source text', () => {
+it('skips both formula source text and computed values when finding and counting', () => {
   const sheet = new Map([
-    ['A1', { cell: 'A1', value: '6', formula: '3*2' }],
-    ['A2', { cell: 'A2', value: '10', formula: 'SUM(A1:A1)' }]
+    ['A1', { value: '6', formula: '3*2' }],
+    ['A2', { value: '10', formula: 'SUM(A1:A1)' }],
+    ['A3', { value: 'sum sum' }],
+    ['B3', { value: 'SUM' }]
   ]);
-  expect(sheetFindCell(sheet, 'sum')).toBe('A2');
-  expect(sheetFindCell(sheet, '=3*2')).toBe('A1');
+  expect(sheetFindCell(sheet, '=3*2')).toBeUndefined();
+  expect(sheetFindCell(sheet, '10')).toBeUndefined();
+  expect(sheetFindCell(sheet, 'sum')).toBe('A3');
+  expect(sheetFindCell(sheet, 'sum', 'B3')).toBe('A3');
+  expect(sheetFindMatches(sheet, ' SUM ')).toEqual(['A3', 'B3']);
+  expect(sheetFindMatches(sheet, '   ')).toEqual([]);
 });
 
 it('splits the leftmost column on the chosen delimiter and keeps empty fields', () => {
@@ -291,4 +408,168 @@ it('refuses to overwrite right-hand values, formulas, or shorter-row padding', (
   expect(
     sheetSplitValues(cells({ A1: 'x,y', A2: 'z', B2: 'keep' }), 's1', 'A1:A2', 'comma', 'A1:C2')
   ).toBeUndefined();
+});
+
+it('splits the resolved text of shared and inline string cells', () => {
+  // The engine reports rawValue as the shared-string index, or '' for inline text.
+  const stored = new Map([
+    ['A1', { cell: 'A1', value: '张,三', rawValue: '1' }],
+    ['A2', { cell: 'A2', value: '李,四,五', rawValue: '' }]
+  ]);
+  expect(sheetSplitValues(stored, 's1', 'A1:A2', 'comma', 'A1:C2')?.command).toMatchObject({
+    values: [
+      ['张', '三', ''],
+      ['李', '四', '五']
+    ]
+  });
+  // An inline destination cell that holds text is not empty.
+  const occupied = new Map([
+    ['A1', { cell: 'A1', value: 'x,y', rawValue: '' }],
+    ['B1', { cell: 'B1', value: 'keep', rawValue: '' }]
+  ]);
+  expect(sheetSplitValues(occupied, 's1', 'A1', 'comma', 'A1:C2')).toBeUndefined();
+});
+
+it('offers the built-in number formats and keeps the usual ones first', () => {
+  const options = sheetNumberFormatOptions('');
+  expect(options.slice(0, 4)).toEqual([
+    { value: '', label: '常规' },
+    { value: '0', label: '整数' },
+    { value: '0.00', label: '两位小数' },
+    { value: '0%', label: '百分比' }
+  ]);
+  expect(options.map((option) => option.value)).toEqual(
+    expect.arrayContaining(['"¥"#,##0.00', '0.00E+00', 'yyyy-mm-dd hh:mm', 'hh:mm:ss', '@'])
+  );
+  // The current value is always among the options so the select is never blank.
+  expect(options.find((option) => option.value === '')).toBeTruthy();
+});
+
+it('appends an unlisted format the sheet already uses', () => {
+  const options = sheetNumberFormatOptions('#,##0 "件"');
+  expect(options.at(-1)).toEqual({ value: '#,##0 "件"', label: '#,##0 "件"' });
+  // A listed format is not duplicated.
+  expect(sheetNumberFormatOptions('0.00').filter((option) => option.value === '0.00')).toHaveLength(
+    1
+  );
+});
+
+it('writes only matching cells, preserving intervening values and formulas', () => {
+  const source: Parameters<typeof sheetReplaceValues>[0] = cells({
+    A1: '苹果 派',
+    A2: '保留',
+    B2: '香蕉',
+    A4: '苹果汁'
+  });
+  source.set('A3', { value: '苹果', formula: '"苹果"' });
+  const replaced = sheetReplaceValues(source, 's1', '苹果', '橘子');
+  expect(replaced?.replaced).toBe(2);
+  expect(replaced?.commands).toEqual([
+    { type: 'setRangeValues', sheetId: 's1', range: 'A1', values: [['橘子 派']] },
+    { type: 'setRangeValues', sheetId: 's1', range: 'A4', values: [['橘子汁']] }
+  ]);
+});
+
+it('matches case-insensitively, keeps the surrounding text and treats the needle literally', () => {
+  const replaced = sheetReplaceValues(cells({ A1: 'Hello World' }), 's1', 'world', 'there');
+  expect(replaced?.values).toEqual({ 'cell:s1:A1': 'Hello there' });
+  // A dot is literal, not a regex wildcard.
+  expect(sheetReplaceValues(cells({ A1: 'a.b' }), 's1', 'a.b', 'x')?.values).toEqual({
+    'cell:s1:A1': 'x'
+  });
+  expect(sheetReplaceValues(cells({ A1: 'axb' }), 's1', 'a.b', 'x')).toBeUndefined();
+});
+
+it('skips formula cells and reports nothing when no cell matches', () => {
+  const withFormula = new Map([
+    ['A1', { cell: 'A1', formula: '"apple"', value: 'apple' }],
+    ['A2', { cell: 'A2', value: 'apple pie', rawValue: 'apple pie' }]
+  ]);
+  const replaced = sheetReplaceValues(withFormula, 's1', 'apple', 'pear');
+  expect(replaced?.values).toEqual({ 'cell:s1:A2': 'pear pie' });
+  expect(sheetReplaceValues(cells({ A1: 'pear' }), 's1', 'apple', 'x')).toBeUndefined();
+  expect(sheetReplaceValues(cells({ A1: 'apple' }), 's1', '  ', 'x')).toBeUndefined();
+});
+
+it('fits rows to the text they wrap into at the current column width', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = cells({
+    A1: '短',
+    A2: '这是一段很长的中文文字需要换行',
+    A3: 'line one\nline two\nline three'
+  });
+  source.get('A2')!.format = { wrapText: true };
+  const heights = sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 3 }, { A: 10 });
+  // Single-line rows use the baseline and multi-line rows grow.
+  expect(heights).toEqual([
+    { row: 1, height: 15 },
+    { row: 2, height: 45 },
+    { row: 3, height: 45 }
+  ]);
+});
+
+it('falls back to the default column width when the sheet does not report one', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'x'.repeat(20), format: { wrapText: true } }]
+  ]);
+  const heights = sheetAutoRowHeights(source, {
+    left: 1,
+    right: 1,
+    top: 1,
+    bottom: 1
+  });
+  // 20 characters over the 8.43 default wraps into three lines.
+  expect(heights).toEqual([{ row: 1, height: 45 }]);
+});
+
+it('fits large fonts and takes the tallest cell rather than the most lines', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'a\nb', format: { fontSizePt: 24 } }],
+    ['B1', { value: 'a\nb\nc', format: { fontSizePt: 11 } }],
+    ['A2', { value: 'a', format: { fontSizePt: 24 } }],
+    ['A3', { value: 'a\n'.repeat(40), format: { fontSizePt: 24 } }]
+  ]);
+  expect(
+    sheetAutoRowHeights(source, { left: 1, right: 2, top: 1, bottom: 3 }, { A: 50, B: 50 })
+  ).toEqual([
+    { row: 1, height: 66 },
+    { row: 2, height: 33 },
+    { row: 3, height: 409 }
+  ]);
+});
+
+it('accounts for larger glyphs when estimating wrapped lines', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'abcdefgh', format: { fontSizePt: 22, wrapText: true } }]
+  ]);
+  expect(sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 1 }, { A: 8 })).toEqual([
+    { row: 1, height: 60 }
+  ]);
+});
+
+it('wraps long text only when wrapText is enabled and always counts explicit breaks', () => {
+  const source: Parameters<typeof sheetAutoRowHeights>[0] = new Map([
+    ['A1', { value: 'x'.repeat(20) }],
+    ['A2', { value: 'x'.repeat(20), format: { wrapText: false } }],
+    ['A3', { value: 'x'.repeat(20), format: { wrapText: true } }],
+    ['A4', { value: 'long first line\nlong second line', format: { wrapText: false } }]
+  ]);
+  expect(sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 4 }, { A: 8 })).toEqual([
+    { row: 1, height: 15 },
+    { row: 2, height: 15 },
+    { row: 3, height: 45 },
+    { row: 4, height: 30 }
+  ]);
+});
+
+it('splits the workbook tabs into the visible strip and the unhide menu', () => {
+  const sheets = [
+    { sheetId: 's1', name: '汇总', rowCount: 1, cells: [] },
+    { sheetId: 's2', name: '明细', rowCount: 1, cells: [], hidden: true },
+    { sheetId: 's3', name: '草稿', rowCount: 1, cells: [] }
+  ];
+  const { visible, hidden } = officeSheetTabs(sheets);
+  expect(visible.map((sheet) => sheet.name)).toEqual(['汇总', '草稿']);
+  // Hidden tabs keep workbook order so unhiding restores the original strip.
+  expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
+  expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
 });

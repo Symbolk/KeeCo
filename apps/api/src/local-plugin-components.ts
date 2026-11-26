@@ -6,6 +6,7 @@ import type {
   ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
+import type { PluginComponentBinding } from '@keeco/contracts';
 
 type Resolution = Awaited<ReturnType<LocalPluginAuthority['resolve']>>;
 type ResolutionScope = Map<LocalPluginAuthority, { key: string; pending: Promise<Resolution> }>;
@@ -37,6 +38,10 @@ const principalKey = (principal: ExecutionPrincipal) =>
 export function localPluginComponents(options: {
   owner(): Promise<{ ownerId: string; deviceId: string; tenantId: string; userId: string } | null>;
   authority(capability: string): LocalPluginAuthority | undefined;
+  context?(actor: {
+    tenantId: string;
+    subjectId: string;
+  }): Promise<ReadonlyMap<string, PluginComponentBinding | null>>;
 }): NonNullable<ExecutionBindingAuthorityDeps['components']> {
   const actorOf = async (principal: ExecutionPrincipal) => {
     const owner = await options.owner();
@@ -59,6 +64,25 @@ export function localPluginComponents(options: {
     return { authority, actor, binding: tool.component };
   };
   return {
+    ...(options.context
+      ? {
+          async context(principal: ExecutionPrincipal, tools: readonly BoundTool[]) {
+            const actor = await actorOf(principal);
+            const installed = await options.context!(actor);
+            return new Map(
+              tools.flatMap((tool) => {
+                const authority = options.authority(tool.capability);
+                if (!authority) return [];
+                if (tool.application) throw new Error('plugin_component_conflicting_source');
+                const component = installed.get(authority.packageKey) ?? null;
+                if (tool.component && !isDeepStrictEqual(tool.component, component))
+                  throw new Error('plugin_component_changed');
+                return [[tool.capability, component] as const];
+              })
+            );
+          }
+        }
+      : {}),
     async resolve(principal, tool) {
       const authority = options.authority(tool.capability);
       if (!authority) return undefined;

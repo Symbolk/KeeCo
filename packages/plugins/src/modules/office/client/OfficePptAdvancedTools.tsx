@@ -149,7 +149,11 @@ export function OfficePptAdvancedTools({
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  onOrder,
+  orderDisabled,
   backgroundAction,
+  slideSize,
+  onSlideSize,
   onPresent,
   toolbarContainer
 }: {
@@ -173,7 +177,11 @@ export function OfficePptAdvancedTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   backgroundAction?: ReactNode;
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
 }) {
@@ -186,8 +194,31 @@ export function OfficePptAdvancedTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const key = `notes:${slide.slideId}`;
+  const insertBlankSlide = (inline = false) => (
+    <TextButton
+      type="text"
+      className={inline ? 'office-ppt-insert-inline' : undefined}
+      disabled={locked}
+      aria-label={interfaceCopy('插入空白页面')}
+      title={interfaceCopy('在当前幻灯片后插入空白页')}
+      onClick={() =>
+        session.apply(`slide:${createClientCorrelationToken()}`, [
+          {
+            type: 'insertSlide',
+            afterSlideId: slide.slideId,
+            clientRef: createClientCorrelationToken(),
+            title: ''
+          }
+        ])
+      }
+    >
+      <FilePlus size={inline ? 15 : 18} aria-hidden />
+      <span>{interfaceCopy('空白页面')}</span>
+    </TextButton>
+  );
   const insertContent = (
     <div className="office-ppt-insert-menu">
+      {insertBlankSlide(true)}
       {textBoxAction ?? insertActions}
       {shapeAction?.(true) ?? <OfficeShapeGallery inline />}
       {imageAction}
@@ -220,6 +251,11 @@ export function OfficePptAdvancedTools({
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
             fillAction={fillAction}
+            slideSize={slideSize}
+            onSlideSize={onSlideSize}
+            locked={locked}
+            onOrder={onOrder}
+            orderDisabled={orderDisabled}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -272,9 +308,21 @@ export function OfficePptAdvancedTools({
                     lineSpacingAction={lineSpacingAction}
                   />
                 ) : null}
-                {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptDrawingTools
+                    fillAction={fillAction}
+                    onOrder={onOrder}
+                    orderDisabled={orderDisabled}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
-                {!toolbarHidden ? <OfficePptPageSettings /> : null}
+                {!toolbarHidden ? (
+                  <OfficePptPageSettings
+                    slideSize={slideSize}
+                    onSlideSize={onSlideSize}
+                    disabled={locked}
+                  />
+                ) : null}
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
               </div>
             ) : null}
@@ -288,6 +336,10 @@ export function OfficePptAdvancedTools({
                 themeAction={themeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
+                slideSize={slideSize}
+                onSlideSize={onSlideSize}
+                slideSizeDisabled={locked}
+                insertSlideAction={insertBlankSlide()}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}

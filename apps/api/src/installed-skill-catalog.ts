@@ -20,6 +20,8 @@ import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
 
 export interface InstalledCatalogOptions {
+  /** Host-authenticated discovery only; skill use keeps its live installation checks. */
+  metadataOnly?: boolean;
   standard?: StandardPluginService | null;
   workspaceId?: string;
   service: SkillService | null;
@@ -51,7 +53,9 @@ async function standardEntries(
     subjectId: actor.userId,
     subjectKind: 'user' as const
   };
-  const rows = await options.standard.listInstallations(principal).catch((error: unknown) => {
+  const rows = await options.standard[
+    options.metadataOnly ? 'installationContext' : 'listInstallations'
+  ](principal).catch((error: unknown) => {
     if (error instanceof StandardPluginError && error.code === 'unauthorized') return [];
     throw error;
   });

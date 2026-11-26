@@ -112,7 +112,7 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
     const result = await this.pool.query<{ tenantId: string; installationId: string }>(
       `SELECT i.tenant_id AS "tenantId",i.id AS "installationId" FROM plugin_installations i
        JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id
-       WHERE p.source_namespace IN ('bundle','agent-plugins') AND i.desired_state='enabled' AND i.observed_state IN ('active','partially_active')
+       WHERE p.source_namespace IN ('bundle','agent-plugins','keeco-manifest') AND i.desired_state='enabled' AND i.observed_state IN ('active','partially_active')
        ${after ? 'AND (i.tenant_id>$2 OR (i.tenant_id=$2 AND i.id>$3))' : ''} ORDER BY i.tenant_id,i.id LIMIT $1`,
       after ? [limit, after.tenantId, after.installationId] : [limit]
     );

@@ -173,18 +173,27 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           origin: 'http://127.0.0.1',
           cookie: `isolated_office_selected_native=${boot.token}`
         };
-        const setAvailable = (
-          enabled: boolean,
-          capability: 'documents.read' | 'files.read' = 'documents.read'
-        ) =>
+        const setAvailable = (enabled: boolean) =>
           setLocalPluginAvailability(
             host!,
             headers,
             owner.ownerId,
-            capability === 'files.read' ? 'files' : 'documents',
-            [capability],
+            'documents',
+            ['documents.read'],
             enabled
           );
+        const installations = await host.app.inject({
+          headers,
+          url: '/api/v1/standard-plugins/installations'
+        });
+        expect(installations.statusCode, installations.body).toBe(200);
+        expect(installations.json()).not.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              revision: expect.objectContaining({ packageKey: '@keeco/plugins/files' })
+            })
+          ])
+        );
         const db = host.runtime.context.sqliteDatabase;
         const sessions = host.runtime.context.personalLocalSessions;
         const store = await SqliteRunStore.open(db, {
@@ -768,29 +777,11 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           await expect(assembled.validate()).rejects.toThrow();
           await expect(readOriginal()).rejects.toThrow();
           await expect(reader.validateMaintenance(request)).rejects.toThrow();
+          // The file library belongs to the host. Disabling Office must not revoke
+          // independently authorized file access or require a Files installation.
+          const files = await host.app.inject({ headers, url: '/api/v1/files' });
+          expect(files.statusCode, files.body).toBe(200);
           await setAvailable(true);
-          await readWorking();
-          expect((await assemble()).text).toBe(assembled.text);
-          await assembled.validate();
-          expect(await readOriginal()).toMatchObject({ content: evidence.content });
-          await reader.validateMaintenance(request);
-          await setAvailable(false, 'files.read');
-          if (sourceOperation === 'open' || sourceOperation === 'export') {
-            await expect(readWorking()).rejects.toThrow();
-            await expect(assemble()).rejects.toThrow();
-            await expect(assembled.validate()).rejects.toThrow();
-            await expect(readOriginal()).rejects.toThrow();
-            await expect(reader.validateMaintenance(request)).rejects.toThrow();
-          } else {
-            await readWorking();
-            // Native document edits have no attachment dependency. Revoking file
-            // reads must not revoke an independently authorized document receipt.
-            expect((await assemble()).text).toBe(assembled.text);
-            await assembled.validate();
-            expect(await readOriginal()).toMatchObject({ content: evidence.content });
-            await reader.validateMaintenance(request);
-          }
-          await setAvailable(true, 'files.read');
           await readWorking();
           expect((await assemble()).text).toBe(assembled.text);
           await assembled.validate();

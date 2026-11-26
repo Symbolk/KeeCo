@@ -150,6 +150,11 @@ const names: Record<string, string> = {
   exec_command: '运行命令',
   'shell.execute': '运行命令'
 };
+/** The conversation label of a built-in capability. Tools that name themselves on each call stay unnamed. */
+export function capabilityName(identity: string | undefined): string | undefined {
+  const name = identity ? names[identity] : undefined;
+  return name ? interfaceCopy(name) : undefined;
+}
 function readableToolName(name: string | undefined, language: string): string | undefined {
   if (name && names[name]) return interfaceCopy(names[name], {}, language);
   const alias = officeProviderName(name);
@@ -200,7 +205,9 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
 // Protocol identities and raw receipts remain unchanged.
 function toolProviderName(source: unknown, language: string, application = false): string {
   const display = { provider: localizedAssetField(source, 'provider', language).trim() };
-  if (application || language.startsWith('en')) return display.provider;
+  if (application) return display.provider;
+  if (['数据', '数据插件', '灵玑 • DataMind'].includes(display.provider)) return 'DataMind';
+  if (language.startsWith('en')) return display.provider;
   const providers: Record<string, string> = {
     'Agent Creator': interfaceCopy('创建智能体', {}, language),
     'Skill Creator': interfaceCopy('创建技能', {}, language),
@@ -208,12 +215,7 @@ function toolProviderName(source: unknown, language: string, application = false
     'Skill Optimizer': interfaceCopy('优化技能', {}, language),
     'Automation Creator': interfaceCopy('创建定时任务', {}, language)
   };
-  const provider =
-    providers[display.provider] ??
-    (display.provider === '数据' || display.provider === '数据插件'
-      ? interfaceCopy('灵玑 • DataMind', {}, language)
-      : display.provider);
-  return provider;
+  return providers[display.provider] ?? display.provider;
 }
 function toolDisplayLabel(
   source: AssetLocalization & {

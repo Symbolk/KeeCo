@@ -120,9 +120,11 @@ export function OfficeWordColorTool({
   const [open, setOpen] = useState(false);
   const shading = kind === 'shading';
   const label = shading ? interfaceCopy('底纹颜色') : interfaceCopy('文字颜色');
-  const unavailable = shading || disabled || !onChange;
-  const current = value?.toUpperCase();
-  const lastColor = recent[0] || value || (shading ? '#FFFF00' : '#263445');
+  const unavailable = disabled || !onChange;
+  // `none` is a reset, not a swatch, so it never becomes the current color.
+  const explicit = value && value !== 'none' ? value : undefined;
+  const current = explicit?.toUpperCase();
+  const lastColor = recent[0] || explicit || (shading ? '#FFFF00' : '#263445');
   const pick = (color: string, close = true) => {
     if (unavailable) return;
     onChange?.(color);
@@ -134,7 +136,7 @@ export function OfficeWordColorTool({
         <ColorSwatch
           key={color}
           color={color}
-          title={shading ? interfaceCopy('{{v0}} · 底纹颜色暂未接入', { v0: color }) : color}
+          title={color}
           active={current === color}
           disabled={unavailable}
           tabIndex={index === Math.max(0, colors.indexOf(current || '')) ? 0 : -1}
@@ -149,7 +151,7 @@ export function OfficeWordColorTool({
       <Tooltip
         title={
           shading
-            ? interfaceCopy('底纹颜色 · 此功能暂未接入')
+            ? interfaceCopy('底纹颜色 · 应用 {{v0}}', { v0: lastColor })
             : interfaceCopy('文字颜色 · 应用 {{v0}}', { v0: lastColor })
         }
       >
@@ -194,12 +196,17 @@ export function OfficeWordColorTool({
           <Tooltip
             title={
               shading
-                ? interfaceCopy('无颜色 · 底纹颜色暂未接入')
-                : interfaceCopy('默认 · 默认颜色重置暂未接入')
+                ? interfaceCopy('无颜色 · 清除字符底纹')
+                : interfaceCopy('默认 · 恢复继承的文字颜色')
             }
           >
             <span className="office-word-color-reset" tabIndex={0}>
-              <Button type="text" disabled>
+              <Button
+                type="text"
+                disabled={unavailable}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pick('none')}
+              >
                 {shading ? interfaceCopy('无颜色') : interfaceCopy('默认')}
               </Button>
             </span>
@@ -218,7 +225,7 @@ export function OfficeWordColorTool({
             <ColorInput
               placement="right"
               aria-label={interfaceCopy('{{v0}}更多颜色', { v0: label })}
-              value={value || '#263445'}
+              value={value || (shading ? '#FFFF00' : '#263445')}
               disabled={unavailable}
               onChange={(color) => pick(color, false)}
             >

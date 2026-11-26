@@ -19,10 +19,17 @@ describe('KeeStore inbox wake subscription', () => {
     const stop = store.onInboxChange(wake);
     listener!([{ sql: 'INSERT INTO unrelated_table(id) VALUES(?)' }]);
     expect(wake).not.toHaveBeenCalled();
-    listener!([{ sql: 'INSERT INTO session_events(event_id) VALUES(?)' }]);
-    expect(wake).toHaveBeenCalledTimes(1);
-    listener!([{ sql: 'UPDATE highlights SET facts=? WHERE id=?' }]);
-    expect(wake).toHaveBeenCalledTimes(2);
+    for (const sql of [
+      'INSERT INTO kee_inbox(event_id) VALUES(?)',
+      'INSERT INTO kee_review_wake(owner_id) VALUES(?)',
+      'DELETE FROM kee_home_sources WHERE owner_id=?',
+      'INSERT INTO session_events(event_id) VALUES(?)',
+      'UPDATE highlights SET facts=? WHERE id=?',
+      "INSERT INTO highlight_ops(op) VALUES('restore')"
+    ]) {
+      listener!([{ sql }]);
+    }
+    expect(wake).toHaveBeenCalledTimes(6);
 
     stop();
     expect(unsubscribe).toHaveBeenCalledTimes(1);

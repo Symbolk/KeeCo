@@ -59,12 +59,21 @@ export function keeWorkspacePlugin(
       await store.recover();
       const stop = new AbortController();
       let active: Promise<void> | undefined;
+      let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+      // A commit that lands while the current drain is reading may not be visible
+      // to that drain's queries; remember it and run once more instead of waiting
+      // for the fallback interval.
+      let rerun = false;
       async function processNext() {
         const actor = await owner();
         if (!actor) return;
         while (!stop.signal.aborted) {
+          rerun = false;
           const id = await store.next(actor);
-          if (!id) return;
+          if (!id) {
+            if (!rerun) return;
+            continue;
+          }
           const attempt = newEntityId();
           if (!(await store.claim(actor, id, attempt))) continue;
           let invalidated = false;
@@ -188,8 +197,21 @@ export function keeWorkspacePlugin(
           }
         }
       }
-      const wake = () => {
-        if (active || stop.signal.aborted) return;
+      function scheduleFallback() {
+        if (stop.signal.aborted) return;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        fallbackTimer = setTimeout(() => {
+          fallbackTimer = undefined;
+          wake();
+        }, 30_000);
+        fallbackTimer.unref();
+      }
+      function wake() {
+        if (stop.signal.aborted) return;
+        if (active) {
+          rerun = true;
+          return;
+        }
         if (fallbackTimer) {
           clearTimeout(fallbackTimer);
           fallbackTimer = undefined;
@@ -198,18 +220,14 @@ export function keeWorkspacePlugin(
           .catch(() => ctx.logger.warn('Kee 工作区暂时无法读取待处理事件'))
           .finally(() => {
             active = undefined;
-            scheduleFallback();
+            // A wake that arrived after the drain's last read still gets one
+            // more pass; only an idle loop arms the fallback timer.
+            if (rerun && !stop.signal.aborted) {
+              rerun = false;
+              wake();
+            } else scheduleFallback();
           });
-      };
-      let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-      const scheduleFallback = () => {
-        if (stop.signal.aborted) return;
-        fallbackTimer = setTimeout(() => {
-          fallbackTimer = undefined;
-          wake();
-        }, 30_000);
-        fallbackTimer.unref();
-      };
+      }
       const unsubscribe = store.onInboxChange(wake);
       wake();
       ctx.effect(() => async () => {

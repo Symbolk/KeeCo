@@ -38,11 +38,109 @@ export interface SqliteResult {
 // indexed state value. Keep worker IPC bounded, while allowing that value to
 // grow to the document host's existing 32 MiB transfer limit.
 const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
-const mutatingSql =
-  /^\s*(?:(?:WITH\b[\s\S]*?\b)?(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|VACUUM|REINDEX|PRAGMA\s+(?:user_version|journal_mode)))\b/i;
+const WRITE_VERBS = new Set([
+  'INSERT',
+  'UPDATE',
+  'DELETE',
+  'REPLACE',
+  'CREATE',
+  'ALTER',
+  'DROP',
+  'VACUUM',
+  'REINDEX'
+]);
+const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
+
+/** Skip leading whitespace and comments so a commented statement still counts. */
+function statementStart(sql: string): string {
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index]!;
+    if (/\s/u.test(char)) {
+      index += 1;
+      continue;
+    }
+    if (char === '-' && sql[index + 1] === '-') {
+      const newline = sql.indexOf('\n', index + 2);
+      index = newline < 0 ? sql.length : newline + 1;
+      continue;
+    }
+    if (char === '/' && sql[index + 1] === '*') {
+      const end = sql.indexOf('*/', index + 2);
+      index = end < 0 ? sql.length : end + 2;
+      continue;
+    }
+    break;
+  }
+  return sql.slice(index);
+}
+
+/** Command words at parenthesis depth zero; quoted text, identifiers and
+ * comments are skipped, so a literal keyword never reads as a statement verb. */
+function topLevelWords(sql: string): string[] {
+  const words: string[] = [];
+  let depth = 0;
+  let index = 0;
+  while (index < sql.length) {
+    const char = sql[index]!;
+    if (char === '-' && sql[index + 1] === '-') {
+      const newline = sql.indexOf('\n', index + 2);
+      index = newline < 0 ? sql.length : newline + 1;
+      continue;
+    }
+    if (char === '/' && sql[index + 1] === '*') {
+      const end = sql.indexOf('*/', index + 2);
+      index = end < 0 ? sql.length : end + 2;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      let cursor = index + 1;
+      while (cursor < sql.length) {
+        if (sql[cursor] !== char) {
+          cursor += 1;
+          continue;
+        }
+        // A doubled quote is an escaped quote inside the same literal.
+        if (sql[cursor + 1] === char) {
+          cursor += 2;
+          continue;
+        }
+        break;
+      }
+      index = cursor + 1;
+      continue;
+    }
+    if (char === '[') {
+      const end = sql.indexOf(']', index + 1);
+      index = end < 0 ? sql.length : end + 1;
+      continue;
+    }
+    if (char === '(') depth += 1;
+    else if (char === ')') depth = Math.max(0, depth - 1);
+    else {
+      WORD.lastIndex = index;
+      const word = WORD.exec(sql);
+      if (word) {
+        if (depth === 0) words.push(word[0].toUpperCase());
+        index += word[0].length;
+        continue;
+      }
+    }
+    index += 1;
+  }
+  return words;
+}
+
+/** True when a statement can change the database. Read-only statements, PRAGMA
+ * reads and read-only CTEs whose literals mention a write keyword stay false. */
+function isMutatingSql(sql: string): boolean {
+  const statement = statementStart(sql);
+  if (/^PRAGMA\s+(?:user_version|journal_mode)\b/iu.test(statement)) return statement.includes('=');
+  return topLevelWords(statement).some((word) => WRITE_VERBS.has(word));
+}
 
 const mutatesDatabase = (statement: SqliteStatement) =>
-  statement.script === true || mutatingSql.test(statement.sql);
+  statement.script === true || isMutatingSql(statement.sql);
 
 /** Worker messages use structured clone. Count BLOBs and string parameters as
  * their payload bytes, without JSON-expanding binary arrays or re-escaping an
@@ -307,15 +405,29 @@ export class SqliteDatabase {
   ) {}
 
   /** Subscribe to committed SQL batches without making listeners part of the write path. */
-  onCommit(listener: (statements: readonly SqliteStatement[]) => void): () => void {
+  onCommit(listener: (statements: readonly SqliteStatement[]) => void | Promise<void>): () => void {
     this.commitListeners.add(listener);
     return () => this.commitListeners.delete(listener);
   }
 
   private notifyCommit(statements: readonly SqliteStatement[]) {
+    // Observers are post-commit background work. Running them in the writer's
+    // context would hand them its revoked lifecycle fence (they would fail
+    // closed for their own queries) or enlist their reads in the writer's
+    // commit/consumer guards.
+    this.readConsumers.exit(() =>
+      this.commitGuards.exit(() => this.lifecycleFences.exit(() => this.dispatchCommit(statements)))
+    );
+  }
+
+  private dispatchCommit(statements: readonly SqliteStatement[]) {
     for (const listener of this.commitListeners) {
       try {
-        listener(statements);
+        const outcome: unknown = listener(statements);
+        // A listener that returns a promise owns its rejection; never let it
+        // become an unhandled rejection after the write already committed.
+        if (outcome && typeof (outcome as PromiseLike<unknown>).then === 'function')
+          void Promise.resolve(outcome).catch(() => {});
       } catch {
         // Observers must never turn a committed write into a failed request.
       }
@@ -487,7 +599,7 @@ export class SqliteDatabase {
   async query(sql: string, params: SqliteValue[] = []): Promise<SqliteResult> {
     const statements = [{ sql, params }];
     const result = (await this.send(statements)).results[0]!;
-    if (mutatingSql.test(sql)) this.notifyCommit(statements);
+    if (mutatesDatabase(statements[0]!)) this.notifyCommit(statements);
     return result;
   }
   /** No async callback transactions: commands cannot interleave at await points. */

@@ -10,6 +10,14 @@ import { visibleDiscussionNotesSql } from '@keeco/storage/session-discussion';
 import type { SessionApplicationGuard } from '../session-application-policy.js';
 import type { LocalActor } from '../app-core.js';
 
+/** Kee wakes from committed inbox work; the Sessions adapter itself never
+ * subscribes, so this capability belongs to the Kee composition boundary. */
+export interface KeeSqliteDatabase extends SessionSqliteDatabase {
+  onCommit(
+    listener: (statements: readonly SessionSqlStatement[]) => void | Promise<void>
+  ): () => void;
+}
+
 export type KeeReport = {
   title: string;
   summary: string;
@@ -141,7 +149,7 @@ const readable = (r: Row) =>
 
 export class KeeStore {
   constructor(
-    private readonly db: SessionSqliteDatabase,
+    private readonly db: KeeSqliteDatabase,
     private readonly application: SessionApplicationGuard,
     private readonly hasRunLedger: boolean
   ) {}
@@ -150,16 +158,19 @@ export class KeeStore {
   }
 
   onInboxChange(wake: () => void) {
-    return (
-      this.db.onCommit?.((statements: readonly SessionSqlStatement[]) => {
-        if (
-          statements.some(({ sql }) =>
-            /\b(?:kee_inbox|kee_review_wake|session_events|highlights|highlight_ops)\b/i.test(sql)
+    // `session_events` and `highlights` are covered because their triggers enqueue
+    // inbox/review work in the same transaction; `kee_home_sources` resumes or
+    // pauses that work (a local pending item otherwise waits for the fallback).
+    return this.db.onCommit((statements) => {
+      if (
+        statements.some(({ sql }) =>
+          /\b(?:kee_inbox|kee_review_wake|kee_home_sources|session_events|highlights|highlight_ops)\b/i.test(
+            sql
           )
         )
-          wake();
-      }) ?? (() => {})
-    );
+      )
+        wake();
+    });
   }
 
   async open() {

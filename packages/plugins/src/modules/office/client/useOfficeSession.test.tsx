@@ -1841,3 +1841,250 @@ it('retains a leading clear on restores and follow-up edits during the post-rece
     ]
   });
 });
+
+it('keeps the leading clear when re-editing after inspect settles following an in-flight restore', async () => {
+  const sheetAt = (
+    number: number,
+    b1: { cell: string; value: string; rawValue?: string; formula?: string }
+  ): OfficeDocument => ({
+    documentId: 'doc',
+    version: number,
+    digest: String(number).repeat(64),
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 'sheet-1', name: '明细', rowCount: 1, cells: [b1] }]
+      }
+    }
+  });
+  let finishSave!: (value: OfficeDocument) => void;
+  let finishInspect: ((value: OfficeDocument) => void) | undefined;
+  let holdNextInspect = false;
+  const savedTransacts: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'open') return sheetAt(1, { cell: 'B1', value: '原始文本', rawValue: '' });
+    if (operation === 'transact') {
+      savedTransacts.push(input);
+      if (savedTransacts.length === 1) {
+        return await new Promise<OfficeDocument>((resolve) => {
+          finishSave = resolve;
+        });
+      }
+      return sheetAt(6, { cell: 'B1', value: '二次改写', rawValue: '' });
+    }
+    if (operation === 'inspect' && holdNextInspect) {
+      holdNextInspect = false;
+      return await new Promise<OfficeDocument>((resolve) => {
+        finishInspect = resolve;
+      });
+    }
+    return savedTransacts.length >= 2
+      ? sheetAt(6, { cell: 'B1', value: '二次改写', rawValue: '' })
+      : savedTransacts.length === 1
+        ? sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' })
+        : sheetAt(4, { cell: 'B1', value: '原始文本', rawValue: '' });
+  });
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '账本.xlsx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:B1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'B1:B1',
+          values: [['=1+1']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:B1': '=1+1' }
+    );
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.run('transact', {});
+  });
+  await waitFor(() => expect(typeof finishSave).toBe('function'));
+  holdNextInspect = true;
+  await act(async () => {
+    finishSave(sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' }));
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(typeof finishInspect).toBe('function'));
+  act(() => {
+    result.current.stage('cell:sheet-1:B1', [], '原始文本');
+  });
+  await act(async () => {
+    finishInspect?.(sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' }));
+    await firstSave;
+  });
+  act(() => {
+    result.current.stage(
+      'cell:sheet-1:B1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'B1', value: '二次改写' }],
+      '二次改写'
+    );
+  });
+  expect(result.current.staged).toEqual({
+    'cell:sheet-1:B1': [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 'sheet-1', cell: 'B1', value: '二次改写' }
+    ]
+  });
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:A1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'A1:B1',
+          values: [['左', '粘贴覆盖']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:A1': '左', 'cell:sheet-1:B1': '粘贴覆盖' }
+    );
+  });
+  expect(result.current.staged).toEqual({
+    'paste:sheet-1:A1:B1': [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'A1:B1',
+        values: [['左', '粘贴覆盖']],
+        parseFormulas: true
+      }
+    ]
+  });
+  await act(async () => {
+    expect(await result.current.run('transact', {})).toBe(true);
+  });
+  expect(savedTransacts[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'A1:B1',
+        values: [['左', '粘贴覆盖']],
+        parseFormulas: true
+      }
+    ]
+  });
+});
+
+it('prepends cell clears for multi-cell pastes over a saving or previously restored formula cell', async () => {
+  const sheetAt = (
+    number: number,
+    b1: { cell: string; value: string; rawValue?: string; formula?: string }
+  ): OfficeDocument => ({
+    documentId: 'doc',
+    version: number,
+    digest: String(number).repeat(64),
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 'sheet-1',
+            name: '明细',
+            rowCount: 1,
+            cells: [{ cell: 'A1', value: '左', rawValue: '' }, b1]
+          }
+        ]
+      }
+    }
+  });
+  let finishSave!: (value: OfficeDocument) => void;
+  const savedTransacts: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'open') return sheetAt(1, { cell: 'B1', value: '原始文本', rawValue: '' });
+    if (operation === 'transact') {
+      savedTransacts.push(input);
+      if (savedTransacts.length === 1) {
+        return await new Promise<OfficeDocument>((resolve) => {
+          finishSave = resolve;
+        });
+      }
+      return sheetAt(6, { cell: 'B1', value: '右', rawValue: '' });
+    }
+    return savedTransacts.length >= 2
+      ? sheetAt(6, { cell: 'B1', value: '右', rawValue: '' })
+      : savedTransacts.length === 1
+        ? sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' })
+        : sheetAt(4, { cell: 'B1', value: '原始文本', rawValue: '' });
+  });
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '账本.xlsx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:B1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'B1:B1',
+          values: [['=1+1']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:B1': '=1+1' }
+    );
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.run('transact', {});
+  });
+  await waitFor(() => expect(typeof finishSave).toBe('function'));
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:A1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'A1:B1',
+          values: [['左', '右']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:A1': '左', 'cell:sheet-1:B1': '右' }
+    );
+  });
+  await act(async () => {
+    finishSave(sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' }));
+    await firstSave;
+  });
+  expect(result.current.staged).toEqual({
+    'paste:sheet-1:A1:B1': [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'A1:B1',
+        values: [['左', '右']],
+        parseFormulas: true
+      }
+    ]
+  });
+  await act(async () => {
+    expect(await result.current.run('transact', {})).toBe(true);
+  });
+  expect(savedTransacts[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'A1:B1',
+        values: [['左', '右']],
+        parseFormulas: true
+      }
+    ]
+  });
+});

@@ -20,7 +20,12 @@ import { useEditorDraft } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
 import { officeFailureMessage } from './officeFailureMessage';
 import { stageWordCommands, wordSegmentCommand } from './officeWordEditing';
-import { sheetCellInputValue, sheetReferenceRange, stageSheetCommands } from './officeSheetEditing';
+import {
+  sheetCellInputValue,
+  sheetColumnName,
+  sheetReferenceRange,
+  stageSheetCommands
+} from './officeSheetEditing';
 import { sheetCellPosition } from './officeSheetWindow';
 
 export interface OfficeSource {
@@ -133,29 +138,91 @@ function hasCellClearBeforeWrite(
   cell: string
 ): boolean {
   const pos = sheetCellPosition(cell);
+  const target = cell.toUpperCase();
   for (const command of commands) {
-    if (command.type === 'setTableCell') return false;
-    if (rangeCommandCellValue(command, sheetId, pos)?.value === null) return true;
+    if (command.type === 'setTableCell' && String(command.cell).toUpperCase() === target)
+      return false;
+    const entry = rangeCommandCellValue(command, sheetId, pos);
+    if (entry) return entry.value === null;
   }
   return false;
 }
 
-function withPendingFormulaClear(
+function previousHasCellClear(
+  previous: Record<string, OfficeCommand[]>,
+  sheetId: string,
+  cell: string
+): boolean {
+  const target = cell.toUpperCase();
+  const cellEntry = previous[`cell:${sheetId}:${cell}`] ?? previous[`cell:${sheetId}:${target}`];
+  if (cellEntry && hasCellClearBeforeWrite(cellEntry, sheetId, cell)) return true;
+  const pastePrefix = `paste:${sheetId}:`;
+  return Object.entries(previous).some(
+    ([entryKey, entryCommands]) =>
+      entryKey.startsWith(pastePrefix) && hasCellClearBeforeWrite(entryCommands, sheetId, cell)
+  );
+}
+
+function withSheetFormulaClears(
   key: string,
   commands: OfficeCommand[],
-  committing: unknown
+  committing: unknown,
+  previous: Record<string, OfficeCommand[]>
 ): OfficeCommand[] {
-  if (!key.startsWith('cell:') || !commands.some((command) => command.type === 'setTableCell'))
-    return commands;
-  const [, sheetId, cell] = key.split(':');
-  if (
-    !sheetId ||
-    !cell ||
-    hasCellClearBeforeWrite(commands, sheetId, cell) ||
-    !pendingWritesFormula(committing, sheetId, cell)
-  )
-    return commands;
-  return [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }, ...commands];
+  if (!commands.length) return commands;
+  if (key.startsWith('cell:')) {
+    if (!commands.some((command) => command.type === 'setTableCell')) return commands;
+    const [, sheetId, cell] = key.split(':');
+    if (
+      !sheetId ||
+      !cell ||
+      hasCellClearBeforeWrite(commands, sheetId, cell) ||
+      (!pendingWritesFormula(committing, sheetId, cell) &&
+        !previousHasCellClear(previous, sheetId, cell))
+    )
+      return commands;
+    return [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }, ...commands];
+  }
+  if (!key.startsWith('paste:')) return commands;
+  const firstColon = key.indexOf(':');
+  const secondColon = key.indexOf(':', firstColon + 1);
+  if (secondColon <= firstColon) return commands;
+  const sheetId = key.slice(firstColon + 1, secondColon);
+  const cleared = new Set<string>();
+  const clears: OfficeCommand[] = [];
+  for (const command of commands) {
+    if (
+      command.type !== 'setRangeValues' ||
+      command.sheetId !== sheetId ||
+      !Array.isArray(command.values)
+    )
+      continue;
+    const bounds = sheetReferenceRange(String(command.range));
+    if (!bounds) continue;
+    for (let row = bounds.top; row <= bounds.bottom; row++) {
+      const rowValues = (command.values as unknown[][])[row - bounds.top];
+      if (!Array.isArray(rowValues)) continue;
+      for (let column = bounds.left; column <= bounds.right; column++) {
+        const coord = `${sheetColumnName(column)}${row}`;
+        const cellValue = rowValues[column - bounds.left];
+        if (cellValue === null) cleared.add(coord);
+        if (cellValue == null) continue;
+        if (
+          cleared.has(coord) ||
+          (command.parseFormulas && typeof cellValue === 'string' && cellValue.startsWith('='))
+        )
+          continue;
+        if (
+          pendingWritesFormula(committing, sheetId, coord) ||
+          previousHasCellClear(previous, sheetId, coord)
+        ) {
+          cleared.add(coord);
+          clears.push({ type: 'setRangeValues', sheetId, range: coord, values: [[null]] });
+        }
+      }
+    }
+  }
+  return clears.length ? [...clears, ...commands] : commands;
 }
 
 function cellValueCommands(
@@ -607,7 +674,7 @@ export function useOfficeSession(source: OfficeSource) {
     setRecovered(false);
     // A user may type back to the old inspected text while an earlier value
     // is being saved. That is still a new edit relative to the in-flight revision.
-    const rawEffectiveCommands =
+    const effectiveCommands =
       editingDuringSave && !commands.length && typeof value === 'string'
         ? key.startsWith('word-segment:')
           ? [wordSegmentCommand(key, value)!]
@@ -617,9 +684,6 @@ export function useOfficeSession(source: OfficeSource) {
               ? cellValueCommands(key, value, current.current)
               : commands
         : commands;
-    const effectiveCommands = editingDuringSave
-      ? withPendingFormulaClear(key, rawEffectiveCommands, committingCommands.current)
-      : rawEffectiveCommands;
     const wasDirty = Object.values(draft.current.staged).some((items) => items.length > 0);
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
     draftFuture.current = [];
@@ -636,7 +700,13 @@ export function useOfficeSession(source: OfficeSource) {
         );
       }
       if (current.current?.format === 'xlsx') {
-        return stageSheetCommands(previous, key, effectiveCommands);
+        const nextCommands = withSheetFormulaClears(
+          key,
+          effectiveCommands,
+          editingDuringSave ? committingCommands.current : undefined,
+          previous
+        );
+        return stageSheetCommands(previous, key, nextCommands);
       }
       const ordered = { ...previous };
       delete ordered[key];

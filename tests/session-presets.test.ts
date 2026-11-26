@@ -4,6 +4,7 @@ import {
   buildExecutionBinding,
   executionValueDigest,
   isBindingIntact,
+  modelSemanticDigest,
   type AgentRunService,
   type ExecutionBinding,
   type ExecutionPrincipal,
@@ -159,13 +160,13 @@ it('refuses additional plugin grants outside a restricted preset before resolvin
   ).toMatchObject({ ok: false });
   expect(prepare).not.toHaveBeenCalled();
 });
-it('does not reuse a live plugin binding for an explicit empty queued selection', async () => {
+it('does not reuse a target run plugin binding for a queued selection without plugins', async () => {
   const { port, prepare, setTarget } = host();
   const accepted = await port.preflight(request);
   if (!accepted.ok) throw new Error(accepted.reason);
 
-  // The live run represents the previously selected Cordis plugin. The queue
-  // admission below explicitly clears plugin selection for its own turn.
+  // The target is a prior (settled) run that selected the Cordis plugin. The
+  // queue admission below clears plugin selection for its own turn.
   const priorBinding = {
     ...(accepted.executionBinding as ExecutionBinding),
     tools: [
@@ -190,10 +191,53 @@ it('does not reuse a live plugin binding for an explicit empty queued selection'
 
   expect(prepare.mock.calls[0]?.[0]?.tools).not.toContain('cordis.previous-plugin');
   expect(prepare.mock.calls[0]?.[1]).not.toHaveProperty('existingBinding');
+  expect(prepare.mock.calls[0]?.[1]?.includeConnectionTools).toBe(false);
   const queuedBinding = queued.executionBinding as ExecutionBinding;
   expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain(
     'cordis.previous-plugin'
   );
+  // The target run still pins the capability preset.
+  expect(queuedBinding.sessionPreset?.id).toBe('standard');
+});
+it('keeps a restricted preset ceiling for a queued selection that clears plugins', async () => {
+  const route = {
+    identifier: 'personal/review-model',
+    modelCatalogId: null,
+    routeId: null,
+    providerId: newEntityId(),
+    routeProtocol: 'openai.chat',
+    upstreamModelId: 'review-model',
+    providerBaseUrl: 'https://provider.example/v1'
+  };
+  const { port, prepare, setTarget } = host();
+  const accepted = await port.preflight({
+    ...request,
+    executionOptions: { preset: 'code-review' }
+  });
+  if (!accepted.ok) throw new Error(accepted.reason);
+  const targetRunId = setTarget({
+    ...(accepted.executionBinding as ExecutionBinding),
+    model: { ...route, semanticDigest: modelSemanticDigest(route) }
+  });
+  prepare.mockClear();
+
+  const queued = await port.preflight({
+    ...request,
+    kind: 'queue',
+    targetRunId,
+    plugins: []
+  });
+  if (!queued.ok) throw new Error(queued.reason);
+
+  const submitted = prepare.mock.calls[0]?.[0];
+  expect(submitted?.tools).not.toContain('project.files.edit');
+  expect(submitted?.tools).not.toContain('project.process.run');
+  expect(submitted?.modelPreference).toBe('personal/review-model');
+  expect(prepare.mock.calls[0]?.[1]?.includeConnectionTools).toBe(false);
+  expect(prepare.mock.calls[0]?.[1]).not.toHaveProperty('existingBinding');
+  const queuedBinding = queued.executionBinding as ExecutionBinding;
+  expect(queuedBinding.sessionPreset?.id).toBe('code-review');
+  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain('project.files.edit');
 });
 it('restores a member’s latest visible selection across intervening inputs and handles legacy sessions', async () => {
   const row = (inputSeq: number, id?: SessionPresetId, patch: Partial<SessionInputRecord> = {}) =>

@@ -112,6 +112,8 @@ export interface SessionSubmitInputRequest {
    * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
+  /** Omitted is sent as []. A queued turn without plugins receives no host
+   *  session-plugin defaults and does not reuse the live run's plugin tools. */
   plugins?: SessionPluginSelection[];
   connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;

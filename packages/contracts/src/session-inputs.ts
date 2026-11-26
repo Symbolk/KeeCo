@@ -110,6 +110,9 @@ export const sessionSubmissionRequestSchema = z
     expectedControlRevision: z.number().int().nonnegative().optional(),
     discussionPolicyRevision: z.number().int().nonnegative().optional(),
     discussionReference: sessionDiscussionReferenceSchema.optional(),
+    /** Omitted is serialized as []. A queued submission without plugins is its
+     *  own plugin admission, so the host does not add its ordinary session-plugin
+     *  defaults to that turn. */
     plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization

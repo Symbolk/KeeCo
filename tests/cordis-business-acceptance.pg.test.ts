@@ -674,7 +674,9 @@ describePg('authenticated Cordis business acceptance', () => {
         })
       ])
     );
-    expect(await boundConsultOperations(queueNext.json().inputId)).toHaveLength(0);
+    // The queued turn seals no plugin tools at all — not just the consult
+    // capability exercised above.
+    expect(await w.sealedPluginTools(queueNext.json().inputId)).toEqual([]);
 
     // Publish and trigger an Agent via the authenticated production launch surface.
     const plugin = (await call('GET', '/api/self/v1/plugins')).data.find(

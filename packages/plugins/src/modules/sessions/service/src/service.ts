@@ -242,6 +242,8 @@ export type SubmitBody = {
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
+  /** Omitted is treated as []. A queued submission without plugins is its own
+   *  plugin admission and receives no host session-plugin defaults. */
   plugins?: SessionPluginSelection[] | undefined;
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;

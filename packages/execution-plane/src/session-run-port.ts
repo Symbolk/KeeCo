@@ -1129,6 +1129,13 @@ export function createAgentRunSessionExecutionPort(options: {
       const pinnedPreset = inherited?.sessionPreset;
       if (inherited && requestedPreset && requestedPreset !== (pinnedPreset?.id ?? 'standard'))
         return { ok: false, reason: '续跑沿用已接纳的能力预设。要切换预设，请发送新任务。' };
+      // A queued input with no plugin selection is its own admission: host plugin
+      // defaults are skipped and the target binding's plugin tools are not reused.
+      // `plugins` is schema-defaulted to [], so an omitted list and an explicit
+      // empty one are indistinguishable here. The target run still pins the
+      // capability preset, model and agent below; only plugin tools are cleared.
+      const queuedWithoutPlugins = input.kind === 'queue' && input.plugins.length === 0;
+      const inheritedForExecution = queuedWithoutPlugins ? undefined : inherited;
       const ordinaryNative =
         !externalAgent &&
         !agent &&
@@ -1142,7 +1149,7 @@ export function createAgentRunSessionExecutionPort(options: {
         !catalogSelection &&
         !input.parentRunId &&
         selectedByUser;
-      let presetId = requestedPreset ?? 'standard';
+      let presetId = requestedPreset ?? pinnedPreset?.id ?? 'standard';
       if (
         !requestedPreset &&
         !inherited &&
@@ -1165,7 +1172,8 @@ export function createAgentRunSessionExecutionPort(options: {
             );
         }
       }
-      const preset = !inherited && ordinaryNative ? nativeSessionPresets[presetId] : undefined;
+      const preset =
+        !inheritedForExecution && ordinaryNative ? nativeSessionPresets[presetId] : undefined;
       const scopedPreset =
         preset && preset.capabilities !== 'host' ? preset.capabilities : undefined;
       if (
@@ -1190,7 +1198,7 @@ export function createAgentRunSessionExecutionPort(options: {
       // by prepareSessionExecution through the original model authority.
       let selectedModel =
         input.modelId ??
-        (input.parentRunId ? inherited?.model?.identifier : undefined) ??
+        (input.parentRunId || queuedWithoutPlugins ? inherited?.model?.identifier : undefined) ??
         companionPolicy?.modelId;
       if (
         options.modelSelection &&
@@ -1217,11 +1225,6 @@ export function createAgentRunSessionExecutionPort(options: {
         if (selected) selectedModel = selected.key;
       }
       const plugins = input.plugins;
-      // A queued input is an independent admission. An explicit empty plugin
-      // selection must clear the live run's plugin binding instead of letting
-      // existingBinding reintroduce the tools when the queue is claimed.
-      const explicitEmptyQueuedPlugins = input.kind === 'queue' && plugins.length === 0;
-      const inheritedForExecution = explicitEmptyQueuedPlugins ? undefined : inherited;
       let automaticPlugins: readonly SessionPluginSelection[] | undefined;
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
       let candidates: ExecutionBinding['catalogCandidates'];
@@ -1240,7 +1243,6 @@ export function createAgentRunSessionExecutionPort(options: {
         !isCompanionGreetingActor(input.actor) &&
         !isH2h &&
         !inherited &&
-        !explicitEmptyQueuedPlugins &&
         !agent &&
         !agentDebug &&
         !documentReferences.length &&
@@ -1268,7 +1270,7 @@ export function createAgentRunSessionExecutionPort(options: {
             digest: catalogDelegateDigest(item)
           }));
         }
-        if (!scopedPreset && !skills?.length && !principal.delegatedBy)
+        if (!scopedPreset && !skills?.length && !principal.delegatedBy && !queuedWithoutPlugins)
           automaticPlugins = await options
             .defaultSessionPlugins?.(principal, nativeTools)
             .catch(() => []);
@@ -1335,7 +1337,8 @@ export function createAgentRunSessionExecutionPort(options: {
             !researchLane &&
             !externalAgent &&
             !documentReferences.length &&
-            !inheritedForExecution,
+            !inherited &&
+            !queuedWithoutPlugins,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(skills?.length ? { skills } : {}),
           ...(agent ? { agent } : {}),

@@ -180,11 +180,17 @@ async function standardEntries(
   }
   const concurrency = Math.min(8, pending.length);
   let next = 0;
+  let failed = false;
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
-      while (next < pending.length) {
+      while (!failed && next < pending.length) {
         const index = next++;
-        await pending[index]!();
+        try {
+          await pending[index]!();
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }
     })
   );

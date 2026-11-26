@@ -1177,7 +1177,14 @@ describe('native finalization contract', () => {
       if (submitted.outcome !== 'created') throw new Error('submit failed');
       const run = (await store.getRun(submitted.run.id))!;
       expect(target.canExecute('fixture.disposable')).toBe(true);
-      expect(target.describeCapability('fixture.disposable')?.id).toBe('fixture.disposable');
+      const capability = target.describeCapability('fixture.disposable')!;
+      expect(capability.id).toBe('fixture.disposable');
+      (capability.inputSchema as Record<string, unknown>)['tampered'] = true;
+      expect(
+        (target.describeCapability('fixture.disposable')!.inputSchema as Record<string, unknown>)[
+          'tampered'
+        ]
+      ).toBeUndefined();
       expect(target.toolSpecs().map((spec) => spec.id)).toContain('fixture.disposable');
       await expect(target.invokeTool('fixture.disposable', { value: 'ok' }, run)).resolves.toEqual({
         echoed: 'ok'

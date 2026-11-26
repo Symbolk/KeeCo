@@ -224,6 +224,38 @@ describe('plugin scope and static catalog caching', () => {
         await concurrentCtx.fiber.dispose();
         await concurrentApp.close();
       }
+
+      // Continuous revision bumps during preparation must stop after 2 bounded passes without hanging.
+      let noisyCalls = 0;
+      const noisyApp = Fastify();
+      const noisyCtx = new Context();
+      try {
+        const localSkillsNoisy = await openLocalSkills({
+          app: noisyApp,
+          composition: openComposition(noisyCtx, [
+            { id: 'coding', name: '@keeco/plugins/coding' },
+            { id: 'automation-skills', name: '@keeco/automation/skills' }
+          ]),
+          db,
+          artifacts,
+          workspaceId: 'default',
+          prepareMeetingSkills: async () => {
+            noisyCalls += 1;
+            await localSkillsNoisy.service.createFromInstruction({
+              tenantId,
+              actor: userId,
+              name: `持续写入-${noisyCalls}`,
+              instruction: `第 ${noisyCalls} 次`
+            });
+          },
+          actor: async () => ({ tenantId, userId, ownerId })
+        });
+        await localSkillsNoisy.listInstalled({ tenantId, userId, ownerId });
+        expect(noisyCalls).toBe(2);
+      } finally {
+        await noisyCtx.fiber.dispose();
+        await noisyApp.close();
+      }
     } finally {
       await ctx.fiber.dispose();
       await app.close();
@@ -232,8 +264,13 @@ describe('plugin scope and static catalog caching', () => {
     }
   });
 
-  it('returns empty documentation without polluting cache and keys command seeding by subjectKind', async () => {
+  it('returns empty documentation without polluting cache, clones cached docs, and keys command seeding by subjectKind', async () => {
     expect(bundledPluginDocumentation('unknown-plugin-' + newEntityId())).toEqual([]);
+    const meetingDocs = bundledPluginDocumentation('meeting');
+    const originalCount = meetingDocs.length;
+    expect(originalCount).toBeGreaterThan(0);
+    meetingDocs.pop();
+    expect(bundledPluginDocumentation('meeting')).toHaveLength(originalCount);
 
     const ctx = new Context();
     try {

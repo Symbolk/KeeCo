@@ -237,4 +237,61 @@ describe('installed skill catalog', () => {
     expect(result.data.map((s) => s.source.kind)).toEqual(['community', 'imported']);
     expect(f.standard.listInstallations).not.toHaveBeenCalled();
   });
+
+  it('stops dequeuing remaining standard member lookups after a worker fails', async () => {
+    const f = fixture();
+    const pkgId = newEntityId();
+    const members = Array.from({ length: 20 }, (_, i) => ({
+      id: `skill:s${i}`,
+      kind: 'agent-skill' as const,
+      name: `s${i}`,
+      descriptor: {},
+      assetPaths: []
+    }));
+    const acquisitions = members.map((m, i) => ({
+      key: `k${i}`,
+      componentId: m.id,
+      packageId: pkgId,
+      resourceId: newEntityId(),
+      released: false
+    }));
+    (f.standard.listInstallations as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      {
+        installation: {
+          id: newEntityId(),
+          tenantId: actor.tenantId,
+          scopeKind: 'user',
+          scopeId: actor.userId,
+          observedState: 'active',
+          desiredState: 'enabled'
+        },
+        control: { phase: 'idle', acquisitions },
+        revision: {
+          originalManifest: { name: 'Many Skills' },
+          originalVersion: '1',
+          components: members,
+          assets: [],
+          packageKey: 'many-skills',
+          packageId: pkgId,
+          digest: 'sha256:' + 'f'.repeat(64)
+        }
+      }
+    ]);
+    let calls = 0;
+    (f.options.service!.getRevision as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('boom');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return {
+        id: newEntityId(),
+        skillId: newEntityId(),
+        status: 'ready',
+        revoked: false,
+        revisionNumber: 1
+      };
+    });
+    const catalog = await installedSkillCatalog(f.options, actor, owner, true);
+    expect(catalog.unavailable).toContain('standard');
+    expect(calls).toBeLessThanOrEqual(8);
+  });
 });

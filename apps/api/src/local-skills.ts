@@ -178,13 +178,14 @@ export async function openLocalSkills(options: {
     const existing = preparingCatalog.get(tenantId);
     if (existing) return existing;
     const pending = (async () => {
-      for (;;) {
-        const revision = await skillStoreRevision(tenantId);
-        if (revision !== null && preparedRevisions.get(tenantId) === revision) return;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const before = await skillStoreRevision(tenantId);
+        if (before !== null && preparedRevisions.get(tenantId) === before) return;
         await ensureCatalog(tenantId);
         const after = await skillStoreRevision(tenantId);
-        if (revision !== null && after === revision) {
-          preparedRevisions.set(tenantId, revision);
+        if (after === null) return;
+        if (before !== null && after === before) {
+          preparedRevisions.set(tenantId, after);
           return;
         }
       }

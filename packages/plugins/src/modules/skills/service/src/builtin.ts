@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   assetLocalization,
   mergeAssetLocalization,
@@ -94,8 +95,10 @@ export async function upsertInstructionSkill(
   const canonical = instructionManifest(input, pluginKeys, files);
   const localizationPatch = assetLocalization(input);
   const localizationAligned = (current: SkillRecord) =>
-    JSON.stringify(assetLocalization(current)) ===
-    JSON.stringify(mergeAssetLocalization(current, localizationPatch));
+    isDeepStrictEqual(
+      assetLocalization(current),
+      mergeAssetLocalization(current, localizationPatch)
+    );
   const existing = files.length === 0 ? await instructionSkillForKey(service, input) : null;
   if (existing !== null) {
     // Creating under an existing key still counts as a store write, so an

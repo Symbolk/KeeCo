@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   documentAssetLocalization,
   localizedAssetField,
@@ -133,7 +134,7 @@ export function standardPluginCatalogEntry(
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
   const shipped = !host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined;
-  const key = JSON.stringify([
+  const rawKey = JSON.stringify([
     revision.packageKey,
     revision.digest,
     revision.packageId ?? '',
@@ -158,6 +159,9 @@ export function standardPluginCatalogEntry(
       ? [shipped.packageKey, shipped.digest, shipped.files.map((file) => [file.path, file.digest])]
       : null
   ]);
+  if (rawKey.length > 512 * 1024)
+    return buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);
+  const key = createHash('sha256').update(rawKey).digest('hex');
   const cached = catalogEntryCache.get(key);
   if (cached) return structuredClone(cached);
   const entry = buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);

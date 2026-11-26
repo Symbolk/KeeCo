@@ -192,14 +192,23 @@ it('isolates cached catalog entries across tenant-scoped packageId, assets and h
       packageKey: 'bundle-projection',
       digest: 'sha256:' + 'e'.repeat(64),
       originalManifest: { name: 'Second Bundle', description: 'Second summary' },
+      components: []
+    },
+    []
+  );
+  const digestOnlyC = standardPluginCatalogEntry(
+    {
+      packageKey: 'bundle-projection',
+      digest: 'sha256:' + 'e'.repeat(64),
+      originalManifest: { name: 'First Bundle', description: 'First summary' },
       components: [skillComponent]
     },
     []
   );
   expect(digestOnlyA.name).toEqual({ 'zh-CN': 'First Bundle', en: 'First Bundle' });
   expect(digestOnlyB.name).toEqual({ 'zh-CN': 'Second Bundle', en: 'Second Bundle' });
-  expect(digestOnlyA.components).toHaveLength(0);
-  expect(digestOnlyB.components).toHaveLength(1);
+  expect(digestOnlyB.components).toHaveLength(0);
+  expect(digestOnlyC.components).toHaveLength(1);
 
   // Mutating a returned catalog entry must not corrupt future cache hits.
   digestOnlyA.components.push({ id: 'tampered', kind: 'agent-skill', name: 'tampered' });

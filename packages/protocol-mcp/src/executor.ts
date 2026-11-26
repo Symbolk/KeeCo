@@ -73,9 +73,22 @@ const ARGUMENTS_SCHEMA: Record<string, unknown> = {
   required: ['arguments']
 };
 
+/** Reserved operations that surface the server's resource catalog. They are not
+ * MCP tools: `resource.list` reports what the server publishes and
+ * `resource.read` fetches one of those URIs. Both keep the same pin checks and
+ * settlement rules as a tool call. */
+export const MCP_RESOURCE_LIST_OPERATION = 'resource.list';
+export const MCP_RESOURCE_READ_OPERATION = 'resource.read';
+export const MCP_RESOURCE_OPERATIONS = [
+  MCP_RESOURCE_LIST_OPERATION,
+  MCP_RESOURCE_READ_OPERATION
+] as const;
+
 /** Metadata for one durable component. No handler or local ownership is created. */
 export function describeMcpPluginCapability(component: InstalledMcpReadyComponent): ToolCapability {
-  const operations = [...new Set(component.tools.map((tool) => tool.name))].sort();
+  const operations = [
+    ...new Set([...component.tools.map((tool) => tool.name), ...MCP_RESOURCE_OPERATIONS])
+  ].sort();
   return {
     id: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
     version: '1.0.0',
@@ -87,7 +100,11 @@ export function describeMcpPluginCapability(component: InstalledMcpReadyComponen
         operation: {
           type: 'string',
           enum: operations,
-          description: `Operation to perform; one of the plugin's allowed operations`
+          description:
+            "Operation to perform; one of the plugin's allowed operations. " +
+            '`resource.list` returns the resources and URI templates the server publishes (arguments: {}). ' +
+            '`resource.read` fetches one published resource (arguments: {uri}). ' +
+            'Both refuse when the server does not publish resources.'
         }
       },
       required: ['arguments', 'operation'],
@@ -199,6 +216,8 @@ async function runMcpOperation(
     refuse('mcp_reserved_argument');
   const args = context.input['arguments'];
   if (!isPlainObject(args)) refuse('mcp_arguments_invalid');
+  const resourceOperation =
+    toolName === MCP_RESOURCE_LIST_OPERATION || toolName === MCP_RESOURCE_READ_OPERATION;
   const candidates = componentsFor(
     options.owner,
     packageKey,
@@ -215,11 +234,45 @@ async function runMcpOperation(
       component.principal.subjectId === invocation.principal.subjectId &&
       component.controlVersion === installation.installationControlVersion &&
       component.packageDigest === installation.packageDigest &&
-      component.tools.some((tool) => tool.name === toolName)
+      (resourceOperation || component.tools.some((tool) => tool.name === toolName))
   );
   if (candidates.length === 0) refuse('mcp_tool_not_bound');
   if (new Set(candidates.map((c) => c.componentId)).size > 1) refuse('mcp_provider_pin_missing');
   const component = candidates[0]!;
+  if (resourceOperation) {
+    try {
+      if (toolName === MCP_RESOURCE_LIST_OPERATION) {
+        const resources = await options.owner.listResources(
+          invocation,
+          component.componentId,
+          signal ?? undefined
+        );
+        const templates = await options.owner.listResourceTemplates(
+          invocation,
+          component.componentId,
+          signal ?? undefined
+        );
+        return { result: { resources, templates } };
+      }
+      const uri = args['uri'];
+      if (typeof uri !== 'string' || uri.length === 0 || Object.keys(args).length !== 1)
+        refuse('mcp_resource_arguments_invalid');
+      const contents = await options.owner.readResource(
+        invocation,
+        component.componentId,
+        uri,
+        signal ?? undefined
+      );
+      return { result: { contents } };
+    } catch (error) {
+      const code = boundaryCode(error);
+      if (code) refuse(`mcp_${code}`);
+      const platformCode = (error as { code?: unknown } | null)?.code;
+      if (error instanceof Error && typeof platformCode === 'string')
+        refuse(`mcp_platform_${platformCode}`);
+      throw error;
+    }
+  }
   let outcome: McpCallOutcome;
   try {
     outcome = await options.owner.call(
@@ -252,6 +305,12 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
     sideEffect: 'external-unknown',
     handler: (context) => runMcpOperation(options, name, context)
   });
+  const resourceOperationFor = (name: string): PluginOperation => ({
+    name,
+    // A resource read is also a remote call whose completion this process cannot prove.
+    sideEffect: 'external-unknown',
+    handler: (context) => runMcpOperation(options, name, context)
+  });
   const executor: PluginOperationExecutor = {
     pluginKey: options.pluginKey,
     version: options.version ?? '1.0.0',
@@ -262,15 +321,17 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
     // The operation name is logical. The sealed installation, component and
     // principal select its implementation at dispatch, never global name counts.
     get operations(): readonly PluginOperation[] {
-      return [
+      const tools = [
         ...new Set(
           componentsFor(options.owner, packageKey, undefined, options.componentId).flatMap(
             (component) => component.tools.map((tool) => tool.name)
           )
         )
-      ]
-        .sort()
-        .map(operationFor);
+      ].sort();
+      // No ready binding, no capability: the resource operations only exist
+      // while the component they read from is served.
+      if (tools.length === 0) return [];
+      return [...tools.map(operationFor), ...MCP_RESOURCE_OPERATIONS.map(resourceOperationFor)];
     }
   };
   return {

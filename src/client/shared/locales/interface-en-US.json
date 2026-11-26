@@ -11073,5 +11073,7 @@
   "：选择目标文字应用 · Esc 取消": ": Select target text to apply · Esc Cancel",
   "；可在「已安装」中使用。": "; use it under Installed.",
   "；文件：{{v0}}": "; file: {{v0}}",
-  "；相关流程：{{v0}}": "; related workflow: {{v0}}"
+  "；相关流程：{{v0}}": "; related workflow: {{v0}}",
+  "设置工作表标签颜色": "Set worksheet tab color",
+  "标签颜色": "Tab color"
 }

@@ -4493,3 +4493,36 @@ it('keeps OfficeSheetEditor hook order stable when transitioning between zero an
   rerender(renderSheet([]));
   expect(screen.getByText('暂无工作表')).toBeTruthy();
 });
+
+it.each(['compact', 'professional', 'quick'])(
+  'inserts a horizontal line through the %s Word insert menu',
+  async (entry) => {
+    render(<OfficeDocumentEditor documentId="word" name="分隔线.docx" onClose={() => {}} />);
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    fireEvent.focus(editor);
+    if (entry === 'professional') {
+      await chooseWordToolbar('专业工具栏');
+      fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+    } else if (entry === 'compact') {
+      fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+      fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: '插入' }));
+    }
+    const divider = await screen.findByRole('button', { name: '分隔线' });
+    expect((divider as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(divider);
+    fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }));
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+          ]
+        }),
+        expect.anything()
+      )
+    );
+  }
+);

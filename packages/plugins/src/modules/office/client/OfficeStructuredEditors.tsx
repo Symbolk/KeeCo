@@ -2323,6 +2323,17 @@ export function OfficeTextEditor({
       </TextButton>
     </Popover>
   );
+  const dividerTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      title={interfaceCopy('在下方插入一条水平分隔线')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertDivider}
+    >
+      {interfaceCopy('分隔线')}
+    </TextButton>
+  );
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2349,17 +2360,7 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
-        dividerTool: (
-          <TextButton
-            type="text"
-            disabled={pageBreakUnavailable}
-            title={interfaceCopy('在下方插入一条水平分隔线')}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={insertDivider}
-          >
-            {interfaceCopy('分隔线')}
-          </TextButton>
-        )
+        dividerTool
       })}
     />
   );
@@ -2529,6 +2530,7 @@ export function OfficeTextEditor({
         onReferenceSelections={onReferenceSelections}
       />
       <OfficeWordTools
+        dividerTool={dividerTool}
         pageBreakTool={
           <TextButton
             type="text"

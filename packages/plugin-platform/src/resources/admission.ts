@@ -1,9 +1,12 @@
 import { sha256Hex } from '@keeco/contracts/sha256';
 import {
   appStoreRequiredVersions,
+  type AppStoreApplication,
+  type AppStoreItem,
   type AppStoreOwner,
   type AppStoreVersion,
-  type AppStoreManifest
+  type AppStoreManifest,
+  type CapabilityOrigin
 } from '@keeco/contracts';
 import { AppStoreError, type AppStoreCatalog } from './catalog.js';
 
@@ -50,6 +53,15 @@ export function appStoreDigest(value: unknown): string {
 }
 export function sameOwner(a: AppStoreOwner, b: AppStoreOwner): boolean {
   return a.kind === b.kind && a.id === b.id;
+}
+/** A store item on a shipped position is KeeCo's. What another owner shared is the enterprise's. */
+export function storeItemOrigin(
+  item: Pick<AppStoreItem, 'owner'>,
+  viewer: AppStoreOwner,
+  position: AppStoreApplication['position'] | undefined
+): CapabilityOrigin {
+  if (position === 'builtin' || position === 'os') return 'builtin';
+  return sameOwner(item.owner, viewer) && item.owner.kind !== 'enterprise' ? 'user' : 'enterprise';
 }
 export function requiresInfrastructureAdmission(manifest: AppStoreManifest): boolean {
   return (

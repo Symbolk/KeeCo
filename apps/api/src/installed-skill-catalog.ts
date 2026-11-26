@@ -15,6 +15,7 @@ import {
   type SkillHubAcquisitionService
 } from '@keeco/plugins/skills';
 import type { AppStoreManagementService } from '@keeco/plugin-platform/resources';
+import { storeItemOrigin } from '@keeco/plugin-platform/resources';
 import type { PluginResourceRequestPrincipal } from './plugin-resources.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
@@ -116,6 +117,8 @@ async function standardEntries(
         skillId: null,
         state: installation.observedState,
         versions: [],
+        // A framework import always belongs to the host's user, whatever package name it carries.
+        origin: framework ? 'user' : pkg.origin,
         source: {
           kind: 'standard',
           installationId: installation.id,
@@ -230,6 +233,7 @@ async function publishedEntries(
             ? 'active'
             : 'unavailable'
           : row.realizationState,
+      origin: storeItemOrigin(resource.item, owner, undefined),
       source: {
         kind: 'published',
         installationId: row.id,
@@ -265,6 +269,7 @@ async function communityEntries(options: InstalledCatalogOptions, actor: Actor) 
       name: text.name || skill.key,
       skillId: skill.id,
       state: 'installed',
+      origin: 'community',
       source: {
         kind: 'community',
         sourceKey: record.sourceKey,
@@ -312,6 +317,7 @@ async function importedEntries(options: InstalledCatalogOptions, actor: Actor) {
       name: text.name || skill.key,
       skillId: skill.id,
       state: 'installed',
+      origin: 'community',
       source: { kind: 'imported', remoteAssetId: first.importedSource.sourceUrl },
       versions: revisions
         .filter((r) => r.status === 'ready' && !r.revoked)

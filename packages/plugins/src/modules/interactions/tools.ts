@@ -60,6 +60,7 @@ export function interactionNativeTools(
     {
       id: 'session.question',
       sideEffect: 'idempotent',
+      activity: 'ask',
       description:
         'Ask when missing information would materially change the next action. Every question is optional: the UI offers Skip. If skipped, continue with known facts without repeating the question; report any work that genuinely cannot proceed. A skip is not a selected option, a persistent preference or an approval. Ask ONE decision in one short sentence, preferably within 60 characters (maximum 160). Do not combine multiple questions, repeat the user request, add an introductory paragraph, list examples, or describe your planned work. Put essential context in a brief preceding message only when the decision cannot be understood without it. Offer 2–5 short, distinct answers for the same decision when useful; free text is always available, so do not add an Other option. For example: question="这份 AgentOS PPT 侧重哪个方向？", options=["概念与技术全景", "技术架构", "产品与应用场景"]. A preview image uses {"label":"商务汇报","imageAttachmentId":"<attachment id>"}; the answer is still the label. Use existing context and reasonable assumptions for non-blocking details instead of asking. Execution yields until the human answers; the answer resumes this Session through its existing input ledger. Never assume approval.',
       schema: z.strictObject({

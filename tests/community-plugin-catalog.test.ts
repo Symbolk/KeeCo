@@ -13,6 +13,16 @@ import {
 } from '@keeco/plugins/linkee-community';
 import { registerCommunityPluginCatalog } from '../apps/api/src/community-plugin-catalog.js';
 
+function mockVerifiedBrowsing(service: LinkeeCommunity) {
+  const status = service.status.bind(service);
+  vi.spyOn(service, 'status').mockImplementation(async (actor) => ({
+    ...(await status(actor, false)),
+    account: { id: newEntityId(), username: 'reader' },
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    authorization: { state: 'verified', canPublish: false, scopes: [] }
+  }));
+}
+
 it('reads only the configured source with catalog permission and builds links on its public origin', async () => {
   const requests: string[] = [];
   const server = createServer((req, res) => {
@@ -59,6 +69,9 @@ it('reads only the configured source with catalog permission and builds links on
     expect(requests).toEqual([]);
     const read = () =>
       app.inject({ url: url + '?locale=en', headers: { authorization: 'reader' } });
+    expect((await read()).statusCode).toBe(403);
+    expect(requests).toEqual([]);
+    mockVerifiedBrowsing(service);
     const response = await read();
     expect(response.json()).toMatchObject({
       configured: true,
@@ -122,6 +135,7 @@ it('reads the alternate official catalog on connection failure and links to the 
   const calls: string[] = [];
   const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
   const service = new LinkeeCommunity({ origin: primary }, null, new AbortController().signal);
+  mockVerifiedBrowsing(service);
   const request = vi
     .spyOn(SafeWebTransport.prototype, 'request')
     .mockImplementation(async ({ url }) => {
@@ -153,6 +167,40 @@ it('reads the alternate official catalog on connection failure and links to the 
   } finally {
     request.mockRestore();
     await service.close();
+  }
+});
+
+it('returns the rejecting issuer’s settings page without creating a pending authorization', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' } as const;
+  const service = new LinkeeCommunity(
+    { origin: primary },
+    new InMemoryCredentialStore(),
+    new AbortController().signal
+  );
+  const app = Fastify();
+  app.addHook('onClose', () => service.close());
+  registerCommunityPluginCatalog(app, async () => ({ actor, service }));
+  const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const { origin } = new URL(String(input));
+    return new Response(null, { status: origin === primaryOps ? 404 : 403 });
+  });
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/linkee-community/authorize'
+    });
+    expect(response.statusCode, response.body).toBe(403);
+    expect(response.json()).toMatchObject({
+      error: { code: 'community_identity_untrusted' },
+      settingsUrl: backupOps + '/admin/publish/tokens'
+    });
+    expect(await service.status(actor)).toMatchObject({
+      account: null,
+      authorizationRequest: null
+    });
+  } finally {
+    remote.mockRestore();
+    await app.close();
   }
 });
 
@@ -257,8 +305,12 @@ it('automatically selects an available issuer, isolates pending requests and res
       authorizationNotice: null
     });
     expect(JSON.stringify(connected)).not.toMatch(/lkdevice_|lkaccess_|lkrefresh_/);
+    await expect(restarted.requireMarketAuthorization(actor)).resolves.toBeUndefined();
+    verifiedUser = { ...user, username: 'updated author' };
+    expect((await restarted.status(actor)).account).toEqual(verifiedUser);
     verifiedUser = { ...user, id: newEntityId() };
     expect((await service.status(actor)).authorization).toEqual({ state: 'unavailable' });
+    await expect(service.requireMarketAuthorization(actor)).rejects.toMatchObject({ status: 403 });
     offline = true;
     expect((await service.status(actor)).account).toEqual(user);
     offline = false;
@@ -289,6 +341,9 @@ it('automatically selects an available issuer, isolates pending requests and res
     calls.length = 0;
     offline = false;
     expect((await restarted.status(actor)).account).toBeNull();
+    await expect(restarted.requireMarketAuthorization(actor)).rejects.toMatchObject({
+      status: 403
+    });
     await vi.waitFor(() => expect(calls).toContain(backupOps + '/api/keeco/revoke'));
     expect((await service.status(actor)).account).toBeNull();
   } finally {

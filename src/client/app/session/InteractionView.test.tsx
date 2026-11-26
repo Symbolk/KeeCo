@@ -57,6 +57,8 @@ interface TestRoutes {
   mode: 'agent' | 'human';
   waitingOn: 'human_input' | 'agent_step' | 'nothing';
   continuation?: { sessionId: string; installationId: string; controlVersion: number };
+  handbackObservationFails?: boolean;
+  fence?: number;
 }
 
 function installFetchRoutes(routes: TestRoutes): string[] {
@@ -76,7 +78,7 @@ function installFetchRoutes(routes: TestRoutes): string[] {
         controlMode: routes.mode,
         controller: null,
         waitingOn: routes.waitingOn,
-        fence: calls.includes('POST /api/v1/interactions/r1/resume') ? 5 : 3,
+        fence: routes.fence ?? (calls.includes('POST /api/v1/interactions/r1/resume') ? 5 : 3),
         revision: 4,
         eventCursor: 'e1',
         lastFrameAt: null
@@ -115,16 +117,32 @@ function installFetchRoutes(routes: TestRoutes): string[] {
       });
     if (url.pathname.endsWith('/controller-token'))
       return jsonResponse({ controllerToken: 'tok-1' });
-    if (url.pathname.endsWith('/resume'))
+    if (url.pathname.endsWith('/resume')) {
+      if (routes.handbackObservationFails) {
+        routes.handbackObservationFails = false;
+        routes.mode = 'agent';
+        routes.waitingOn = 'nothing';
+        routes.fence = 4;
+        return jsonResponse(
+          {
+            error: {
+              code: 'handback_observation_failed',
+              message: '网页暂时无法读取，请重试交还。'
+            }
+          },
+          503
+        );
+      }
       return jsonResponse({
         ...(url.searchParams.get('workflow') === 'true' && routes.continuation
           ? { continuation: routes.continuation }
           : {}),
         controlMode: 'agent',
-        fence: 5,
+        fence: routes.fence ?? 5,
         observationId: 'obs-2',
         regrantedLeaseId: null
       });
+    }
     if (url.pathname.endsWith('/stop'))
       return jsonResponse({ stopped: true, stopConfirmed: true, leftovers: [] });
     if (url.pathname.endsWith('/action'))
@@ -244,6 +262,30 @@ describe('InteractionView', () => {
     render(<InteractionView resourceId="r1" onWorkflowHandback={resumeWorkflow} />);
     fireEvent.click(await screen.findByRole('button', { name: '交还代理' }));
     await waitFor(() => expect(resumeWorkflow).toHaveBeenCalledWith(continuation));
+  });
+
+  it('retries a workflow handback with the original controller fence after observation fails', async () => {
+    const continuation = { sessionId: 's1', installationId: 'p1', controlVersion: 2 };
+    installFetchRoutes({
+      transport: 'none',
+      mode: 'human',
+      waitingOn: 'human_input',
+      continuation,
+      handbackObservationFails: true
+    });
+    const resumeWorkflow = vi.fn().mockResolvedValue(undefined);
+    render(<InteractionView resourceId="r1" onWorkflowHandback={resumeWorkflow} />);
+    fireEvent.click(await screen.findByRole('button', { name: '交还代理' }));
+    const retry = await screen.findByRole('button', { name: '重试交还' });
+    expect(resumeWorkflow).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(resumeWorkflow).toHaveBeenCalledExactlyOnceWith(continuation));
+    expect(
+      fetchMock.mock.calls
+        .filter(([url]) => String(url).endsWith('/resume?workflow=true'))
+        .map(([, init]) => JSON.parse(String(init?.body)))
+    ).toEqual([{ expectedFence: 3 }, { expectedFence: 3 }]);
+    expect(screen.queryByRole('button', { name: '重试交还' })).toBeNull();
   });
 
   it('Esc 是键盘停止入口，携带 client_stop 原因', async () => {

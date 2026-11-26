@@ -8,6 +8,7 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { invokeAgentCard, loadAgentCard } from '@keeco/shared/scan/agentCard';
+import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import '@keeco/plugins/connections/client/DeviceAuthorization.css';
 
 export default function AgentCardPage() {
@@ -41,6 +42,9 @@ function CardConversation({ agentId }: { agentId: string }) {
       if (intent.current?.userId !== user.id || intent.current.text !== text)
         intent.current = { userId: user.id, text, key: createClientIdempotencyKey('agent-card') };
       const sessionId = await invokeAgentCard(agentId, text, intent.current.key);
+      recordHomeUsage(homeRecentScope(user), [
+        { kind: 'agent', id: agentId, name: card.data.name, entry: 'card' }
+      ]);
       navigate('/session/' + sessionId, { replace: true });
     } catch (cause) {
       const code = cause instanceof Error ? cause.message : '';

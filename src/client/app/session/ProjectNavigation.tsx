@@ -3,6 +3,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
+import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -111,7 +112,9 @@ export function ProjectNavigation(props: ProjectNavigationProps) {
   const catalog = useProjectsCatalog();
   return (
     <LoadFailureScope>
-      <SidebarProjects {...props} catalog={catalog} reload={props.reload ?? catalog.revision} />
+      <SidebarLoadingScope>
+        <SidebarProjects {...props} catalog={catalog} reload={props.reload ?? catalog.revision} />
+      </SidebarLoadingScope>
     </LoadFailureScope>
   );
 }
@@ -430,15 +433,11 @@ export function SidebarProjects({
           </StatusNotice>
         ) : null}
         <div id="session-project-list" hidden={preferences.sectionCollapsed}>
-          {catalog.loading ? (
-            <StatusNotice
-              as="p"
-              tone="loading"
-              className="sess-muted sess-project-empty"
-              role="status"
-            >
-              {interfaceCopy('正在读取项目…')}
-            </StatusNotice>
+          {!preferences.sectionCollapsed &&
+          catalog.loading &&
+          !catalog.available &&
+          !catalog.projects.length ? (
+            <SidebarLoading label={interfaceCopy('正在读取项目…')} />
           ) : null}
           {!preferences.sectionCollapsed &&
           !catalog.loading &&
@@ -722,6 +721,7 @@ function ProjectTreeRow({
   const visible = matching.slice(0, limit);
   const active = matching.find((session) => session.id === activeId);
   if (active && !visible.includes(active)) visible.push(active);
+  const showMore = matching.length > limit || (nextCursor && !error);
   return (
     <div className="sess-project-tree-item">
       <ProjectActionsMenu
@@ -843,13 +843,11 @@ function ProjectTreeRow({
           isFetching={loading}
         />
       ) : null}
-      {expanded ? (
+      {expanded && loading && !sessionsLoaded.current ? (
+        <SidebarLoading label={interfaceCopy('读取会话…')} />
+      ) : null}
+      {expanded && (visible.length > 0 || showMore) ? (
         <div className="sess-project-children">
-          {loading && !sessions.length ? (
-            <StatusNotice as="p" tone="info" className="sess-muted" role="status">
-              {interfaceCopy('读取会话…')}
-            </StatusNotice>
-          ) : null}
           {visible.map((session) => (
             <SessionProjectMenu key={session.id} session={session}>
               <SidebarLink
@@ -870,12 +868,7 @@ function ProjectTreeRow({
               </SidebarLink>
             </SessionProjectMenu>
           ))}
-          {!loading && !error && !visible.length && !nextCursor ? (
-            <StatusNotice as="span" tone="neutral" className="sess-muted sess-project-empty">
-              {interfaceCopy('暂无会话')}
-            </StatusNotice>
-          ) : null}
-          {matching.length > limit || (nextCursor && !error) ? (
+          {showMore ? (
             <ControlButton
               className="sess-text-button sess-history-pagination"
               disabled={loading}

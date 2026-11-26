@@ -16,6 +16,98 @@ const errorCode = (error) => {
   const code = error.message.split(':', 1)[0];
   return /^(?:knowledge|app_host)_[a-z0-9_]+$/.test(code) ? code : error.name;
 };
+/** "2026-11-25 科技趣闻日报：AI 手搓 MV、…" is a date, a name and a deck; any other title stays whole. */
+function editionTitle(title) {
+  const match = /^(\d{4}-\d{2}-\d{2})\s*(.+?)\s*[：:]\s*(.+)$/.exec(title);
+  return match ? { date: match[1], name: match[2], deck: match[3] } : { name: title };
+}
+
+/** Only a layout the host draws counts as chosen; anything else is left to the content. */
+const chosenLayout = (value) => (value === 'paper' || value === 'cards' ? value : undefined);
+/** Cards suit a batch of short stories a person scans; fewer or longer stories read as a paper. */
+const CARD_STORIES = 4;
+const CARD_RUNES = 300;
+function suggestedLayout(items) {
+  if (items.length < CARD_STORIES) return 'paper';
+  const lengths = items.map((item) => [...item.body].length).sort((a, b) => a - b);
+  return lengths[Math.floor(lengths.length / 2)] <= CARD_RUNES ? 'cards' : 'paper';
+}
+
+/**
+ * The crawler's report as the host's delivery document: stories, and the originals each cites.
+ * `chosen` is the layout the agent asked for on the person's behalf; otherwise the content decides.
+ */
+export function briefDocument(brief, chosen) {
+  const report = brief.report;
+  const articles = Array.isArray(brief.articles) ? brief.articles : [];
+  if (!report || !Array.isArray(report.items) || !report.items.length) return undefined;
+  const clean = (value) => (typeof value === 'string' ? value.trim() : '');
+  const clip = (value, max) => clean(value).slice(0, max);
+  const publicUrl = (value) => {
+    try {
+      const url = new URL(value);
+      return (url.protocol === 'https:' || url.protocol === 'http:') &&
+        !url.username &&
+        !url.password
+        ? url.href
+        : '';
+    } catch {
+      return '';
+    }
+  };
+  const byId = new Map();
+  const sources = [];
+  for (const article of articles) {
+    const id = clip(article.id, 40);
+    const url = publicUrl(article.url);
+    if (!id || !url || byId.has(id)) continue;
+    const source = { id, url };
+    const publisher = clip(article.source, 120);
+    const title = clip(article.title, 500);
+    const publishedAt = clip(article.published_at, 40);
+    if (publisher) source.publisher = publisher;
+    if (title) source.title = title;
+    if (publishedAt) source.publishedAt = publishedAt;
+    byId.set(id, source);
+    sources.push(source);
+  }
+  const cited = (entry) =>
+    [...new Set((Array.isArray(entry.sources) ? entry.sources : []).map(clean))].filter((id) =>
+      byId.has(id)
+    );
+  const picture = (ids) =>
+    articles
+      .filter((article) => ids.includes(article.id))
+      .flatMap((article) => (Array.isArray(article.images) ? article.images : []))
+      .find((image) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          image?.artifact_id
+        )
+      );
+  const items = [];
+  for (const entry of report.items) {
+    const body = clean(entry.text);
+    // A story the document cannot carry whole stays in the Markdown copy alone.
+    if (!body || body.length > 20000) return undefined;
+    const ids = cited(entry).slice(0, 30);
+    const item = { headline: clip(entry.title, 500), body, sources: ids };
+    const image = picture(ids);
+    if (image) item.image = { artifactId: image.artifact_id };
+    if (image && clip(image.credit, 200)) item.image.credit = clip(image.credit, 200);
+    items.push(item);
+  }
+  if (!items.length || items.some((item) => !item.headline)) return undefined;
+  const { date, name, deck } = editionTitle(clip(report.title, 300));
+  return {
+    kind: 'brief',
+    layout: chosenLayout(chosen) ?? suggestedLayout(items),
+    title: name,
+    ...(deck ? { deck: clip(deck, 600) } : {}),
+    ...(date ? { date } : {}),
+    items: items.slice(0, 40),
+    sources: sources.slice(0, 60)
+  };
+}
 async function runWorker({
   configuration,
   moduleName,
@@ -130,6 +222,33 @@ async function runWorker({
     });
     child.stdin.write(JSON.stringify(initial) + '\n');
   });
+}
+
+/**
+ * Deliver the brief to the conversation. The Markdown copy stays the downloadable original;
+ * the document is what the conversation lays out. A presentation the host refuses must not
+ * cost the brief: it is then delivered again as the copy and its pictures alone.
+ */
+export async function deliverBrief(host, result, chosen) {
+  const document = briefDocument(result, chosen);
+  const pictures = (document?.items ?? []).flatMap((item) =>
+    item.image ? [{ artifactId: item.image.artifactId }] : []
+  );
+  const plain = {
+    artifactId: result.markdown.id,
+    evidenceId: result.evidence.id,
+    title: '知识订阅 · 图文简报',
+    partial: false,
+    ...(pictures.length ? { attachments: pictures } : {})
+  };
+  if (!document) return host.call('artifacts.deliver', plain);
+  try {
+    await host.call('artifacts.deliver', { ...plain, document });
+  } catch (error) {
+    // Only a refused presentation falls back; authority and cancellation still propagate.
+    if (error?.message !== 'app_host_delivery_invalid') throw error;
+    return host.call('artifacts.deliver', plain);
+  }
 }
 
 export async function previewKnowledgeSource({ listing, interpreter, host, signal }) {
@@ -304,12 +423,8 @@ export async function createPluginEngine({ configuration }) {
           stage: 'deliver',
           message: '简报、配图和来源证据已保存，正在返回对话。'
         });
-        await host.call('artifacts.deliver', {
-          artifactId: result.markdown.id,
-          evidenceId: result.evidence.id,
-          title: '知识订阅 · 图文简报',
-          partial: false
-        });
+        // The agent's layout choice, when the person expressed one; otherwise the content decides.
+        await deliverBrief(host, result, args.layout);
         const delivery =
           result.content +
           '\n\n[下载图文简报](' +

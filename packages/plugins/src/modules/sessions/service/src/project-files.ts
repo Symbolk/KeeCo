@@ -31,6 +31,7 @@ import {
   type ProjectFileRead,
   type ProjectFileSearchHit,
   type ProjectFileView,
+  type ProjectFileChange,
   type ProjectWorkspaceCommandFact,
   type ProjectWorkspaceFactsSnapshot,
   type ProjectWorkspaceStateView
@@ -42,6 +43,7 @@ import {
   readOwnedProject,
   type ProjectActor
 } from './projects-pg.js';
+import { lineChangeStat } from './project-line-changes.js';
 
 type Query = Pick<Pool, 'query'>;
 
@@ -56,6 +58,19 @@ async function filesReady(db: Query): Promise<boolean> {
 }
 
 const digestOf = (content: Buffer) => createHash('sha256').update(content).digest('hex');
+/** The lines a stored text added and removed, for callers that report them. */
+function withLines(
+  file: ProjectFileView,
+  input: { content: Buffer; reportLines?: boolean },
+  isText: boolean,
+  previous: string | null
+): ProjectFileChange {
+  const changes =
+    input.reportLines && isText
+      ? lineChangeStat(previous, input.content.toString('utf8'))
+      : undefined;
+  return changes ? { ...file, changes } : file;
+}
 const likeEscaped = (value: string) =>
   value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
@@ -239,11 +254,16 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
   }
 
   /** Conditional create/overwrite for model-facing string writes: expectedVersion 0 = new file, N = replace version N. */
-  async write(actor: ProjectActor, projectId: string, input: FileWrite): Promise<ProjectFileView> {
+  async write(
+    actor: ProjectActor,
+    projectId: string,
+    input: FileWrite
+  ): Promise<ProjectFileChange> {
     return this.store(actor, projectId, {
       path: input.path,
       content: Buffer.from(input.content, 'utf8'),
-      expectedVersion: input.expectedVersion
+      expectedVersion: input.expectedVersion,
+      reportLines: true
     });
   }
 
@@ -262,8 +282,10 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
       content: Buffer;
       expectedVersion: number;
       workspaceParents?: ProjectTreeDirectory[];
+      /** The model-facing write reports the lines it added and removed. */
+      reportLines?: boolean;
     }
-  ): Promise<ProjectFileView> {
+  ): Promise<ProjectFileChange> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
       await this.requireWritableProject(db, actor, projectId);
@@ -311,7 +333,7 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
             version
           ]
         );
-        return fileView(inserted.rows[0]!);
+        return withLines(fileView(inserted.rows[0]!), input, isText, null);
       }
       if (locked.deleted_at) {
         if (input.expectedVersion !== 0)
@@ -346,7 +368,10 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
           version
         ]
       );
-      return fileView(updated.rows[0]!);
+      // A deleted or binary predecessor has no text to compare: the write counts as a creation.
+      const previous =
+        locked.deleted_at || !locked.is_text ? null : locked.content.toString('utf8');
+      return withLines(fileView(updated.rows[0]!), input, isText, previous);
     });
   }
 
@@ -355,7 +380,7 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
     actor: ProjectActor,
     projectId: string,
     input: FileEdit
-  ): Promise<{ file: ProjectFileView; replacements: number }> {
+  ): Promise<{ file: ProjectFileChange; replacements: number }> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
       await this.requireWritableProject(db, actor, projectId);
@@ -370,12 +395,8 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
           'project_file_version_conflict',
           `文件已被修改，当前版本 ${locked.version}；请重新读取后再编辑。`
         );
-      const applied = applyFileEdit(
-        locked.content.toString('utf8'),
-        input.oldString,
-        input.newString,
-        input.replaceAll
-      );
+      const before = locked.content.toString('utf8');
+      const applied = applyFileEdit(before, input.oldString, input.newString, input.replaceAll);
       if ('error' in applied)
         throw new ProjectError(
           applied.error === 'no_match'
@@ -415,7 +436,12 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
         input.path,
         updated.rows[0]!.version
       );
-      return { file: fileView(updated.rows[0]!), replacements: applied.replacements };
+      const file = fileView(updated.rows[0]!);
+      const changes = lineChangeStat(before, applied.next);
+      return {
+        file: changes ? { ...file, changes } : file,
+        replacements: applied.replacements
+      };
     });
   }
 
@@ -424,7 +450,7 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
     actor: ProjectActor,
     projectId: string,
     input: { path: string; expectedVersion: number; workspaceParents?: ProjectTreeDirectory[] }
-  ): Promise<ProjectFileView> {
+  ): Promise<ProjectFileChange> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
       await this.requireWritableProject(db, actor, projectId);
@@ -448,13 +474,18 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
         [actor.tenantId, projectId, locked.id]
       );
       await tree.recordVersion(input.path, updated.rows[0]!.version);
-      return fileView(updated.rows[0]!);
+      return {
+        ...fileView(updated.rows[0]!),
+        ...(locked.is_text
+          ? { changes: lineChangeStat(locked.content.toString('utf8'), null) }
+          : {})
+      };
     });
   }
 
   private async lockRow(db: Query, tenantId: string, projectId: string, path: string) {
-    const result = await db.query<FileRow & { id: string; content: Buffer }>(
-      'SELECT id,path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 ORDER BY (deleted_at IS NULL) DESC,version DESC LIMIT 1 FOR UPDATE',
+    const result = await db.query<FileRow & { id: string; content: Buffer; is_text: boolean }>(
+      'SELECT id,path,version,content_digest,size_bytes,updated_at,deleted_at,content,is_text FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 ORDER BY (deleted_at IS NULL) DESC,version DESC LIMIT 1 FOR UPDATE',
       [tenantId, projectId, path]
     );
     return result.rows[0] ?? null;

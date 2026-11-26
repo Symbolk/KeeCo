@@ -10,6 +10,7 @@ export type NavigationIconName =
   | 'capabilities'
   | 'connected-materials'
   | 'console'
+  | 'creator'
   | 'dark'
   | 'device'
   | 'download'

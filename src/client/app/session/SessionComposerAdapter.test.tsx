@@ -37,6 +37,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionComposerAdapter from './SessionComposerAdapter';
 import { setMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
+import { homeRecentScope } from '../../shared/systemAppearance/homeRecentUsage';
 import type { SessionDraftScope } from './sessionDraft';
 import { initialSessionViewState } from './sessionReducer';
 import type { UseSessionViewResult } from './useSessionView';
@@ -1480,6 +1481,13 @@ describe('unified session composer', () => {
     });
     const submit = okSubmit();
     const view = renderWithProps(hookWith(submit), {});
+    const usageScope = homeRecentScope({
+      id: 'user',
+      accountId: 'user',
+      name: '',
+      email: '',
+      roles: []
+    })!;
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     fireEvent.click(await screen.findByRole('button', { name: '加入组合 Office' }));
     fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
@@ -1487,6 +1495,7 @@ describe('unified session composer', () => {
       expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything())
     );
     await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
+    expect(localStorage.getItem(usageScope)).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '创建 Word 文档' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -1515,6 +1524,12 @@ describe('unified session composer', () => {
           }
         ]
       })
+    );
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(usageScope) ?? 'null')).toEqual([
+        { kind: 'agent', id: 'published-agent', name: '已发布智能体' },
+        { kind: 'plugin', packageKey: 'office', name: 'Office' }
+      ])
     );
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     fireEvent.click(await screen.findByRole('button', { name: '移除 Office' }));

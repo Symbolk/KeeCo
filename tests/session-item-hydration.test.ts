@@ -161,7 +161,9 @@ describe('Session item fact hydration', () => {
           callId: 'app-call',
           lastEventType,
           text: '真实简报\n![来源配图](/api/v1/agent-attachments/download?attachmentId=image)',
-          status: 'succeeded'
+          status: 'succeeded',
+          // The structured copy the conversation lays out rides beside the Markdown text.
+          document: { kind: 'brief', title: '科技趣闻日报', items: [] }
         }
       };
       expect((await hydrateSessionItems(scope, [delivery], s))[0]?.payload).toMatchObject(

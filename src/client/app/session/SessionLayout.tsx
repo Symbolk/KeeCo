@@ -50,6 +50,7 @@ import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import { PinnedSessions } from './PinnedSessions';
+import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
 import {
   SessionActivityProvider,
   SessionActivityIndicator,
@@ -516,10 +517,8 @@ function SessionLayoutHost({
   // Merged browsing lists recent conversations first; the project tree follows.
   const historyList = (
     <>
-      {loading && !sessions.length ? (
-        <StatusNotice as="p" tone="loading" className="sess-muted" role="status">
-          {interfaceCopy('读取中…')}
-        </StatusNotice>
+      {loading && !historyLoaded.current && !historyCollapsed ? (
+        <SidebarLoading label={interfaceCopy('读取中…')} />
       ) : null}
       {error && (!historyCollapsed || (scheduled.length > 0 && !scheduledCollapsed)) ? (
         <LoadFailure
@@ -644,7 +643,7 @@ function SessionLayoutHost({
               beforeNavigate={() => navigationGuard.current?.() ?? true}
             />
           ) : (
-            <>
+            <SidebarLoadingScope>
               {status === 'authenticated' ? (
                 <PinnedSessions
                   heading={mobile ? interfaceCopy('置顶') : undefined}
@@ -678,7 +677,7 @@ function SessionLayoutHost({
                 />
               ) : null}
               {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
-            </>
+            </SidebarLoadingScope>
           )}
         </div>
         {mobile ? null : deviceSwitcher}

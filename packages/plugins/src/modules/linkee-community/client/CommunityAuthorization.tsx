@@ -6,16 +6,17 @@ import {
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ExternalLink, Fingerprint, ShieldCheck } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
+import { Button, CopyButton } from '@keeco/components/basic';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { apiCommand } from '@keeco/shared/api/client';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { LinkeeCommunityStatus as CommunityStatus } from '@keeco/contracts';
 import { communityPath, connectionPhase } from './connection';
 import './community.css';
 
 const guidance = {
-  unpaired: '授权后，KeeCo 可以用你的社区账号提交作品送审。',
+  unpaired: '关联社区账号后，即可浏览社区市场。',
   active: '社区身份已核验',
   profile: '完成社区实名认证后，即可使用已获授权的投稿功能。',
   unavailable: '暂时无法核验社区身份',
@@ -42,11 +43,24 @@ export function CommunityAuthorization({
         const request = await apiCommand<{ url: string }>(communityPath + '/authorize', {});
         popup.navigate(request.url);
       } catch (error) {
+        if (
+          error instanceof ApiError &&
+          apiProblemCode(error) === 'community_identity_untrusted' &&
+          error.body &&
+          typeof error.body === 'object' &&
+          'settingsUrl' in error.body &&
+          typeof error.body.settingsUrl === 'string'
+        ) {
+          popup.navigate(error.body.settingsUrl);
+          return 'identity-review-required';
+        }
         popup.cancel();
         throw error;
       }
     },
-    onSuccess: () => reload()
+    onSuccess: (outcome) => {
+      if (outcome !== 'identity-review-required') return reload();
+    }
   });
   const disconnect = useMutation({
     mutationFn: () => apiCommand(communityPath + '/disconnect', {}),
@@ -70,14 +84,20 @@ export function CommunityAuthorization({
     : '';
   const connect = () => launch.mutate(reserveAuthorizationWindow());
   const firstConnection = pluginView && phase === 'unpaired' && !request && !status.account;
-  const identityStatus = copy(request ? '等待你在社区确认授权' : guidance[phase]);
+  const canAuthorize = ['unpaired', 'expired', 'reconnect'].includes(phase);
+  const needsIdentityReview =
+    canAuthorize && !request && launch.data === 'identity-review-required';
+  const identityStatus = copy(
+    request || needsIdentityReview ? '网页授权中，请前往网页操作。' : guidance[phase]
+  );
+  const authorizeLabel = copy(needsIdentityReview ? '重试授权' : '前往社区授权');
   return (
     <div className="community-authorization" data-plugin-view={pluginView || undefined}>
       {firstConnection ? (
         <ConnectAccountRow
           centered
-          hint={identityStatus}
-          label={copy('前往社区授权')}
+          hint={<span role="status">{identityStatus}</span>}
+          label={authorizeLabel}
           loading={launch.isPending}
           disabled={!status.credentialStorage}
           onConnect={connect}
@@ -85,7 +105,7 @@ export function CommunityAuthorization({
       ) : pluginView ? (
         <PluginAccountRow
           name={status.account?.username ?? copy('关联灵玑社区账号')}
-          status={identityStatus}
+          status={<span role="status">{identityStatus}</span>}
         />
       ) : (
         <div className="community-identity">
@@ -101,7 +121,7 @@ export function CommunityAuthorization({
         </div>
       )}
       <div className="community-account-body">
-        {status.authorizationNotice && (
+        {status.authorizationNotice && !needsIdentityReview && (
           <StatusNotice
             as="p"
             tone={status.authorizationNotice === 'denied' ? 'info' : 'warning'}
@@ -126,19 +146,22 @@ export function CommunityAuthorization({
         )}
         <div className="community-actions">
           {request ? (
-            <Button type="primary" href={request.url} target="_blank" rel="noreferrer">
-              {copy('继续社区授权')} <ExternalLink size={14} />
-            </Button>
+            <>
+              <Button type="primary" href={request.url} target="_blank" rel="noreferrer">
+                {copy('继续社区授权')} <ExternalLink size={14} />
+              </Button>
+              <CopyButton value={request.url}>{copy('复制授权链接')}</CopyButton>
+            </>
           ) : (
             !firstConnection &&
-            ['unpaired', 'expired', 'reconnect'].includes(phase) && (
+            canAuthorize && (
               <Button
                 type="primary"
                 loading={launch.isPending}
                 disabled={!status.credentialStorage}
                 onClick={connect}
               >
-                {copy('前往社区授权')} <ExternalLink size={14} />
+                {authorizeLabel} <ExternalLink size={14} />
               </Button>
             )
           )}
@@ -187,6 +210,15 @@ export function CommunityAuthorization({
               <Button href={status.settingsUrl} target="_blank" rel="noreferrer">
                 {copy('去社区管理或续期')} <ExternalLink size={14} />
               </Button>
+              {(phase === 'active' || phase === 'profile') && !request && (
+                <Button
+                  onClick={connect}
+                  loading={launch.isPending}
+                  disabled={!status.credentialStorage}
+                >
+                  {copy('调整授权范围')}
+                </Button>
+              )}
               <Button onClick={() => disconnect.mutate()} loading={disconnect.isPending}>
                 {copy('断开连接')}
               </Button>

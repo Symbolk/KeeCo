@@ -1,5 +1,6 @@
 /** DSH ui-chat ReasoningRow at 477b4f4. KeeCo supplies the published summary and Markdown renderer. */
-import { memo, type ReactNode } from 'react';
+import { memo, useContext, type ReactNode } from 'react';
+import { ProcessGroupContext } from './groupContext';
 import { IconThinkOutlineRegular } from './process-icons';
 import { DisclosureRow } from './DisclosureRow';
 import css from './ReasoningRow.module.css';
@@ -47,6 +48,7 @@ export const ReasoningRow = memo(function ReasoningRow({
   onToggle(): void;
   children: ReactNode;
 }) {
+  const grouped = useContext(ProcessGroupContext);
   const summaryText = running
     ? latestCompletedParagraphFirstLine(text) || firstLine(text)
     : firstLine(text);
@@ -72,13 +74,17 @@ export const ReasoningRow = memo(function ReasoningRow({
         expandable
         expandOnRowClick
         onToggle={onToggle}
+        showLeading={!grouped}
+        trailingChevron={grouped}
         collapsedContent={
-          <>
-            <span className={css.separator} aria-hidden />
-            <span className={css.summary} data-streaming={running || undefined}>
-              <span className={css.summaryText}>{summary}</span>
-            </span>
-          </>
+          preview ? (
+            <>
+              <span className={css.separator} aria-hidden />
+              <span className={css.summary} data-streaming={running || undefined}>
+                <span className={css.summaryText}>{summary}</span>
+              </span>
+            </>
+          ) : null
         }
       >
         <div className={css.thinkBody}>{children}</div>

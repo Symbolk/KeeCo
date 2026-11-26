@@ -1,3 +1,5 @@
+import { interfaceCopy } from '../interfaceCopy';
+
 export const marketRootPath = '/market';
 export const marketAgentsPath = '/market/agents';
 export const marketAgentEditorPath = '/market/agent';
@@ -111,4 +113,27 @@ export function isMarketFocusedSurfacePath(pathname: string): boolean {
     pathname === '/market/workflows/detail' ||
     pathname === marketPluginDetailPath
   );
+}
+
+const creatorCenterPath = '/market/creator';
+
+/**
+ * Where the agent editor's back arrow leads: the market page that opened it, read from its path.
+ * Only a market page is eligible; never a caller-supplied address.
+ */
+export function marketAgentBack(returnTo: { pathname?: unknown; search?: unknown } | undefined) {
+  const pathname = typeof returnTo?.pathname === 'string' ? returnTo.pathname : '';
+  if (!pathname.startsWith('/market/') || pathname.includes('..')) return undefined;
+  const search =
+    typeof returnTo?.search === 'string' && returnTo.search.startsWith('?') ? returnTo.search : '';
+  return {
+    href: pathname + search,
+    label: interfaceCopy(
+      pathname === creatorCenterPath
+        ? '返回创作者中心'
+        : pathname === marketAgentsPath
+          ? '返回智能体列表'
+          : '返回目录'
+    )
+  };
 }

@@ -94,6 +94,11 @@ export function shippedSessionCommand(packageKey: string, digest: string) {
   )?.display;
 }
 
+/** Whether the host ships this command at all, whatever release a stored revision came from. */
+export function isShippedSessionCommand(packageKey: string) {
+  return commands.some(({ current }) => current.packageKey === packageKey);
+}
+
 const unavailable = () => new StandardPluginError('unauthorized', 'session_command_unavailable');
 type Host = Awaited<ReturnType<typeof mountSessionCommands>>;
 type Row = Awaited<ReturnType<StandardPluginService['listInstallations']>>[number];
@@ -226,7 +231,9 @@ export class SessionCommandPlugins implements StandardResourceOwner {
           actor,
           supply,
           `bundled:${supply.packageKey}:${supply.digest}:${predecessor ?? 'new'}`,
-          predecessor
+          predecessor,
+          undefined,
+          { channel: 'builtin' }
         );
         const installed = await service.install(actor, {
           packageId: revision.packageId,

@@ -18,6 +18,7 @@ import { nativeToolParameters } from './tool-parameters.js';
 import { defineNativeTargetToolDefinitions, type NativeRunResolver } from './native-tool-bridge.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import type { AgentBindingUseGuard } from '../agent-binding-use.js';
+import type { PluginLifecycleObserver } from './session-plugin-lifecycle.js';
 
 /** The closure holds the host runtime and binding. Only register is published in the child. */
 function sessionCapabilities(
@@ -74,7 +75,8 @@ export async function sessionPluginComposition(
   targets: readonly ExecutionTarget[],
   runFor: NativeRunResolver,
   resolve: (entry: BoundSessionPlugin) => Promise<PluginRegistration>,
-  withBindingCommitGuard?: AgentBindingUseGuard
+  withBindingCommitGuard?: AgentBindingUseGuard,
+  lifecycle?: PluginLifecycleObserver
 ): Promise<readonly Plugin[]> {
   const composition = binding.pluginComposition ?? [];
   const deferred = sessionPluginGroups(composition.filter((entry) => entry.onDemand));
@@ -144,6 +146,11 @@ export async function sessionPluginComposition(
     const modelTools = ctx.get('tools');
     const parentPrompt = ctx.get('systemPrompt');
     const scope = mountServiceScope(ctx, `session plugins ${binding.bindingId}`).context;
+    const observed = lifecycle?.scope(
+      scope,
+      rows.map((row, index) => ({ row, plugin: registrations[index]?.plugin })),
+      tools
+    );
     const provides = new Set(rows.flatMap((row) => row.provide));
     // A module can supply its own tools or prompt. A native tool runtime always
     // needs a private prompt for its schema provider, even in that case.
@@ -159,7 +166,13 @@ export async function sessionPluginComposition(
       'sessionCapabilities',
       sessionCapabilities(scope, tools, targets, runFor, modelTools, withBindingCommitGuard)
     );
-    await scope.plugin(preset);
+    try {
+      await scope.plugin(preset);
+    } catch (error) {
+      observed?.failed(error);
+      throw error;
+    }
+    observed?.mounted();
     // Publish only after the full Loader batch is ready. Unpublish first on
     // shutdown, and retract the projection if the private prompt is withdrawn.
     if (parentPrompt && !provides.has('systemPrompt'))
@@ -196,8 +209,12 @@ export async function sessionPluginComposition(
                     targets,
                     runFor,
                     withBindingCommitGuard
-                  ))
-                    await owner.plugin(adapter);
+                  )) {
+                    const fiber = owner.plugin(adapter);
+                    // It mounts on a tools.load request: that request is the confirmation.
+                    lifecycle?.adapter(fiber, String(adapter.name ?? ''), true);
+                    await fiber;
+                  }
                 }
               })),
               (tool) => {

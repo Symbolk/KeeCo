@@ -6,6 +6,7 @@ export function createKleinPlugin(
   activate: () => () => Promise<void>
 ): ReturnType<typeof createProducerPlugin> {
   return createProducerPlugin('klein', capabilities, instructions, activate, undefined, [
-    'klein.inspect'
+    'klein.inspect',
+    'klein.draft'
   ]);
 }

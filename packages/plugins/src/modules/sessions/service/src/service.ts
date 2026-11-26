@@ -9,6 +9,7 @@ import type {
 } from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { debugAgentOf, isPromotedInput } from './admission.js';
+import { inputPluginHistory } from './plugin-history.js';
 import { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 import type {
   SessionPluginSelection,
@@ -189,6 +190,10 @@ export interface SessionServiceOptions {
       inputSeq: number;
       actor: SessionActorRef;
       text: string;
+      /** Public names of the plugins the person attached, as the timeline shows them. */
+      plugins?: readonly string[];
+      /** The same plugins as selected, for host-side context only; never shown or recorded. */
+      selections?: readonly SessionPluginSelection[];
     }
   ) => void;
   /** G1: fan a multi-agent input's selection out to per-agent delegations
@@ -1077,7 +1082,11 @@ export class SessionService {
         inputId: mapped.inputId,
         inputSeq: mapped.inputSeq,
         actor: acceptedActor,
-        text: prompt
+        text: prompt,
+        plugins: (inputPluginHistory(acceptedActor.authorityCeiling).plugins ?? []).map(
+          (plugin) => plugin.name
+        ),
+        selections: body.plugins ?? []
       });
 
     if (mapped.disposition === 'scheduled') onScheduled?.(mapped);

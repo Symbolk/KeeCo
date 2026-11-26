@@ -255,7 +255,11 @@ interface Harness {
 }
 
 async function harness(
-  overrides: { unconfigured?: boolean; withoutCredentialWriter?: boolean } = {}
+  overrides: {
+    unconfigured?: boolean;
+    withoutCredentialWriter?: boolean;
+    community?: SkillHubRouteOptions['community'];
+  } = {}
 ): Promise<Harness> {
   const app = Fastify({ logger: false });
   const hub = makeHubClient();
@@ -289,6 +293,7 @@ async function harness(
   registerSkillHubRoutes(app, {
     clientFor: () => (overrides.unconfigured ? null : hub.client),
     acquisitionsFor: () => (overrides.unconfigured ? null : acquisitions.service),
+    ...(overrides.community ? { community: overrides.community } : {}),
     credentialWriter: overrides.withoutCredentialWriter ? null : writer,
     authorize: (actor, permission) =>
       Promise.resolve(permission !== 'workspace.content.manage' || actor.userId === ADMIN),
@@ -299,6 +304,27 @@ async function harness(
 }
 
 describe('skill hub REST surface (route contract, in-memory ports)', () => {
+  it('blocks direct community skill discovery when the account is not connected', async () => {
+    const h = await harness({ community: async () => null });
+    try {
+      const itemPath = '/api/v1/skills/hub/community/items/' + ASSET_ID;
+      const responses = await Promise.all([
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/skills/hub/search',
+          payload: { sourceKey: 'community', queryInfo: 'word' }
+        }),
+        h.app.inject({ url: itemPath }),
+        h.app.inject({ url: itemPath + '/filesystem?version=1.2.0' }),
+        h.app.inject({ url: itemPath + '/file?version=1.2.0&path=SKILL.md' })
+      ]);
+      expect(responses.map((response) => response.statusCode)).toEqual([403, 403, 403, 403]);
+      expect(h.hub.calls).toEqual({ search: 0, filesystem: 0 });
+    } finally {
+      await h.app.close();
+    }
+  });
+
   it('gates authentication and skill-management permissions per surface', async () => {
     const h = await harness();
     h.actor = null;

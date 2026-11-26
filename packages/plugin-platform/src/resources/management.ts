@@ -23,11 +23,12 @@ import {
   type AppStoreControlInput,
   type AppStoreSettings,
   type AppStorePreparationTarget,
-  type AppStoreApplication
+  type AppStoreApplication,
+  type CapabilityOrigin
 } from '@keeco/contracts';
 import { AppStoreError, type AppStoreCatalog } from './catalog.js';
 import type { AppStoreInstallations } from './installations.js';
-import { sameOwner } from './admission.js';
+import { sameOwner, storeItemOrigin } from './admission.js';
 
 export interface AppStoreSecretUse {
   itemId: string;
@@ -119,6 +120,7 @@ export class AppStoreManagementService {
         item: AppStoreItem;
         version: AppStoreVersion;
         installAvailable?: boolean;
+        origin?: CapabilityOrigin;
       } & CatalogPresentation)[] = [];
     const categoryKind = input.category ? appStoreKindForCategory(input.category) : undefined;
     if (input.kind && categoryKind !== undefined && input.kind !== categoryKind)
@@ -160,7 +162,12 @@ export class AppStoreManagementService {
         presentation.application?.position === 'builtin' ||
           presentation.application?.position === 'os'
           ? await this.detailVersion(owner, item, version, presentation)
-          : { item, version, ...presentation }
+          : {
+              item,
+              version,
+              origin: storeItemOrigin(item, owner, presentation.application?.position),
+              ...presentation
+            }
       );
       if (result.length >= input.limit) break;
     }
@@ -341,6 +348,7 @@ export class AppStoreManagementService {
       version,
       installAvailable: installationHosts.length > 0,
       installationHosts,
+      origin: storeItemOrigin(item, owner, presentation.application?.position),
       productManaged:
         item.kind === 'system-app' && (await this.catalog.hasNativeProvenance(owner, item.id)),
       ...presentation

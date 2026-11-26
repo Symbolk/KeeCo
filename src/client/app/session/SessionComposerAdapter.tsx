@@ -14,6 +14,11 @@ import { useMobileMediaPicker } from './useMobileMediaPicker';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
+import {
+  homeRecentScope,
+  recordHomeUsage,
+  type HomeRecentEntry
+} from '@keeco/shared/systemAppearance/homeRecentUsage';
 import { assetSearchText, appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
@@ -36,7 +41,7 @@ import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/u
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
+import { useSessionPlugins, type SessionPluginMention } from '../plugins/catalog/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { isPdfSourceRange } from '@keeco/plugins/documents/client/officeAgentContext';
@@ -189,6 +194,7 @@ function goalControlTargets(
 
 export interface SessionComposerSurface {
   composer: JSX.Element;
+  pluginMentions?: { options: SessionPluginMention[]; loading: boolean };
   ready: boolean;
   value: string;
   attachmentNames: string[];
@@ -198,6 +204,7 @@ export interface SessionComposerSurface {
 }
 
 interface SessionComposerAdapterProps {
+  loadPluginMentions?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
@@ -293,6 +300,7 @@ export default function SessionComposerAdapter({
   onNavigationGuard,
   commands,
   onCreatorHumanInput,
+  loadPluginMentions = false,
   renderSurface
 }: SessionComposerAdapterProps): JSX.Element {
   useInterfaceLanguage();
@@ -310,6 +318,7 @@ export default function SessionComposerAdapter({
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
+  const recentScope = signedIn ? homeRecentScope(user) : undefined;
   const compactViewport = useCompactViewport();
   const remoteSession = useRemoteSession();
   const remoteAttachments = useMemo(
@@ -852,11 +861,18 @@ export default function SessionComposerAdapter({
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
   );
+  const homeMentionsEnabled =
+    loadPluginMentions &&
+    signedIn &&
+    Boolean(authSubjectId(user)) &&
+    !remoteSession &&
+    !hasMobileNativeCarrier();
   const sessionPlugins = useSessionPlugins(
     selectedPlugins,
     setSelectedPlugins,
     documentReferences.length ? '文档范围处理不能附加插件，请先移除选择。' : undefined,
-    onPluginWebsite ? { open: onPluginWebsite, onError: setNotice } : undefined
+    onPluginWebsite ? { open: onPluginWebsite, onError: setNotice } : undefined,
+    homeMentionsEnabled
   );
   const { current: currentPlugins } = sessionPlugins;
 
@@ -1504,6 +1520,8 @@ export default function SessionComposerAdapter({
   const presentingFirstMessage = Boolean(
     (showStart || renderSurface) && session.pendingFirstMessage
   );
+  const inputDisabled =
+    draftPreparing || preparingFresh || presentingFirstMessage || Boolean(locked) || !signedIn;
   const projectChrome =
     signedIn && projectContext && !existingSession && !presentingFirstMessage ? (
       <div
@@ -1935,9 +1953,13 @@ export default function SessionComposerAdapter({
       }
       let submittedPlugins = currentPlugins;
       const websiteResourceIds: string[] = [];
+      const usedCapabilities: HomeRecentEntry[] = [];
       if (mode !== 'steer' && currentPlugins.length) {
         try {
-          submittedPlugins = await sessionPlugins.validate((id) => websiteResourceIds.push(id));
+          submittedPlugins = await sessionPlugins.validate(
+            (id) => websiteResourceIds.push(id),
+            (entry) => usedCapabilities.push(entry)
+          );
         } catch (error) {
           setNotice(error instanceof Error ? error.message : interfaceCopy('请重新检查所选插件。'));
           return;
@@ -2080,6 +2102,13 @@ export default function SessionComposerAdapter({
         try {
           prepared = await prepareMaterialDraft(materialDraft, controller.signal);
           if (controller.signal.aborted || activeScope.current !== operationScope) return;
+          recordHomeUsage(recentScope, [
+            {
+              kind: 'template',
+              id: materialDraft.template.templateId,
+              name: materialDraft.template.name
+            }
+          ]);
         } catch (reason) {
           if (!controller.signal.aborted)
             setSubmitFailure(
@@ -2146,6 +2175,26 @@ export default function SessionComposerAdapter({
           : {}),
         ...(mode !== 'steer' && runtimeModeSelection ? { runtimeMode: runtimeModeSelection } : {})
       });
+      if (result.ok && mode === 'advance') {
+        const usedAgentId = externalProvider ? `external:${externalProvider}` : submittedAgentId;
+        if (usedAgentId) {
+          const installationId = submittedAgentId ? agentInstallationId : undefined;
+          const item = selectableAgents.find(
+            (agent) => agent.id === usedAgentId && agent.installationId === installationId
+          );
+          usedCapabilities.unshift({
+            kind: 'agent',
+            id: usedAgentId,
+            installationId,
+            installationRevisionId: submittedAgentId ? agentInstallationRevisionId : undefined,
+            name:
+              item?.name ??
+              (usedAgentId === agentId ? agentName : undefined) ??
+              interfaceCopy('已选择智能体')
+          });
+        }
+        recordHomeUsage(recentScope, usedCapabilities);
+      }
       if (result.ok && mode !== 'steer' && activeScope.current === operationScope)
         setInstalledForNextTurn(undefined);
       let yieldFailed = false;
@@ -2277,6 +2326,9 @@ export default function SessionComposerAdapter({
       snapshotOfficeReviewAnnotations,
       rollbackOfficeReviewAnnotations,
       userId,
+      recentScope,
+      selectableAgents,
+      agentName,
       scope,
       runtimeModeSelection,
       sendMode,
@@ -3124,13 +3176,7 @@ export default function SessionComposerAdapter({
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
             onAttachmentRemove={removeAttachment}
-            inputDisabled={
-              draftPreparing ||
-              preparingFresh ||
-              presentingFirstMessage ||
-              Boolean(locked) ||
-              !signedIn
-            }
+            inputDisabled={inputDisabled}
             placeholder={
               preparingFresh
                 ? interfaceCopy('正在准备新会话…')
@@ -3226,7 +3272,7 @@ export default function SessionComposerAdapter({
             modelUnavailableReason={
               !externalProvider && modelId === 'auto' ? defaultModel.errorMessage : undefined
             }
-            onModelsConfigure={() => setModelSetupOpen(true)}
+            onModelsConfigure={() => navigate('/settings/models?tab=services')}
             onModelsReload={() => {
               void models.refetch();
               models.reloadProviders();
@@ -3363,6 +3409,22 @@ export default function SessionComposerAdapter({
   const surface = renderSurface
     ? renderSurface({
         composer,
+        ...(homeMentionsEnabled
+          ? {
+              pluginMentions: {
+                loading: sessionPlugins.mentionsLoading,
+                options: sessionPlugins.mentions.map((option) => ({
+                  ...option,
+                  disabled: inputDisabled || option.disabled,
+                  onSelect: () => {
+                    if (inputDisabled || option.disabled) return;
+                    option.onSelect();
+                    composerInput.current?.focus();
+                  }
+                }))
+              }
+            }
+          : {}),
         ready: !preparingFresh && !projectSwitchBlocked,
         value,
         attachmentNames: attachments.map((item) => item.name),

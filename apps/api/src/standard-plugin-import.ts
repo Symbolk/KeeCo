@@ -1,6 +1,7 @@
 import type { ArtifactService } from '@keeco/artifacts';
 import type { PluginOwner } from '@keeco/contracts';
 import {
+  capabilityConnections,
   documentAssetLocalization,
   localizedAssetField,
   mcpFrameworks,
@@ -134,6 +135,8 @@ const bodySchema = z.strictObject({
     .regex(/^sha256:[a-f0-9]{64}$/)
     .nullable()
     .optional(),
+  /** The caller developed these bytes and saves them from the creator center. */
+  authored: z.boolean().optional(),
   files: pluginFilesSchema,
   directories: z.array(z.string().min(1).max(1024)).max(4096).optional()
 });
@@ -289,7 +292,8 @@ export function registerStandardPluginRoutes(
       supply,
       `${packageKey}:import`,
       null,
-      personalOwner ?? undefined
+      personalOwner ?? undefined,
+      { channel: 'local' }
     );
     const installation = await options.service.install(actor, {
       packageId: revision.packageId,
@@ -366,10 +370,16 @@ export function registerStandardPluginRoutes(
     '/api/v1/standard-plugins/packages',
     handler(async (actor) => {
       const revisions = (await options.service.listRevisions(actor)).filter(
-        (revision) => revision.packageKey !== '@keeco/plugins/files'
+        (revision) => storedBuiltinPackageName(revision.packageKey) !== '@keeco/plugins/files'
       );
       const previousMemory =
         coreOffer && (await installedPreviousLinkeeMem(options.service, actor, revisions));
+      // Developing a package is a fact about the package: a release imported plainly later keeps it.
+      const authored = new Set(
+        revisions
+          .filter((revision) => revision.acquisition?.channel === 'authored')
+          .map((revision) => revision.packageKey)
+      );
       // An imported head keeps its own manifest and installation/upgrade path.
       const catalogOffers = offers.filter((offer) => {
         if ('bundle' in offer || offer.managedService) return true;
@@ -398,6 +408,7 @@ export function registerStandardPluginRoutes(
               : {}),
             originalVersion: revision.originalVersion,
             digest: revision.digest,
+            ...(authored.has(revision.packageKey) ? { authored: true } : {}),
             ...(host
               ? {
                   ...host.managedService?.catalog,
@@ -419,8 +430,11 @@ export function registerStandardPluginRoutes(
           { ...product, platformState: roots.every((root) => root?.active) ? 'active' : 'failed' }
         ];
       });
+      // Which connection plugins run for this user decides which sources the catalog offers.
+      const connections = capabilityConnections(await options.service.listInstallations(actor));
       return {
         packages,
+        connections,
         ...(platformPlugins.length ? { platformPlugins } : {}),
         ...(catalogOffers.length
           ? {
@@ -618,7 +632,9 @@ export function registerStandardPluginRoutes(
                     'shipped:' +
                       host.supply.digest +
                       (host.managedService ? ':' + (managedHead ?? 'new') : ''),
-                    managedHead
+                    managedHead,
+                    undefined,
+                    { channel: 'builtin' }
                   );
             const scopeId = scopeKind === 'user' ? actor.subjectId : null;
             const previous = host.managedService
@@ -689,7 +705,7 @@ export function registerStandardPluginRoutes(
     '/api/v1/standard-plugins/installations',
     handler(async (actor, request) => {
       const rows = (await options.service.listInstallations(actor)).filter(
-        (row) => row.revision.packageKey !== '@keeco/plugins/files'
+        (row) => storedBuiltinPackageName(row.revision.packageKey) !== '@keeco/plugins/files'
       );
       const inventory = (request.query as { inventory?: string }).inventory;
       const memory =
@@ -1003,31 +1019,51 @@ export function registerStandardPluginRoutes(
           'Package extension or code inventory is invalid'
         );
       }
-      if (standaloneSkill || personalOwner || supply.format === 'keeco-manifest') {
-        await options.service.assertAction(actor, 'import', { packageKey: supply.packageKey });
-        const revisions = (await options.service.listRevisions(actor)).filter(
+      // A package that already has releases keeps its head. A new release names the digest it follows,
+      // so a caller who names another one is told the current digest rather than left with a conflict.
+      const currentHead = async () => {
+        const released = (await options.service.listRevisions(actor)).filter(
           (revision) => revision.packageKey === supply.packageKey
         );
-        const head = revisions[0];
-        if (
-          head &&
-          !revisions.some((revision) => revision.digest === supply.digest) &&
-          body.expectedHeadDigest !== head.digest
-        )
+        return released.some((revision) => revision.digest === supply.digest)
+          ? undefined
+          : released[0]?.digest;
+      };
+      if (standaloneSkill || personalOwner || supply.format === 'keeco-manifest') {
+        await options.service.assertAction(actor, 'import', { packageKey: supply.packageKey });
+        const expectedHeadDigest = await currentHead();
+        if (expectedHeadDigest && body.expectedHeadDigest !== expectedHeadDigest)
           return reply.code(409).send({
             error: {
               code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
-              expectedHeadDigest: head.digest
+              expectedHeadDigest
             }
           });
       }
-      const revision = await options.service.importPackage(
-        actor,
-        supply,
-        body.idempotencyKey,
-        body.expectedHeadDigest ?? null,
-        ...(personalOwner ? ([personalOwner] as const) : [])
-      );
+      let revision;
+      try {
+        revision = await options.service.importPackage(
+          actor,
+          supply,
+          body.idempotencyKey,
+          body.expectedHeadDigest ?? null,
+          personalOwner ?? undefined,
+          { channel: body.authored ? 'authored' : 'local' }
+        );
+      } catch (cause) {
+        // Other package formats learn their head the same way once the service holds it back.
+        const expectedHeadDigest =
+          cause instanceof StandardPluginError && cause.code === 'conflict'
+            ? await currentHead()
+            : undefined;
+        if (!expectedHeadDigest) throw cause;
+        return reply.code(409).send({
+          error: {
+            code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
+            expectedHeadDigest
+          }
+        });
+      }
       return { revision, executable: false };
     })
   );

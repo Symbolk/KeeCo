@@ -1,6 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
+import { SidebarLoading } from './SidebarLoading';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -97,9 +98,7 @@ export function PinnedSessions({
         />
       )}
       {visiblePins.some((id) => !rows[id]) && (
-        <StatusNotice as="p" tone="loading" role="status" className="sess-project-empty">
-          {interfaceCopy('读取置顶会话…')}
-        </StatusNotice>
+        <SidebarLoading label={interfaceCopy('读取置顶会话…')} />
       )}
       {visiblePins.map((id) => {
         const session = rows[id]?.session;

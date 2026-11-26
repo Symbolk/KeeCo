@@ -9,12 +9,13 @@ import { ExternalLink, Bot } from 'lucide-react';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { Button, ContentState, GlobalTagList } from '@keeco/components/basic';
 import { isProductTagLabel } from '@keeco/components/basic/ProductTags';
+import { canAccessCommunityMarkets } from '@keeco/contracts';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CommunityAccount } from './CommunityAccount';
-import { hubNames, useCommunityConnection, type HubKind } from './connection';
+import { hubNames, useCommunityConnection, useCommunityTime, type HubKind } from './connection';
 type CommunityPlugin = {
   id: string;
   name: string;
@@ -41,12 +42,16 @@ export function CommunityPluginDirectory({
 }) {
   const { user } = useAuth();
   const connection = useCommunityConnection();
+  const now = useCommunityTime();
+  const account = connection.data?.enabled ? connection.data.account : null;
+  const canBrowse = !connection.isError && canAccessCommunityMarkets(connection.data, now);
   const locale = useInterfaceLanguage().startsWith('en') ? 'en' : 'zh-CN';
   const query = useQuery({
     queryKey: [
       'community-plugin-directory',
       authSubjectId(user),
       user?.tenantId,
+      account?.id,
       locale,
       category,
       search.trim()
@@ -56,6 +61,7 @@ export function CommunityPluginDirectory({
         signal,
         query: { locale, category, q: search.trim() }
       }),
+    enabled: canBrowse,
     retry: false
   });
   const tags = new Set(
@@ -64,7 +70,7 @@ export function CommunityPluginDirectory({
   if (group && search.trim() && !isProductTagLabel(group)) tags.add(group);
   return (
     <>
-      {renderFilters?.([...tags].map((tag) => ({ value: tag, label: tag })))}
+      {canBrowse && renderFilters?.([...tags].map((tag) => ({ value: tag, label: tag })))}
       {connection.isError ? (
         <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
       ) : (
@@ -83,13 +89,17 @@ export function CommunityPluginDirectory({
           />
         )
       )}
-      <DirectoryRows
-        category={category}
-        query={query}
-        group={group}
-        search={search}
-        clear={clear}
-      />
+      {canBrowse ? (
+        <DirectoryRows
+          category={category}
+          query={query}
+          group={group}
+          search={search}
+          clear={clear}
+        />
+      ) : (
+        !connection.isError && <ContentState title={copy('关联社区账号后，即可浏览社区市场。')} />
+      )}
     </>
   );
 }
@@ -107,9 +117,7 @@ function DirectoryRows({
   clear: () => void;
 }) {
   if (query.isError)
-    return (
-      <LoadFailure title={copy('无法读取社区目录')} onRetry={query.refetch} />
-    );
+    return <LoadFailure title={copy('无法读取社区目录')} onRetry={query.refetch} />;
   if (!query.data) return <ContentState busy title={copy('正在读取目录')} />;
   if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区来源')} />;
   const term = search.trim().toLocaleLowerCase();

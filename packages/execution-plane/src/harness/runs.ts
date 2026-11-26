@@ -39,9 +39,15 @@ import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-resp
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
 import { deferredSessionPlugins } from './deferred-session-plugins.js';
+import {
+  pluginLifecycleObserver,
+  type PluginLifecycleObserver,
+  type SessionPluginLifecycleSource
+} from './session-plugin-lifecycle.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
+import { nativeProgressReminder, PROGRESS_REMINDER_SILENCE_MS } from './progress-reminder.js';
 import {
   contextOverflowRecovery,
   confirmedContextOverflow,
@@ -120,10 +126,7 @@ import {
   lastAssistantStreamChunk
 } from '@keeco/harness/runtime/models';
 import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
-import {
-  resumeHumanLoopDecision,
-  discardLegacyOutputContinuations
-} from '@keeco/harness';
+import { resumeHumanLoopDecision, discardLegacyOutputContinuations } from '@keeco/harness';
 import type {
   AcceptRunInputResult,
   CallCorrelationRecord,
@@ -522,6 +525,8 @@ export class AgentRunBridge {
   private readonly handles = new Set<AgentHandle>();
   /** Live holds by DSH session id — the dispatch-right registry (F03.1). */
   private readonly holds = new Map<string, LiveHold>();
+  /** When each run was last reminded to keep the user updated. */
+  private readonly progressReminders = new Map<string, number>();
   /** P11/V94: unregisters the mounted approval service, when one was mounted. */
   private readonly detachApproval: (() => void) | null;
 
@@ -531,13 +536,15 @@ export class AgentRunBridge {
     private readonly approvals?: BridgeApprovals,
     preview?: SessionPreviewPort,
     private readonly sessionPlugins?: (
-      binding: import('@keeco/agent-runtime').ExecutionBinding
+      binding: import('@keeco/agent-runtime').ExecutionBinding,
+      lifecycle?: PluginLifecycleObserver
     ) =>
       | readonly import('@keeco/cordis').Plugin[]
       | Promise<readonly import('@keeco/cordis').Plugin[]>,
     private readonly decisionSetup?: (agent: Agent, runId: string) => Promise<void>,
     preparation?: BridgeToolPreparation,
-    committedModel?: (runId: string, callId: string) => Promise<void>
+    committedModel?: (runId: string, callId: string) => Promise<void>,
+    private readonly pluginLifecycle?: SessionPluginLifecycleSource
   ) {
     this.detachDispatch = attachDurableDispatch(
       generation.internalContext(),
@@ -630,6 +637,13 @@ export class AgentRunBridge {
    * that survived a crash or release means the persisted session log must be
    * resumed, never re-created.
    */
+  /** The reminder repeats no sooner than a full silence span after the previous one. */
+  private rememberProgressReminder(runId: string, now: number): void {
+    for (const [id, at] of this.progressReminders)
+      if (now - at > PROGRESS_REMINDER_SILENCE_MS * 60) this.progressReminders.delete(id);
+    this.progressReminders.set(runId, now);
+  }
+
   start(input: AgentRunStartInput): Promise<BridgedAgentRun> {
     if (this.closing) return Promise.reject(new Error('run_bridge_closed'));
     const pending = this.startRun(input);
@@ -788,14 +802,24 @@ export class AgentRunBridge {
           );
         }
         if (input.executionBinding) {
-          const adapters = (await this.sessionPlugins?.(input.executionBinding)) ?? [];
+          const sink = this.pluginLifecycle?.({
+            runId: input.ownership.runId,
+            sessionId: input.sessionContext?.sessionId,
+            tenantId: input.executionBinding.principal.tenantId
+          });
+          const observer = sink && pluginLifecycleObserver(input.executionBinding, sink);
+          const adapters = (await this.sessionPlugins?.(input.executionBinding, observer)) ?? [];
           if (
             (input.executionBinding.pluginComposition?.length ||
               input.executionBinding.tools.some((tool) => tool.cordis)) &&
             !adapters.length
           )
             throw new Error('session_plugin_loader_unavailable');
-          for (const adapter of adapters) await agentCtx.plugin(adapter);
+          for (const adapter of adapters) {
+            const fiber = agentCtx.plugin(adapter);
+            observer?.adapter(fiber, String(adapter.name ?? ''), false);
+            await fiber;
+          }
         }
         const refreshMcpTools = bindMcpTools(agentCtx.tools, input.executionBinding, () =>
           this.generation.internalContext().tools.definitions()
@@ -1059,7 +1083,8 @@ export class AgentRunBridge {
                 .findLast((e) => e.type === 'assistant/message' && e.data.turn === turn);
               if (
                 last?.type !== 'assistant/message' ||
-                lastAssistantStreamChunk(last.data.stream, 'finish')?.reason.kind === 'max-tokens' ||
+                lastAssistantStreamChunk(last.data.stream, 'finish')?.reason.kind ===
+                  'max-tokens' ||
                 last.data.message.content.some((block) => block.type === 'tool-call')
               )
                 return;
@@ -1162,17 +1187,33 @@ export class AgentRunBridge {
                 };
               }
               context.signal?.throwIfAborted();
-              const reminder = nativePlanProgressReminder(
-                ownership.runId,
-                await this.ledger.loadCorrelations(ownership.runId)
-              );
+              const calls = await this.ledger.loadCorrelations(ownership.runId);
               context.signal?.throwIfAborted();
+              const reminder = nativePlanProgressReminder(ownership.runId, calls);
               if (reminder)
                 result.contexts.push({
                   name: `keeco-plan-progress:${ownership.runId}`,
                   text: reminder,
                   interpolate: false
                 });
+              // A child run reports to its parent, not to the user.
+              const now = Date.now();
+              const progress = input.sessionContext?.parentRunId
+                ? null
+                : nativeProgressReminder(
+                    ownership.runId,
+                    calls,
+                    now,
+                    this.progressReminders.get(ownership.runId)
+                  );
+              if (progress) {
+                this.rememberProgressReminder(ownership.runId, now);
+                result.contexts.push({
+                  name: `keeco-progress-reminder:${ownership.runId}`,
+                  text: progress,
+                  interpolate: false
+                });
+              }
             }
             return result;
           });
@@ -3451,13 +3492,7 @@ function attachDurableDispatch(
             await commitDispatchReceipt(
               ledger,
               record,
-              receiptOf(
-                'succeeded',
-                settled,
-                undefined,
-                settled.usage,
-                assembler.receiptBlocks()
-              )
+              receiptOf('succeeded', settled, undefined, settled.usage, assembler.receiptBlocks())
             );
             receiptRecorded = true;
             // A tool-produced question/approval must not overtake the public

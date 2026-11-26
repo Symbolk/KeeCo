@@ -1,0 +1,353 @@
+/* Klein owns the inspector; Session owns its bottom capsule placement. */
+.sess-workflow-card {
+  min-width: 0;
+  max-width: 100%;
+}
+.sess-workflow-capsule {
+  max-width: 100%;
+  pointer-events: auto;
+  --ant-btn-bg-color: var(--keeco-color-bg-container);
+  --ant-btn-bg-color-hover: var(--keeco-color-bg-layout);
+}
+.sess-workflow-capsule-content {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-workflow-capsule-content > svg {
+  flex-shrink: 0;
+}
+.sess-workflow-capsule-title {
+  white-space: nowrap;
+}
+.sess-workflow-capsule-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.ant-popover .keeco-picker-popover:has(.sess-workflow-popover) {
+  width: min(34rem, calc(100vw - 24px));
+  padding: 0;
+  border-radius: var(--keeco-radius-lg);
+  overflow: hidden;
+}
+.sess-workflow-popover {
+  color: var(--keeco-color-text-body);
+}
+.sess-workflow-popover-content {
+  display: flex;
+  flex-direction: column;
+  max-height: min(36rem, calc(100dvh - 180px));
+  outline: none;
+}
+.sess-workflow-popover-content:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.sess-workflow-popover-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-5);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.sess-workflow-heading-text {
+  flex: 1;
+  min-width: 0;
+}
+.sess-workflow-heading-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-body);
+  font-weight: 600;
+}
+.sess-workflow-node-count {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: 400;
+}
+.sess-workflow-popover-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sess-workflow-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-3) var(--keeco-space-5);
+  border-top: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-workflow-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.sess-workflow-footer[data-tone='attention'] .sess-workflow-status-dot {
+  color: var(--keeco-color-warning-on-soft);
+}
+.sess-workflow-footer[data-tone='done'] .sess-workflow-status-dot {
+  color: var(--keeco-color-success-on-soft);
+}
+.sess-workflow-footer[data-tone='error'] .sess-workflow-status-dot {
+  color: var(--keeco-color-error-on-soft);
+}
+.sess-workflow-card-message,
+.sess-workflow-card-missing {
+  margin: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-5);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.sess-workflow-card-missing {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-workflow-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+  min-height: 17rem;
+}
+.sess-workflow-navigation {
+  background: var(--keeco-color-bg-layout);
+  padding: var(--keeco-space-3);
+  border-inline-end: 1px solid var(--keeco-color-split);
+}
+.sess-workflow-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+.sess-workflow-steps > li {
+  position: relative;
+  min-width: 0;
+  --workflow-state: var(--keeco-color-text-secondary);
+}
+.sess-workflow-steps > li[data-state='completed'] {
+  --workflow-state: var(--keeco-color-success-on-soft);
+}
+.sess-workflow-steps > li[data-state='running'] {
+  --workflow-state: var(--keeco-color-primary);
+}
+.sess-workflow-steps > li[data-state='failed'] {
+  --workflow-state: var(--keeco-color-error-on-soft);
+}
+.sess-workflow-steps > li[data-state='waiting_user'] {
+  --workflow-state: var(--keeco-color-warning-on-soft);
+}
+.sess-workflow-step-select {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-3);
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-body);
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.sess-workflow-step-select:hover {
+  background: var(--keeco-color-bg-container);
+}
+.sess-workflow-step-select[aria-pressed='true'] {
+  background: var(--keeco-color-split);
+}
+.sess-workflow-step-select:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.sess-workflow-step-mark {
+  display: flex;
+  align-items: center;
+  height: var(--keeco-line-body);
+  color: var(--workflow-state);
+  flex-shrink: 0;
+}
+.sess-workflow-step-select > svg {
+  flex-shrink: 0;
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+}
+.sess-workflow-step-label {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.sess-workflow-step-label .sess-plan-text {
+  font-size: var(--keeco-font-body);
+  line-height: 1.5;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.sess-workflow-step-meta {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: 1.5;
+}
+/* Rails indicate real dependencies only, never sibling execution order. */
+.sess-workflow-steps > li[data-connected]::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 19px;
+  bottom: -5px;
+  height: 9px;
+  width: 1px;
+  background: var(--keeco-color-border);
+  z-index: 1;
+  pointer-events: none;
+}
+.sess-workflow-step-relation {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-1);
+  margin: 0 var(--keeco-space-3) var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-workflow-step-relation > svg {
+  flex-shrink: 0;
+  align-self: center;
+}
+.sess-workflow-step-relation > span:first-of-type {
+  flex-shrink: 0;
+}
+.sess-workflow-step-relation > span:last-child {
+  overflow-wrap: anywhere;
+}
+.sess-workflow-prerequisite {
+  margin-top: var(--keeco-space-3);
+  padding-top: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.sess-workflow-inspector {
+  min-width: 0;
+  padding: var(--keeco-space-5) var(--keeco-space-6);
+}
+.sess-workflow-inspector-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-3);
+  justify-content: space-between;
+  padding-bottom: var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-2);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.sess-workflow-inspector-heading > div {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.sess-workflow-inspector-heading strong {
+  font-size: var(--keeco-font-content);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sess-workflow-inspector-heading span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-workflow-inspector-state {
+  flex-shrink: 0;
+}
+.sess-workflow-inspector-state[data-state='failed'] {
+  color: var(--keeco-color-error-on-soft);
+}
+.sess-workflow-inspector-state[data-state='completed'] {
+  color: var(--keeco-color-success-on-soft);
+}
+.sess-workflow-inspector > button {
+  margin-top: var(--keeco-space-4);
+}
+.sess-workflow-evidence {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--keeco-font-caption);
+}
+.sess-workflow-evidence > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--keeco-space-3);
+  row-gap: var(--keeco-space-2);
+  padding: var(--keeco-space-3) 0;
+  overflow-wrap: anywhere;
+}
+.sess-workflow-evidence > li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.sess-workflow-evidence > li > span:first-child {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-workflow-evidence > li > span:nth-child(2) {
+  text-align: end;
+}
+.sess-workflow-evidence code {
+  grid-column: 1 / -1;
+  color: var(--keeco-color-text-secondary);
+  font-size: inherit;
+  white-space: normal;
+}
+.sess-workflow-bindings {
+  margin: var(--keeco-space-3) 0 0;
+  padding: 0;
+  font-size: var(--keeco-font-caption);
+}
+.sess-workflow-bindings > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-2) 0;
+}
+.sess-workflow-bindings dt {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-workflow-bindings dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .sess-workflow-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sess-workflow-navigation {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--keeco-color-split);
+  }
+  .sess-workflow-steps {
+    display: flex;
+    overflow-x: auto;
+  }
+  .sess-workflow-steps > li {
+    flex: 0 0 10rem;
+  }
+  .sess-workflow-steps > li[data-connected]::after {
+    display: none;
+  }
+  .sess-workflow-prerequisite {
+    margin-top: var(--keeco-space-2);
+    padding-top: var(--keeco-space-2);
+  }
+  .sess-workflow-prerequisite .sess-workflow-step-label {
+    display: flex;
+    align-items: center;
+    gap: var(--keeco-space-2);
+  }
+  .sess-workflow-inspector {
+    padding: var(--keeco-space-4);
+  }
+}

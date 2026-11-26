@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { analyzeProject, packageFiles } from '../compiler/compile-plugin.mjs';
 import { reconcile } from '../compiler/completion.mjs';
-import { sourceProject } from '../compiler/source-project.mjs';
+import { createWorkflowDraft, draftTargets } from '../compiler/draft.mjs';
 import { compileWorkflow, upstreamModule, validateWorkflow } from '../compiler/workflow.mjs';
 import { observeWorkflow } from './observe.mjs';
 import { compilerPython, ensureToolchain, lock } from './toolchain.mjs';
@@ -53,34 +53,51 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
           commit: lock.commit
         });
       const root = await ensureToolchain(configuration, signal);
-      if (toolName === 'klein.inspect') {
+      if (toolName === 'klein.inspect' || toolName === 'klein.draft') {
+        const options = {
+          sourceRoots: args.sourceRoots ?? ['.'],
+          compiler: args.compiler,
+          ...(toolName === 'klein.draft'
+            ? { targets: draftTargets(args.task), query: { limit: 48 } }
+            : { offset: args.offset, query: args.query })
+        };
         const python = await compilerPython(configuration, signal);
         const extracted = await analyzeProject({
           source: source.root,
           compiler: join(root, 'compiler'),
           python,
           path: configuration.path,
-          options: {
-            sourceRoots: args.sourceRoots ?? ['.'],
-            offset: args.offset,
-            query: args.query,
-            compiler: args.compiler
-          },
+          options,
           signal
         });
         // The runtime's own validator decides which of the compiler's results it can execute.
         const { validateRequest } = await upstreamModule(root, 'runtime/contract.mjs');
-        return result(reconcile(extracted, validateRequest));
+        const analysis = reconcile(extracted, validateRequest);
+        if (toolName === 'klein.inspect')
+          return result({
+            ...analysis,
+            next: {
+              tool: 'klein.draft',
+              instruction:
+                '先把业务步骤交给 klein.draft 产出可校验草稿，再补证。分析不完整时省略未确认的 operation，保留节点与缺口，不猜接口地址，也不以连续读源码代替草稿。'
+            }
+          });
+        return result(
+          await createWorkflowDraft({
+            root,
+            extracted: analysis,
+            task: args.task,
+            requestBasePath: args.requestBasePath
+          })
+        );
       }
       if (toolName === 'klein.validate')
         return result(await validateWorkflow({ source: source.root, root, args }));
       if (toolName !== 'klein.compile') throw Error('Unknown Klein operation');
-      const profile = await sourceProject(source.root, args);
       const id = await host.call('ids.allocate', {});
       const output = join(evidenceDirectory, 'compiled', id);
       const compiled = await compileWorkflow({
         source: source.root,
-        profile,
         root,
         output,
         attempt: { id, directory: join(evidenceDirectory, 'adaptation', id) },

@@ -396,6 +396,44 @@ describe.runIf(existsSync(databaseConfig))('skills lifecycle (pg)', () => {
     }
   });
 
+  it('commits a revision and profile together and fences stale profile-only updates', async () => {
+    const service = new SkillService(new PgSkillStore(pool), () => T0);
+    const skill = await service.createSkill({
+      tenantId,
+      key: 'skill.pg-profile',
+      name: 'Original',
+      actor: actorId
+    });
+    const profile = { tenantId, skillId: skill.id, name: 'Renamed' };
+    await service.updateProfile({ ...profile, expectedLatestRevisionId: null });
+    const { revision } = await service.publishRevision({
+      tenantId,
+      skillId: skill.id,
+      manifest: v2Manifest('# Published'),
+      expectedLatestRevisionId: null,
+      profile: { name: 'Published', description: 'Committed with the revision' },
+      actor: actorId
+    });
+    await expect(
+      service.updateProfile({ ...profile, expectedLatestRevisionId: null })
+    ).rejects.toMatchObject({ code: 'skill_conflict' });
+    await expect(
+      service.publishRevision({
+        tenantId,
+        skillId: skill.id,
+        manifest: v2Manifest('# Stale revision'),
+        expectedLatestRevisionId: null,
+        profile: { name: 'Stale profile' },
+        actor: actorId
+      })
+    ).rejects.toMatchObject({ code: 'skill_conflict' });
+    expect(await service.getSkill(tenantId, { id: skill.id })).toMatchObject({
+      latestRevisionId: revision.id,
+      name: 'Published',
+      description: 'Committed with the revision'
+    });
+  });
+
   it('runs the shared contract against postgres', async () => {
     const service = new SkillService(new PgSkillStore(pool), () => T0);
     const skill = await service.createSkill({

@@ -28,7 +28,7 @@ const processOf = (items: SessionItemView[]): ProcessEntry => ({
 const renderEntry = (entry: TimelineEntry) =>
   entry.kind === 'item' ? <p key={entry.item.itemId}>{entry.item.itemId}</p> : null;
 it('keeps steps in order after completion and restores expanded details when reopened', () => {
-  const items = [item('普通步骤', 'succeeded')];
+  const items = [item('普通步骤', 'succeeded'), item('后续步骤', 'succeeded')];
   const process = processOf(items);
   const answer = {
     kind: 'item' as const,
@@ -38,9 +38,11 @@ it('keeps steps in order after completion and restores expanded details when reo
   const view = render(<ProcessDisclosure {...props} process={process} />);
   const seat = screen.getByText('普通步骤');
   expect(seat.closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('后续步骤').closest('[hidden]')).not.toBeNull();
   const liveGroup = screen.getByRole('button', { name: /操作组/ });
   fireEvent.click(liveGroup);
   expect(seat.closest('[hidden]')).toBeNull();
+  expect(screen.getByText('后续步骤').closest('[hidden]')).toBeNull();
   fireEvent.click(liveGroup);
   expect(seat.closest('[hidden]')).not.toBeNull();
   expect(screen.queryByRole('button', { name: /处理过程：/ })).toBeNull();
@@ -72,6 +74,37 @@ it('keeps steps in order after completion and restores expanded details when reo
   render(<ProcessDisclosure {...props} process={completed} />);
   expect(screen.getByText('普通步骤').closest('[hidden]')).toBeNull();
   expect(screen.getAllByText('最终答复')).toHaveLength(1);
+});
+it('shows a group holding a single call as that call instead of a counted header', () => {
+  const items = [item('唯一一步', 'succeeded')];
+  const { unmount } = render(
+    <ProcessDisclosure process={processOf(items)} items={items} renderEntry={renderEntry} />
+  );
+  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+  expect(screen.getByText('唯一一步').closest('[hidden]')).toBeNull();
+  // Once the turn folds, the row follows the turn rather than a disclosure of its own.
+  unmount();
+  render(
+    <ProcessDisclosure
+      process={{
+        ...processOf(items),
+        settled: true,
+        running: false,
+        outcome: 'succeeded',
+        duration: '2 秒'
+      }}
+      items={items}
+      answer={{
+        kind: 'item',
+        item: { ...item('最终答复', 'succeeded'), kind: 'agent_message' }
+      }}
+      renderEntry={renderEntry}
+    />
+  );
+  expect(screen.getByText('唯一一步').closest('[hidden]')).not.toBeNull();
+  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '用时 2 秒' }));
+  expect(screen.getByText('唯一一步').closest('[hidden]')).toBeNull();
 });
 it('retains a recovered failure at its original position when the completed process is reopened', () => {
   const items = [item('已完成步骤', 'succeeded'), item('失败步骤', 'failed')];
@@ -112,6 +145,7 @@ it('keeps live approval and its context visible until the turn settles', () => {
 it('folds completed tools with approval receipts and the completed plan', () => {
   const items: SessionItemView[] = [
     item('批准后完成的工具', 'succeeded', { approval: { status: 'approved' } }),
+    item('随后完成的工具', 'succeeded'),
     { ...item('已完成计划', 'succeeded'), kind: 'plan' },
     { ...item('公开进展回复', 'succeeded'), kind: 'agent_message' }
   ];
@@ -123,10 +157,11 @@ it('folds completed tools with approval receipts and the completed plan', () => 
     />
   );
   expect(screen.getByText('批准后完成的工具').closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('随后完成的工具').closest('[hidden]')).not.toBeNull();
   expect(screen.getByText('已完成计划').closest('[hidden]')).toBeNull();
   expect(screen.getByText('公开进展回复')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
-  expect(screen.getByText('批准后完成的工具')).toBeTruthy();
+  expect(screen.getByText('批准后完成的工具').closest('[hidden]')).toBeNull();
   expect(screen.getByText('已完成计划')).toBeTruthy();
 });
 it('retains earlier failures and descendants needing attention on a folded continuation', () => {
@@ -185,7 +220,9 @@ it('does not announce completion while a settled run awaits the user in the same
   );
   expect(screen.queryByRole('button', { name: '用时 2 秒' })).toBeNull();
   expect(screen.getByText('待回答的问题').closest('[hidden]')).toBeNull();
-  expect(screen.getByRole('button', { name: /操作组/ })).toBeTruthy();
+  // The lone call is already its own row; nothing is folded behind a group header.
+  expect(screen.getByText('前序工具').closest('[hidden]')).toBeNull();
+  expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
 });
 
 it('keeps a nested pending approval outside collapsed process groups', () => {

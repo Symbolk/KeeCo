@@ -230,6 +230,13 @@ export interface ProjectFileView {
   updatedAt: string;
   lifecycle: 'alive' | 'deleted';
 }
+/** Lines a file mutation added and removed, as the file owner compared the two texts. */
+export interface ProjectLineChanges {
+  added: number;
+  removed: number;
+}
+/** The file after a mutation, with the lines that mutation changed when it compared them. */
+export type ProjectFileChange = ProjectFileView & { changes?: ProjectLineChanges };
 export interface ProjectFileSearchHit {
   path: string;
   line: number;

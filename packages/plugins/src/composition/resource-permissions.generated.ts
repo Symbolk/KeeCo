@@ -210,7 +210,14 @@ export const shippedResourcePermissions = {
     'tags',
     'verify-push'
   ],
-  klein: ['klein.compile', 'klein.inspect', 'klein.install', 'klein.observe', 'klein.validate'],
+  klein: [
+    'klein.compile',
+    'klein.draft',
+    'klein.inspect',
+    'klein.install',
+    'klein.observe',
+    'klein.validate'
+  ],
   'knowledge-subscription': [
     'knowledge.brief',
     'knowledge.plans.list',

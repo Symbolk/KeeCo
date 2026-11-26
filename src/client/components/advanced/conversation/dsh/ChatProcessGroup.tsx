@@ -21,6 +21,7 @@ import {
   IconChevronUpOutlineRegular
 } from './process-icons';
 import { TextShimmer } from './TextShimmer';
+import { ProcessGroupContext } from './groupContext';
 import { useSessionDisclosure } from '../useSessionDisclosure';
 import { useProcessScroll } from './use-process-scroll';
 import css from './ChatProcessGroup.module.css';
@@ -83,6 +84,7 @@ export function ChatProcessGroup({
   disclosureKey,
   closed,
   title,
+  collapsedTitle,
   activity,
   label,
   visible,
@@ -94,6 +96,9 @@ export function ChatProcessGroup({
   disclosureKey: string;
   closed: boolean;
   title: string;
+  /** Replaces the title while collapsed, as the file names of a change-only group.
+   * The full title stays the header once expanded and is always the spoken label. */
+  collapsedTitle?: ReactNode | undefined;
   activity: string;
   label: string;
   visible: boolean;
@@ -141,8 +146,11 @@ export function ChatProcessGroup({
               {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
             </span>
           </span>
-          <TextShimmer active={!closed}>
-            <TextShimmer className={css.label}>{live.title}</TextShimmer>
+          <TextShimmer active={!closed} className={css.label}>
+            <TextShimmer className={css.labelText}>
+              {open ? live.title : (collapsedTitle ?? live.title)}
+            </TextShimmer>
+            {!open && collapsedTitle}
           </TextShimmer>
           {trailing}
         </button>
@@ -163,7 +171,7 @@ export function ChatProcessGroup({
         {...events}
       >
         <div ref={contentRef} className={css.content} data-step-process-content data-chat-flow="">
-          {children}
+          <ProcessGroupContext.Provider value={grouped}>{children}</ProcessGroupContext.Provider>
         </div>
       </div>
     </div>

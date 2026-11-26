@@ -31,11 +31,7 @@ spec:
         name: '@keeco/plugins/klein'
   contains:
     skills:
-      - klein-discover
-      - klein-compile
-      - klein-author
-      - klein-run
-      - klein-repair
+      - web-app-workflow
   operations:
     klein.inspect:
       kind: session
@@ -50,6 +46,19 @@ spec:
         klein:
           resourceType: klein
           action: klein.inspect
+    klein.draft:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.draft
+      description: Start a new workflow here. Internally analyzes the authorized frontend and returns workflow, catalog, evidence and exact gaps. Call first using only business step id and type (form/read); fields, operation and identity are optional and unknown values must be omitted. No prior inspect or source reads required. After delivering the draft, inspect or read source only for its reported gaps.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.draft
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.draft
     klein.observe:
       kind: session
       entry: keeco-klein
@@ -68,7 +77,7 @@ spec:
       entry: keeco-klein
       version: 2.0.0
       title: klein.validate
-      description: Validate catalog entries, a task graph, bindings and evidence without calling a model or building a package. Reads a project-relative workflowDirectory or inline documents and reports each stage error and every missing evidence item.
+      description: Find the current project's draft or use inline documents. Check the catalog, task graph, bindings and evidence without calling a model or building a package.
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/klein.validate
@@ -81,7 +90,7 @@ spec:
       entry: keeco-klein
       version: 2.0.0
       title: klein.compile
-      description: Validate the MCPWorkflow adaptation against source, page and network evidence and build an installable graph plugin. Supply project files or workflow, catalog and evidence together. The configured model proposes bindings when no saved proposal is supplied.
+      description: Compile the current project's draft. Call directly with no arguments when using a saved draft. Check evidence, generate bindings with the KeeCo session model and build an installable keeco.yaml plugin, or report exact gaps.
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/klein.compile
@@ -106,44 +115,7 @@ spec:
 apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
-  name: klein-discover
-  title: 收集网站证据
-  description: 收集 MCPWorkflow 任务图所需的源码证据、页面结构与回读契约。
+  name: web-app-workflow
+  title: 网站工作流
 spec:
-  path: skills/klein-discover/SKILL.md
----
-apiVersion: keeco.dev/v1alpha1
-kind: Skill
-metadata:
-  name: klein-compile
-  title: 编译网站任务图
-  description: 用 MCPWorkflow 将已授权的网站项目和用户任务编译为可在会话标签运行、人工接管与交还的插件。
-spec:
-  path: skills/klein-compile/SKILL.md
----
-apiVersion: keeco.dev/v1alpha1
-kind: Skill
-metadata:
-  name: klein-author
-  title: 编写网站任务图
-  description: 编写、校验和编译 MCPWorkflow 任务图，包括协议速查和项目文件示例。
-spec:
-  path: skills/klein-author/SKILL.md
----
-apiVersion: keeco.dev/v1alpha1
-kind: Skill
-metadata:
-  name: klein-run
-  title: 运行网站任务
-  description: 在已授权的同站点标签运行已安装的 MCPWorkflow 任务图。
-spec:
-  path: skills/klein-run/SKILL.md
----
-apiVersion: keeco.dev/v1alpha1
-kind: Skill
-metadata:
-  name: klein-repair
-  title: 修复网站任务图
-  description: 根据 MCPWorkflow 的证据校验和运行回读修复工作流。
-spec:
-  path: skills/klein-repair/SKILL.md
+  path: skills/web-app-workflow/SKILL.md

@@ -539,6 +539,8 @@ export interface AgentWorkflowAuthoringNavigation {
   workflowEditorHref: (workflowId?: string) => string;
   workflowCreateHref: string;
   agentLibraryHref: string;
+  /** Where the back arrow leads when the editor was opened from somewhere else than the library. */
+  agentBack?: { href: string; label: string };
   workflowLibraryHref: string;
   agentImportEditorHref?: (kind: AgentImportStudioKind, agentId: string) => string;
   modelRequestsHref?: (agentId: string) => string;
@@ -658,6 +660,7 @@ function AgentCreateStudio({
   void interfaceLanguage;
   const { i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
   const createAgent = useCreateAgent();
@@ -759,7 +762,8 @@ function AgentCreateStudio({
         navigation.agentEditorHref(agent.id, {
           publish: openPublish
         }),
-        { replace: true }
+        // The saved draft opens in place; where the editor was opened from stays with it.
+        { replace: true, state: location.state }
       );
     } catch (error) {
       if (error instanceof ApiError) {
@@ -800,7 +804,12 @@ function AgentCreateStudio({
           <ConversationalConfigPanel
             presentation={consoleAuthoring ? 'console' : 'studio'}
             statusLine={agentEditingStatus({ dirty: true, releases: [] })}
-            onBack={() => navigate(navigation.agentLibraryHref)}
+            onBack={() =>
+              navigation.agentBack
+                ? navigate(navigation.agentBack.href, { replace: true })
+                : navigate(navigation.agentLibraryHref)
+            }
+            backLabel={navigation.agentBack?.label}
             debugActive={debugPageOpen}
             onToggleDebug={() => setDebugPageOpen((open) => !open)}
             sideCard={(openVersions) => (
@@ -3451,7 +3460,13 @@ function AuthoringWorkbench({
                     })
                   : undefined
               }
-              onBack={() => navigate(navigation.agentLibraryHref)}
+              onBack={() =>
+                // Back to an origin replaces this editor in history, as the shared back control does.
+                navigation.agentBack
+                  ? navigate(navigation.agentBack.href, { replace: true })
+                  : navigate(navigation.agentLibraryHref)
+              }
+              backLabel={navigation.agentBack?.label}
               debugActive={debugPageOpen}
               onToggleDebug={() => setDebugPageOpen((open) => !open)}
               optimize={

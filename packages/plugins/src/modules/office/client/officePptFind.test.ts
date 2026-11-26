@@ -1,0 +1,56 @@
+import { expect, it } from 'vitest';
+import type { OfficeSlide } from '@keeco/shared/api/types/office';
+import { countMatches } from './officePptFind';
+
+function slideWith(text: string, capability = 'editableVerified'): OfficeSlide {
+  return {
+    slideId: 'slide-1',
+    elements: [
+      {
+        elementId: 'shape-1',
+        kind: 'shape',
+        name: '标题',
+        capability,
+        text,
+        paragraphs: [{ paragraphId: 'p1', text }]
+      }
+    ]
+  };
+}
+
+it('counts non-overlapping matches inside one paragraph', () => {
+  expect(countMatches([slideWith('记录记录')], '记录')).toEqual({ matchCount: 2, unsafe: false });
+});
+
+it('ignores an empty query and paragraph breaks', () => {
+  expect(countMatches([slideWith('记录')], '')).toEqual({ matchCount: 0, unsafe: false });
+  expect(countMatches([slideWith('记录')], '记\n录')).toEqual({ matchCount: 0, unsafe: false });
+});
+
+it('marks matches inside a locked element unsafe', () => {
+  expect(countMatches([slideWith('记录', 'locked')], '记录')).toEqual({
+    matchCount: 1,
+    unsafe: true
+  });
+});
+
+it('marks a match that ends inside a decomposed grapheme cluster unsafe', () => {
+  // "café" with a combining acute accent: 'e' alone splits the e + U+0301 cluster.
+  // The kernel's assertGraphemeBoundary rejects this endpoint, so the whole
+  // replace-all transaction fails. The UI must treat it the same way.
+  expect(countMatches([slideWith('cafe\u0301')], 'e')).toEqual({ matchCount: 1, unsafe: true });
+});
+
+it('keeps matches that sit on grapheme boundaries safe', () => {
+  expect(countMatches([slideWith('cafe\u0301')], 'caf')).toEqual({
+    matchCount: 1,
+    unsafe: false
+  });
+});
+
+it('marks a match that starts inside a ZWJ emoji sequence unsafe', () => {
+  // 👩‍👩‍👧 is a single grapheme built from five scalars joined by ZWJ.
+  const family = 'a\u{1F469}\u200D\u{1F469}\u200D\u{1F467}b';
+  expect(countMatches([slideWith(family)], '\u{1F469}').unsafe).toBe(true);
+  expect(countMatches([slideWith(family)], 'b')).toEqual({ matchCount: 1, unsafe: false });
+});

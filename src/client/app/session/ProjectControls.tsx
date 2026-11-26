@@ -394,6 +394,7 @@ export function ProjectPicker({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [openingFolder, setOpeningFolder] = useState(false);
   const [current, setCurrent] = useState<ProjectView>();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   useEffect(() => {
@@ -419,6 +420,26 @@ export function ProjectPicker({
     setOpen(false);
     setSearch('');
     onSelect(project);
+  }
+  async function openFolderProject() {
+    if (openingFolder) return;
+    setOpeningFolder(true);
+    try {
+      const { selection } = await chooseProjectFolder();
+      if (!selection) return;
+      const { project } = await createFolderProject({
+        name: selection.name.slice(0, 120),
+        description: '',
+        commandKey: createClientIdempotencyKey('open-folder-project'),
+        selectionToken: selection.token
+      });
+      announceProjectsChanged();
+      choose(project);
+    } catch {
+      // Silently ignore: the user cancelled the picker or the folder is invalid.
+    } finally {
+      setOpeningFolder(false);
+    }
   }
   return (
     <>
@@ -487,6 +508,17 @@ export function ProjectPicker({
             <div className="sess-project-picker-footer">
               {selected ? (
                 <ProjectFileEntry project={selected} onOpen={() => setOpen(false)} />
+              ) : null}
+              {allowCreate && catalog.available && catalog.localFoldersAvailable ? (
+                <ControlButton
+                  htmlType="button"
+                  className="sess-project-option"
+                  disabled={openingFolder}
+                  onClick={() => void openFolderProject()}
+                >
+                  <FolderOpen size={16} />
+                  {openingFolder ? interfaceCopy('正在打开…') : interfaceCopy('打开本地文件夹')}
+                </ControlButton>
               ) : null}
               {allowCreate && catalog.available ? (
                 <ControlButton

@@ -98,6 +98,39 @@ it('does not create a project when the native folder picker is canceled', async 
   expect(api.create).not.toHaveBeenCalled();
 });
 
+it('opens a local folder project directly from the picker footer', async () => {
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(api.createFolder).toHaveBeenCalledWith(
+      expect.objectContaining({ selectionToken: 'host-selection', name: 'project' })
+    )
+  );
+  await waitFor(() => expect(onSelect).toHaveBeenCalledWith({ id: 'server-project', name: 'project' }));
+});
+
+it('does not create a folder project when the picker is canceled', async () => {
+  api.choose.mockResolvedValue({ selection: null });
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
+  expect(api.createFolder).not.toHaveBeenCalled();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it('hides the open-folder button when local folders are unavailable', async () => {
+  api.list.mockResolvedValue({ available: true, localFoldersAvailable: false, projects: [] });
+  render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  await screen.findByRole('button', { name: '新建项目' });
+  expect(screen.queryByRole('button', { name: '打开本地文件夹' })).toBeNull();
+});
+
 it('includes the selected appearance in folder creation and retains it after a failed save', async () => {
   api.createFolder.mockRejectedValueOnce(new Error('请重试'));
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);

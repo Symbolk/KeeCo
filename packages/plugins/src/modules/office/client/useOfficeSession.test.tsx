@@ -2224,3 +2224,125 @@ it('preserves leading clears across intermediate formula cell and paste writes b
     ]
   });
 });
+
+it('omits synthetic clear when overwriting an in-flight formula cell or paste cell with another formula without a prior clear', async () => {
+  const sheetAt = (
+    number: number,
+    e4: { cell: string; value: string; rawValue?: string; formula?: string }
+  ): OfficeDocument => ({
+    documentId: 'doc',
+    version: number,
+    digest: String(number).repeat(64),
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 'sheet-1',
+            name: '汇总',
+            rowCount: 4,
+            cells: [{ cell: 'D4', value: '左', rawValue: '' }, e4]
+          }
+        ]
+      }
+    }
+  });
+  let finishSave!: (value: OfficeDocument) => void;
+  const savedTransacts: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'open') return sheetAt(1, { cell: 'E4', value: '0', rawValue: '0' });
+    if (operation === 'transact') {
+      savedTransacts.push(input);
+      if (savedTransacts.length === 1) {
+        return await new Promise<OfficeDocument>((resolve) => {
+          finishSave = resolve;
+        });
+      }
+      return sheetAt(6, { cell: 'E4', value: '6', formula: '3+3', rawValue: '6' });
+    }
+    return savedTransacts.length >= 2
+      ? sheetAt(6, { cell: 'E4', value: '6', formula: '3+3', rawValue: '6' })
+      : savedTransacts.length === 1
+        ? sheetAt(5, { cell: 'E4', value: '2', formula: '1+1', rawValue: '2' })
+        : sheetAt(4, { cell: 'E4', value: '0', rawValue: '0' });
+  });
+  const { result } = renderHook(() =>
+    useOfficeSession({ documentId: 'doc', name: 'summary.xlsx' })
+  );
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:E4:E4',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'E4:E4',
+          values: [['=1+1']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:E4': '=1+1' }
+    );
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.run('transact', {});
+  });
+  await waitFor(() => expect(typeof finishSave).toBe('function'));
+  act(() => {
+    result.current.stage(
+      'cell:sheet-1:E4',
+      [{ type: 'setCellFormula', sheetId: 'sheet-1', cell: 'E4', formula: '2+2' }],
+      '=2+2'
+    );
+  });
+  expect(result.current.staged['cell:sheet-1:E4']).toEqual([
+    { type: 'setCellFormula', sheetId: 'sheet-1', cell: 'E4', formula: '2+2' }
+  ]);
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:D4:E4',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'D4:E4',
+          values: [['left', '=3+3']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:D4': 'left', 'cell:sheet-1:E4': '=3+3' }
+    );
+  });
+  expect(result.current.staged).toEqual({
+    'paste:sheet-1:D4:E4': [
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'D4:E4',
+        values: [['left', '=3+3']],
+        parseFormulas: true
+      }
+    ]
+  });
+  await act(async () => {
+    finishSave(sheetAt(5, { cell: 'E4', value: '2', formula: '1+1', rawValue: '2' }));
+    await firstSave;
+  });
+  await act(async () => {
+    expect(await result.current.run('transact', {})).toBe(true);
+  });
+  expect(savedTransacts[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'D4:E4',
+        values: [['left', '=3+3']],
+        parseFormulas: true
+      }
+    ]
+  });
+});

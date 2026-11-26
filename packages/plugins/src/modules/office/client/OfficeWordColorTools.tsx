@@ -184,7 +184,7 @@ export function OfficeWordColorTool({
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}
           >
-            <ChevronDown size={10} aria-hidden />
+            <ChevronDown size={12} aria-hidden />
           </Button>
         )}
       >
@@ -196,8 +196,8 @@ export function OfficeWordColorTool({
           <Tooltip
             title={
               shading
-                ? interfaceCopy('无颜色 · 清除字符底纹')
-                : interfaceCopy('默认 · 恢复继承的文字颜色')
+                ? interfaceCopy('无底纹颜色 · 清除字符底纹')
+                : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
             }
           >
             <span className="office-word-color-reset" tabIndex={0}>
@@ -207,7 +207,7 @@ export function OfficeWordColorTool({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => pick('none')}
               >
-                {shading ? interfaceCopy('无颜色') : interfaceCopy('默认')}
+                {shading ? interfaceCopy('无底纹颜色') : interfaceCopy('默认文字颜色')}
               </Button>
             </span>
           </Tooltip>
@@ -223,7 +223,7 @@ export function OfficeWordColorTool({
           </div>
           <div className="office-word-custom-color">
             <ColorInput
-              placement="right"
+              placement="rightTop"
               aria-label={interfaceCopy('{{v0}}更多颜色', { v0: label })}
               value={value || (shading ? '#FFFF00' : '#263445')}
               disabled={unavailable}

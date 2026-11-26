@@ -13,7 +13,9 @@ const taskGuid = z
   .string()
   .min(1)
   .max(1024)
-  .describe('任务 GUID，从 get-my-tasks、get-related-tasks 或 search 的返回结果中获取');
+  .describe(
+    '任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 "task123"'
+  );
 const isoTime = z.string().min(1).max(64).describe('ISO 8601 时间');
 
 const readInput = z.object({ taskGuid }).strict();
@@ -137,7 +139,7 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
     operations: [
       {
         id: 'read-task',
-        title: '读取飞书任务',
+        title: '按 GUID 读取飞书任务详情',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],

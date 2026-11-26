@@ -501,8 +501,8 @@ spec:
       metadata:
         i18n:
           en:
-            title: Read a task
-            description: Read one Feishu task by its GUID, including its summary, due time and completion state.
+            title: Read a task by GUID
+            description: Read one Feishu task by its GUID, including its summary, due time and completion state; take the GUID from get-my-tasks or search.
             requirements: Connect a Feishu user account and grant Task read access.
     feishu-task.get-my-tasks:
       order: 25
@@ -1307,8 +1307,8 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 读取飞书任务
-      description: 按 GUID 读取单个飞书任务，包含摘要、截止时间和完成状态。
+      title: 按 GUID 读取飞书任务详情
+      description: 按 GUID 读取单个飞书任务详情，包含摘要、截止时间和完成状态；GUID 来自 get-my-tasks 或 search 的返回结果。
       connector: feishu-task
       operation: read-task
       effect: none

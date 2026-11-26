@@ -340,7 +340,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "description": "任务 GUID，从 get-my-tasks、get-related-tasks 或 search 的返回结果中获取"
+          "description": "任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 \"task123\""
         }
       },
       "required": ["taskGuid"],

@@ -156,6 +156,15 @@ describe('Feishu Task reads through the user connection', () => {
     });
   });
 
+  it('points the read-task GUID at the list and search tools', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'read-task');
+    expect(operation?.title).toBe('按 GUID 读取飞书任务详情');
+    expect(operation?.inputSchema).toMatchObject({
+      properties: { taskGuid: { description: expect.stringContaining('get-my-tasks') } }
+    });
+    expect(JSON.stringify(operation?.inputSchema)).toContain('task123');
+  });
+
   it('advertises the task and tasklist scope alternatives', () => {
     expect(
       connector.operations.find((entry) => entry.id === 'get-my-tasks')?.requiredScopeAlternatives

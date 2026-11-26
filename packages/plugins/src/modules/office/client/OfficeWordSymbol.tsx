@@ -1,8 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
-import { TextInput } from '@keeco/components/basic/TextFields';
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
 import type { WordTextRange } from './OfficeWordText';
@@ -34,16 +33,14 @@ export interface WordSymbolSelection extends WordTextRange {
   paragraphText: string;
 }
 
-/** A single Unicode scalar (a full code point, not a UTF-16 half). Rejects
- * control characters and anything longer than one visible glyph. */
+/** Require one printable Unicode scalar, excluding standalone invisible input. */
 export function validSymbolGlyph(value: string): boolean {
   if (!value) return false;
   const scalars = [...value];
   if (scalars.length !== 1) return false;
-  const code = scalars[0]!.codePointAt(0)!;
-  if (code <= 0x1f || code === 0x7f) return false;
-  // A blank "symbol" inserts nothing visible; require a non-whitespace scalar.
-  return !/\s/u.test(scalars[0]!);
+  // Unicode categories also cover C1 controls, formatting controls and lone
+  // UTF-16 surrogates. Default-ignorable characters include variation selectors.
+  return !/[\s\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u.test(value);
 }
 
 export function OfficeWordSymbolDialog({
@@ -58,15 +55,13 @@ export function OfficeWordSymbolDialog({
   onClose: (range?: WordTextRange) => void;
 }) {
   useInterfaceLanguage();
-  const [glyph, setGlyph] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const trimmed = useMemo(() => glyph.trim(), [glyph]);
-  const save = async (value = trimmed) => {
+  const firstSymbol = useRef<HTMLButtonElement>(null);
+  const save = async (value: string) => {
     if (locked || saving) return;
     if (!validSymbolGlyph(value)) {
-      setError(interfaceCopy('请选择一个符号，或输入单个字符。'));
+      setError(interfaceCopy('请选择一个有效符号。'));
       return;
     }
     const draft = wordStructuralDraft(
@@ -105,15 +100,10 @@ export function OfficeWordSymbolDialog({
       title={interfaceCopy('插入符号')}
       overlaySize="compact"
       afterOpenChange={(open) => {
-        if (open) input.current?.focus();
+        if (open) firstSymbol.current?.focus();
       }}
       onCancel={() => onClose()}
-      onOk={() => void save()}
-      okText={interfaceCopy('插入')}
-      cancelText={interfaceCopy('取消')}
-      confirmLoading={saving}
-      okButtonProps={{ disabled: locked }}
-      cancelButtonProps={{ disabled: saving }}
+      footer={null}
       closable={!saving}
       keyboard={!saving}
       mask={{ closable: !saving }}
@@ -128,10 +118,9 @@ export function OfficeWordSymbolDialog({
                   key={`${group.label}-${index}-${symbol}`}
                   type="text"
                   aria-label={interfaceCopy('插入符号 {{v0}}', { v0: symbol })}
-                  aria-pressed={trimmed === symbol}
+                  ref={group === SYMBOL_GROUPS[0] && index === 0 ? firstSymbol : undefined}
                   disabled={locked || saving}
                   onClick={() => {
-                    setGlyph(symbol);
                     setError('');
                     void save(symbol);
                   }}
@@ -144,26 +133,6 @@ export function OfficeWordSymbolDialog({
             </div>
           </fieldset>
         ))}
-        <label className="office-word-symbol-custom">
-          {interfaceCopy('自定义字符')}
-          <TextInput
-            ref={input}
-            aria-label={interfaceCopy('自定义符号')}
-            placeholder={interfaceCopy('输入单个字符')}
-            value={glyph}
-            maxLength={8}
-            disabled={locked || saving}
-            onChange={(event) => {
-              setGlyph(event.target.value);
-              setError('');
-            }}
-            onPressEnter={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              event.preventDefault();
-              void save();
-            }}
-          />
-        </label>
         {error ? (
           <p className="office-word-symbol-error" role="alert">
             {error}

@@ -185,12 +185,6 @@
   line-height: 1;
 }
 
-.office-word-symbol-custom {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .office-word-symbol-error {
   margin: 0;
   color: var(--keeco-color-danger);

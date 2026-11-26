@@ -794,35 +794,47 @@ export class SqliteConnectionCoreStore implements ConnectionCoreStore {
   }
 
   async migrate(): Promise<void> {
-    // 重启安全：已记录版本之上的步骤才交给驱动（驱动自身拒绝回退、
-    // 校验语句校验和）；v1 语句保持逐字节不变。
-    await applyDomainMigrations(this.db, 'connections-core', [
-      { version: 1, statements: CONNECTIONS_TABLES },
-      { version: 2, statements: CONNECTIONS_TABLES_V2 },
-      { version: 3, statements: CONNECTIONS_TABLES_V3 },
-      { version: 4, statements: CONNECTIONS_TABLES_V4 },
-      { version: 5, statements: CONNECTIONS_TABLES_V5 },
-      {
-        version: 6,
-        statements: [{ sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN method_control TEXT' }]
-      },
-      {
-        version: 7,
-        statements: [
-          {
-            sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN secret_revision INTEGER NOT NULL DEFAULT 0'
-          }
-        ]
-      },
-      {
-        version: 8,
-        statements: [{ sql: CONNECTION_LEGACY_MIGRATION_TABLE }]
-      },
-      {
-        version: 9,
-        statements: CONNECTION_LABEL_MIGRATION.map((sql) => ({ sql }))
-      }
-    ]);
+    await this.db.coordinate('connections-core:initialize', async () => {
+      // 重启安全：已记录版本之上的步骤才交给驱动（驱动自身拒绝回退、
+      // 校验语句校验和）；v1 语句保持逐字节不变。
+      await applyDomainMigrations(this.db, 'connections-core', [
+        { version: 1, statements: CONNECTIONS_TABLES },
+        { version: 2, statements: CONNECTIONS_TABLES_V2 },
+        { version: 3, statements: CONNECTIONS_TABLES_V3 },
+        { version: 4, statements: CONNECTIONS_TABLES_V4 },
+        { version: 5, statements: CONNECTIONS_TABLES_V5 },
+        {
+          version: 6,
+          statements: [
+            { sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN method_control TEXT' }
+          ]
+        },
+        {
+          version: 7,
+          statements: [
+            {
+              sql: 'ALTER TABLE connection_auth_attempts ADD COLUMN secret_revision INTEGER NOT NULL DEFAULT 0'
+            }
+          ]
+        },
+        {
+          version: 8,
+          statements: [{ sql: CONNECTION_LEGACY_MIGRATION_TABLE }]
+        },
+        {
+          version: 9,
+          statements: CONNECTION_LABEL_MIGRATION.map((sql) => ({ sql }))
+        },
+        {
+          version: 10,
+          statements: [
+            {
+              sql: 'CREATE INDEX IF NOT EXISTS connection_auth_attempts_status_created ON connection_auth_attempts (status, created_at, id)'
+            }
+          ]
+        }
+      ]);
+    });
   }
 
   /** Called only after the trusted local identity store has completed owner bootstrap. */

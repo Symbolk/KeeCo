@@ -62,11 +62,12 @@ import {
 } from '@keeco/plugins/agents';
 
 /**
- * A queued turn without a plugin selection is its own plugin admission: it
- * keeps the target run's preset, model, skills and connector pins, but none of
- * its Session plugin tools or composition. Re-seal the reduced binding so the
- * closure digest still verifies and every inherited pin stays enforced by the
- * binding authority.
+ * A queued turn with an explicit empty plugin selection (`plugins: []`) is its
+ * own plugin admission: it keeps the target run's preset, model, skills and
+ * connector pins, but none of its Session plugin tools or composition (while
+ * agent, debug and workflow bindings preserve their sealed binding). Re-seal
+ * the reduced binding so the closure digest still verifies and every inherited
+ * pin stays enforced by the binding authority.
  */
 function withoutSessionPlugins(binding: ExecutionBinding): ExecutionBinding {
   const {
@@ -752,14 +753,24 @@ export function createAgentRunSessionExecutionPort(options: {
           };
         }
       }
+      if (
+        [input.retryRunId, input.continuationRunId, input.parentRunId, input.targetRunId].filter(
+          Boolean
+        ).length > 1
+      ) {
+        return {
+          ok: false,
+          reason: input.retryRunId
+            ? 'recovery_not_authorized'
+            : input.continuationRunId
+              ? 'continuation_not_authorized'
+              : 'delegation_parent_not_authorized'
+        };
+      }
       const targetId =
         input.retryRunId ?? input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
       const target = targetId ? await options.runStore.getRun(targetId) : null;
-      if (
-        target?.input.sessionContext?.discussionReview &&
-        (input.continuationRunId || input.parentRunId)
-      )
-        return { ok: false, reason: 'discussion_review_origin_required' };
+      const nonRetryContinuation = Boolean(input.continuationRunId && !input.retryRunId);
       if (input.retryRunId) {
         if (
           input.actor.type !== 'human' ||
@@ -784,8 +795,6 @@ export function createAgentRunSessionExecutionPort(options: {
         // Reuse the existing sealed-continuation binding path after verification.
         input = { ...input, continuationRunId: target.id };
       }
-      if (input.kind === 'steer' && target?.input.sessionContext?.externalAgent)
-        return { ok: false, reason: 'steer_not_supported' };
       let inherited = target?.binding;
       const entry =
         input.actor.type === 'service' && input.actor.id === 'execution-entry'
@@ -811,17 +820,17 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       if (targetId && (!target || target.tenantId !== principal.tenantId || !inherited))
         return { ok: false, reason: 'target_not_authorized' };
-      // `targetRunId` is caller-supplied and is not re-checked by the session
-      // admission (it only pins steer targets). Verify the run belongs to this
-      // session and workspace, that its sealed binding still matches this
-      // principal and is intact, before reading any inherited pin from it.
+      // `targetRunId` is caller-supplied and is not re-checked for non-steer
+      // inputs by session admission. Require an explicit matching sessionId and
+      // workspace, and verify that the sealed binding matches this principal and
+      // is intact before reading any inherited metadata or pin from it.
       if (
         input.targetRunId &&
         target &&
         inherited &&
         (target.workspaceId !== principal.workspaceId ||
-          (input.sessionId !== undefined &&
-            target.input.sessionContext?.sessionId !== input.sessionId) ||
+          !input.sessionId ||
+          target.input.sessionContext?.sessionId !== input.sessionId ||
           inherited.principal.tenantId !== principal.tenantId ||
           inherited.principal.workspaceId !== principal.workspaceId ||
           inherited.principal.subject.kind !== principal.subject.kind ||
@@ -829,6 +838,8 @@ export function createAgentRunSessionExecutionPort(options: {
           !isBindingIntact(inherited))
       )
         return { ok: false, reason: 'target_not_authorized' };
+      if (input.kind === 'steer' && target?.input.sessionContext?.externalAgent)
+        return { ok: false, reason: 'steer_not_supported' };
       if (input.kind === 'steer' && input.targetRunId && inherited?.graph) {
         const supported = await options.graphRuns?.()?.supportsGraphSteerInput(input.targetRunId);
         if (supported === false) return { ok: false, reason: 'steer_not_supported' };
@@ -877,6 +888,11 @@ export function createAgentRunSessionExecutionPort(options: {
           !(await options.runStore.revalidateSessionRun?.(target.id))?.ok)
       )
         return { ok: false, reason: 'delegation_parent_not_authorized' };
+      if (
+        (nonRetryContinuation || input.parentRunId) &&
+        target?.input.sessionContext?.discussionReview
+      )
+        return { ok: false, reason: 'discussion_review_origin_required' };
       let catalogSelection:
         Awaited<ReturnType<NonNullable<typeof options.catalogDelegates>>>[number] | undefined;
       if (input.catalogTarget) {
@@ -1373,6 +1389,7 @@ export function createAgentRunSessionExecutionPort(options: {
             options.onDemandPluginContext === true &&
             ordinaryNative &&
             !scopedPreset &&
+            !queuedWithoutPlugins &&
             !plugins.length &&
             !skills?.length &&
             !input.connectors?.length &&

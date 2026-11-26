@@ -69,6 +69,13 @@ export interface OfficeSlide {
   layout?: string;
 }
 
+/** Word underline line styles, matching the OOXML `w:u w:val` values Word
+ *  writes. `false` means no underline and `undefined` means inherited, so
+ *  `'none'` is deliberately absent: every member is a real underline, keeping
+ *  existing truthiness checks working. */
+export type UnderlineStyle =
+  'single' | 'double' | 'thick' | 'dotted' | 'dashed' | 'dotDash' | 'dotDotDash' | 'wave';
+
 /** Format-specific inspect views returned by the document engines. */
 export interface DocxBlock {
   /** Native text regions before/between/after immutable pictures. */
@@ -121,7 +128,9 @@ export interface DocxBlock {
     align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     bold?: boolean;
     italic?: boolean;
-    underline?: boolean;
+    /** A style name underlines with that line style; `true` is single and
+     *  `false` clears it. Absent when the run inherits the paragraph default. */
+    underline?: boolean | UnderlineStyle;
     strike?: boolean;
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */
@@ -139,6 +148,8 @@ export interface DocxBlock {
     charSpacingPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    /** A paragraph bottom border, i.e. the Word "horizontal line". */
+    border?: 'horizontal';
   };
 }
 

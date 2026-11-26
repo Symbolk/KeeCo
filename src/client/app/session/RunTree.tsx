@@ -14,6 +14,7 @@ import type { SessionCallOwner } from '@keeco/client-ui';
 import type { SessionItemView } from './types';
 import {
   callFamily,
+  directCallChildren,
   presentCall,
   officeTargetName,
   formatCallValue,
@@ -72,9 +73,7 @@ export default function RunTree(props: RunTreeProps): JSX.Element | null {
             {...props}
             key={child.itemId}
             item={child}
-            children={descendants.filter(
-              (row) => row.kind === 'call' && row.parentItemId === child.itemId
-            )}
+            children={directCallChildren(child.itemId, descendants)}
           />
         ))}
       </BranchEvidence>
@@ -463,9 +462,7 @@ function ToolCallTree({
             <RunTree
               key={child.itemId}
               item={child}
-              children={descendants.filter(
-                (candidate) => candidate.kind === 'call' && candidate.parentItemId === child.itemId
-              )}
+              children={directCallChildren(child.itemId, descendants)}
               descendants={descendants}
               renderInteraction={renderInteraction}
               callExtensions={callExtensions}
@@ -496,9 +493,7 @@ export function CallActivity({
         <RunTree
           key={item.itemId}
           item={item}
-          children={descendants.filter(
-            (child) => child.kind === 'call' && child.parentItemId === item.itemId
-          )}
+          children={directCallChildren(item.itemId, descendants)}
           descendants={descendants}
           parallel={parallel}
           onOpenArtifact={onOpenArtifact}

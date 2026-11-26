@@ -171,6 +171,7 @@ async function world() {
       text: string;
       plugins: { installationId: string; controlVersion: number; operations: string[] }[];
       queued?: boolean;
+      targetRunId?: string;
       modelId?: string;
       executionOptions?: { preset: 'code-review' };
     }
@@ -185,6 +186,7 @@ async function world() {
         kind: body.queued ? 'queue' : 'advance',
         text: body.text,
         plugins: body.plugins,
+        ...(body.targetRunId ? { targetRunId: body.targetRunId } : {}),
         ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
         ...(body.modelId ? { modelId: body.modelId } : {})
       }
@@ -193,11 +195,11 @@ async function world() {
   const lastRunOf = async (sessionId: string) => {
     const row = (
       await pool.query(
-        'SELECT status,output FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
+        'SELECT id,status,output FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
         [sessionId]
       )
     ).rows[0];
-    return row as { status: string; output: unknown } | undefined;
+    return row as { id: string; status: string; output: unknown } | undefined;
   };
   type SealedBinding = {
     tools?: {
@@ -722,7 +724,9 @@ describePg('authenticated Cordis business acceptance', () => {
     expect(
       queueRequests.some((body) =>
         ((body.tools as { function?: { name?: string } }[] | undefined) ?? []).some((entry) =>
-          entry.function?.name?.includes('native')
+          [toolCapability, toolCapability.replace(/[^a-zA-Z0-9_-]/g, '_')].includes(
+            entry.function?.name ?? ''
+          )
         )
       )
     ).toBe(false);
@@ -740,9 +744,13 @@ describePg('authenticated Cordis business acceptance', () => {
     // The restricted head must still be live when the next turn is queued;
     // otherwise the surface would schedule it instead of queueing it.
     await expect.poll(() => restrictedHeadAtProvider, { timeout: 20000 }).toBe(true);
+    const restrictedRun = await w.lastRunOf(restrictedHead.json().sessionId);
+    expect(restrictedRun?.id).toBeTruthy();
+    const requestsBeforeRestrictedQueue = requests.length;
     const restrictedQueue = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       sessionId: restrictedHead.json().sessionId,
+      targetRunId: restrictedRun!.id,
       text: 'RESTRICTED_QUEUE',
       plugins: [],
       queued: true
@@ -759,6 +767,35 @@ describePg('authenticated Cordis business acceptance', () => {
     expect(restrictedTools).not.toContain('project.process.run');
     expect(await w.sealedPluginTools(restrictedQueue.json().inputId)).toEqual([]);
     releaseRestricted();
+    await expect
+      .poll(
+        async () =>
+          (
+            await w.pool.query('SELECT status, failure FROM agent_runs WHERE session_id=$1', [
+              restrictedHead.json().sessionId
+            ])
+          ).rows,
+        { timeout: 15000 }
+      )
+      .toEqual([
+        { status: 'succeeded', failure: null },
+        { status: 'succeeded', failure: null }
+      ]);
+    const restrictedQueueRequests = requests
+      .slice(requestsBeforeRestrictedQueue)
+      .filter((body) => JSON.stringify(body.messages).includes('RESTRICTED_QUEUE'));
+    expect(restrictedQueueRequests.length).toBeGreaterThan(0);
+    for (const body of restrictedQueueRequests) {
+      const toolNames = ((body.tools as { function?: { name?: string } }[] | undefined) ?? []).map(
+        (entry) => entry.function?.name ?? ''
+      );
+      expect(toolNames).not.toContain('project.files.edit');
+      expect(toolNames).not.toContain('project_files_edit');
+      expect(toolNames).not.toContain('project.process.run');
+      expect(toolNames).not.toContain('project_process_run');
+      expect(toolNames).not.toContain(toolCapability);
+      expect(toolNames).not.toContain(toolCapability.replace(/[^a-zA-Z0-9_-]/g, '_'));
+    }
 
     // Publish and trigger an Agent via the authenticated production launch surface.
     const plugin = (await call('GET', '/api/self/v1/plugins')).data.find(

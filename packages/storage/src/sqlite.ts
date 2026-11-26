@@ -451,6 +451,8 @@ export class SqliteDatabase {
   // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
   private readonly observationEpoch = randomBytes(16).toString('hex');
   private hasMigrationBaseline = false;
+  private lastTotalChanges = 0;
+  private writeGeneration = 0;
   /** Host-set write headroom in bytes; 0 = admission off (default). */
   private writeReservationBytes = 0;
   private closed = false;
@@ -542,6 +544,13 @@ export class SqliteDatabase {
       if (!waiting) return;
       clearTimeout(waiting.timer);
       database.pending.delete(message.id);
+      if (
+        typeof message.totalChanges === 'number' &&
+        message.totalChanges !== database.lastTotalChanges
+      ) {
+        database.lastTotalChanges = message.totalChanges;
+        database.writeGeneration++;
+      }
       if (message.error)
         waiting.reject(workerError(message.error, message.code, 'sqlite_query_failed'));
       else waiting.resolve({ results: message.result, manifest: message.manifest });
@@ -691,6 +700,12 @@ export class SqliteDatabase {
       if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
       return answer.results;
     });
+  }
+
+  /** Conservative in-process counter for changes reported by the worker,
+   * including writes in failed requests and rolled-back row writes. */
+  writeRevision(): number {
+    return this.writeGeneration;
   }
 
   async changeToken(): Promise<string> {

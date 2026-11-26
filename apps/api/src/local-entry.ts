@@ -3365,16 +3365,8 @@ export async function startPersonalLocal(
       app.log.warn({ err: error }, 'outbound credential sealing migration deferred');
     }
   }
-  // A2 execution pump (user priority ④, 2026-10-18): the single-flight pass
-  // that makes the bound ledger LIVE without the cloud's HTTP submission
-  // loop — recover (crash-window replay) then dispatchReady (claim ready
-  // runs and hand their model-call intents to the bound target), one pass at
-  // a time, fault-isolated per phase. The service wraps the LAZY agent:
-  // before first bootstrap agent() answers null and the pass counts zero —
-  // honest idling, never a fabricated dispatch. The timer unrefs so a bare
-  // CLI host still exits; the immediate kick converges restart recovery
-  // without waiting a full interval. No session-scheduler lane yet — this
-  // host's submissions go through admission synchronously.
+  // The session loop below owns recovery and dispatch once the Session
+  // services are mounted. This standalone pump is not started.
   let executionPump: ReturnType<typeof createPersonalLocalExecutionPump> | undefined;
   if (options.admissionRuns === true && runtime.context.personalLocalRuns) {
     const runs = runtime.context.personalLocalRuns;
@@ -3393,8 +3385,6 @@ export async function startPersonalLocal(
       onError: (error, phase) =>
         app.log.warn(error, `personal-local execution pump ${phase} pass failed`)
     });
-    // Start only after tool owners and the bridge are mounted below.
-    // Early recovery would cache a model-only submission authority on restart.
   }
   // Shared tool owners, account authorization, and harness execution all use
   // this SQLite owner. Only dependencies actually mounted here are advertised.
@@ -4237,9 +4227,11 @@ export async function startPersonalLocal(
       }
     };
     const current = todoService.forInvocation(invocation);
-    await deliverTodoReminders({
-      list: (cursor) => current.list(owner.ownerId, cursor),
-      deliver: (todo, sourceKey) =>
+    type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
+    const reminderPort = {
+      list: (cursor?: string) => current.list(owner.ownerId, cursor),
+      listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
+      deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
         database.withCommitGuard(
           [
             {
@@ -4262,7 +4254,8 @@ export async function startPersonalLocal(
             });
           }
         )
-    });
+    };
+    await deliverTodoReminders(reminderPort);
   };
   let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
   app.addHook('onReady', async () => {
@@ -8840,7 +8833,7 @@ export async function startPersonalLocal(
         },
         currentActor: resolveActor,
         service: () => runs.agent(),
-        wake: () => executionPump?.kick()
+        wake: () => (sessionLoop ?? executionPump)?.kick()
       });
     }
 
@@ -9081,13 +9074,10 @@ export async function startPersonalLocal(
         )
     });
   }
-  // The wake seam the delegation execution has carried since A2, now filled:
-  // a durable admit (created or duplicate) kicks the legacy pump AND routes
-  // through the bridge — the router's verdict decides which loop owns the
-  // run; route() itself never throws into the admit path (failures log and
-  // converge via the pump passes and the next-start adoption scan).
+  // A durable admission wakes the session loop and asks the bridge to route
+  // the run. A failed route is retried by the loop's adoption pass.
   submissionWake.wake = (runId: string) => {
-    executionPump?.kick();
+    sessionLoop?.kick();
     if (bridge !== undefined) {
       void bridge.router.route(runId).catch((error: unknown) => {
         app.log.warn(error, `personal-local bridge route after submit failed for ${runId}`);
@@ -9142,10 +9132,9 @@ export async function startPersonalLocal(
   // unreachable in practice because a session route only answers for an
   // authenticated local actor, whose existence is exactly what agent()
   // needs. An A1 host (no ledger) mounts neither port nor loop: the
-  // unavailable twin keeps its structured refusals, unchanged. The loop and
-  // the earlier execution pump both pass over the SAME atomic ledger —
-  // claims CAS, so redundant beats never double-execute; the loop owns the
-  // session cadence, the pump keeps the delegation lane's.
+  // unavailable twin keeps its structured refusals, unchanged. When runsLedger
+  // is mounted, sessionLoop drives both the session scheduler and the
+  // execution-pump passes on one timer instead of running a duplicate idle pump.
   const runsLedger = runtime.context.personalLocalRuns;
   const messageLedger = new SqliteRunLedgerPort(database);
   const sessionMessages = runsLedger
@@ -9497,10 +9486,7 @@ export async function startPersonalLocal(
           }
         };
       },
-      kickExecution: () => {
-        executionPump?.kick();
-        sessionLoop?.kick();
-      },
+      kickExecution: () => sessionLoop?.kick(),
       routeRun: async (run) => (await bridge?.router.route(run.id)) ?? 'unrouted',
       ...(bridge ? { cancelBridgedRun: (id) => bridge.orchestrator.cancelBridgedRun(id) } : {}),
       bridgedApprovals: new SqliteRunToolApprovalPort(database),
@@ -10227,6 +10213,14 @@ export async function startPersonalLocal(
       await runtime.context.plugin(knowledgeAutomationResources(knowledgePlans, resolveActor));
     if (localAutomation && localMemory)
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
+    let companionRecovery: Promise<void> | undefined;
+    let companionNotificationPump: Promise<void> | undefined;
+    let bridgeAdoption: Promise<void> | undefined;
+    let nextCompanionRecoveryAt = 0;
+    app.addHook('onClose', async () => {
+      await sessionLoop?.stop();
+      await Promise.all([companionRecovery, companionNotificationPump, bridgeAdoption]);
+    });
     sessionLoop = createPersonalLocalSessionLoop({
       currentCodingSource: async (actor, sessionId, rootId, executionId, digest) => {
         if ((await codingRoot?.(actor, sessionId)) !== rootId) return false;
@@ -10283,15 +10277,48 @@ export async function startPersonalLocal(
       }),
       delegations: sessions.delegations,
       recoverRuns: async () => {
-        await bridge?.router.adopt();
+        try {
+          await localWorkflows?.pump();
+        } catch (err) {
+          app.log.warn({ err }, 'personal-local workflow pump failed');
+        }
+        if (bridge) {
+          // Recovered browser restoration inside adopt() must not delay ready runs.
+          bridgeAdoption ??= bridge.router
+            .adopt()
+            .then((routed) => {
+              if (routed > 0) sessionLoop?.kick();
+            })
+            .catch((err: unknown) => app.log.warn({ err }, 'personal-local bridge adoption failed'))
+            .finally(() => {
+              bridgeAdoption = undefined;
+            });
+        }
       },
       recoverCapabilities: async () => {
+        const migration = companionGoalMigration;
+        if (migration && !companionRecovery && performance.now() >= nextCompanionRecoveryAt) {
+          // A cloud retry can outlast a session pump pass. Keep it single-flight
+          // without delaying run recovery or dispatch.
+          nextCompanionRecoveryAt = performance.now() + 5_000;
+          companionRecovery = (async () => {
+            const actor = await resolveActor();
+            if (actor?.ownerId) await migration.recover({ ...actor, ownerId: actor.ownerId });
+          })()
+            .catch((err: unknown) => app.log.warn({ err }, 'companion goal recovery failed'))
+            .finally(() => {
+              companionRecovery = undefined;
+            });
+        }
         await localSessionCapabilities?.recover();
         await revisionTasks?.advance();
-        await companionNotifications.pump();
-        const actor = await resolveActor();
-        if (actor?.ownerId)
-          await companionGoalMigration?.recover({ ...actor, ownerId: actor.ownerId });
+        // Keep desktop notification IPC off the ready-run dispatch path.
+        companionNotificationPump ??= companionNotifications
+          .pump()
+          .catch((err: unknown) => app.log.warn({ err }, 'companion notification pump failed'))
+          .finally(() => {
+            companionNotificationPump = undefined;
+          });
       },
       ...(localSessionCapabilities ? { artifacts: localSessionCapabilities.artifacts } : {}),
       ...(localSteer ? { steer: localSteer } : {}),
@@ -10312,8 +10339,6 @@ export async function startPersonalLocal(
       onError: (error, phase) =>
         app.log.warn(error, `personal-local session loop ${phase} pass failed`)
     });
-    executionPump?.start();
-    executionPump?.kick();
     sessionLoop.start();
     sessionLoop.kick();
   }
@@ -10707,7 +10732,8 @@ export async function startPersonalLocal(
     await runtime.context.plugin(
       createPeerConnectivityPlugin({
         links: new SqliteAccountConnections(database, outboundSealer),
-        credentials: deviceTrust
+        credentials: deviceTrust,
+        database
       })
     );
   }

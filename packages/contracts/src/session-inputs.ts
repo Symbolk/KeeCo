@@ -112,8 +112,10 @@ export const sessionSubmissionRequestSchema = z
     discussionReference: sessionDiscussionReferenceSchema.optional(),
     /** Omitted means "no explicit selection": ordinary host plugin defaults
      *  apply. An explicit empty list on a `queue` turn is its own plugin
-     *  admission, so the host neither adds its session-plugin defaults nor
-     *  reuses the target run's plugin tools for that turn. */
+     *  admission, so the host omits its session-plugin defaults,
+     *  on-demand plugin context (`onDemandPluginContext`), and inherited
+     *  session-plugin tools (while published-agent, debug, and workflow
+     *  bindings retain their own sealed binding). */
     plugins: z.array(sessionPluginSelectionSchema).max(32).optional(),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization
@@ -209,6 +211,9 @@ export const sessionSubmissionRequestSchema = z
   })
   .refine((body) => body.kind !== 'steer' || Boolean(body.targetRunId), {
     message: 'steer 必须指定目标 Run。'
+  })
+  .refine((body) => body.kind === 'steer' || !body.targetRunId || Boolean(body.sessionId), {
+    message: '指定目标 Run 时必须提供所属会话。'
   })
   .refine(
     (body) =>

@@ -563,7 +563,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     if (raced) {
       if (
         raced.payloadDigest !== input.payloadDigest &&
-        !(raced.receipt && raced.payloadDigest === input.legacyEmptyApplicationsDigest)
+        !(raced.receipt && input.legacyAcceptedDigests?.includes(raced.payloadDigest))
       ) {
         return { outcome: 'submission_conflict' };
       }

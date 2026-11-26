@@ -28,6 +28,25 @@ const papers = [
 const ptToCm = (value: number | undefined, fallback: number) =>
   value === undefined ? fallback : value * centimeters.磅;
 
+function paperForLayout(layout: Layout): string {
+  if (layout?.widthPt === undefined || layout.heightPt === undefined)
+    return layout?.pageSize === 'Letter' ? 'Letter' : 'A4';
+  const dimensions = [layout.widthPt, layout.heightPt].sort((a, b) => a - b);
+  // DOCX stores dimensions in twentieths of a point. Match that precision,
+  // rather than snapping nearby custom dimensions to a named paper size.
+  const presets: ReadonlyArray<readonly [string, number, number]> = [
+    ...papers,
+    ['Letter', 21.59, 27.94]
+  ];
+  return (
+    presets.find(
+      ([, width, height]) =>
+        Math.abs(dimensions[0] - width / centimeters.磅) <= 0.05 &&
+        Math.abs(dimensions[1] - height / centimeters.磅) <= 0.05
+    )?.[0] ?? '自定义'
+  );
+}
+
 /** Page size, orientation and margins map onto the kernel's setPageLayout command. */
 export function OfficeWordPageSettings({
   layout,
@@ -51,7 +70,7 @@ export function OfficeWordPageSettings({
     footer: 1.75
   });
   const [units, setUnits] = useState<Partial<Record<Measure, Unit>>>({});
-  const [paper, setPaper] = useState(layout?.pageSize || 'A4');
+  const [paper, setPaper] = useState(() => paperForLayout(layout));
   const [orientation, setOrientation] = useState(layout?.orientation || 'portrait');
   const [section, setSection] = useState('新建页');
   const [differentOddEven, setDifferentOddEven] = useState(false);
@@ -141,18 +160,20 @@ export function OfficeWordPageSettings({
             title={session ? undefined : interfaceCopy('请先打开可编辑文档')}
             onClick={() => {
               if (!session) return;
-              const pageSize =
-                paper === 'A4' || paper === 'Letter'
-                  ? paper
-                  : Math.abs(values.width - 21) < 0.2 && Math.abs(values.height - 29.7) < 0.2
-                    ? 'A4'
-                    : undefined;
+              const pageSize = paper === 'A4' || paper === 'Letter' ? paper : undefined;
+              // Presets outside A4/Letter, and custom dimensions, reach the engine as points.
+              const dimensions = pageSize
+                ? {}
+                : {
+                    widthPt: values.width / centimeters.磅,
+                    heightPt: values.height / centimeters.磅
+                  };
               void session.run('transact', {
                 commands: [
                   {
                     type: 'setPageLayout',
                     pageLayout: {
-                      ...(pageSize ? { pageSize } : {}),
+                      ...(pageSize ? { pageSize } : dimensions),
                       orientation,
                       marginTopPt: values.top / centimeters.磅,
                       marginBottomPt: values.bottom / centimeters.磅,

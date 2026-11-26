@@ -563,6 +563,13 @@ export default function SessionComposerAdapter({
     ) &&
     canAppendToSession(session.state);
   const sendMode = canAppend && appendMode === 'immediate' ? 'steer' : 'advance';
+  // Queueing while a run is live is an explicit queue admission, not a fresh
+  // task that admission later re-queues: an empty plugin selection then stays
+  // empty instead of acquiring host defaults and the live binding's plugin
+  // tools the person never picked (Issue #154). A "send now" delivery still
+  // rides an advance input; it only jumps the queue.
+  const sendKind: 'advance' | 'steer' | 'queue' =
+    canAppend && appendMode === 'queue' ? 'queue' : sendMode;
   // The modifier reverses the configured delivery for one send.
   const reverseDelivery = canAppendToSession(session.state)
     ? appendMode === 'immediate'
@@ -1639,8 +1646,15 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference, delivery?: QueueDelivery) => {
-      // Sent now is still an advance input; it only jumps the queue.
-      const mode = delivery ? 'advance' : sendMode;
+      // Sent now is still an advance input; it only jumps the queue. The
+      // modifier's explicit queue delivery is the same queue admission as the
+      // configured append mode.
+      const mode =
+        delivery === 'now'
+          ? ('advance' as const)
+          : delivery === 'queue'
+            ? ('queue' as const)
+            : sendKind;
       if (locked || stopPending) return;
       if (editingQueued) {
         const text = value.trim();
@@ -1687,7 +1701,7 @@ export default function SessionComposerAdapter({
           documentReferences.length ||
           goalMode ||
           isSessionCommand ||
-          mode !== 'advance' ||
+          mode === 'steer' ||
           executionOptions.taskMode === 'plan')
       ) {
         setNotice(interfaceCopy('请使用默认助手的执行模式起草，移除其他插件或编辑选区后发送。'));
@@ -1714,7 +1728,7 @@ export default function SessionComposerAdapter({
           text,
           attachments: submitRefs,
           kind: mode,
-          ...(mode === 'advance' && standingTaskMode !== 'execute'
+          ...(mode !== 'steer' && standingTaskMode !== 'execute'
             ? { executionOptions: { taskMode: standingTaskMode } }
             : {})
         });
@@ -1772,7 +1786,7 @@ export default function SessionComposerAdapter({
         (mode !== 'steer' && selectedSkills.length && submitRefs.length
           ? '请根据所选技能处理这些材料。'
           : '') ||
-        (mode === 'advance' ? sessionPlugins.control.selectionPrompt : '');
+        (mode !== 'steer' ? sessionPlugins.control.selectionPrompt : '');
       const annotationsAttached = mode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
       if (
         (!text && !annotationsAttached) ||
@@ -1914,7 +1928,7 @@ export default function SessionComposerAdapter({
       }
       let submittedPlugins = currentPlugins;
       const websiteResourceIds: string[] = [];
-      if (mode === 'advance' && currentPlugins.length) {
+      if (mode !== 'steer' && currentPlugins.length) {
         try {
           submittedPlugins = await sessionPlugins.validate((id) => websiteResourceIds.push(id));
         } catch (error) {
@@ -1922,21 +1936,21 @@ export default function SessionComposerAdapter({
           return;
         }
       }
-      if (mode === 'advance' && skillCompositionChanged) return;
-      if (mode === 'advance' && selectedSkillSourceUnavailable) {
+      if (mode !== 'steer' && skillCompositionChanged) return;
+      if (mode !== 'steer' && selectedSkillSourceUnavailable) {
         setNotice(interfaceCopy('部分技能加载失败'));
         return;
       }
-      if (mode === 'advance' && submittedAgentId && selectedSkills.length) {
+      if (mode !== 'steer' && submittedAgentId && selectedSkills.length) {
         setNotice(interfaceCopy('智能体发布自带技能，不能追加技能选择。'));
         return;
       }
-      if (mode === 'advance' && pendingSkillSelections.current.size) {
+      if (mode !== 'steer' && pendingSkillSelections.current.size) {
         setNotice(interfaceCopy('正在读取技能安装，请稍后发送。'));
         return;
       }
       if (
-        mode === 'advance' &&
+        mode !== 'steer' &&
         selectedSkills.some((skill) =>
           skill.storeInstallationId
             ? !appStoreSessionSelectionSchema.safeParse({ skills: [skill] }).success
@@ -2082,7 +2096,7 @@ export default function SessionComposerAdapter({
             ],
         kind: mode,
         ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
-        ...(mode === 'advance'
+        ...(mode !== 'steer'
           ? {
               plugins: submittedPlugins,
               executionOptions:
@@ -2101,30 +2115,30 @@ export default function SessionComposerAdapter({
                   : submittedExecutionOptions
             }
           : {}),
-        ...(mode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
+        ...(mode !== 'steer' && selectedSkills.length ? { skills: selectedSkills } : {}),
         ...(externalProvider ? { externalAgent: externalProvider } : {}),
         ...(externalProjectGrantId ? { externalProjectGrantId } : {}),
-        ...(mode === 'advance' && submittedAgentId
+        ...(mode !== 'steer' && submittedAgentId
           ? {
               agentId: submittedAgentId,
               ...(agentInstallationId ? { agentInstallationId } : {}),
               ...(agentInstallationRevisionId ? { agentInstallationRevisionId } : {})
             }
           : {}),
-        ...(mode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
+        ...(mode !== 'steer' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
         ...(prepared ? { documentReferences: prepared.references } : {}),
-        ...(!reviewedPlan && mode === 'advance' && documentReferences.length
+        ...(!reviewedPlan && mode !== 'steer' && documentReferences.length
           ? { documentReferences }
           : {}),
-        ...(!reviewedPlan && mode === 'advance' && resourceReferences.length
+        ...(!reviewedPlan && mode !== 'steer' && resourceReferences.length
           ? { resourceReferences }
           : {}),
-        ...(mode === 'advance' && !externalProvider && !submittedAgentId && modelId !== 'auto'
+        ...(mode !== 'steer' && !externalProvider && !submittedAgentId && modelId !== 'auto'
           ? { modelId }
           : {}),
-        ...(mode === 'advance' && runtimeModeSelection ? { runtimeMode: runtimeModeSelection } : {})
+        ...(mode !== 'steer' && runtimeModeSelection ? { runtimeMode: runtimeModeSelection } : {})
       });
-      if (result.ok && mode === 'advance' && activeScope.current === operationScope)
+      if (result.ok && mode !== 'steer' && activeScope.current === operationScope)
         setInstalledForNextTurn(undefined);
       let yieldFailed = false;
       if (
@@ -2258,6 +2272,7 @@ export default function SessionComposerAdapter({
       scope,
       runtimeModeSelection,
       sendMode,
+      sendKind,
       pendingAnnotations,
       onAnnotationsSent,
       standingTaskMode

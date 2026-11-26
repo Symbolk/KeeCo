@@ -659,7 +659,8 @@ import { createLocalOfficePublicationReview } from './local-office-publication-r
 import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
 import { createLocalPerformanceReader } from './local-performance.js';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
-import { localPluginComponents } from './local-plugin-components.js';
+import { localPluginComponents, withPluginComponentScope } from './local-plugin-components.js';
+import { memoizePluginOwner, withPluginOwnerScope } from './local-plugin-owner.js';
 import { openLocalPluginHost } from './local-plugin-platform.js';
 import { localPluginPolicy } from './local-plugin-policy.js';
 import { LOCAL_UNAVAILABLE_FEATURES, registerLocalProductRoutes } from './local-product-routes.js';
@@ -1897,6 +1898,7 @@ export async function startPersonalLocal(
     if (!service) throw new PluginUnavailableError();
     return service;
   };
+  const memoizedOwner = () => memoizePluginOwner(owners, 'device', () => owners.current());
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
@@ -1915,7 +1917,7 @@ export async function startPersonalLocal(
       get database() {
         return database;
       },
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime: () => {
         if (!pluginPlatform?.hostBundles) throw new Error('plugin_host_unavailable');
         return pluginPlatform.hostBundles.lifetime(packageKey);
@@ -2019,7 +2021,7 @@ export async function startPersonalLocal(
           identityDirectory ??= await SqliteIdentityStore.open(database);
           localBindingAuthority = createPersonalLocalSubmissionResolver({
             components: localPluginComponents({
-              owner: () => owners.current(),
+              owner: memoizedOwner,
               authority: builtinComponentAuthority,
               context: async (actor) => {
                 if (!pluginPlatform) throw new Error('plugin_context_unavailable');
@@ -2040,7 +2042,7 @@ export async function startPersonalLocal(
                 );
               },
               owner: async (principal) => {
-                const current = await owners.current();
+                const current = await memoizedOwner();
                 if (
                   !current ||
                   principal.subject.kind !== 'user' ||
@@ -2113,6 +2115,10 @@ export async function startPersonalLocal(
               ),
             scope
           });
+          const resolveForSubmission =
+            localBindingAuthority.resolveForSubmission.bind(localBindingAuthority);
+          localBindingAuthority.resolveForSubmission = (input) =>
+            withPluginComponentScope(() => withPluginOwnerScope(() => resolveForSubmission(input)));
           const revalidate =
             localBindingAuthority.revalidateForDispatch.bind(localBindingAuthority);
           localBindingAuthority.revalidateForDispatch = async (claim) => {
@@ -6890,7 +6896,7 @@ export async function startPersonalLocal(
       store: () => pluginPlatform!.store,
       host: () => pluginPlatform!.hostBundles!,
       database,
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime() {
         const host = runtime.context.dataPluginHost;
         if (!localData || host?.service !== localData) throw new Error('data_host_unavailable');
@@ -7418,12 +7424,12 @@ export async function startPersonalLocal(
       localResourceInsights({
         db: database,
         catalog: runtime.context.pluginResources.catalog,
-        currentOwner: () => owners.current(),
+        currentOwner: memoizedOwner,
         navigation: resourceUsageNavigation({
           db: database,
           sessions: sessions.store,
           application: () => sessionApplicationGuard,
-          currentOwner: () => owners.current()
+          currentOwner: memoizedOwner
         })
       })
     );
@@ -9610,22 +9616,24 @@ export async function startPersonalLocal(
                   ?.selections ?? [],
               defaultSessionPlugins: async (principal, nativeTools) => {
                 const key = await sessionPluginContextKey(principal, ['defaults', nativeTools]);
-                return sessionPluginContexts.read(key, async () => {
-                  const documents = await readLocalCordisCatalog(
-                    {
-                      tenantId: principal.tenantId,
-                      userId: principal.subject.id
-                    },
-                    false,
-                    true
-                  );
-                  return [
-                    ...readySessionSelections(documents, nativeTools).filter(
-                      (item) => !isDataSelection(item)
-                    ),
-                    ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
-                  ];
-                });
+                return sessionPluginContexts.read(key, () =>
+                  withPluginOwnerScope(async () => {
+                    const documents = await readLocalCordisCatalog(
+                      {
+                        tenantId: principal.tenantId,
+                        userId: principal.subject.id
+                      },
+                      false,
+                      true
+                    );
+                    return [
+                      ...readySessionSelections(documents, nativeTools).filter(
+                        (item) => !isDataSelection(item)
+                      ),
+                      ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
+                    ];
+                  })
+                );
               },
               ...(externalDiscovery && localPermissions
                 ? {
@@ -11342,6 +11350,9 @@ export async function startPersonalLocal(
         // before the runtime closes it — a pass in flight is waited out, and
         // its half-written pair can never outlive the process.
         await maintenance.stop();
+        // Kee owns an asynchronous inbox drain on the owner database. Stop it
+        // before HTTP/plugin teardown and the runtime's storage owner disposal.
+        await keeFiber.dispose();
         await app.close();
         if (delegationAuthorization !== null) {
           delegationAuthorization.close();

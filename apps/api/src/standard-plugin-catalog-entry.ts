@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   documentAssetLocalization,
   localizedAssetField,
@@ -124,8 +125,65 @@ export function pluginPackageTags(manifest: Record<string, unknown>): string[] {
   ];
 }
 
+const catalogEntryCache = new Map<string, ReturnType<typeof buildStandardPluginCatalogEntry>>();
+const catalogEntryCacheLimit = 256;
+
 /** Display only public manifest fields. A package name alone never identifies a shipped plugin. */
 export function standardPluginCatalogEntry(
+  revision: Pick<
+    StandardPackageSupply,
+    'packageKey' | 'digest' | 'originalManifest' | 'components'
+  > &
+    Partial<Pick<StandardRevision, 'assets' | 'packageId' | 'manifestIndex'>>,
+  bundles: readonly HostBundle[],
+  shippedPackage?: StandardPackageSupply
+): ReturnType<typeof buildStandardPluginCatalogEntry> {
+  const matches = (supply: StandardPackageSupply) =>
+    supply.packageKey === revision.packageKey && supply.digest === revision.digest;
+  const host = bundles.find((bundle) => matches(bundle.supply));
+  const shipped = !host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined;
+  const rawKey = JSON.stringify([
+    revision.packageKey,
+    revision.digest,
+    revision.packageId ?? '',
+    revision.manifestIndex ?? null,
+    revision.originalManifest,
+    revision.components,
+    (revision.assets ?? []).map((asset) => [
+      asset.path,
+      asset.artifactId,
+      asset.digest,
+      asset.sizeBytes
+    ]),
+    host
+      ? [
+          host.supply.packageKey,
+          host.supply.digest,
+          host.hostRequirement ?? '',
+          host.entries.map((entry) => String(entry.id)),
+          host.supply.files.map((file) => [file.path, file.digest])
+        ]
+      : null,
+    shipped
+      ? [shipped.packageKey, shipped.digest, shipped.files.map((file) => [file.path, file.digest])]
+      : null
+  ]);
+  if (rawKey.length > 512 * 1024)
+    return structuredClone(buildStandardPluginCatalogEntry(revision, bundles, shippedPackage));
+  const key = createHash('sha256').update(rawKey).digest('hex');
+  const cached = catalogEntryCache.get(key);
+  if (cached) return structuredClone(cached);
+  const entry = buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);
+  if (catalogEntryCache.size >= catalogEntryCacheLimit) {
+    const oldest = catalogEntryCache.keys().next().value;
+    if (oldest !== undefined) catalogEntryCache.delete(oldest);
+  }
+  catalogEntryCache.set(key, entry);
+  return structuredClone(entry);
+}
+
+/** Revisions are immutable per digest, so a published entry can be shared between reads. */
+function buildStandardPluginCatalogEntry(
   revision: Pick<
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'

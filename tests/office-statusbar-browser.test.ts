@@ -26,6 +26,7 @@ beforeAll(async () => {
     bundle: true,
     write: false,
     format: 'iife',
+    banner: { js: 'const __fixtureGlob = () => ({});' },
     jsx: 'automatic',
     loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
     conditions: ['browser'],
@@ -55,7 +56,8 @@ beforeAll(async () => {
     define: {
       'process.env.NODE_ENV': '"production"',
       'import.meta.env': '{}',
-      'import.meta.hot': 'undefined'
+      'import.meta.hot': 'undefined',
+      'import.meta.glob': '__fixtureGlob'
     }
   });
   const css = (
@@ -64,8 +66,11 @@ beforeAll(async () => {
         'packages/plugins/src/modules/office/client/OfficePreview.css',
         'packages/plugins/src/modules/office/client/OfficeEditor.css',
         'packages/plugins/src/modules/office/client/OfficeSuite.css',
+        'packages/plugins/src/modules/office/client/OfficeToolbarChrome.css',
         'packages/plugins/src/modules/projects/client/workspace/WorkspaceFiles.css',
-        'src/client/app/session/SessionTabs.css'
+        'src/client/app/session/SessionTabs.css',
+        'src/client/components/basic/ListItemButton.css',
+        'packages/plugins/src/modules/office/client/OfficeReferenceSettings.css'
       ].map(styles)
     )
   ).join('\n');
@@ -122,10 +127,36 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
-    await page.goto(origin);
+    await page.goto(`${origin}?session`);
     await page.locator('.office-document-statusbar-left').waitFor({ timeout: 10000 });
     await page.evaluate(() => document.fonts.ready);
     expect(await page.locator('.workspace-tabs-slot > div > .sess-tabs').count()).toBe(1);
+    await page.setViewportSize({ width: 800, height: 939 });
+    const toolbar = page.locator('.office-ppt-start-toolbar');
+    await toolbar.waitFor();
+    const scrollRight = page.getByRole('button', { name: '向右滚动开始工具栏' });
+    await scrollRight.waitFor({ timeout: 3000 });
+    await toolbar.hover();
+    await page.mouse.wheel(0, 160);
+    await expect.poll(() => toolbar.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    const scrollLeft = page.getByRole('button', { name: '向左滚动开始工具栏' });
+    await expect.poll(() => scrollLeft.isVisible()).toBe(true);
+    await scrollLeft.click();
+    await expect.poll(() => toolbar.evaluate((element) => element.scrollLeft)).toBe(0);
+    await scrollRight.click();
+    await expect.poll(() => toolbar.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await toolbar.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+    });
+    await expect.poll(() => scrollRight.isVisible()).toBe(false);
+    const lastCommand = toolbar.getByRole('button', { name: '打印', exact: true });
+    expect(
+      await lastCommand.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const viewport = element.closest('.office-ppt-start-toolbar')!.getBoundingClientRect();
+        return box.left >= viewport.left && box.right <= viewport.right + 1;
+      })
+    ).toBe(true);
     const cases = [
       ...[0.67, 0.8, 1, 1.25, 1.5, 2].map((zoom) => ({ zoom, width: 1365, height: 939 })),
       { zoom: 1, width: 640, height: 600 },
@@ -142,7 +173,7 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
         ({ zoom, navigation }) => {
           document.documentElement.style.zoom = String(zoom);
           document
-            .querySelector('.files-workbench')!
+            .querySelector('.sess-collaboration, .files-workbench')!
             .classList.toggle('files-workbench-with-navigation', navigation);
         },
         { zoom, navigation }
@@ -154,12 +185,22 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
           const editor = footer.parentElement!.getBoundingClientRect();
           const row = footer.querySelector<HTMLElement>('.office-document-statusbar-row')!;
           return {
+            rightOverflow: Math.max(
+              ...[
+                '.sess-tab-workspace',
+                '.sess-tab-workspace-content',
+                '.office-document-editor',
+                '.office-document-statusbar'
+              ].map(
+                (selector) =>
+                  document.querySelector(selector)!.getBoundingClientRect().right -
+                  document.querySelector('.sess-tabs')!.getBoundingClientRect().right
+              )
+            ),
             height: bar.height,
             bottom: bar.bottom,
             editorBottom: editor.bottom,
-            containerBottom: document
-              .querySelector('.files-workbench-content')!
-              .getBoundingClientRect().bottom,
+            containerBottom: document.querySelector('.sess-tabs')!.getBoundingClientRect().bottom,
             rowHeight: row.getBoundingClientRect().height,
             scrollHeight: row.scrollHeight,
             clientHeight: row.clientHeight
@@ -178,6 +219,10 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
       expect(Math.abs(geometry.bottom - geometry.editorBottom), `bottom at ${zoom}`).toBeLessThan(
         1
       );
+      expect(
+        geometry.rightOverflow,
+        `editor right overflow at ${zoom}, width ${width}`
+      ).toBeLessThanOrEqual(1);
       expect(geometry.height / zoom, `height at ${zoom}`).toBeCloseTo(40, 0);
       expect(geometry.scrollHeight, `vertical overflow at ${zoom}`).toBeLessThanOrEqual(
         geometry.clientHeight + 1
@@ -381,4 +426,97 @@ test.each(['light', 'dark'])(
     }
   },
   60000
+);
+
+test.each(['light', 'dark'])(
+  'reference hover paints a background and border in %s theme',
+  async (mode) => {
+    const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${origin}?references&${mode}`);
+      await page.evaluate((mode) => {
+        const tokens = {
+          '--keeco-color-bg-container': mode === 'dark' ? '#141414' : '#ffffff',
+          '--keeco-color-primary': mode === 'dark' ? '#a394ed' : '#5e4bc8',
+          '--keeco-color-split': mode === 'dark' ? '#424242' : '#e8eaed',
+          '--keeco-color-text-body': mode === 'dark' ? '#eeeeee' : '#22252b',
+          '--keeco-space-2': '8px',
+          '--keeco-radius-md': '8px'
+        };
+        Object.entries(tokens).forEach(([name, value]) =>
+          document.documentElement.style.setProperty(name, value)
+        );
+      }, mode);
+      await page.getByRole('button', { name: '查看 1 处引用' }).click();
+      const item = page.getByRole('button', { name: '报告.docx 第一段' });
+      await item.waitFor();
+      const colors = () =>
+        item.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return {
+            background: style.backgroundColor,
+            border: style.borderTopColor,
+            width: style.borderTopWidth,
+            type: style.borderTopStyle
+          };
+        });
+      const resting = await colors();
+      await item.hover();
+      await expect.poll(async () => (await colors()).background).not.toBe(resting.background);
+      const hover = await colors();
+      expect(hover.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(hover.border).not.toBe('rgba(0, 0, 0, 0)');
+      expect(hover.width).toBe('1px');
+      expect(hover.type).toBe('solid');
+      await item.screenshot({ path: `.vitest/reference-hover-${mode}.png` });
+      await page.route('**/api/**', async (route) => {
+        const operation = route.request().url().split('/').at(-1);
+        await route.fulfill({
+          json: {
+            documentId: 'statusbar-deck',
+            version: 1,
+            digest: 'statusbar',
+            format: 'pptx',
+            result:
+              operation === 'render'
+                ? { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"/>' }
+                : { inspect: { slides: [{ slideId: 's1', elements: [] }], layouts: ['cover'] } }
+          }
+        });
+      });
+      await page.goto(`${origin}?session&${mode}`);
+      await page.evaluate((mode) => {
+        const tokens = {
+          '--keeco-color-bg-container': mode === 'dark' ? '#141414' : '#ffffff',
+          '--keeco-color-primary': mode === 'dark' ? '#a394ed' : '#5e4bc8',
+          '--keeco-color-split': mode === 'dark' ? '#424242' : '#e8eaed',
+          '--keeco-color-text-body': mode === 'dark' ? '#eeeeee' : '#22252b'
+        };
+        Object.entries(tokens).forEach(([name, value]) =>
+          document.documentElement.style.setProperty(name, value)
+        );
+      }, mode);
+      const cite = page.getByRole('button', { name: '引用本页', exact: true });
+      await cite.waitFor();
+      await cite.hover();
+      await expect
+        .poll(() => cite.evaluate((el) => getComputedStyle(el).borderTopColor))
+        .not.toBe('rgba(0, 0, 0, 0)');
+      const appearance = await cite.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          background: style.backgroundColor,
+          border: style.borderTopWidth,
+          type: style.borderTopStyle
+        };
+      });
+      expect(appearance.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(appearance.border).toBe('1px');
+      expect(appearance.type).toBe('solid');
+      await cite.screenshot({ path: `.vitest/reference-page-hover-${mode}.png` });
+    } finally {
+      await context.close();
+    }
+  }
 );

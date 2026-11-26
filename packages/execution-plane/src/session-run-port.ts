@@ -61,6 +61,31 @@ import {
   runtimeModeSelectionId
 } from '@keeco/plugins/agents';
 
+/**
+ * A queued turn without a plugin selection is its own plugin admission: it
+ * keeps the target run's preset, model, skills and connector pins, but none of
+ * its Session plugin tools or composition. Re-seal the reduced binding so the
+ * closure digest still verifies and every inherited pin stays enforced by the
+ * binding authority.
+ */
+function withoutSessionPlugins(binding: ExecutionBinding): ExecutionBinding {
+  const {
+    bindingId,
+    createdAt,
+    schemaVersion,
+    closureDigest,
+    pluginComposition,
+    onDemandPluginContext,
+    ...rest
+  } = binding;
+  return buildExecutionBinding({
+    ...rest,
+    tools: binding.tools.filter(
+      (tool) => !tool.plugin && !tool.sessionPlugin && !tool.cordis && !tool.automaticSessionPlugin
+    )
+  });
+}
+
 /** Capture only the user's explicit choices after authority sealed the binding. */
 function selectedPluginHistory(
   binding: ExecutionBinding,
@@ -454,6 +479,10 @@ export function createAgentRunSessionExecutionPort(options: {
   };
   return {
     async preflight(input) {
+      // An omitted plugin list means "no explicit selection" (host defaults
+      // apply); an explicit empty list opts this turn out of plugin admission.
+      const plugins = input.plugins ?? [];
+      const pluginsOmitted = input.plugins === undefined;
       const researchLane = input.actor.type === 'service' && input.actor.id === 'meeting-research';
       const researchBasis = (
         input.actor.authorityCeiling as { meetingResearch?: unknown } | undefined
@@ -468,7 +497,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agents?.length ||
           input.externalAgent ||
-          input.plugins.length ||
+          plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
           input.runtimeMode)
@@ -487,7 +516,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.runtimeMode ||
           input.skills?.length ||
-          input.plugins.length ||
+          plugins.length ||
           input.connectors?.length ||
           input.resourceReferences?.length ||
           input.attachmentVersionIds?.length ||
@@ -499,10 +528,7 @@ export function createAgentRunSessionExecutionPort(options: {
       const selectedByUser = input.actor.type === 'human' || goalSelection;
       // Only an exact, current durable goal can carry a human's choices on
       // the automatic lane. Other service lanes retain their consent gate.
-      if (
-        !selectedByUser &&
-        (input.plugins.length || input.connectors?.length || input.skills?.length)
-      )
+      if (!selectedByUser && (plugins.length || input.connectors?.length || input.skills?.length))
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
       const isH2h = !!(input.sessionId && (await options.h2h?.isSession(input.sessionId)));
@@ -560,7 +586,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agents?.length ||
           (!companionPolicy && input.skills?.length) ||
           input.connectors?.length ||
-          input.plugins?.length ||
+          plugins.length ||
           (input.parentRunId && !companionAllows('session.delegate')) ||
           input.runtimeMode ||
           input.documentReferences?.length)
@@ -589,7 +615,7 @@ export function createAgentRunSessionExecutionPort(options: {
           input.agentId ||
           input.agentDebug ||
           input.agents?.length ||
-          input.plugins.length ||
+          plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
           input.documentReferences?.length ||
@@ -639,12 +665,7 @@ export function createAgentRunSessionExecutionPort(options: {
           !options.session?.documents
         )
           return { ok: false, reason: 'document_selection_unavailable' };
-        if (
-          input.agents?.length ||
-          input.agentId ||
-          input.plugins.length ||
-          input.connectors?.length
-        )
+        if (input.agents?.length || input.agentId || plugins.length || input.connectors?.length)
           return { ok: false, reason: 'document_selection_requires_direct_session' };
         try {
           const validate = async () => {
@@ -790,6 +811,24 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       if (targetId && (!target || target.tenantId !== principal.tenantId || !inherited))
         return { ok: false, reason: 'target_not_authorized' };
+      // `targetRunId` is caller-supplied and is not re-checked by the session
+      // admission (it only pins steer targets). Verify the run belongs to this
+      // session and workspace, that its sealed binding still matches this
+      // principal and is intact, before reading any inherited pin from it.
+      if (
+        input.targetRunId &&
+        target &&
+        inherited &&
+        (target.workspaceId !== principal.workspaceId ||
+          (input.sessionId !== undefined &&
+            target.input.sessionContext?.sessionId !== input.sessionId) ||
+          inherited.principal.tenantId !== principal.tenantId ||
+          inherited.principal.workspaceId !== principal.workspaceId ||
+          inherited.principal.subject.kind !== principal.subject.kind ||
+          inherited.principal.subject.id !== principal.subject.id ||
+          !isBindingIntact(inherited))
+      )
+        return { ok: false, reason: 'target_not_authorized' };
       if (input.kind === 'steer' && input.targetRunId && inherited?.graph) {
         const supported = await options.graphRuns?.()?.supportsGraphSteerInput(input.targetRunId);
         if (supported === false) return { ok: false, reason: 'steer_not_supported' };
@@ -853,7 +892,7 @@ export function createAgentRunSessionExecutionPort(options: {
           !input.parentRunId ||
           input.kind ||
           input.agentId ||
-          input.plugins.length ||
+          plugins.length ||
           input.connectors?.length ||
           input.skills?.length ||
           input.agents?.length ||
@@ -881,7 +920,7 @@ export function createAgentRunSessionExecutionPort(options: {
       if (inherited) {
         if (input.modelId && input.modelId !== inherited.model?.identifier)
           return { ok: false, reason: 'steer_cannot_change_model' };
-        for (const selected of input.plugins) {
+        for (const selected of plugins) {
           const composed = inherited.pluginComposition?.find(
             (row) => JSON.stringify(row.selection) === JSON.stringify(selected)
           );
@@ -1129,6 +1168,23 @@ export function createAgentRunSessionExecutionPort(options: {
       const pinnedPreset = inherited?.sessionPreset;
       if (inherited && requestedPreset && requestedPreset !== (pinnedPreset?.id ?? 'standard'))
         return { ok: false, reason: '续跑沿用已接纳的能力预设。要切换预设，请发送新任务。' };
+      // A queued input with an explicit empty plugin selection is its own
+      // admission: host plugin defaults are skipped and the target binding's
+      // plugin tools are not reused. An omitted list is not a selection at all,
+      // so it keeps the ordinary host defaults (channel `/queue`, for example).
+      const queuedWithoutPlugins =
+        input.kind === 'queue' && !pluginsOmitted && plugins.length === 0;
+      // The queued turn still runs under the target's preset, model, skills and
+      // connector pins. Agent, debug and workflow bindings own their tool set
+      // and stay sealed; an ordinary session binding is reused with only its
+      // Session plugin tools and composition removed.
+      const queuedBinding =
+        queuedWithoutPlugins && inherited && !catalogSelection
+          ? inherited.agent || inherited.agentDebug || inherited.graph
+            ? inherited
+            : withoutSessionPlugins(inherited)
+          : undefined;
+      const inheritedForExecution = queuedWithoutPlugins ? undefined : inherited;
       const ordinaryNative =
         !externalAgent &&
         !agent &&
@@ -1142,7 +1198,7 @@ export function createAgentRunSessionExecutionPort(options: {
         !catalogSelection &&
         !input.parentRunId &&
         selectedByUser;
-      let presetId = requestedPreset ?? 'standard';
+      let presetId = requestedPreset ?? pinnedPreset?.id ?? 'standard';
       if (
         !requestedPreset &&
         !inherited &&
@@ -1165,14 +1221,15 @@ export function createAgentRunSessionExecutionPort(options: {
             );
         }
       }
-      const preset = !inherited && ordinaryNative ? nativeSessionPresets[presetId] : undefined;
+      const preset =
+        !inheritedForExecution && ordinaryNative ? nativeSessionPresets[presetId] : undefined;
       const scopedPreset =
         preset && preset.capabilities !== 'host' ? preset.capabilities : undefined;
       if (
         (requestedPreset && requestedPreset !== 'standard' && !ordinaryNative && !pinnedPreset) ||
         (pinnedPreset && pinnedPreset.id !== 'standard' && input.parentRunId) ||
         ((scopedPreset || (pinnedPreset && pinnedPreset.id !== 'standard')) &&
-          (input.plugins.length || input.connectors?.length))
+          (plugins.length || input.connectors?.length))
       )
         return {
           ok: false,
@@ -1190,7 +1247,7 @@ export function createAgentRunSessionExecutionPort(options: {
       // by prepareSessionExecution through the original model authority.
       let selectedModel =
         input.modelId ??
-        (input.parentRunId ? inherited?.model?.identifier : undefined) ??
+        (input.parentRunId || queuedWithoutPlugins ? inherited?.model?.identifier : undefined) ??
         companionPolicy?.modelId;
       if (
         options.modelSelection &&
@@ -1216,7 +1273,6 @@ export function createAgentRunSessionExecutionPort(options: {
         );
         if (selected) selectedModel = selected.key;
       }
-      const plugins = input.plugins;
       let automaticPlugins: readonly SessionPluginSelection[] | undefined;
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
       let candidates: ExecutionBinding['catalogCandidates'];
@@ -1262,7 +1318,7 @@ export function createAgentRunSessionExecutionPort(options: {
             digest: catalogDelegateDigest(item)
           }));
         }
-        if (!scopedPreset && !skills?.length && !principal.delegatedBy)
+        if (!scopedPreset && !skills?.length && !principal.delegatedBy && !queuedWithoutPlugins)
           automaticPlugins = await options
             .defaultSessionPlugins?.(principal, nativeTools)
             .catch(() => []);
@@ -1299,8 +1355,8 @@ export function createAgentRunSessionExecutionPort(options: {
                     ? { tools: ['session.prompt'] }
                     : isH2h
                       ? { tools: nativeTools.filter(companionAllows) }
-                      : inherited && !freshAgent
-                        ? { tools: inherited.tools.map((t) => t.capability) }
+                      : inheritedForExecution && !freshAgent
+                        ? { tools: inheritedForExecution.tools.map((t) => t.capability) }
                         : agent || agentDebug
                           ? {}
                           : {
@@ -1329,17 +1385,23 @@ export function createAgentRunSessionExecutionPort(options: {
             !researchLane &&
             !externalAgent &&
             !documentReferences.length &&
-            !inherited,
+            !inherited &&
+            !queuedWithoutPlugins,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(skills?.length ? { skills } : {}),
           ...(agent ? { agent } : {}),
           ...(agentDebug ? { agentDebug } : {}),
-          ...(inherited && !freshAgent && !catalogSelection ? { existingBinding: inherited } : {})
+          ...(queuedBinding
+            ? { existingBinding: queuedBinding }
+            : inheritedForExecution && !freshAgent && !catalogSelection
+              ? { existingBinding: inheritedForExecution }
+              : {})
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       if (
         scopedPreset &&
+        !queuedBinding &&
         result.binding.tools.some((tool) => !scopedPreset.includes(tool.capability))
       )
         return { ok: false, reason: '会话执行器返回了能力预设范围之外的工具。' };
@@ -1406,9 +1468,7 @@ export function createAgentRunSessionExecutionPort(options: {
       ];
       return {
         ok: true,
-        ...(input.plugins?.length
-          ? { pluginHistory: selectedPluginHistory(binding, input.plugins) }
-          : {}),
+        ...(plugins.length ? { pluginHistory: selectedPluginHistory(binding, plugins) } : {}),
         ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
         ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
         ...(input.retryRunId && target?.input.sessionContext?.discussionReview

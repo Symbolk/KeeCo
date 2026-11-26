@@ -93,7 +93,11 @@ export function escapeXmlText(text: string): string {
       'Text contains characters that are illegal in XML 1.0.'
     );
   }
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\r', '&#13;');
 }
 
 function textAt(bytes: Uint8Array, start: number, end: number): string {

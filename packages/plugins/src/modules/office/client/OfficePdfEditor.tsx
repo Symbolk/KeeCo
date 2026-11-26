@@ -1,3 +1,4 @@
+import './OfficeReferenceSettings.css';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -600,6 +601,7 @@ export default function OfficePdfEditor({
         ) : null}
         {onReferenceSelection && !hasLocalSelection ? (
           <TextButton
+            className="office-reference-page-action"
             autoInsertSpace={false}
             htmlType="button"
             disabled={

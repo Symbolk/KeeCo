@@ -132,7 +132,7 @@ export function wordSelectionStyle(
   const comparable = (key: keyof TextFormat, value: unknown) =>
     ['bold', 'italic', 'underline', 'strike'].includes(key)
       ? Boolean(value)
-      : key === 'highlight'
+      : key === 'highlight' || key === 'shading'
         ? (value ?? 'none')
         : key === 'verticalAlign'
           ? (value ?? 'baseline')

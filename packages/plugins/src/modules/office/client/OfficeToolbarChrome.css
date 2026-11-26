@@ -346,7 +346,21 @@
 .office-ppt-toolbar-shell.is-hidden .office-ppt-toolbar-quick > .keeco-button svg {
   transform: rotate(180deg);
 }
+.office-ppt-start-scroll {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.office-ppt-toolbar-scroll {
+  flex: none;
+}
+.office-ppt-toolbar-scroll[data-hidden='true'] {
+  visibility: hidden;
+  pointer-events: none;
+}
 .office-ppt-start-toolbar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -354,7 +368,10 @@
   gap: 3px;
   padding: 4px 8px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.office-ppt-start-toolbar::-webkit-scrollbar {
+  display: none;
 }
 .office-ppt-start-toolbar > * {
   flex: 0 0 auto;

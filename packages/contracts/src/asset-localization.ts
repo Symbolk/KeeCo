@@ -236,10 +236,10 @@ function parseLegacyLocaleKey(rawKey: string): string | undefined {
     return undefined;
   try {
     const canonical = Intl.getCanonicalLocales(normalized)[0];
-    if (!canonical || !localeSchema.safeParse(canonical).success) return undefined;
-    return canonical === 'zh' ? 'zh-CN' : canonical;
+    return canonical && localeSchema.safeParse(canonical).success ? canonical : normalized;
   } catch {
-    return undefined;
+    // Grandfathered BCP-47 tags (e.g. en-GB-oed) accepted by localeSchema keep normalized form.
+    return normalized;
   }
 }
 
@@ -256,8 +256,9 @@ function legacyLocalizedText(
   fallback: string;
 } {
   const source = record(value);
-  if (!source) {
-    localizedTextSchema(max).parse(value);
+  const proto = source ? Object.getPrototypeOf(source) : undefined;
+  if (!source || (proto !== Object.prototype && proto !== null)) {
+    localizedTextSchema(max).parse(source ? null : value);
     return { translations: {}, fallback: '' };
   }
   const translations: Record<string, string> = {};
@@ -270,24 +271,42 @@ function legacyLocalizedText(
     }
     if (rawText === undefined) continue;
     const text = textSchema.parse(rawText);
-    if (translations[locale] === undefined || rawKey === locale) translations[locale] = text;
+    if (
+      translations[locale] === undefined ||
+      (text.trim() && !translations[locale].trim()) ||
+      rawKey === locale
+    )
+      translations[locale] = text;
   }
-  const pick = (candidates: readonly string[], prefix: string) => {
+  const pickNonBlank = (candidates: readonly string[], prefix?: string) => {
     for (const key of candidates) {
-      if (Object.hasOwn(translations, key)) return translations[key];
+      if (Object.hasOwn(translations, key) && translations[key]!.trim()) return translations[key];
     }
-    const prefixed = Object.entries(translations).find(([key]) => key.startsWith(prefix));
-    return prefixed?.[1];
+    if (!prefix) return undefined;
+    const matched = Object.keys(translations)
+      .filter((key) => key.startsWith(prefix) && translations[key]!.trim())
+      .sort()[0];
+    return matched ? translations[matched] : undefined;
   };
-  const zh = pick(['zh-CN', 'zh-Hans', 'zh-Hans-CN', 'zh-SG'], 'zh-');
-  const en = pick(['en', 'en-US', 'en-GB'], 'en-');
-  if (zh !== undefined && translations['zh-CN'] === undefined) translations['zh-CN'] = zh;
+  const zh = pickNonBlank(['zh-CN', 'zh', 'zh-Hans', 'zh-Hans-CN', 'zh-SG']);
+  const en = pickNonBlank(['en', 'en-US', 'en-GB'], 'en-');
+  if (zh !== undefined && translations['zh-CN'] === undefined) {
+    translations['zh-CN'] = zh;
+    if (translations.zh === zh) delete translations.zh;
+  }
   if (en !== undefined && translations.en === undefined) translations.en = en;
+  const fallback = first(
+    zh,
+    en,
+    ...Object.keys(translations)
+      .sort()
+      .map((key) => translations[key])
+  );
   return {
     ...(zh !== undefined ? { zh } : {}),
     ...(en !== undefined ? { en } : {}),
     translations,
-    fallback: first(zh, en, ...Object.values(translations))
+    fallback
   };
 }
 /** Normalize mutable input. Existing scalar source fields are never replaced by translations. */
@@ -321,9 +340,11 @@ export function assetLocalization(value: unknown): AssetLocalization {
       ['zh', 'zh-CN'],
       ['en', 'en']
     ] as const) {
-      const text = old?.[language] ?? input[field + (language === 'zh' ? 'Zh' : 'En')];
+      const explicit = input[field + (language === 'zh' ? 'Zh' : 'En')];
+      if (explicit !== undefined && typeof explicit !== 'string')
+        throw new TypeError('Invalid localized text');
+      const text = old?.[language] ?? explicit;
       if (text !== undefined) {
-        if (typeof text !== 'string') throw new TypeError('Invalid localized text');
         (legacy.translations[locale] ??= {})[field] = text;
       }
     }
@@ -336,9 +357,11 @@ export function assetLocalization(value: unknown): AssetLocalization {
         typeof raw === 'string'
           ? raw
           : first(
-              old?.fallback,
-              legacy.translations['zh-CN']?.[field],
-              legacy.translations.en?.[field]
+              old?.zh,
+              typeof input[field + 'Zh'] === 'string' ? (input[field + 'Zh'] as string) : undefined,
+              old?.en,
+              typeof input[field + 'En'] === 'string' ? (input[field + 'En'] as string) : undefined,
+              old?.fallback
             );
     }
   }

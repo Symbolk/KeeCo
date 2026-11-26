@@ -64,10 +64,46 @@ describe('asset localization', () => {
     expect(assetLocalization({ name: null })).toEqual({});
     expect(() => assetLocalization({ name: 42 })).toThrow();
     expect(() => assetLocalization({ name: ['Legacy'] })).toThrow();
+    expect(() => assetLocalization({ name: new Map([['en', 'English']]) })).toThrow();
     expect(() => assetLocalization({ name: { 'zh-CN': null } })).toThrow();
     expect(() => assetLocalization({ name: { unexpected: 'Legacy' } })).toThrow();
     expect(() => assetLocalization({ name: { title: 'Legacy' } })).toThrow();
     expect(() => assetLocalization({ name: { 'zh-CN': 42 } })).toThrow();
+
+    const genericZh = assetLocalization({
+      name: { zh: '通用名称', 'zh-CN': '', en: 'English' }
+    });
+    expect(genericZh.name).toBe('通用名称');
+    expect(localizedAsset(genericZh, 'zh-CN').name).toBe('通用名称');
+
+    const explicitZhTw = assetLocalization({
+      name: { 'zh-TW': '臺灣名稱' },
+      nameZh: '大陆名称'
+    });
+    expect(explicitZhTw.name).toBe('大陆名称');
+    expect(localizedAsset(explicitZhTw, 'zh-CN').name).toBe('大陆名称');
+    expect(localizedAsset(explicitZhTw, 'zh-TW').name).toBe('臺灣名稱');
+
+    const explicitFr = assetLocalization({
+      name: { 'fr-FR': 'Couleur' },
+      nameZh: '颜色'
+    });
+    expect(explicitFr.name).toBe('颜色');
+    expect(localizedAsset(explicitFr, 'fr-FR').name).toBe('Couleur');
+
+    expect(assetLocalization({ name: { 'zh-TW': '臺灣名稱', 'zh-HK': '香港名稱' } }).name).toBe(
+      assetLocalization({ name: { 'zh-HK': '香港名稱', 'zh-TW': '臺灣名稱' } }).name
+    );
+
+    const grandfathered = assetLocalization({ name: { 'en-GB-oed': 'Classic English' } });
+    expect(grandfathered.name).toBe('Classic English');
+    expect(localizedAsset(grandfathered, 'en-GB-oed').name).toBe('Classic English');
+
+    const blankPreferred = assetLocalization({
+      name: { 'zh-CN': '中文', 'en-US': ' ', 'en-GB': 'Colour' }
+    });
+    expect(localizedAsset(blankPreferred, 'en').name).toBe('Colour');
+    expect(localizedAsset(blankPreferred, 'en-US').name).toBe('Colour');
 
     const multiLocale = assetLocalization({
       name: { 'zh-cn': '颜色', 'en-US': 'Color', en_gb: 'Colour', 'fr-FR': 'Couleur' },

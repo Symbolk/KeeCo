@@ -156,17 +156,33 @@ export class PgSkillStore implements SkillStore {
     tenantId: string,
     id: string,
     localization: AssetLocalization,
-    now: Date
+    now: Date,
+    expectedLatestRevisionId?: string | null
   ): Promise<boolean> {
-    const result = await this.pool.query(
-      'UPDATE skills SET name=COALESCE($3::jsonb,name), description=COALESCE($4::jsonb,description), updated_at=$5, i18n=keeco_merge_asset_i18n(i18n,$6::jsonb) WHERE tenant_id=$1 AND id=$2',
+    return this.writeProfile(this.pool, tenantId, id, localization, now, expectedLatestRevisionId);
+  }
+
+  private async writeProfile(
+    connection: Pool | PoolClient,
+    tenantId: string,
+    id: string,
+    localization: AssetLocalization,
+    now: Date,
+    expectedLatestRevisionId?: string | null
+  ): Promise<boolean> {
+    const guarded = expectedLatestRevisionId !== undefined;
+    const result = await connection.query(
+      `UPDATE skills SET name=COALESCE($3::jsonb,name), description=COALESCE($4::jsonb,description),
+       updated_at=$5, i18n=keeco_merge_asset_i18n(i18n,$6::jsonb) WHERE tenant_id=$1 AND id=$2
+       ${guarded ? "AND status='active' AND latest_revision_id IS NOT DISTINCT FROM $7" : ''}`,
       [
         tenantId,
         id,
         localization.name === undefined ? null : JSON.stringify(localization.name),
         localization.description === undefined ? null : JSON.stringify(localization.description),
         now,
-        JSON.stringify(localization.i18n ?? {})
+        JSON.stringify(localization.i18n ?? {}),
+        ...(guarded ? [expectedLatestRevisionId] : [])
       ]
     );
     return result.rowCount === 1;
@@ -287,24 +303,9 @@ export class PgSkillStore implements SkillStore {
     return toSkill(row);
   }
 
-  async appendRevision(input: {
-    tenantId: string;
-    skillId: string;
-    now: Date;
-    make: (
-      revisionNumber: number,
-      predecessorRevisionId: string | null
-    ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
-    skipIfLatestDigest?: string;
-    expectedLatestRevisionId?: string | null;
-    expectedDraft?: {
-      ownerUserId: string;
-      contentDigest: string;
-      localization?: AssetLocalization;
-      name: import('@keeco/contracts').AssetText;
-      description: import('@keeco/contracts').AssetText;
-    };
-  }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
+  async appendRevision(
+    input: Parameters<SkillStore['appendRevision']>[0]
+  ): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -398,6 +399,11 @@ export class PgSkillStore implements SkillStore {
           input.now
         ]
       );
+      if (
+        input.profile &&
+        !(await this.writeProfile(client, input.tenantId, input.skillId, input.profile, input.now))
+      )
+        throw new SkillError('skill_conflict', 'Skill profile could not be updated');
       await client.query('COMMIT');
       return { revision, action: 'created' };
     } catch (error) {

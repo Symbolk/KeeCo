@@ -6,7 +6,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
 
 type Skill = {
@@ -140,7 +140,79 @@ describe('a creator editing skills of their own', () => {
     });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json()).toMatchObject({ id: created.latestRevisionId, revisionNumber: 1 });
-    expect((await current(created.id)).latestRevisionNumber).toBe(1);
+    expect(await current(created.id)).toMatchObject({
+      name: '改名也可以',
+      latestRevisionNumber: 1
+    });
+  });
+
+  it.each(['另一个修订', '原始正文'])(
+    'keeps the winning profile when a concurrent edit submits %s',
+    async (instruction) => {
+      const created = await createSkill({
+        name: '原始名称 ' + instruction,
+        description: '原始简介',
+        instruction: '原始正文'
+      });
+      const base = { skillId: created.id, expectedLatestRevisionId: created.latestRevisionId };
+      const paused = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const getRevision = service.getRevision.bind(service);
+      const read = vi.spyOn(service, 'getRevision').mockImplementationOnce(async (...args) => {
+        const revision = await getRevision(...args);
+        paused.resolve();
+        await release.promise;
+        return revision;
+      });
+      const stale = revise({
+        ...base,
+        name: '冲突名称',
+        description: '冲突简介',
+        instruction
+      });
+      try {
+        await paused.promise;
+        const winner = await revise({
+          ...base,
+          name: '已发布名称',
+          description: '已发布简介',
+          instruction: '已发布正文'
+        });
+        expect(winner.statusCode, winner.body).toBe(201);
+      } finally {
+        release.resolve();
+        await stale;
+        read.mockRestore();
+      }
+      const response = await stale;
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json().error.code).toBe('skill_conflict');
+      expect(await current(created.id)).toMatchObject({
+        name: '已发布名称',
+        description: '已发布简介',
+        latestRevisionNumber: 2
+      });
+      expect(await entryOf(created.id)).toBe('已发布正文');
+    }
+  );
+
+  it('keeps the current profile when the edited entry fails publication validation', async () => {
+    const created = await createSkill({ name: '原名', description: '原简介', instruction: '正文' });
+    const response = await revise({
+      skillId: created.id,
+      expectedLatestRevisionId: created.latestRevisionId,
+      name: '新名称',
+      description: '新简介',
+      instruction: '含有 secret=placeholder 的正文'
+    });
+    expect(response.statusCode, response.body).toBe(400);
+    expect(response.json().error.code).toBe('invalid_manifest');
+    expect(await current(created.id)).toMatchObject({
+      name: '原名',
+      description: '原简介',
+      latestRevisionId: created.latestRevisionId
+    });
+    expect(await entryOf(created.id)).toBe('正文');
   });
 
   it('refuses to revise a skill the caller did not make', async () => {

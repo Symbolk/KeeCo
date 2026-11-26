@@ -1,6 +1,11 @@
 import type { ArtifactService } from '@keeco/artifacts';
 import type { Principal } from '@keeco/contracts';
-import { assetLocalization, assetLocalizationSchema, localizedAsset } from '@keeco/contracts';
+import {
+  assetLocalization,
+  assetLocalizationSchema,
+  localizedAsset,
+  mergeAssetLocalization
+} from '@keeco/contracts';
 import { standardInstallationInScope, StandardPluginError } from '@keeco/plugin-platform';
 import { refreshOfficeSkillCatalog } from '@keeco/plugins/office/scenario-skills';
 import type { SkillPublicationService, SkillService } from '@keeco/plugins/skills';
@@ -733,7 +738,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const body = parsed.data;
       const service = requireService();
       const { tenantId } = creator.actor;
-      let skill = await service.getSkill(tenantId, { id: body.skillId });
+      const skill = await service.getSkill(tenantId, { id: body.skillId });
       if (skill.createdBy !== creator.actor.userId || skill.status !== 'active')
         return fail(reply, 'skill_forbidden', 'Only a skill you made can be edited here.', 403);
       // Another edit, or a creator session, may have published since this one was opened.
@@ -754,21 +759,22 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const profileChanged =
         localizedAsset(skill, 'zh-CN').name.trim() !== body.name ||
         localizedAsset(skill, 'zh-CN').description.trim() !== body.description.trim();
-      if (profileChanged) {
-        skill = await service.updateProfile({
-          ...assetLocalization({ name: body.name, description: body.description }),
-          tenantId,
-          skillId: skill.id,
-          name: body.name,
-          description: body.description
-        });
-      }
+      const profile = profileChanged
+        ? assetLocalization({ name: body.name, description: body.description })
+        : undefined;
       if (previous?.instructionTemplate === body.instruction) {
         // Nothing new to publish: an unchanged entry never makes a revision.
+        if (profile)
+          await service.updateProfile({
+            ...profile,
+            tenantId,
+            skillId: skill.id,
+            expectedLatestRevisionId: body.expectedLatestRevisionId
+          });
         return reply.send(latest ? revisionWire(latest) : {});
       }
       const manifest = {
-        ...assetLocalization(skill),
+        ...(profile ? mergeAssetLocalization(skill, profile) : assetLocalization(skill)),
         instructionTemplate: body.instruction,
         // Whatever the maker's earlier revisions declared stays declared.
         inputSchemaDigest: previous?.inputSchemaDigest ?? sha256Digest('{}'),
@@ -781,7 +787,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         tenantId,
         skillId: skill.id,
         manifest,
-        expectedLatestRevisionId: body.expectedLatestRevisionId as string | null,
+        expectedLatestRevisionId: body.expectedLatestRevisionId,
+        ...(profile ? { profile } : {}),
         replayCommittedEdit: true,
         actor: creator.actor.userId
       };

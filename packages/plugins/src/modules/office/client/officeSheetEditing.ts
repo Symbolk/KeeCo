@@ -247,7 +247,10 @@ export function sheetAutoRowHeights(
       }
       height = Math.max(height, lines * defaultHeight * fontScale);
     }
-    heights.push({ row, height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height) });
+    heights.push({
+      row,
+      height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height)
+    });
   }
   return heights;
 }
@@ -304,8 +307,8 @@ export function sheetFindCell(
  * every time it appears, keeping the rest of the cell intact.
  *
  * Formula cells are skipped: their text is a computed value, and rewriting it
- * would silently discard the formula. Cells that would exceed the 32767
- * character limit are skipped too. Returns undefined when nothing matched.
+ * would silently discard the formula. Incomplete cells and results over the
+ * 32767 character limit are skipped. Returns undefined when nothing changed.
  */
 export function sheetReplaceValues(
   cells: Map<string, SortableCell>,
@@ -319,7 +322,7 @@ export function sheetReplaceValues(
   const commands: OfficeCommand[] = [];
   let replaced = 0;
   for (const [address, cell] of cells) {
-    if (cell.formula) continue;
+    if (cell.formula || cell.truncated) continue;
     const text = cell.value ?? cell.rawValue ?? '';
     if (!text.toLowerCase().includes(needle)) continue;
     // Escape the needle so a search for "." or "*" is literal, then replace

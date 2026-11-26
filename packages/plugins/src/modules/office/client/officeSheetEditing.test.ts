@@ -432,6 +432,16 @@ it('appends an unlisted format the sheet already uses', () => {
   );
 });
 
+it('replaces complete cells without overwriting truncated cell content', () => {
+  const source = new Map([
+    ['A1', { value: 'draft preview', truncated: true }],
+    ['A2', { value: 'draft' }]
+  ]);
+  expect(sheetReplaceValues(source, 's1', 'draft', 'final')?.values).toEqual({
+    'cell:s1:A2': 'final'
+  });
+});
+
 it('writes only matching cells, preserving intervening values and formulas', () => {
   const source: Parameters<typeof sheetReplaceValues>[0] = cells({
     A1: '苹果 派',

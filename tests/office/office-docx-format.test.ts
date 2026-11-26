@@ -646,6 +646,38 @@ describe('Word format computation', () => {
     ).toContain('w:val="auto"');
   });
 
+  test.each([false, true])(
+    'removes theme color overrides on reset (partial selection: %s)',
+    (partial) => {
+      const source = new OoxmlPackage(documentFixture());
+      const xml = new TextDecoder()
+        .decode(source.part('word/document.xml'))
+        .replace(
+          '<w:r><w:t>Hello',
+          '<w:r><w:rPr><w:b/><w:color w:val="4472C4" w:themeColor="accent1" w:themeTint = \'80\' w:themeShade="40" xmlns:ext="urn:test" ext:keep="yes"/></w:rPr><w:t>Hello'
+        );
+      const result = new DocxFormatEngine().apply(source.replace('word/document.xml', bytes(xml)), [
+        {
+          type: 'setRunStyle',
+          blockId: 'p10',
+          textColor: 'none',
+          ...(partial ? { start: 0, count: 5, expectedText: 'Hello' } : {})
+        }
+      ]);
+      const saved = new TextDecoder().decode(
+        new OoxmlPackage(result.document).part('word/document.xml')
+      );
+      expect(saved).toContain('w:val="auto"');
+      expect(saved).not.toMatch(/w:theme(?:Color|Tint|Shade)/);
+      expect(saved).toContain('ext:keep="yes"');
+      expect(saved).toContain('<w:b/>');
+      const block = (result.metadata['blocks'] as Array<Record<string, unknown>>)[0];
+      expect(block['text']).toBe('Hello\t world');
+      for (const run of block['runs'] as Array<{ format: Record<string, unknown> }>)
+        expect(run.format.textColor).toBeUndefined();
+    }
+  );
+
   test('scales characters horizontally and reads the percentage back', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [

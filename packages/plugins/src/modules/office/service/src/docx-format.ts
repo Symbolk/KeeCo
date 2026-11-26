@@ -2312,6 +2312,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
 interface WordProperty {
   localName: string;
   values: Record<string, string>;
+  removeAttributes?: string[];
 }
 
 const PARAGRAPH_PROPERTY_ORDER = [
@@ -2381,6 +2382,20 @@ function wordPropertyPatches(
     const existing = directChildren(container, WORD, property.localName)[0];
     if (existing) {
       let additions = '';
+      for (const attribute of existing.attrs) {
+        if (attribute.ns !== WORD || !property.removeAttributes?.includes(attribute.localName))
+          continue;
+        // Walk back over the opening quote, optional whitespace, and equals
+        // sign to remove only this attribute, preserving unrelated extensions.
+        let start = attribute.valueStart - 2;
+        const whitespace = (byte: number | undefined) =>
+          byte !== undefined && [9, 10, 13, 32].includes(byte);
+        while (whitespace(documentPart[start])) start--;
+        start--; // equals sign
+        while (whitespace(documentPart[start])) start--;
+        start -= encode(attribute.rawName).length - 1;
+        patches.push({ start, end: attribute.valueEnd + 1, bytes: new Uint8Array() });
+      }
       for (const [key, value] of Object.entries(property.values)) {
         const attribute = existing.attrs.find((item) => item.ns === WORD && item.localName === key);
         if (attribute) {
@@ -2496,7 +2511,13 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     // Word writes the automatic text color as `auto`, which restores the
     // inherited color; a literal #RRGGBB drops the leading hash.
     const value = command.textColor === 'none' ? 'auto' : command.textColor.slice(1);
-    properties.push({ localName: 'color', values: { val: value } });
+    properties.push({
+      localName: 'color',
+      values: { val: value },
+      ...(command.textColor === 'none'
+        ? { removeAttributes: ['themeColor', 'themeTint', 'themeShade'] }
+        : {})
+    });
   }
   if (command.charSpacingPt !== undefined)
     properties.push({

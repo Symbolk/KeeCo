@@ -157,7 +157,7 @@ export async function openLocalSkills(options: {
   // such write advances skill_owner_state.revision. Reuse a completed catalog
   // pass while the revision is unchanged instead of re-reading each catalog.
   const preparedRevisions = new Map<string, number>();
-  const preparingCatalog = new Map<string, { revision: number | null; pending: Promise<void> }>();
+  const preparingCatalog = new Map<string, Promise<void>>();
   const skillStoreRevision = async (tenantId: string): Promise<number | null> => {
     const row = (
       await options.db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
@@ -171,18 +171,29 @@ export async function openLocalSkills(options: {
     await options.prepareOfficeSkills?.(tenantId);
   };
   const prepareCatalog = async (tenantId: string) => {
-    const revision = await skillStoreRevision(tenantId);
-    if (revision !== null && preparedRevisions.get(tenantId) === revision) return;
     const inFlight = preparingCatalog.get(tenantId);
-    if (inFlight && inFlight.revision === revision) return inFlight.pending;
-    const pending = ensureCatalog(tenantId);
-    preparingCatalog.set(tenantId, { revision, pending });
+    if (inFlight) return inFlight;
+    const initial = await skillStoreRevision(tenantId);
+    if (initial !== null && preparedRevisions.get(tenantId) === initial) return;
+    const existing = preparingCatalog.get(tenantId);
+    if (existing) return existing;
+    const pending = (async () => {
+      for (;;) {
+        const revision = await skillStoreRevision(tenantId);
+        if (revision !== null && preparedRevisions.get(tenantId) === revision) return;
+        await ensureCatalog(tenantId);
+        const after = await skillStoreRevision(tenantId);
+        if (revision !== null && after === revision) {
+          preparedRevisions.set(tenantId, revision);
+          return;
+        }
+      }
+    })();
+    preparingCatalog.set(tenantId, pending);
     try {
       await pending;
-      const postRevision = await skillStoreRevision(tenantId);
-      if (postRevision !== null) preparedRevisions.set(tenantId, postRevision);
     } finally {
-      if (preparingCatalog.get(tenantId)?.pending === pending) preparingCatalog.delete(tenantId);
+      if (preparingCatalog.get(tenantId) === pending) preparingCatalog.delete(tenantId);
     }
   };
   registerSkillRoutes(options.app, {

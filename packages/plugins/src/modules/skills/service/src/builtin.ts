@@ -1,4 +1,9 @@
-import { assetLocalization, type AssetLocalization, type AssetText } from '@keeco/contracts';
+import {
+  assetLocalization,
+  mergeAssetLocalization,
+  type AssetLocalization,
+  type AssetText
+} from '@keeco/contracts';
 import {
   canonicalSkillManifest,
   secretLike,
@@ -87,6 +92,10 @@ export async function upsertInstructionSkill(
   const files = input.files ?? [];
   const pluginKeys = input.pluginKeys?.length ? [...input.pluginKeys] : undefined;
   const canonical = instructionManifest(input, pluginKeys, files);
+  const localizationPatch = assetLocalization(input);
+  const localizationAligned = (current: SkillRecord) =>
+    JSON.stringify(assetLocalization(current)) ===
+    JSON.stringify(mergeAssetLocalization(current, localizationPatch));
   const existing = files.length === 0 ? await instructionSkillForKey(service, input) : null;
   if (existing !== null) {
     // Creating under an existing key still counts as a store write, so an
@@ -103,7 +112,7 @@ export async function upsertInstructionSkill(
     if (
       existing.latestRevisionId !== null &&
       existing.latestRevisionDigest === canonical.digest &&
-      JSON.stringify(assetLocalization(existing)) === JSON.stringify(assetLocalization(input))
+      localizationAligned(existing)
     )
       return existing;
   }
@@ -127,14 +136,14 @@ export async function upsertInstructionSkill(
       (skill.latestRevisionStatus !== 'ready' || skill.latestRevisionRevoked))
   )
     throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
-  if (JSON.stringify(assetLocalization(skill)) !== JSON.stringify(assetLocalization(input)))
+  if (!localizationAligned(skill))
     skill = await service.updateProfile({
       tenantId: input.tenantId,
       skillId: skill.id,
-      ...assetLocalization(input),
-      name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? '',
+      ...localizationPatch,
+      name: localizationPatch.name ?? assetLocalization({ name: input.name }).name ?? '',
       description:
-        assetLocalization(input).description ??
+        localizationPatch.description ??
         assetLocalization({ description: input.description }).description ??
         ''
     });

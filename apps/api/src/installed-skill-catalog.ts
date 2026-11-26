@@ -178,7 +178,16 @@ async function standardEntries(
       });
     }
   }
-  await Promise.all(pending.map((run) => run()));
+  const concurrency = Math.min(8, pending.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (next < pending.length) {
+        const index = next++;
+        await pending[index]!();
+      }
+    })
+  );
   return entries;
 }
 

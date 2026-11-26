@@ -32,10 +32,10 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     ? 'harness.host-adapter'
     : packageKey;
   const cached = documentationCache.get(key);
-  if (cached) return cached;
+  if (cached) return structuredClone(cached);
   const files = buildBundledPluginDocumentation(key);
   if (files.length > 0) documentationCache.set(key, files);
-  return files;
+  return structuredClone(files);
 }
 
 /** Shipped documentation is static for the life of the process, so reads and digests run once. */

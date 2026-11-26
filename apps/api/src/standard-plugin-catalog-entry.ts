@@ -137,6 +137,8 @@ export function standardPluginCatalogEntry(
     revision.packageKey,
     revision.digest,
     revision.packageId ?? '',
+    revision.originalManifest,
+    revision.components,
     (revision.assets ?? []).map((asset) => [
       asset.path,
       asset.artifactId,
@@ -157,14 +159,14 @@ export function standardPluginCatalogEntry(
       : null
   ]);
   const cached = catalogEntryCache.get(key);
-  if (cached) return cached;
+  if (cached) return structuredClone(cached);
   const entry = buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);
   if (catalogEntryCache.size >= catalogEntryCacheLimit) {
     const oldest = catalogEntryCache.keys().next().value;
     if (oldest !== undefined) catalogEntryCache.delete(oldest);
   }
   catalogEntryCache.set(key, entry);
-  return entry;
+  return structuredClone(entry);
 }
 
 /** Revisions are immutable per digest, so a published entry can be shared between reads. */

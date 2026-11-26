@@ -191,6 +191,16 @@ it('skips SQLite writes and revision bumps for unchanged, archived or user-owned
     await upsertInstructionSkill(service, input);
     expect(await revisionOf()).toBe(afterCreate);
 
+    // Extra existing locales/fields preserved by mergeAssetLocalization must not trigger rewrites.
+    await service.updateProfile({
+      tenantId,
+      skillId: created.id,
+      i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Spec Check' } } }
+    });
+    const afterExtraLocale = await revisionOf();
+    await upsertInstructionSkill(service, input);
+    expect(await revisionOf()).toBe(afterExtraLocale);
+
     await service.updateProfile({ tenantId, skillId: created.id, name: '人工漂移名称' });
     const afterProfileDrift = await revisionOf();
     const reconciled = await upsertInstructionSkill(service, input);

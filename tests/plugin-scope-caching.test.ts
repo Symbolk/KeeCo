@@ -137,6 +137,7 @@ describe('plugin scope and static catalog caching', () => {
       const userId = newEntityId();
       const ownerId = newEntityId();
       let meetingCalls = 0;
+      let releaseFirstPrepare!: () => void;
       const localSkills = await openLocalSkills({
         app,
         composition,
@@ -145,19 +146,34 @@ describe('plugin scope and static catalog caching', () => {
         workspaceId: 'default',
         prepareMeetingSkills: async () => {
           meetingCalls += 1;
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          if (meetingCalls === 1) {
+            await new Promise<void>((resolve) => {
+              releaseFirstPrepare = resolve;
+            });
+          }
         },
         actor: async () => ({ tenantId, userId, ownerId })
       });
 
-      await Promise.all([
-        localSkills.listInstalled({ tenantId, userId, ownerId }),
-        localSkills.listInstalled({ tenantId, userId, ownerId })
-      ]);
-      expect(meetingCalls).toBe(1);
+      const firstPass = localSkills.listInstalled({ tenantId, userId, ownerId });
+      // Wait until codingSkills + automationSkills have already created skill_owner_state
+      // (so revision transitioned null -> N) while prepareMeetingSkills is still in flight.
+      await vi.waitFor(async () => {
+        const rows = (
+          await db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
+        ).rows;
+        expect(rows.length).toBe(1);
+        expect(meetingCalls).toBe(1);
+      });
+      // Concurrent caller arriving after null -> N must coalesce onto the in-flight pass.
+      const secondPass = localSkills.listInstalled({ tenantId, userId, ownerId });
+      releaseFirstPrepare();
+      await Promise.all([firstPass, secondPass]);
+      // Steady-state verification pass brings meetingCalls to 2, then caches the revision.
+      expect(meetingCalls).toBe(2);
 
       await localSkills.listInstalled({ tenantId, userId, ownerId });
-      expect(meetingCalls).toBe(1);
+      expect(meetingCalls).toBe(2);
 
       await localSkills.service.createFromInstruction({
         tenantId,
@@ -166,7 +182,48 @@ describe('plugin scope and static catalog caching', () => {
         instruction: '推进一次存储修订'
       });
       await localSkills.listInstalled({ tenantId, userId, ownerId });
-      expect(meetingCalls).toBe(2);
+      expect(meetingCalls).toBe(3);
+
+      // Concurrent mutation during ensureCatalog must not mark the new revision as reconciled.
+      let releaseMutatedPass!: () => void;
+      let mutatedPassCalls = 0;
+      const concurrentApp = Fastify();
+      const concurrentCtx = new Context();
+      try {
+        const localSkillsConcurrent = await openLocalSkills({
+          app: concurrentApp,
+          composition: openComposition(concurrentCtx, [
+            { id: 'coding', name: '@keeco/plugins/coding' },
+            { id: 'automation-skills', name: '@keeco/automation/skills' }
+          ]),
+          db,
+          artifacts,
+          workspaceId: 'default',
+          prepareMeetingSkills: async () => {
+            mutatedPassCalls += 1;
+            if (mutatedPassCalls === 1) {
+              await new Promise<void>((resolve) => {
+                releaseMutatedPass = resolve;
+              });
+            }
+          },
+          actor: async () => ({ tenantId, userId, ownerId })
+        });
+        const inFlight = localSkillsConcurrent.listInstalled({ tenantId, userId, ownerId });
+        await vi.waitFor(() => expect(mutatedPassCalls).toBe(1));
+        await localSkillsConcurrent.service.createFromInstruction({
+          tenantId,
+          actor: userId,
+          name: '并发写入',
+          instruction: '确保并发写入不会被误标记为已校准'
+        });
+        releaseMutatedPass();
+        await inFlight;
+        expect(mutatedPassCalls).toBe(2);
+      } finally {
+        await concurrentCtx.fiber.dispose();
+        await concurrentApp.close();
+      }
     } finally {
       await ctx.fiber.dispose();
       await app.close();

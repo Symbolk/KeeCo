@@ -296,7 +296,7 @@ export class NativeAgentTools implements ExecutionTarget {
       schema = z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>;
       this.inputSchemas.set(tool, schema);
     }
-    return schema;
+    return structuredClone(schema);
   }
 
   private watchOwners(tools: readonly Tool[]): void {
@@ -488,25 +488,33 @@ export class NativeAgentTools implements ExecutionTarget {
   describeCapability(id: string): ToolCapability | null {
     const tool = this.closed ? undefined : this.toolIndex.get(id);
     if (!tool) return null;
-    const cached = this.capabilityCache.get(id);
-    if (cached?.tool === tool) return cached.capability;
-    const display = capabilityDisplay(tool.id, tool.display, tool.description);
-    const capability: ToolCapability = {
-      id,
-      ...(display ? { display } : {}),
-      version: '1.0.0',
-      sideEffect: tool.sideEffect ?? 'none',
-      description: tool.description,
-      inputSchema: this.schemaFor(tool),
-      ...(tool.executionTimeoutMs !== undefined
-        ? { executionTimeoutMs: tool.executionTimeoutMs }
-        : {}),
-      async run() {
-        throw new Error('Native tools require sealed dispatch');
-      }
+    let cached = this.capabilityCache.get(id);
+    if (cached?.tool !== tool) {
+      const display = capabilityDisplay(tool.id, tool.display, tool.description);
+      const capability: ToolCapability = {
+        id,
+        ...(display ? { display } : {}),
+        version: '1.0.0',
+        sideEffect: tool.sideEffect ?? 'none',
+        description: tool.description,
+        inputSchema: this.schemaFor(tool),
+        ...(tool.executionTimeoutMs !== undefined
+          ? { executionTimeoutMs: tool.executionTimeoutMs }
+          : {}),
+        async run() {
+          throw new Error('Native tools require sealed dispatch');
+        }
+      };
+      cached = { tool, capability };
+      this.capabilityCache.set(id, cached);
+    }
+    return {
+      ...cached.capability,
+      ...(cached.capability.display ? { display: structuredClone(cached.capability.display) } : {}),
+      ...(cached.capability.inputSchema !== undefined
+        ? { inputSchema: structuredClone(cached.capability.inputSchema) }
+        : {})
     };
-    this.capabilityCache.set(id, { tool, capability });
-    return capability;
   }
   async close(): Promise<void> {
     this.closed = true;

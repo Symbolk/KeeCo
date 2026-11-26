@@ -1,4 +1,5 @@
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
+import '../plugins/permissionSlots';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useTranslation } from 'react-i18next';

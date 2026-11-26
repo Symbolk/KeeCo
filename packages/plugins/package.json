@@ -57,9 +57,26 @@
     },
     "./permission-control/package.json": "./dist/releases/permission-control/package.json",
     "./permission-control/command.svg": "./src/modules/permission-control/command.svg",
-    "./permission-control/client": "./src/modules/permission-control/client/index.tsx",
-    "./permission-control/client/activity": "./src/modules/permission-control/client/PermissionActivity.tsx",
-    "./permission-control/client/options": "./src/modules/permission-control/client/options.ts",
+    "./permission-control/command-definition": {
+      "types": "./src/modules/permission-control/command-definition.ts",
+      "browser": "./src/modules/permission-control/command-definition.ts",
+      "import": "./src/modules/permission-control/command-definition.ts"
+    },
+    "./permission-control/client": {
+      "types": "./src/modules/permission-control/client/index.tsx",
+      "browser": "./src/modules/permission-control/client/index.tsx",
+      "import": "./src/modules/permission-control/client/index.tsx"
+    },
+    "./permission-control/client/activity": {
+      "types": "./src/modules/permission-control/client/PermissionActivity.tsx",
+      "browser": "./src/modules/permission-control/client/PermissionActivity.tsx",
+      "import": "./src/modules/permission-control/client/PermissionActivity.tsx"
+    },
+    "./permission-control/client/options": {
+      "types": "./src/modules/permission-control/client/options.ts",
+      "browser": "./src/modules/permission-control/client/options.ts",
+      "import": "./src/modules/permission-control/client/options.ts"
+    },
     "./permissions": "./dist/compatibility/legacy/permissions.js",
     "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
     "./project-files/tools": {

@@ -1,5 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
+import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
 import { afterEach, expect, it, vi } from 'vitest';
+
+setPermissionSlotViews(registerPermissionViews);
 import { AgentInputComposer as Composer, type AgentInputComposerProps } from './AgentInputComposer';
 import { RecordingTestHost } from '../../../../packages/plugins/src/modules/speech/client/RecordingTestHost';
 function AgentInputComposer(props: AgentInputComposerProps) {

@@ -60,7 +60,7 @@
 
 规则对调用方返回同一种结果，包含决定引用、真实操作和范围、命中的规则与来源、已经覆盖和仍缺的授权，以及允许采取的下一步。只有需要人工决定时才附待办请求。“不可用”单列为运行状态，方便界面提供修复连接或稍后重试等处理办法。对于插件代码可以直接接触文件或网络的入口，宿主要通过受控资源接口或能落实同一范围的执行环境交付能力。远端服务内部无法观察的步骤，按可验证的交付边界记账。
 
-以下表格以身份、资源授权和执行边界都已明确为前提。授权服务不可用时，显示服务故障和恢复方式。模式中的“风险不明”指可接触的资源已经限定，具体操作影响仍不确定。[现有模式及用户文案](../../src/client/components/advanced/agentPermissionOptions.ts)
+以下表格以身份、资源授权和执行边界都已明确为前提。授权服务不可用时，显示服务故障和恢复方式。模式中的“风险不明”指可接触的资源已经限定，具体操作影响仍不确定。[现有模式及用户文案](../../packages/plugins/src/modules/permission-control/client/options.ts)
 
 | 会话模式       | 自动进行                                           | 需要用户确认                                                         |
 | -------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
@@ -139,7 +139,7 @@
 | [旧调用创建](../../packages/agent-runtime/src/domain/approval.ts)、[记录写入时的审批规则](../../packages/plugin-platform/src/run-tool-approval-policy.ts)                                                 | 事务、去重、一次性消费、历史调用状态，SQLite 与 PostgreSQL 的持久化  | 创建调用和存库时自行推断 `pending`、按模式重算批准的逻辑。存储验证决定仍适用，必要时回到同一服务重判。                 |
 | [外部代理](../../apps/api/src/external-agent-approvals.ts)、[插件编写工具](../../packages/execution-plane/src/authoring-plugins.ts)、[设备委托](../../apps/api/src/local-entry.ts)                        | 协议适配、真实路径与差异、执行身份、设备所有者的强制条件             | 外部请求直接创建一次性待办、编写工具写死 `on_demand`、设备入口把放行再改成询问的逻辑。                                 |
 | [插件注册](../../apps/api/src/producer-tools.ts)、[影响分类](../../packages/execution-plane/src/operation-risk.ts)                                                                                        | 安装与真实操作绑定、受信资源解析、调用桥和宿主能力限制               | 由宿主执行接口提供实际动作、资源和接收方，权限插件据此统一判定。沿用已有授权语义，工具更名本身不改变权限。             |
-| [输入框及模式选项](../../src/client/components/advanced/agentPermissionOptions.ts)                                                                                                                        | 会话工具栏布局、专用槽和活动任务绑定                                 | 当前级别的可视化、选项目录、模式切换及反馈统一由权限插件提供。                                                         |
+| [输入框及模式选项](../../packages/plugins/src/modules/permission-control/client/options.ts)                                                                                                                        | 会话工具栏布局、专用槽和活动任务绑定                                 | 当前级别的可视化、选项目录、模式切换及反馈统一由权限插件提供。                                                         |
 | [会话卡](../../src/client/app/genui/InteractionDock.tsx)、[首页待办](../../src/client/app/desktop/HomeAttentionCard.tsx)、[`/permission`](../../packages/plugins/src/modules/permission-control/command.ts) | 会话槽机制、可访问的交互组件、通知与模式切换快捷入口                 | 卡片状态、范围选项、决定提交和历史详情统一到插件。快捷命令调用同一设置接口。                                           |
 
 **迁移时先盘点入口。** 原生工具、插件内部子调用、MCP/外部代理、设备委托、编写工具、自动化、队列恢复和直接触达同一受管资源的 API 都要列出实际执行边界。交互、后台和两种宿主走相同判定，后台遇到询问可挂起到原任务待办。用户在客户端主动进行的管理操作走其身份和管理权限，避免批准一张卡又触发另一张工具授权卡。每个调用插件的入口都由宿主附带可信委托，受管资源入口在实际使用时核对并记录其决定。委托失效即停止后续派发。

@@ -158,7 +158,24 @@ describe('asset localization', () => {
     expect(assetLocalization({ name: { 'zh-yue': '粵語' } }).i18n?.translations.yue?.name).toBe(
       '粵語'
     );
-    for (const invalidTag of ['zh-foo', 'zh-arb', 'ar-yue', 'zh-eng-US', 'zh-fra', 'zh-foo-bar']) {
+    expect(assetLocalization({ name: { 'zh-sjc': '邵将话' } }).i18n?.translations.sjc?.name).toBe(
+      '邵将话'
+    );
+    expect(assetLocalization({ name: { 'sgn-lsb': 'Sign' } }).i18n?.translations.lsb?.name).toBe(
+      'Sign'
+    );
+    expect(assetLocalization({ name: { 'sgn-rnb': 'Sign' } }).i18n?.translations.rnb?.name).toBe(
+      'Sign'
+    );
+    for (const invalidTag of [
+      'zh-foo',
+      'zh-arb',
+      'ar-yue',
+      'ms-ind',
+      'zh-eng-US',
+      'zh-fra',
+      'zh-foo-bar'
+    ]) {
       expect(() => assetLocalization({ name: { [invalidTag]: 'Bad' } })).toThrow();
     }
     expect(
@@ -173,6 +190,12 @@ describe('asset localization', () => {
         translations: { yue: { name: '' }, 'zh-yue': { name: '粵語' } }
       }).translations.yue?.name
     ).toBe('粵語');
+    expect(() =>
+      normalizeAssetI18n({
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-yue': { name: 42 }, yue: { name: ' ' } }
+      })
+    ).toThrow();
 
     const blankExactWithRegional = assetLocalization({
       name: { 'zh-CN': '中文', en: '', 'en-GB': 'British' },

@@ -548,7 +548,12 @@ describe('AgentInputComposer', () => {
     expect(screen.getByRole('navigation', { name: '模型供应商' })).toBe(providers);
     expect(screen.getByRole('menuitemradio', { name: /current/ })).toBe(model);
     expect(within(second).getByText('同名服务')).toBeTruthy();
-    expect(within(second).queryByText(/供应商配置/)).toBeNull();
+    expect(within(second).getByText(/供应商配置 2/)).toBeTruthy();
+    expect(
+      within(within(providers).getByRole('button', { name: /供应商配置 1/ })).getByText(
+        /供应商配置 1/
+      )
+    ).toBeTruthy();
     fireEvent.pointerOut(second, { pointerType: 'mouse', relatedTarget: document.body });
     expect(screen.queryByRole('navigation', { name: '模型供应商' })).toBeNull();
     expect(screen.getByRole('menuitemradio', { name: /current/ })).toBe(model);
@@ -590,6 +595,43 @@ describe('AgentInputComposer', () => {
     const results = screen.getByRole('group', { name: '模型搜索结果' });
     expect(within(results).getByRole('menuitemradio', { name: /alternate/ })).toBeTruthy();
     expect(within(results).queryByRole('menuitemradio', { name: /selected/ })).toBeNull();
+  });
+
+  it('loads matching provider models from alias search without clearing the query', async () => {
+    const loadProvider = vi.fn();
+    const composer = (loaded: boolean) => (
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="current"
+          onModelProviderSelect={loadProvider}
+          modelProviders={[
+            { id: 'current', name: 'Acme', modelsLoaded: true },
+            { id: 'travel', name: 'Acme', alias: '出差专用', personal: true, modelsLoaded: loaded }
+          ]}
+          models={[
+            { modelId: 'current', providerId: 'current', providerName: 'Acme' },
+            ...(loaded
+              ? [{ modelId: 'travel-model', providerId: 'travel', providerName: 'Acme' }]
+              : [])
+          ]}
+        />
+      </AntdApp>
+    );
+    const view = render(composer(false));
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    const search = await screen.findByRole('searchbox', { name: '搜索模型' });
+    fireEvent.change(search, { target: { value: '出差专用' } });
+    const results = within(screen.getByRole('group', { name: '模型搜索结果' }));
+    expect(results.getByText(/出差专用/)).toBeTruthy();
+    fireEvent.click(results.getByRole('button', { name: '加载模型' }));
+    expect(loadProvider).toHaveBeenLastCalledWith('travel');
+    view.rerender(composer(true));
+    expect((search as HTMLInputElement).value).toBe('出差专用');
+    expect(results.getByRole('menuitemradio', { name: /travel-model/ })).toBeTruthy();
+    expect(results.queryByRole('button', { name: '加载模型' })).toBeNull();
   });
 
   it('selects the first available model when the default is missing', async () => {

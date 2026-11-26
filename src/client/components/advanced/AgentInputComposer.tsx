@@ -1053,7 +1053,10 @@ export function AgentInputComposer({
   const { providerGroups, providerDetails } = useMemo(() => {
     const providerGroups = new Map<string, AgentInputComposerModelProvider[]>();
     const configurations = new Map<string, string[]>();
-    const providerDetails = new Map<string, { scope: string; label?: string }>();
+    const providerDetails = new Map<
+      string,
+      { scope: string; label?: string; configuration?: string }
+    >();
     for (const provider of modelProviders) {
       const scope =
         provider.modelOrigin === 'cloud-enterprise'
@@ -1078,10 +1081,9 @@ export function AgentInputComposer({
       siblings.sort();
       siblings.forEach((key, index) => {
         const details = providerDetails.get(key);
-        if (details)
-          details.label = [details.label, interfaceCopy('供应商配置 {{v0}}', { v0: index + 1 })]
-            .filter(Boolean)
-            .join(' · ');
+        if (!details) return;
+        details.configuration = interfaceCopy('供应商配置 {{v0}}', { v0: index + 1 });
+        details.label = [details.label, details.configuration].filter(Boolean).join(' · ');
       });
     }
     return { providerGroups, providerDetails };
@@ -1094,11 +1096,15 @@ export function AgentInputComposer({
     provider.alias?.trim() || provider.name;
   const searchGroups = normalizedModelSearch
     ? modelProviders.flatMap((provider) => {
-        const aliasMatches = provider.alias?.toLocaleLowerCase().includes(normalizedModelSearch);
+        const aliasMatches = provider.alias
+          ?.trim()
+          .toLocaleLowerCase()
+          .includes(normalizedModelSearch);
         const matches = aliasMatches
           ? provider.models
           : provider.models.filter((option) => option.searchText.includes(normalizedModelSearch));
-        return matches.length ? [{ provider, matches }] : [];
+        const needsLoad = Boolean(aliasMatches && provider.personal && !provider.modelsLoaded);
+        return matches.length || needsLoad ? [{ provider, matches, needsLoad }] : [];
       })
     : [];
   const providerModels = activeModelProvider?.models ?? [];
@@ -2295,6 +2301,7 @@ export function AgentInputComposer({
                     ? interfaceCopy('加载')
                     : undefined;
                 const label = providerDisplayName(provider);
+                const detail = [details?.scope, details?.configuration].filter(Boolean).join(' · ');
                 return (
                   <button
                     key={provider.key}
@@ -2325,9 +2332,7 @@ export function AgentInputComposer({
                     ) : null}
                     <span className="agent-home-model-option-copy">
                       <b title={label}>{label}</b>
-                      {providers.length === 1 && details?.scope ? (
-                        <small>{details.scope}</small>
-                      ) : null}
+                      {detail ? <small>{detail}</small> : null}
                     </span>
                     {state ? (
                       <span className="agent-home-model-provider-status">{state}</span>
@@ -2629,7 +2634,7 @@ export function AgentInputComposer({
                           </button>
                         </StatusNotice>
                       ) : normalizedModelSearch && searchGroups.length ? (
-                        searchGroups.map(({ provider, matches }) => {
+                        searchGroups.map(({ provider, matches, needsLoad }) => {
                           const source = [provider.name, providerDetail(provider.key)]
                             .filter(Boolean)
                             .join(' · ');
@@ -2639,6 +2644,29 @@ export function AgentInputComposer({
                                 {source}
                               </div>
                               {matches.map(renderModelOption)}
+                              {needsLoad ? (
+                                <StatusNotice
+                                  as="div"
+                                  tone={provider.error ? 'error' : 'info'}
+                                  className="agent-home-model-recovery"
+                                  role={provider.error ? 'alert' : undefined}
+                                >
+                                  {provider.error ? <p>{provider.error}</p> : null}
+                                  <button
+                                    type="button"
+                                    disabled={provider.loading}
+                                    onClick={() => onModelProviderSelect?.(provider.key)}
+                                  >
+                                    {interfaceCopy(
+                                      provider.loading
+                                        ? '加载中…'
+                                        : provider.error
+                                          ? '重试加载模型'
+                                          : '加载模型'
+                                    )}
+                                  </button>
+                                </StatusNotice>
+                              ) : null}
                             </div>
                           );
                         })

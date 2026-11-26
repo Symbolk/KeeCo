@@ -882,6 +882,7 @@ function EditService({
 }) {
   const update = useUpdateSelfMaasProvider();
   const [form] = Form.useForm();
+  const name = Form.useWatch('name', form);
   const working = useRef(false);
   const [error, setError] = useState('');
   return (
@@ -903,7 +904,7 @@ function EditService({
         requiredMark={false}
         initialValues={{
           name: service.name,
-          alias: service.alias ?? service.name,
+          alias: service.alias ?? '',
           baseUrl: service.baseUrl,
           status: service.status
         }}
@@ -913,11 +914,14 @@ function EditService({
           working.current = true;
           setError('');
           try {
+            const name = values.name.trim();
+            const alias = values.alias?.trim() || '';
             await update.mutateAsync({
               id: service.id,
               body: {
-                name: values.name.trim(),
-                alias: values.alias?.trim() || values.name.trim(),
+                name,
+                // The provider API clears an alias when it equals the service name.
+                ...(alias !== (service.alias ?? '') ? { alias: alias || name } : {}),
                 baseUrl: values.baseUrl.trim(),
                 status: values.status,
                 ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
@@ -941,7 +945,7 @@ function EditService({
           <Input maxLength={128} />
         </Form.Item>
         <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
-          <Input maxLength={256} />
+          <Input maxLength={256} placeholder={name?.trim() || service.name} />
         </Form.Item>
         <Form.Item
           name="baseUrl"

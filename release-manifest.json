@@ -1,6 +1,6 @@
 {
-  "release": "keeco-28f8486a1dc0",
-  "sourceDigest": "28f8486a1dc0993347dc2acf90cc03aedf61179b7fdcca3172e2580f8b263359",
+  "release": "keeco-afc4ec196137",
+  "sourceDigest": "afc4ec196137bff9068f10ccace1cc65f4c0eea14d9834cbd7f8fa62ad0ac44f",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -748,7 +748,7 @@
     },
     {
       "file": "apps/api/src/kee/sync.ts",
-      "sha256": "a5ea9a9eb515a1ae83148c1c532330e994df396900b5d18cca07d8fd0a565ffa"
+      "sha256": "799af9e9c93c9d9c11b117456416e5d8ca20a3608fe4a41c89692e0d38fe4b07"
     },
     {
       "file": "apps/api/src/knowledge-subscription-routes.ts",
@@ -4527,6 +4527,10 @@
       "sha256": "1ea7b316611c7dd2ab72c9691e9c04c7345ee3885d39116e83bd096fa0e2a2b7"
     },
     {
+      "file": "migrations/0426_thermal_performance_indexes.sql",
+      "sha256": "afa654c3871b1dc46e90e2c58cacea38f918d7b5a2fc003489087d6300ccf87b"
+    },
+    {
       "file": "migrations/rollback/0154_runtime_identity_renames.down.sql",
       "sha256": "b6b48d955e78c744d6c6dd929cfcd4e1895b35ee1b9d94c2bd6e0cdf8ec2caec"
     },
@@ -5040,7 +5044,7 @@
     },
     {
       "file": "packages/agent-runtime/src/store/sqlite-schema.ts",
-      "sha256": "5a64d7974a0fb119570fe524628ee8bf61e234c6bd5b0d8ffd8cbb9ebf5ab197"
+      "sha256": "9aba2ac0afd5a614c21e19288d9fe2be63aff22909177c3a14ce3844bc7992c2"
     },
     {
       "file": "packages/agent-runtime/src/store/sqlite-session-ledger.ts",
@@ -5048,7 +5052,7 @@
     },
     {
       "file": "packages/agent-runtime/src/store/sqlite.ts",
-      "sha256": "dd082e67cff42134a4aba16090f0ea70e6c960cacd9c8598a3b70805ba0f53bc"
+      "sha256": "226a5aa157cd7809fdf4382a46e5eefc6ba5df5f46f9a7796e7ca4de6ed571c6"
     },
     {
       "file": "packages/agent-runtime/src/store/working-checkpoint-pg.ts",
@@ -5104,7 +5108,7 @@
     },
     {
       "file": "packages/artifacts/src/material-resumable.ts",
-      "sha256": "20ffac9e69207328438d23b8515d7f167002954753fc78b02e70beab76d30bcb"
+      "sha256": "77296bfaabe79b1587ed37509ebf815faf489478c68cb932b60b95cad2a98480"
     },
     {
       "file": "packages/artifacts/src/material.ts",
@@ -5304,7 +5308,7 @@
     },
     {
       "file": "packages/automation/src/sqlite.ts",
-      "sha256": "cf6cbd09106cd0f3f30c30662fca4633bfc517d4f8a046aa94e31cfe707b2e29"
+      "sha256": "3d34b9ec47e8c8bde03f84ee8639426dc765d2f8317c6a7a393bcaf44d2a332a"
     },
     {
       "file": "packages/automation/src/store-port.ts",
@@ -9824,7 +9828,7 @@
     },
     {
       "file": "packages/plugin-platform/src/human-decisions-sqlite.ts",
-      "sha256": "599688d53a2aac2d5f95d56590ab957b0630565479572eba50d17fc000b80042"
+      "sha256": "2af6edf8d4485b2f9b407be4169e3d525eaabe466ea8853150a5ac87f95f57c7"
     },
     {
       "file": "packages/plugin-platform/src/index.ts",
@@ -9976,7 +9980,7 @@
     },
     {
       "file": "packages/plugin-platform/src/resources/plugin-resource-migrations.ts",
-      "sha256": "af09d5efb8f60ebfb50b83bff0ab364f8f7d47ad9c9ad6bf194466ed6a12b04b"
+      "sha256": "39d7690b963ecba12fee448df50ba0449efc15060dd5964d63ac0f8d5f0ae185"
     },
     {
       "file": "packages/plugin-platform/src/resources/portable-database.ts",
@@ -10104,7 +10108,7 @@
     },
     {
       "file": "packages/plugin-platform/src/trusted-service-owner.ts",
-      "sha256": "91c97bbd9cf4739580eca2738fa86bb2011b7238d37bf0c3bcdd6c1702c2e37b"
+      "sha256": "0e695c646fd2bd8d546569dd9fc6c7965386d522e9306e83eac929cd0328d030"
     },
     {
       "file": "packages/plugin-platform/src/types.ts",
@@ -20672,7 +20676,7 @@
     },
     {
       "file": "packages/quota/src/sqlite-reservations.ts",
-      "sha256": "b2cb476168e0ec259f8ed15ddda7a669e47df279bbd2b7f0044ee4c199c46a33"
+      "sha256": "6872ad45852949e2f2461572d1be730b799b1c0a09943eb9b57c33d2a1daed5a"
     },
     {
       "file": "packages/quota/tsconfig.json",

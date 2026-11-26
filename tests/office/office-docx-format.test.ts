@@ -617,6 +617,35 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('resets a run text color to the inherited color with none', () => {
+    const engine = new DocxFormatEngine();
+    const colored = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', textColor: '#224466' }
+    ]);
+    const coloredRuns = (colored.metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+      'runs'
+    ] as Array<Record<string, unknown>>;
+    expect(
+      coloredRuns.some(
+        (run) => (run['format'] as Record<string, unknown> | undefined)?.['textColor'] === '#224466'
+      )
+    ).toBe(true);
+
+    // `none` writes Word's automatic color, which drops the explicit #RRGGBB
+    // from the read-back format instead of showing up as a bogus color.
+    const reset = engine.apply(colored.document, [
+      { type: 'setRunStyle', blockId: 'p10', textColor: 'none' }
+    ]);
+    const runs = (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of runs)
+      expect((run['format'] as Record<string, unknown>)['textColor']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(reset.document).part('word/document.xml'))
+    ).toContain('w:val="auto"');
+  });
+
   test('scales characters horizontally and reads the percentage back', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [

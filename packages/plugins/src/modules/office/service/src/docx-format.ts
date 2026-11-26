@@ -1082,6 +1082,9 @@ const HIGHLIGHT_COLORS = [
 /** Character shading accepts one fill color or `none` to remove the fill. */
 const SHADING_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
 
+/** Text color accepts one color or `none` to restore the inherited color. */
+const TEXT_COLOR_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
+
 const RUN_STYLE_FIELDS = [
   'fontLatin',
   'fontEa',
@@ -1099,7 +1102,7 @@ const RUN_STYLE_FIELDS = [
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1142,7 +1145,7 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
   )
     return false;
   const color = command['textColor'];
-  if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
+  if (color !== undefined && !(typeof color === 'string' && TEXT_COLOR_VALUES.test(color)))
     return false;
   const shading = command['shading'];
   if (shading !== undefined && !(typeof shading === 'string' && SHADING_VALUES.test(shading)))
@@ -2489,8 +2492,12 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     properties.push({ localName: 'sz', values: { val: size } });
     properties.push({ localName: 'szCs', values: { val: size } });
   }
-  if (command.textColor !== undefined)
-    properties.push({ localName: 'color', values: { val: command.textColor.slice(1) } });
+  if (command.textColor !== undefined) {
+    // Word writes the automatic text color as `auto`, which restores the
+    // inherited color; a literal #RRGGBB drops the leading hash.
+    const value = command.textColor === 'none' ? 'auto' : command.textColor.slice(1);
+    properties.push({ localName: 'color', values: { val: value } });
+  }
   if (command.charSpacingPt !== undefined)
     properties.push({
       localName: 'spacing',
@@ -3567,7 +3574,7 @@ export class DocxFormatEngine {
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
-            textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+            textColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
           }
         },
@@ -3593,7 +3600,7 @@ export class DocxFormatEngine {
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
-            textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+            textColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },

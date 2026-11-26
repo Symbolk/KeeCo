@@ -54,6 +54,7 @@ import {
   FileText,
   Italic,
   Link2,
+  Omega,
   Plus,
   Minus,
   Sparkles,
@@ -139,6 +140,7 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
+import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -443,6 +445,11 @@ export function OfficeTextEditor({
   useEffect(() => {
     if (!active || linkDialog?.documentId !== session.document?.documentId)
       setLinkDialog(undefined);
+  }, [active, session.document?.documentId]);
+  const [symbolDialog, setSymbolDialog] = useState<WordSymbolSelection & { documentId: string }>();
+  useEffect(() => {
+    if (!active || symbolDialog?.documentId !== session.document?.documentId)
+      setSymbolDialog(undefined);
   }, [active, session.document?.documentId]);
   const cancelPainter = () => {
     painterRef.current = undefined;
@@ -820,6 +827,28 @@ export function OfficeTextEditor({
     const draft = wordDraftBlock(selectedBlock, structuralDraft.staged);
     setLinkDialog({
       ...wordLinkSelection(draft, textRange),
+      documentId: session.document.documentId
+    });
+  };
+  const symbolUnavailable =
+    formatLocked ||
+    locked ||
+    Boolean(selectedImage) ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    selectedBlock.editable === false ||
+    Boolean(selectedBlock.truncated) ||
+    multiSelection.length > 1;
+  const openSymbol = () => {
+    if (symbolUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    const draft = wordDraftBlock(selectedBlock, structuralDraft.staged);
+    setSymbolDialog({
+      blockId: selectedBlock.blockId,
+      start: textRange.start,
+      count: textRange.count,
+      paragraphText: draft.text ?? '',
       documentId: session.document.documentId
     });
   };
@@ -2372,6 +2401,17 @@ export function OfficeTextEditor({
             {interfaceCopy('链接')}
           </TextButton>
         ),
+        symbolTool: (
+          <TextButton
+            type="text"
+            disabled={symbolUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openSymbol}
+          >
+            <Omega size={15} />
+            {interfaceCopy('符号')}
+          </TextButton>
+        ),
         pageBreakTool: (
           <TextButton
             type="text"
@@ -2579,6 +2619,18 @@ export function OfficeTextEditor({
           >
             <Link2 size={15} />
             {interfaceCopy('链接')}
+          </TextButton>
+        }
+        symbolTool={
+          <TextButton
+            type="text"
+            title={interfaceCopy('插入符号')}
+            disabled={symbolUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openSymbol}
+          >
+            <Omega size={15} />
+            {interfaceCopy('符号')}
           </TextButton>
         }
         toolbarToggle={
@@ -2877,6 +2929,42 @@ export function OfficeTextEditor({
           onClose={(range) => {
             const target = linkDialog;
             setLinkDialog(undefined);
+            requestAnimationFrame(() => {
+              const root = wordRoot.current;
+              if (
+                !root?.isConnected ||
+                root.dataset.officeDocumentId !== target.documentId ||
+                root.dataset.officeActive !== 'true'
+              )
+                return;
+              const editor = [
+                ...root.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]')
+              ].find(
+                (node) =>
+                  node.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock ===
+                  target.blockId
+              );
+              editor?.focus();
+              const restored = range ?? target;
+              restoreWordSelection(root, [
+                {
+                  blockId: target.blockId,
+                  startCharacter: restored.start,
+                  endCharacter: restored.start + restored.count
+                }
+              ]);
+            });
+          }}
+        />
+      ) : null}
+      {symbolDialog && active && symbolDialog.documentId === session.document?.documentId ? (
+        <OfficeWordSymbolDialog
+          session={session}
+          selection={symbolDialog}
+          locked={Boolean(formatLocked)}
+          onClose={(range) => {
+            const target = symbolDialog;
+            setSymbolDialog(undefined);
             requestAnimationFrame(() => {
               const root = wordRoot.current;
               if (

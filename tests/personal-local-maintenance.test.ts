@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  truncate,
+  utimes,
+  writeFile
+} from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { SqliteDatabase } from '@keeco/storage/local';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localMaintenanceStatusSchema } from '@keeco/contracts';
@@ -270,6 +281,58 @@ describe('data: personal local maintenance sweep (S23)', () => {
       expect(files).toContain('keeco-snapshot-1700000000001.sqlite3');
     } finally {
       await sweep.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the last restorable SQLite snapshot when a newer copy is truncated', async () => {
+    const dir = await newBackupsDir();
+    const db = await SqliteDatabase.open(join(dir, 'live.sqlite'));
+    function readNote(path: string) {
+      const snapshot = new DatabaseSync(path, { readOnly: true });
+      try {
+        return snapshot.prepare('SELECT body FROM notes').get()?.body;
+      } finally {
+        snapshot.close();
+      }
+    }
+    const day = 24 * HOUR;
+    let clock = Date.now() - 16 * day;
+    const sweep = new LocalMaintenanceSweep({ database: db, backupsDir: dir, now: () => clock });
+    try {
+      await db.query('CREATE TABLE notes (body TEXT)');
+      await db.query("INSERT INTO notes VALUES ('recover me')");
+      await sweep.sweepNow();
+      const [first] = await snapshotNames(dir);
+      const good = join(dir, first!);
+      await utimes(good, new Date(clock), new Date(clock));
+
+      clock += day;
+      await sweep.sweepNow();
+      const newer = join(dir, (await snapshotNames(dir))[1]!);
+      clock += 15 * day;
+      await truncate(newer, 128);
+      await utimes(newer, new Date(clock), new Date(clock));
+      expect(() => readNote(newer)).toThrow();
+      // The last good copy is outside the age limit and a fresh backup cannot be written.
+      vi.spyOn(db, 'verifiedBackup').mockRejectedValueOnce(new Error('disk full'));
+      await sweep.sweepNow();
+      expect(await snapshotNames(dir)).toContain(first);
+      expect(readNote(good)).toBe('recover me');
+      expect(sweep.facts()).toMatchObject({
+        recoveryPoints: 1,
+        lastRecoveryPointAt: Math.floor((await stat(good)).mtimeMs),
+        lastError: 'disk full'
+      });
+
+      await sweep.sweepNow();
+      expect(sweep.facts()).toMatchObject({ recoveryPoints: 1, lastError: null });
+      const replacement = join(dir, `keeco-snapshot-${clock}.sqlite3`);
+      expect(readNote(replacement)).toBe('recover me');
+      expect(await stat(newer)).toMatchObject({ size: 128 });
+      expect(await snapshotNames(dir)).not.toContain(first);
+    } finally {
+      await db.close();
       await rm(dir, { recursive: true, force: true });
     }
   });

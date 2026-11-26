@@ -77,7 +77,8 @@ export class LocalPluginAuthority {
       actor.subjectId,
       this.options.packageKey,
       'host',
-      id
+      id,
+      partition
     );
     if (!current) return null;
     const binding = this.parse(current.binding);

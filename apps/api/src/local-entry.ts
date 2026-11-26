@@ -659,7 +659,8 @@ import { createLocalOfficePublicationReview } from './local-office-publication-r
 import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
 import { createLocalPerformanceReader } from './local-performance.js';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
-import { localPluginComponents } from './local-plugin-components.js';
+import { localPluginComponents, withPluginComponentScope } from './local-plugin-components.js';
+import { memoizePluginOwner, withPluginOwnerScope } from './local-plugin-owner.js';
 import { openLocalPluginHost } from './local-plugin-platform.js';
 import { localPluginPolicy } from './local-plugin-policy.js';
 import { LOCAL_UNAVAILABLE_FEATURES, registerLocalProductRoutes } from './local-product-routes.js';
@@ -1897,6 +1898,7 @@ export async function startPersonalLocal(
     if (!service) throw new PluginUnavailableError();
     return service;
   };
+  const memoizedOwner = () => memoizePluginOwner(owners, 'device', () => owners.current());
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
@@ -1915,7 +1917,7 @@ export async function startPersonalLocal(
       get database() {
         return database;
       },
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime: () => {
         if (!pluginPlatform?.hostBundles) throw new Error('plugin_host_unavailable');
         return pluginPlatform.hostBundles.lifetime(packageKey);
@@ -1923,7 +1925,9 @@ export async function startPersonalLocal(
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
   let ttsSpeechList:
-    | ((actor: LocalActor) => Promise<
+    | ((
+        actor: LocalActor
+      ) => Promise<
         Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
       >)
     | undefined;
@@ -2017,7 +2021,7 @@ export async function startPersonalLocal(
           identityDirectory ??= await SqliteIdentityStore.open(database);
           localBindingAuthority = createPersonalLocalSubmissionResolver({
             components: localPluginComponents({
-              owner: () => owners.current(),
+              owner: memoizedOwner,
               authority: builtinComponentAuthority,
               context: async (actor) => {
                 if (!pluginPlatform) throw new Error('plugin_context_unavailable');
@@ -2038,7 +2042,7 @@ export async function startPersonalLocal(
                 );
               },
               owner: async (principal) => {
-                const current = await owners.current();
+                const current = await memoizedOwner();
                 if (
                   !current ||
                   principal.subject.kind !== 'user' ||
@@ -2111,6 +2115,10 @@ export async function startPersonalLocal(
               ),
             scope
           });
+          const resolveForSubmission =
+            localBindingAuthority.resolveForSubmission.bind(localBindingAuthority);
+          localBindingAuthority.resolveForSubmission = (input) =>
+            withPluginComponentScope(() => withPluginOwnerScope(() => resolveForSubmission(input)));
           const revalidate =
             localBindingAuthority.revalidateForDispatch.bind(localBindingAuthority);
           localBindingAuthority.revalidateForDispatch = async (claim) => {
@@ -3706,7 +3714,14 @@ export async function startPersonalLocal(
                       Promise.resolve(
                         ttsSpeechList
                           ? ttsSpeechList(owner)
-                          : Promise.resolve([] as { modelId: string; name: string; source: string; upstreamModelId: string }[])
+                          : Promise.resolve(
+                              [] as {
+                                modelId: string;
+                                name: string;
+                                source: string;
+                                upstreamModelId: string;
+                              }[]
+                            )
                       ),
                       Promise.resolve(knowledgePlans.speechDefaults()),
                       Promise.resolve(process.platform === 'darwin')
@@ -3745,8 +3760,7 @@ export async function startPersonalLocal(
                     provider === 'gateway-tts'
                       ? (prefs?.modelId ?? registration.configuration['speechTtsModel'])
                       : undefined;
-                  const voice =
-                    prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
+                  const voice = prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
                   // An explicitly saved-but-empty voice means the user reset it
                   // by switching provider/model and has not picked a new one.
                   if (prefs && !voice) {
@@ -3758,7 +3772,12 @@ export async function startPersonalLocal(
                   const effectiveVoice =
                     voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
                   let gatewayTts;
-                  if (provider === 'gateway-tts' && ttsModel && secrets && catalogServices.get()?.catalog) {
+                  if (
+                    provider === 'gateway-tts' &&
+                    ttsModel &&
+                    secrets &&
+                    catalogServices.get()?.catalog
+                  ) {
                     const resolved = await resolveGatewayTts(
                       {
                         store: catalogServices.get()!.catalog,
@@ -3783,23 +3802,17 @@ export async function startPersonalLocal(
                     else {
                       // A selected model that no longer resolves must surface as an
                       // actionable speech error, not a generic backend failure.
-                      throw Object.assign(
-                        new Error('app_host_speech_route_changed'),
-                        {
-                          userGuidance:
-                            '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
-                        }
-                      );
+                      throw Object.assign(new Error('app_host_speech_route_changed'), {
+                        userGuidance:
+                          '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
+                      });
                     }
                   }
                   if (provider === 'gateway-tts' && !ttsModel) {
-                    throw Object.assign(
-                      new Error('app_host_speech_unavailable'),
-                      {
-                        userGuidance:
-                          '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
-                      }
-                    );
+                    throw Object.assign(new Error('app_host_speech_unavailable'), {
+                      userGuidance:
+                        '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
+                    });
                   }
                   return synthesizeApplicationSpeech(value, {
                     configuration: {
@@ -4151,8 +4164,9 @@ export async function startPersonalLocal(
     );
     // Voice-model saves must reference an authorized TTS route (selection,
     // not free text). Same resolver the tts-models listing route uses.
-    if (ttsSpeechList) knowledgePlans.ttsModelIds = async (actor) =>
-      (await ttsSpeechList(actor)).map((model) => model.modelId);
+    if (ttsSpeechList)
+      knowledgePlans.ttsModelIds = async (actor) =>
+        (await ttsSpeechList(actor)).map((model) => model.modelId);
     await knowledgePlans.initialize();
     registerKnowledgePlanRoutes(app, knowledgePlans);
     if (ttsSpeechList) registerKnowledgeTtsModelsRoute(app, ttsSpeechList);
@@ -6892,7 +6906,7 @@ export async function startPersonalLocal(
       store: () => pluginPlatform!.store,
       host: () => pluginPlatform!.hostBundles!,
       database,
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime() {
         const host = runtime.context.dataPluginHost;
         if (!localData || host?.service !== localData) throw new Error('data_host_unavailable');
@@ -7234,7 +7248,8 @@ export async function startPersonalLocal(
             }
             return undefined;
           }
-          if (!run.input.principal || !sessionId) throw new Error('project_grant_identity_required');
+          if (!run.input.principal || !sessionId)
+            throw new Error('project_grant_identity_required');
           const accountId = (await permissions.identity(permissionSource(run.input.principal)))
             .subjectId;
           const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
@@ -7419,12 +7434,12 @@ export async function startPersonalLocal(
       localResourceInsights({
         db: database,
         catalog: runtime.context.pluginResources.catalog,
-        currentOwner: () => owners.current(),
+        currentOwner: memoizedOwner,
         navigation: resourceUsageNavigation({
           db: database,
           sessions: sessions.store,
           application: () => sessionApplicationGuard,
-          currentOwner: () => owners.current()
+          currentOwner: memoizedOwner
         })
       })
     );
@@ -8729,8 +8744,8 @@ export async function startPersonalLocal(
       // Read it once per composition load: the memo lives and dies with this
       // run's binding, so admission revalidation on later runs still sees
       // fresh install/config/version state.
-      const readCompositionCatalog = readCatalogOnce((actor: { tenantId: string; userId: string }) =>
-        readLocalCordisCatalog(actor, false, true)
+      const readCompositionCatalog = readCatalogOnce(
+        (actor: { tenantId: string; userId: string }) => readLocalCordisCatalog(actor, false, true)
       );
       return sessionPluginComposition(
         binding,
@@ -9618,22 +9633,24 @@ export async function startPersonalLocal(
                   ?.selections ?? [],
               defaultSessionPlugins: async (principal, nativeTools) => {
                 const key = await sessionPluginContextKey(principal, ['defaults', nativeTools]);
-                return sessionPluginContexts.read(key, async () => {
-                  const documents = await readLocalCordisCatalog(
-                    {
-                      tenantId: principal.tenantId,
-                      userId: principal.subject.id
-                    },
-                    false,
-                    true
-                  );
-                  return [
-                    ...readySessionSelections(documents, nativeTools).filter(
-                      (item) => !isDataSelection(item)
-                    ),
-                    ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
-                  ];
-                });
+                return sessionPluginContexts.read(key, () =>
+                  withPluginOwnerScope(async () => {
+                    const documents = await readLocalCordisCatalog(
+                      {
+                        tenantId: principal.tenantId,
+                        userId: principal.subject.id
+                      },
+                      false,
+                      true
+                    );
+                    return [
+                      ...readySessionSelections(documents, nativeTools).filter(
+                        (item) => !isDataSelection(item)
+                      ),
+                      ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
+                    ];
+                  })
+                );
               },
               ...(externalDiscovery && localPermissions
                 ? {

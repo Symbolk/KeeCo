@@ -474,7 +474,12 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
             JSON.stringify({
               ...bundle.supply.originalManifest,
               name: '@keeco/bundle-klein',
-              keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+              keeco: {
+                runtime: {
+                  schemaVersion: 1,
+                  bundle: { patch: ['keeco.v1alpha1.generated.patch.json'] }
+                }
+              }
             })
           )
         },
@@ -750,7 +755,12 @@ it.each(['@keeco/bundle-feishu', '@keeco/feishu'])(
                 JSON.stringify({
                   ...bundle.supply.originalManifest,
                   name: previousName,
-                  keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+                  keeco: {
+                    runtime: {
+                      schemaVersion: 1,
+                      bundle: { patch: ['keeco.v1alpha1.generated.patch.json'] }
+                    }
+                  }
                 })
               )
             }

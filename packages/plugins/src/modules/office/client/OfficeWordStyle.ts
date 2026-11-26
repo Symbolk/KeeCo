@@ -34,6 +34,40 @@ export function underlineCssStyle(
       return 'solid';
   }
 }
+
+function underlinePattern(
+  style: 'dotDash' | 'dotDotDash'
+): Pick<
+  CSSProperties,
+  | 'backgroundImage'
+  | 'backgroundPosition'
+  | 'backgroundRepeat'
+  | 'backgroundSize'
+  | 'boxDecorationBreak'
+  | 'paddingBottom'
+> {
+  const period = style === 'dotDash' ? 13 : 17;
+  const stops =
+    style === 'dotDash'
+      ? 'currentColor 0 1px, transparent 1px 4px, currentColor 4px 10px, transparent 10px 13px'
+      : 'currentColor 0 1px, transparent 1px 4px, currentColor 4px 5px, transparent 5px 8px, currentColor 8px 14px, transparent 14px 17px';
+  return {
+    backgroundImage: `repeating-linear-gradient(to right, ${stops})`,
+    backgroundPosition: 'left 100%',
+    backgroundRepeat: 'repeat-x',
+    backgroundSize: `${period}px 1px`,
+    boxDecorationBreak: 'clone',
+    paddingBottom: '3px'
+  };
+}
+
+function underlineDecorationLines(format: TextFormat, underline: UnderlineStyle | undefined) {
+  const lines = [
+    underline && underline !== 'dotDash' && underline !== 'dotDotDash' ? 'underline' : '',
+    format.strike ? 'line-through' : ''
+  ].filter(Boolean);
+  return lines.length ? lines.join(' ') : 'none';
+}
 export type WordFormatChange = TextFormat & {
   start?: number;
   count?: number;
@@ -131,17 +165,17 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         : undefined,
     fontWeight: format.bold === undefined ? undefined : format.bold ? 700 : 400,
     fontStyle: format.italic === undefined ? undefined : format.italic ? 'italic' : 'normal',
-    // Longhands, not the shorthand: the line style needs text-decoration-style
-    // and text-decoration-thickness alongside the line itself.
+    // Native styles use the same lowered baseline; compound styles use a custom pattern.
     textDecorationLine:
       format.underline === undefined && format.strike === undefined
         ? undefined
-        : [underline ? 'underline' : '', format.strike ? 'line-through' : '']
-            .filter(Boolean)
-            .join(' ') || 'none',
-    textDecorationStyle: underline ? underlineCssStyle(underline) : undefined,
-    // CSS has no "thick" line style; thicken a solid underline instead.
+        : underlineDecorationLines(format, underline),
+    textDecorationStyle:
+      underline && underline !== 'dotDash' && underline !== 'dotDotDash'
+        ? underlineCssStyle(underline)
+        : undefined,
     textDecorationThickness: underline === 'thick' ? '0.12em' : undefined,
+    textUnderlineOffset: underline ? '3px' : undefined,
     verticalAlign:
       format.verticalAlign === 'superscript'
         ? 'super'
@@ -150,6 +184,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : format.verticalAlign,
     // Character shading wins over highlight: it is an explicit fill the user
     // picked from the shading palette, while highlight is the named palette.
+    ...(underline === 'dotDash' || underline === 'dotDotDash' ? underlinePattern(underline) : {}),
     backgroundColor:
       format.shading && format.shading !== 'none'
         ? format.shading

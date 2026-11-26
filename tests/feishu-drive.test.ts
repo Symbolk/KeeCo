@@ -71,6 +71,30 @@ describe('Feishu Drive folder browsing through the user connection', () => {
     expect(f.send).toHaveBeenCalledTimes(1);
   });
 
+  it('lists the root folder when folderToken is omitted', async () => {
+    const f = fixture((req) => {
+      expect(new URL(req.url).searchParams.has('folder_token')).toBe(false);
+      return { files: [file('fld123', 'Reports', 'folder')], has_more: false };
+    });
+    await expect(f.invoke('list-files', {})).resolves.toEqual({
+      folderToken: null,
+      files: [file('fld123', 'Reports', 'folder')]
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['0', 'root', 'ROOT'])('treats %s as the root folder', async (alias) => {
+    const f = fixture((req) => {
+      expect(new URL(req.url).searchParams.has('folder_token')).toBe(false);
+      return { files: [], has_more: false };
+    });
+    await expect(f.invoke('list-files', { folderToken: alias })).resolves.toEqual({
+      folderToken: null,
+      files: []
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses an invalid folder reference before calling Feishu', async () => {
     const f = fixture(() => {
       throw Error('Unexpected endpoint');
@@ -81,12 +105,51 @@ describe('Feishu Drive folder browsing through the user connection', () => {
     expect(f.send).not.toHaveBeenCalled();
   });
 
-  it('advertises a folder token or link and does not require a narrow scope only', () => {
+  it('maps a folder-not-found business code', async () => {
+    const f = fixture(() => Response.json({ code: 981003, msg: 'not found' }));
+    await expect(f.invoke('list-files', { folderToken })).rejects.toMatchObject({
+      code: 'feishu_folder_not_found'
+    });
+  });
+
+  it('maps a missing-scope business code', async () => {
+    const f = fixture(() =>
+      Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 })
+    );
+    await expect(f.invoke('list-files', { folderToken })).rejects.toMatchObject({
+      code: 'feishu_scope_missing'
+    });
+  });
+
+  it('maps a target permission denial separately from a missing scope', async () => {
+    const f = fixture(() => Response.json({ code: 981004, msg: 'forbidden' }));
+    await expect(f.invoke('list-files', { folderToken })).rejects.toMatchObject({
+      code: 'feishu_permission_denied'
+    });
+  });
+
+  it('maps a rate-limit code', async () => {
+    const f = fixture(() => Response.json({ code: 99991400, msg: 'rate limited' }));
+    await expect(f.invoke('list-files', { folderToken })).rejects.toMatchObject({
+      code: 'feishu_rate_limited'
+    });
+  });
+
+  it('keeps the provider message for an unknown business code', async () => {
+    const f = fixture(() => Response.json({ code: 123456, msg: 'boom' }));
+    await expect(f.invoke('list-files', { folderToken })).rejects.toMatchObject({
+      code: 'feishu_request_failed',
+      message: '飞书读取失败：boom'
+    });
+  });
+
+  it('advertises an optional folder token or link and does not require a narrow scope only', () => {
     const operation = connector.operations.find((entry) => entry.id === 'list-files');
     expect(operation?.inputSchema).toMatchObject({
       type: 'object',
-      required: ['folderToken']
+      properties: { folderToken: { type: 'string' } }
     });
+    expect(operation?.inputSchema).not.toHaveProperty('required');
     expect(operation?.requiredScopes).toEqual([]);
     expect(operation?.requiredScopeAlternatives).toEqual([
       ['space:document:retrieve'],

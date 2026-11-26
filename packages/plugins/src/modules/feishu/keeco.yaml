@@ -424,7 +424,7 @@ spec:
         i18n:
           en:
             title: Browse a Drive folder
-            description: List the files and folders inside a selected Feishu Drive folder.
+            description: List the files and folders inside a selected Feishu Drive folder, or the root folder when no folder is selected.
             requirements: Connect a Feishu user account and grant Drive folder access.
   operationGroups:
     calendar:
@@ -975,7 +975,7 @@ spec:
       entry: keeco-feishu
       version: 1.0.0
       title: 浏览云盘文件夹
-      description: 列出指定云盘文件夹中的文件和子文件夹。
+      description: 列出指定云盘文件夹中的文件和子文件夹；省略 folderToken 时列出根目录。
       connector: feishu-drive
       operation: list-files
       effect: none

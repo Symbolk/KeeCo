@@ -12,9 +12,17 @@ import { reference } from './workspace.js';
 
 const folderInput = z
   .object({
-    folderToken: z.string().min(1).max(4096).describe('云盘文件夹 token 或 /drive/folder/ 链接')
+    folderToken: z
+      .string()
+      .max(4096)
+      .optional()
+      .describe('云盘文件夹 token 或 /drive/folder/ 链接；省略时列出根目录')
   })
   .strict();
+
+// Feishu's root folder has no token; `0` and `root` are the aliases users and
+// models reach for, and an omitted value means the same thing.
+const rootFolderTokens = new Set(['', '0', 'root']);
 
 const listFiles = feishuDomainOperations.find(
   (entry) => entry.connectorId === 'feishu-files' && entry.id === 'list-files'
@@ -57,7 +65,11 @@ export function createFeishuDriveConnector(): ConnectorDefinition {
           'feishu_invalid_input',
           '请提供有效的飞书文件夹 token 或 /drive/folder/ 链接。'
         );
-      const folderToken = reference(parsed.data.folderToken, 'drive/folder');
+      const requested = parsed.data.folderToken?.trim();
+      const folderToken =
+        !requested || rootFolderTokens.has(requested.toLowerCase())
+          ? undefined
+          : reference(requested, 'drive/folder');
       try {
         return await readListFiles({ folderToken }, feishuDomainTransport(exec));
       } catch (error) {

@@ -61,6 +61,27 @@ it('connects with a pasted access token when web authorization is unavailable', 
   await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
   expect((input as HTMLInputElement).value).toBe('');
 });
+it('updates the token of the selected connection when reauthorizing', async () => {
+  state.get.mockResolvedValue({ available: false, phase: 'idle' });
+  const onConnected = vi.fn();
+  const connection = { connectionId: 'existing-connection', connectorId: 'github' };
+  state.command.mockResolvedValue({ connection });
+  render(
+    <RepositoryAuthorization
+      provider="github"
+      connectionId={connection.connectionId}
+      onConnected={onConnected}
+    />
+  );
+  const input = await screen.findByLabelText('GitHub 个人访问令牌');
+  fireEvent.change(input, { target: { value: 'fixture-token' } });
+  fireEvent.submit(input.closest('form')!);
+  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
+  expect(state.command).toHaveBeenCalledExactlyOnceWith(
+    '/api/v1/connections/existing-connection/credential',
+    { accessToken: 'fixture-token' }
+  );
+});
 it('lets users switch to a token when web authorization is available and switch back', async () => {
   state.get.mockResolvedValue({ available: true, phase: 'idle' });
   render(<RepositoryAuthorization provider="github" onConnected={vi.fn()} />);

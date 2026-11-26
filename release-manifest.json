@@ -1,6 +1,6 @@
 {
-  "release": "keeco-076ab13b7ba9",
-  "sourceDigest": "076ab13b7ba947d6da7bb89ca88759ab7432dcdf4de0c777f3c4024b564b670c",
+  "release": "keeco-1ccefb2547b1",
+  "sourceDigest": "1ccefb2547b1a4ac3dd619faaceefda4b8501e11db13677dd1ae6814b0795acb",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17476,7 +17476,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/docx-format.ts",
-      "sha256": "ca5673469d3aae7e7c6c2326775f0ecbed405007d556f7c0c7865f26242546d9"
+      "sha256": "68c20814449940b3853249dad81b3ee37c24485d9597a3ea4e2e48984c3e5419"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/docx-hyperlinks.ts",
@@ -21680,7 +21680,7 @@
     },
     {
       "file": "src/client/admin/pages/tenant/EndpointsPage.test.ts",
-      "sha256": "4c6a2eeb809188ecf55536542562a9ff491516a52add066a7d31d9da31b3d62c"
+      "sha256": "93c84d1cd73d13c0a26d06d255d3b4b9beefa2fc5710605a6f11abb3da7a07cf"
     },
     {
       "file": "src/client/admin/pages/tenant/EndpointsPage.tsx",
@@ -21928,11 +21928,11 @@
     },
     {
       "file": "src/client/admin/pages/tenant/ProvidersPage.test.ts",
-      "sha256": "6755d05c6f04f2e8ac9737a6f86c19f045b430badc2305bca53300bb7f4bad87"
+      "sha256": "e2a91b20e286bf6b94c27572a05c53c46292c7a95a88295cdfc203e0d296e040"
     },
     {
       "file": "src/client/admin/pages/tenant/ProvidersPage.tsx",
-      "sha256": "d06051ae25b0dd8aaf3a45ede31826c28a034673f12a2eb2574102a6d9302c98"
+      "sha256": "dcf519eb3cd3ee63401267a32417baa579e00e5787915f6af2a2f4adb1a5c3b8"
     },
     {
       "file": "src/client/admin/pages/tenant/QuotasPage.tsx",
@@ -27312,7 +27312,7 @@
     },
     {
       "file": "src/client/components/advanced/ProviderConfigFields.tsx",
-      "sha256": "f471910ddd5996f899e11168b580b35c80105bd9b03ab5bd2bb25808a3f4c23a"
+      "sha256": "6bbb2e8bd83f73cf15067c87d02ca1497c6d9d8616ca125c3e915ef1a101948f"
     },
     {
       "file": "src/client/components/advanced/ProviderConnectionFields.css",
@@ -29216,7 +29216,7 @@
     },
     {
       "file": "src/client/shared/api/types/models.ts",
-      "sha256": "940579b53b01a24fc43bff108e4cba1529bf871e7714131eb3637bcee7c1b61c"
+      "sha256": "fdd9c537286b4d85912288a15e0832051a0e50b22de111804e5053bab9330b59"
     },
     {
       "file": "src/client/shared/api/types/notifications.ts",
@@ -31088,7 +31088,7 @@
     },
     {
       "file": "src/client/shared/providerProtocolChecks.test.ts",
-      "sha256": "b8175dfe33b5d0acd309ee3f2458578f67737153f42446f69ffa5cf9d424b9b6"
+      "sha256": "3d2d4d689d68d6e22c71e7784faee4d3c2be3b2b8d7b052214b41b001b6826af"
     },
     {
       "file": "src/client/shared/providerProtocolChecks.ts",

@@ -14,6 +14,7 @@ const provider: ProviderView = {
   baseUrl: 'https://provider.example/v1',
   rpmLimit: 60,
   tpmLimit: 60000,
+  spendLimitMicros: null,
   status: 'active',
   hasCredential: true,
   credentialStatus: 'ok',
@@ -46,15 +47,38 @@ describe('supplier page boundaries', () => {
       baseUrl: 'https://api.deepseek.com/anthropic',
       apiKey: 'test-only-key',
       rpmLimit: limit,
-      tpmLimit: limit
+      tpmLimit: limit,
+      spendLimitMicros: limit
     });
     expect(providerCreateSchema.parse(payload)).toMatchObject({
       rpmLimit: null,
-      tpmLimit: null
+      tpmLimit: null,
+      spendLimitMicros: null
     });
     expect(providerUpdateSchema.parse({ ...payload, id: provider.id })).toMatchObject({
       rpmLimit: null,
-      tpmLimit: null
+      tpmLimit: null,
+      spendLimitMicros: null
+    });
+  });
+
+  it('submits a configured daily spend cap through the provider schema', () => {
+    const payload = buildProviderMutation({
+      providerKey: 'deepseek',
+      name: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/anthropic',
+      apiKey: 'test-only-key',
+      rpmLimit: 60,
+      tpmLimit: 60000,
+      spendLimitMicros: 1_000_000
+    });
+    expect(providerCreateSchema.parse(payload)).toMatchObject({
+      rpmLimit: 60,
+      tpmLimit: 60000,
+      spendLimitMicros: 1_000_000
+    });
+    expect(providerUpdateSchema.parse({ ...payload, id: provider.id })).toMatchObject({
+      spendLimitMicros: 1_000_000
     });
   });
 
@@ -65,14 +89,16 @@ describe('supplier page boundaries', () => {
       baseUrl: ' https://provider.example/v1 ',
       apiKey: ' secret ',
       rpmLimit: 60,
-      tpmLimit: 60000
+      tpmLimit: 60000,
+      spendLimitMicros: 2_500_000
     });
     expect(payload).toMatchObject({
       providerKey: 'zai-official',
       name: '智谱官方',
       baseUrl: 'https://provider.example/v1',
       rpmLimit: 60,
-      tpmLimit: 60000
+      tpmLimit: 60000,
+      spendLimitMicros: 2_500_000
     });
     expect(payload).not.toHaveProperty('modelId');
     expect(payload).not.toHaveProperty('upstreamModelId');

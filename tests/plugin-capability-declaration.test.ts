@@ -173,9 +173,9 @@ it('projects translated declarations into scalar catalog text and locale metadat
   expect(assetLocalization(display).i18n?.translations.en?.name).toBe('Text tools');
 });
 
-it('keeps historical full-locale plugin display maps readable by the legacy asset reader', () => {
-  // Displays persisted before catalog fields went scalar keyed name/summary maps
-  // by full locale tag; assetLocalization must fold them, not reject the asset.
+it('keeps full-locale plugin display maps readable by assetLocalization', () => {
+  // Some catalog producers and persisted displays still emit { 'zh-CN', en } maps
+  // for name/summary; assetLocalization must canonicalize them instead of throwing.
   const asset = assetLocalization({ name: { 'zh-CN': '历史名', en: 'Legacy' } });
   expect(asset.name).toBe('历史名');
   expect(asset.i18n?.translations.en?.name).toBe('Legacy');

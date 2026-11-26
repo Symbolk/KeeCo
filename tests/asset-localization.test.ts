@@ -7,7 +7,8 @@ import {
   localizedAsset,
   localizedAssetTags,
   mergeAssetLocalization,
-  migrateAssetRecord
+  migrateAssetRecord,
+  migratePresentation
 } from '@keeco/contracts';
 import {
   SkillImportService,
@@ -60,6 +61,47 @@ describe('asset localization', () => {
     expect(assetSearchText(asset)).toContain('浏览目录');
     expect(assetLocalization({ name: 'legacy' })).toEqual({ name: 'legacy' });
     expect(() => assetLocalization({ nameZh: 42 })).toThrow();
+    expect(assetLocalization({ name: null })).toEqual({});
+    expect(() => assetLocalization({ name: 42 })).toThrow();
+    expect(() => assetLocalization({ name: ['Legacy'] })).toThrow();
+    expect(() => assetLocalization({ name: { 'zh-CN': null } })).toThrow();
+    expect(() => assetLocalization({ name: { unexpected: 'Legacy' } })).toThrow();
+    expect(() => assetLocalization({ name: { title: 'Legacy' } })).toThrow();
+    expect(() => assetLocalization({ name: { 'zh-CN': 42 } })).toThrow();
+
+    const multiLocale = assetLocalization({
+      name: { 'zh-cn': '颜色', 'en-US': 'Color', en_gb: 'Colour', 'fr-FR': 'Couleur' },
+      summary: { 'zh-Hans': '简体摘要', 'en-GB': 'British summary' }
+    });
+    expect(multiLocale.name).toBe('颜色');
+    expect(multiLocale.summary).toBe('简体摘要');
+    expect(localizedAsset(multiLocale, 'en-GB')).toEqual({
+      name: 'Colour',
+      description: 'British summary',
+      summary: 'British summary'
+    });
+    expect(localizedAsset(multiLocale, 'en-US').name).toBe('Color');
+    expect(localizedAsset(multiLocale, 'en').name).toBe('Color');
+    expect(localizedAsset(multiLocale, 'fr-FR').name).toBe('Couleur');
+
+    const projectedMulti = projectPluginDisplay(
+      'example',
+      'color-plugin',
+      {
+        product: {
+          name: { 'zh-CN': '颜色插件', 'en-US': 'Color', 'en-GB': 'Colour', 'fr-FR': 'Couleur' },
+          summary: { 'zh-CN': '中文简介', 'en-GB': 'British summary' }
+        }
+      },
+      'revision',
+      'digest'
+    );
+    expect(
+      localizedAsset(projectedMulti.product as Record<string, unknown>, 'en-GB')
+    ).toMatchObject({ name: 'Colour', summary: 'British summary' });
+    expect(localizedAsset(projectedMulti.product as Record<string, unknown>, 'fr-FR').name).toBe(
+      'Couleur'
+    );
   });
 
   it('preserves protocol extensions through plugin release projections', () => {
@@ -256,6 +298,23 @@ it('removes old mutable fields, is idempotent and rejects old fields on new prof
       i18n: { defaultLocale: 'zh-CN', translations: { en: { name: '' } } }
     }).name
   ).toBe('original');
+  expect(
+    migratePresentation({ title: { 'zh-CN': '标题', 'en-US': 'Title US', 'en-GB': 'Title UK' } }, [
+      'title'
+    ])
+  ).toEqual({
+    title: '标题',
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: {
+        'zh-CN': { title: '标题' },
+        'en-US': { title: 'Title US' },
+        'en-GB': { title: 'Title UK' },
+        en: { title: 'Title US' }
+      }
+    }
+  });
+  expect(() => migratePresentation({ title: 42 }, ['title'])).toThrow();
 });
 
 it('migrates a legacy SQLite skill record and keeps its historical revision bytes intact', async () => {

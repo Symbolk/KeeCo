@@ -228,26 +228,67 @@ function mergeI18n(
     translations[locale] = { ...translations[locale], ...messages };
   return { defaultLocale: next.defaultLocale, translations };
 }
-/** Historical field maps may carry full locale tags (zh-CN, en-US); fold them onto
- * the canonical short keys before strict parsing instead of rejecting the asset. */
+const legacyLocaleTag = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/;
+
+function parseLegacyLocaleKey(rawKey: string): string | undefined {
+  const normalized = rawKey.replaceAll('_', '-');
+  if (!legacyLocaleTag.test(normalized) || !localeSchema.safeParse(normalized).success)
+    return undefined;
+  try {
+    const canonical = Intl.getCanonicalLocales(normalized)[0];
+    if (!canonical || !localeSchema.safeParse(canonical).success) return undefined;
+    return canonical === 'zh' ? 'zh-CN' : canonical;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Catalog and legacy field maps may carry full locale tags (zh-CN, en-US, en-GB, fr-FR);
+ * canonicalize and preserve every valid locale tag while validating non-object or
+ * unrecognized shapes strictly instead of coercing them to empty strings. */
 function legacyLocalizedText(
   value: unknown,
   max: number
-): { zh?: string | undefined; en?: string | undefined } {
-  const source = record(value) ?? {};
-  const pick = (candidates: readonly string[]) => {
-    for (const key of candidates) {
-      const text = source[key];
-      if (text !== undefined) return z.string().max(max).parse(text);
+): {
+  zh?: string | undefined;
+  en?: string | undefined;
+  translations: Record<string, string>;
+  fallback: string;
+} {
+  const source = record(value);
+  if (!source) {
+    localizedTextSchema(max).parse(value);
+    return { translations: {}, fallback: '' };
+  }
+  const translations: Record<string, string> = {};
+  const textSchema = z.string().max(max);
+  for (const [rawKey, rawText] of Object.entries(source)) {
+    const locale = parseLegacyLocaleKey(rawKey);
+    if (!locale) {
+      localizedTextSchema(max).parse(value);
+      return { translations: {}, fallback: '' };
     }
-    return undefined;
+    if (rawText === undefined) continue;
+    const text = textSchema.parse(rawText);
+    if (translations[locale] === undefined || rawKey === locale) translations[locale] = text;
+  }
+  const pick = (candidates: readonly string[], prefix: string) => {
+    for (const key of candidates) {
+      if (Object.hasOwn(translations, key)) return translations[key];
+    }
+    const prefixed = Object.entries(translations).find(([key]) => key.startsWith(prefix));
+    return prefixed?.[1];
   };
-  const zh = pick(['zh', 'zh-CN', 'zh_cn', 'zh-Hans', 'zh-Hans-CN']);
-  const en = pick(['en', 'en-US', 'en-GB', 'en_us']);
-  return localizedTextSchema(max).parse({
+  const zh = pick(['zh-CN', 'zh-Hans', 'zh-Hans-CN', 'zh-SG'], 'zh-');
+  const en = pick(['en', 'en-US', 'en-GB'], 'en-');
+  if (zh !== undefined && translations['zh-CN'] === undefined) translations['zh-CN'] = zh;
+  if (en !== undefined && translations.en === undefined) translations.en = en;
+  return {
     ...(zh !== undefined ? { zh } : {}),
-    ...(en !== undefined ? { en } : {})
-  });
+    ...(en !== undefined ? { en } : {}),
+    translations,
+    fallback: first(zh, en, ...Object.values(translations))
+  };
 }
 /** Normalize mutable input. Existing scalar source fields are never replaced by translations. */
 export function assetLocalization<T>(
@@ -268,12 +309,19 @@ export function assetLocalization(value: unknown): AssetLocalization {
   for (const field of fields) {
     const raw = input[field] ?? original[field];
     const old =
-      raw !== undefined && typeof raw !== 'string' ? legacyLocalizedText(raw, 128 * 1024) : {};
+      raw !== undefined && typeof raw !== 'string'
+        ? legacyLocalizedText(raw, 128 * 1024)
+        : undefined;
+    if (old) {
+      for (const [locale, text] of Object.entries(old.translations)) {
+        (legacy.translations[locale] ??= {})[field] = text;
+      }
+    }
     for (const [language, locale] of [
       ['zh', 'zh-CN'],
       ['en', 'en']
     ] as const) {
-      const text = old[language] ?? input[field + (language === 'zh' ? 'Zh' : 'En')];
+      const text = old?.[language] ?? input[field + (language === 'zh' ? 'Zh' : 'En')];
       if (text !== undefined) {
         if (typeof text !== 'string') throw new TypeError('Invalid localized text');
         (legacy.translations[locale] ??= {})[field] = text;
@@ -288,8 +336,7 @@ export function assetLocalization(value: unknown): AssetLocalization {
         typeof raw === 'string'
           ? raw
           : first(
-              old.zh,
-              old.en,
+              old?.fallback,
               legacy.translations['zh-CN']?.[field],
               legacy.translations.en?.[field]
             );
@@ -505,12 +552,12 @@ export function migratePresentation<T extends object>(
   let i18n = raw.i18n === undefined ? undefined : normalizeAssetI18n(raw.i18n);
   for (const key of keys) {
     if (raw[key] === undefined || typeof raw[key] === 'string') continue;
-    const old = localizedTextSchema(128 * 1024).parse(raw[key]);
-    const translations: AssetI18n['translations'] = {};
-    if (old.zh !== undefined) translations['zh-CN'] = { [key]: old.zh };
-    if (old.en !== undefined) translations.en = { [key]: old.en };
+    const old = legacyLocalizedText(raw[key], 128 * 1024);
+    const translations: AssetI18n['translations'] = Object.fromEntries(
+      Object.entries(old.translations).map(([locale, text]) => [locale, { [key]: text }])
+    );
     i18n = mergeI18n({ defaultLocale: 'zh-CN', translations }, i18n);
-    raw[key] = first(old.zh, old.en);
+    raw[key] = old.fallback;
   }
   if (i18n) result.i18n = i18n;
   return result;

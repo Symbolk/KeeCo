@@ -26,6 +26,7 @@ beforeAll(async () => {
     bundle: true,
     write: false,
     format: 'iife',
+    banner: { js: 'const __fixtureGlob = () => ({});' },
     jsx: 'automatic',
     loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
     conditions: ['browser'],
@@ -55,7 +56,8 @@ beforeAll(async () => {
     define: {
       'process.env.NODE_ENV': '"production"',
       'import.meta.env': '{}',
-      'import.meta.hot': 'undefined'
+      'import.meta.hot': 'undefined',
+      'import.meta.glob': '__fixtureGlob'
     }
   });
   const css = (
@@ -122,7 +124,7 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
-    await page.goto(origin);
+    await page.goto(`${origin}?session`);
     await page.locator('.office-document-statusbar-left').waitFor({ timeout: 10000 });
     await page.evaluate(() => document.fonts.ready);
     expect(await page.locator('.workspace-tabs-slot > div > .sess-tabs').count()).toBe(1);
@@ -142,7 +144,7 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
         ({ zoom, navigation }) => {
           document.documentElement.style.zoom = String(zoom);
           document
-            .querySelector('.files-workbench')!
+            .querySelector('.sess-collaboration, .files-workbench')!
             .classList.toggle('files-workbench-with-navigation', navigation);
         },
         { zoom, navigation }
@@ -154,12 +156,22 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
           const editor = footer.parentElement!.getBoundingClientRect();
           const row = footer.querySelector<HTMLElement>('.office-document-statusbar-row')!;
           return {
+            rightOverflow: Math.max(
+              ...[
+                '.sess-tab-workspace',
+                '.sess-tab-workspace-content',
+                '.office-document-editor',
+                '.office-document-statusbar'
+              ].map(
+                (selector) =>
+                  document.querySelector(selector)!.getBoundingClientRect().right -
+                  document.querySelector('.sess-tabs')!.getBoundingClientRect().right
+              )
+            ),
             height: bar.height,
             bottom: bar.bottom,
             editorBottom: editor.bottom,
-            containerBottom: document
-              .querySelector('.files-workbench-content')!
-              .getBoundingClientRect().bottom,
+            containerBottom: document.querySelector('.sess-tabs')!.getBoundingClientRect().bottom,
             rowHeight: row.getBoundingClientRect().height,
             scrollHeight: row.scrollHeight,
             clientHeight: row.clientHeight
@@ -178,6 +190,10 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
       expect(Math.abs(geometry.bottom - geometry.editorBottom), `bottom at ${zoom}`).toBeLessThan(
         1
       );
+      expect(
+        geometry.rightOverflow,
+        `editor right overflow at ${zoom}, width ${width}`
+      ).toBeLessThanOrEqual(1);
       expect(geometry.height / zoom, `height at ${zoom}`).toBeCloseTo(40, 0);
       expect(geometry.scrollHeight, `vertical overflow at ${zoom}`).toBeLessThanOrEqual(
         geometry.clientHeight + 1

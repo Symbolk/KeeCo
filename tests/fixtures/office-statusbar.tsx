@@ -16,13 +16,15 @@ function RetainedDocumentTabs() {
         <aside className="sess-tabs">
           <div className="sess-tab-workspace">
             <div className="sess-tab-workspace-content">
-              <div className="sess-tab-panel">
-                <OfficeDocumentEditor
-                  documentId="statusbar-deck"
-                  name={location.search.includes('xlsx') ? '状态栏.xlsx' : '状态栏.pptx'}
-                  docked
-                  onClose={() => {}}
-                />
+              <div className="sess-tab-panel sess-tab-document">
+                <div className="office-retained-document">
+                  <OfficeDocumentEditor
+                    documentId="statusbar-deck"
+                    name={location.search.includes('xlsx') ? '状态栏.xlsx' : '状态栏.pptx'}
+                    docked
+                    onClose={() => {}}
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -40,8 +42,22 @@ createRoot(document.getElementById('root')!).render(
     }}
   >
     <App>
-      <div className="files-workbench files-workbench-with-navigation">
-        <div className="files-workbench-content">
+      <div
+        className={
+          location.search.includes('session')
+            ? 'sess-collaboration'
+            : 'files-workbench files-workbench-with-navigation'
+        }
+        style={
+          location.search.includes('session')
+            ? { height: '100%', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 45%)' }
+            : undefined
+        }
+      >
+        <div
+          className="files-workbench-content"
+          style={location.search.includes('session') ? { display: 'contents' } : undefined}
+        >
           <RetainedDocumentTabs />
         </div>
       </div>

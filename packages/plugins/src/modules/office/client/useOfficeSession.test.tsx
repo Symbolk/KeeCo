@@ -2498,3 +2498,68 @@ it('tracks formula clears across accept -> formula edit (no clear) -> text edit 
     ]
   });
 });
+
+it('does not stage, persist, or replay a revision-pinned apply rejected while a request is in flight', async () => {
+  const savedTransacts: Array<Record<string, unknown>> = [];
+  let finishFirst!: (doc: OfficeDocument) => void;
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      savedTransacts.push(input);
+      if (savedTransacts.length === 1) {
+        return await new Promise<OfficeDocument>((resolve) => {
+          finishFirst = resolve;
+        });
+      }
+      latest = version(6);
+      return latest;
+    }
+    return latest;
+  });
+
+  let firstSave: Promise<boolean> | undefined;
+  act(() => {
+    firstSave = result.current.apply('style:e1', [
+      { type: 'setElementStyle', elementId: 'e1', bold: true }
+    ]);
+  });
+  await waitFor(() => expect(typeof finishFirst).toBe('function'));
+
+  let pinnedResult: boolean | undefined = true;
+  await act(async () => {
+    pinnedResult = await result.current.apply(
+      'word-image:rejected',
+      [{ type: 'deleteImage', blockId: 'p1', imageId: 'img-1', imageIndex: 0 }],
+      'rejected-value',
+      { version: 4, digest: '4'.repeat(64) }
+    );
+  });
+  expect(pinnedResult).toBe(false);
+  expect(result.current.staged['word-image:rejected']).toBeUndefined();
+  expect(result.current.values['word-image:rejected']).toBeUndefined();
+  for (let index = 0; index < localStorage.length; index++) {
+    const raw = localStorage.getItem(localStorage.key(index)!) ?? '';
+    expect(raw).not.toContain('word-image:rejected');
+  }
+
+  latest = version(5);
+  await act(async () => {
+    finishFirst(latest);
+    expect(await firstSave).toBe(true);
+  });
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.staged).toEqual({});
+
+  await act(async () => {
+    expect(
+      await result.current.run('transact', {
+        commands: [{ type: 'setElementStyle', elementId: 'e1', italic: true }]
+      })
+    ).toBe(true);
+  });
+  expect(savedTransacts[1]).toMatchObject({
+    commands: [{ type: 'setElementStyle', elementId: 'e1', italic: true }]
+  });
+});

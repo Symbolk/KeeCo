@@ -2372,6 +2372,38 @@ function AnnotationHarness({
   );
 }
 
+it('opens the comment composer from Insert → 批注 using the live selection', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '这里需要补充来源' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存批注' }));
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+});
+
+it('keeps Insert → 批注 inactive without a text selection', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  // The entry's label IS the command button, so its own disabled state gates it.
+  const entry = (await screen.findByRole('button', { name: '批注' })) as HTMLButtonElement;
+  expect(entry.disabled).toBe(true);
+  fireEvent.click(entry);
+  expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
+});
+
 it('lets a Word paragraph keep collaboration notes and only send them when asked', async () => {
   const onRequest = vi.fn();
   // Display position must not depend on an engine ID's spelling or number.

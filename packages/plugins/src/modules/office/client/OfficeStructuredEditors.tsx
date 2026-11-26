@@ -54,6 +54,7 @@ import {
   FileText,
   Italic,
   Bookmark,
+  MessageSquarePlus,
   Link2,
   Omega,
   Plus,
@@ -883,6 +884,22 @@ export function OfficeTextEditor({
       paragraphText: draft.text ?? '',
       documentId: session.document.documentId
     });
+  };
+  const [commentRequest, setCommentRequest] = useState<object>();
+  // A comment anchors to selected text, so a bare caret is not a target.
+  const commentUnavailable =
+    formatLocked ||
+    Boolean(selectedImage) ||
+    !active ||
+    !selectedBlock ||
+    !textRange.count ||
+    multiSelection.length > 1 ||
+    selectedBlock.editable === false ||
+    Boolean(selectedBlock.truncated);
+  const insertComment = () => {
+    if (commentUnavailable) return;
+    cancelPainter();
+    setCommentRequest({});
   };
   const splitAtSelection = (
     block: DocxBlock,
@@ -2464,6 +2481,17 @@ export function OfficeTextEditor({
             {interfaceCopy('书签')}
           </TextButton>
         ),
+        commentTool: (
+          <TextButton
+            type="text"
+            disabled={commentUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertComment}
+          >
+            <MessageSquarePlus size={15} />
+            {interfaceCopy('批注')}
+          </TextButton>
+        ),
         pageBreakTool: (
           <TextButton
             type="text"
@@ -2632,6 +2660,7 @@ export function OfficeTextEditor({
         revision={`${session.document?.documentId}:${session.document?.version}:${session.document?.digest}`}
         locked={locked}
         dirty={session.dirty}
+        commentRequest={commentRequest}
         annotations={annotations}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
@@ -2699,6 +2728,22 @@ export function OfficeTextEditor({
           >
             <Bookmark size={15} />
             {interfaceCopy('书签')}
+          </TextButton>
+        }
+        commentTool={
+          <TextButton
+            type="text"
+            title={
+              commentUnavailable
+                ? interfaceCopy('请先选中可批注的正文文字')
+                : interfaceCopy('为选中文字添加批注 · Ctrl+Alt+M')
+            }
+            disabled={commentUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertComment}
+          >
+            <MessageSquarePlus size={15} />
+            {interfaceCopy('批注')}
           </TextButton>
         }
         toolbarToggle={

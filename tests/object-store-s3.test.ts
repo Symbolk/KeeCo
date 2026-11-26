@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { describe, expect, it, beforeAll } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
   InMemoryObjectStore,
@@ -117,6 +117,95 @@ describe('InMemoryObjectStore', () => {
       expect(() => assertStoreKey(bad)).toThrow(ObjectStoreError);
     }
     expect(() => assertStoreKey('tenant=local/date=2026-09-21/req.json.gz')).not.toThrow();
+  });
+});
+
+describe('S3ObjectStore prefix, endpoint, and list handling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function xmlListResponse(keys: string[]): Response {
+    const contents = keys.map((key) => `<Contents><Key>${key}</Key></Contents>`).join('');
+    return new Response(
+      `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><IsTruncated>false</IsTruncated>${contents}</ListBucketResult>`,
+      { status: 200, headers: { 'content-type': 'application/xml' } }
+    );
+  }
+
+  const baseConfig: S3StoreConfig = {
+    endpoint: 'http://127.0.0.1:9000',
+    region: 'us-east-1',
+    bucket: 'keeco-test',
+    prefix: 'traces/',
+    forcePathStyle: true,
+    accessKeyId: 'test-access-key',
+    secretAccessKey: 'test-secret-key',
+    timeoutMs: 5_000
+  };
+
+  it('lists all keys under the store prefix when called with an empty prefix', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requestedUrls.push(String(input));
+      return xmlListResponse(['traces/tenant=local/b.json.gz', 'traces/tenant=local/a.json.gz']);
+    });
+
+    const store = new S3ObjectStore(baseConfig);
+    const keys = await store.list('');
+
+    expect(keys).toEqual(['tenant=local/a.json.gz', 'tenant=local/b.json.gz']);
+    expect(requestedUrls).toEqual([
+      'http://127.0.0.1:9000/keeco-test?list-type=2&prefix=traces%2F'
+    ]);
+  });
+
+  it('handles empty or root store prefix and trailing-slash endpoint without mangling URLs or keys', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      requestedUrls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (init?.method === 'PUT') return new Response(null, { status: 200 });
+      return xmlListResponse(['tenant=local/a.json.gz']);
+    });
+
+    const store = new S3ObjectStore({
+      ...baseConfig,
+      endpoint: 'http://127.0.0.1:9000/',
+      prefix: ''
+    });
+
+    await store.put('tenant=local/a.json.gz', Buffer.from('payload'));
+    const allKeys = await store.list('');
+    const scopedKeys = await store.list('tenant=local/');
+
+    expect(allKeys).toEqual(['tenant=local/a.json.gz']);
+    expect(scopedKeys).toEqual(['tenant=local/a.json.gz']);
+    expect(requestedUrls).toEqual([
+      'PUT http://127.0.0.1:9000/keeco-test/tenant%3Dlocal/a.json.gz',
+      'GET http://127.0.0.1:9000/keeco-test?list-type=2&prefix=',
+      'GET http://127.0.0.1:9000/keeco-test?list-type=2&prefix=tenant%3Dlocal%2F'
+    ]);
+  });
+
+  it('normalizes leading slashes in config prefix and still rejects invalid list prefixes', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      requestedUrls.push(String(input));
+      return new Response(null, { status: 200 });
+    });
+
+    const store = new S3ObjectStore({
+      ...baseConfig,
+      prefix: '/document-content/'
+    });
+
+    await store.put('doc/item.bin', Buffer.from('bytes'));
+    expect(requestedUrls).toEqual([
+      'http://127.0.0.1:9000/keeco-test/document-content/doc/item.bin'
+    ]);
+    await expect(store.list('a/../b')).rejects.toThrow(ObjectStoreError);
+    await expect(store.list('/abs')).rejects.toThrow(ObjectStoreError);
   });
 });
 

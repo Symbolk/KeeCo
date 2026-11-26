@@ -1,6 +1,6 @@
 {
-  "release": "keeco-28f8486a1dc0",
-  "sourceDigest": "28f8486a1dc0993347dc2acf90cc03aedf61179b7fdcca3172e2580f8b263359",
+  "release": "keeco-2d3d77b8a6eb",
+  "sourceDigest": "2d3d77b8a6ebe66c72879bec40c2c117c19b85785e17e5181d580cea02b97a54",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -904,7 +904,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "ec65c4d123cfa3c4cc5c38561357b14a86b6e522bdd12b2b02cec8f881714e5d"
+      "sha256": "b51942d9c80f84938e4bb1b318c2006d7f5351c96ca830eb0262892c9a022629"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -5580,7 +5580,7 @@
     },
     {
       "file": "packages/connections/src/connection-core-store.ts",
-      "sha256": "333bbb5325c2b55384e82a79cb0e72022e77208614724bb9bbd9118aaaa167b3"
+      "sha256": "2cf62cf4114e1c859bfebbb7d92d4b9f8c711a1f35dc365b573093278d86f8db"
     },
     {
       "file": "packages/connections/src/connection-label.ts",
@@ -9928,7 +9928,7 @@
     },
     {
       "file": "packages/plugin-platform/src/resources/installation-preparation.ts",
-      "sha256": "6667e254a57fdf44cbc260da37be16d79d9473d311343806bd2fc2b4040d3838"
+      "sha256": "b72ac3294d2be828abd5fd5360e0263a1d264dbc67d3e76eed0eca9dbf41ea3c"
     },
     {
       "file": "packages/plugin-platform/src/resources/installation-records.ts",
@@ -9944,7 +9944,7 @@
     },
     {
       "file": "packages/plugin-platform/src/resources/management.ts",
-      "sha256": "74e3ee5b60bc18eac76d4919cf9611a1f27d13d256c6e2cc5a915629fe8a6b59"
+      "sha256": "a0b2493844fd85a7afe7db6ccc8920ee3f7b771f083ed425145269ed184300f5"
     },
     {
       "file": "packages/plugin-platform/src/resources/pg-catalog.ts",
@@ -9960,7 +9960,7 @@
     },
     {
       "file": "packages/plugin-platform/src/resources/pg-installation-preparation.ts",
-      "sha256": "16507181296cc7c621dbf2b5875433195d3c1a7f64f25d642c56d97d878d4a3f"
+      "sha256": "113e0216ed6a9355865dbb05109b76a2a36381722d7a7d5aa1717df2cfa13940"
     },
     {
       "file": "packages/plugin-platform/src/resources/pg-installation-records.ts",
@@ -10980,7 +10980,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "c020d2c1e81270440b5d4ce9925517a9bfb3674ead18a6c4b989ad60f6f7cea6"
+      "sha256": "32eccab4352a941f61e28c0892e086a601d04f25c5e64540c5e793f39ef26cff"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -11028,7 +11028,7 @@
     },
     {
       "file": "packages/plugins/src/composition/plugin-resources.ts",
-      "sha256": "63a9b8db8893953ae07feaadb790f7cdfb3f38ad0dedf7c6326f0c368f610309"
+      "sha256": "08fe32a462bd3082010b0687857bf375500e7ce299bc902a640e6ad295acb7fe"
     },
     {
       "file": "packages/plugins/src/composition/plugin-upload.ts",
@@ -11080,7 +11080,7 @@
     },
     {
       "file": "packages/plugins/src/composition/resource-preparation-poller.ts",
-      "sha256": "353f0e9d882435d7af38d510bf5667c8c4f019ad60a74e3a1ddb85696010fe60"
+      "sha256": "e13e73391be55680ec782c78cf813ff9df76ba39c187d19989ef3a4db81f0efd"
     },
     {
       "file": "packages/plugins/src/composition/rows.ts",
@@ -11156,7 +11156,7 @@
     },
     {
       "file": "packages/plugins/src/modules/agents/installation-host.ts",
-      "sha256": "166aeb1a6ba7842221da59bd5edf65f053560fafee897df53aededc58027b99b"
+      "sha256": "75def09b45fd930d31f34bff83eec7ebf8a79c15893878d54934582a88594d71"
     },
     {
       "file": "packages/plugins/src/modules/agents/platform/package.json",
@@ -11397,6 +11397,10 @@
     {
       "file": "packages/plugins/src/modules/agents/publication.ts",
       "sha256": "1385be3c00212dc761b3b1e223c03987992a51ce3d6081b01c79fcbf9ec31c8a"
+    },
+    {
+      "file": "packages/plugins/src/modules/agents/tests/installation-host-idle.test.ts",
+      "sha256": "91014cfb3f42c8e0094daee44e673023f6667b8fe19e0ca54f3fd3698b3047d5"
     },
     {
       "file": "packages/plugins/src/modules/agents/tools.ts",
@@ -13183,6 +13187,10 @@
       "sha256": "7d23489327cdc574644b9b341453a9a2347131907fa1968f507fb60917f3a9b3"
     },
     {
+      "file": "packages/plugins/src/modules/connections/tests/auth-attempt-index.test.ts",
+      "sha256": "f667beec01089ca909f126d8a23225c4026bf588e264fa7728feff697eba0d3a"
+    },
+    {
       "file": "packages/plugins/src/modules/connections/tests/channels-inbound.test.ts",
       "sha256": "7273cb4428034caf3b516b56f8ebd7220a733a7e11ca22168928d22f8a28e8cb"
     },
@@ -14128,7 +14136,7 @@
     },
     {
       "file": "packages/plugins/src/modules/feishu/calendar-installation-host.ts",
-      "sha256": "15a875a0d17aa4d588cf6c042336f74e0f1cbfebe0e18180dad4dcfcff0c6631"
+      "sha256": "a6b3169072c3a3cb1622f1c25ba0ae254475d91c6b81c235832fb10d02f74640"
     },
     {
       "file": "packages/plugins/src/modules/feishu/calendar-release-baseline.ts",
@@ -14403,6 +14411,10 @@
       "sha256": "3160de1da0d41d3262887462f67768b0f4af66eb2ba177e5cec8da9a3a1dec18"
     },
     {
+      "file": "packages/plugins/src/modules/feishu/tests/calendar-installation-host-idle.test.ts",
+      "sha256": "911d551b5c4615850aa88abd218a714701f3adaa5ae8bf29cf736302c7bcbfc1"
+    },
+    {
       "file": "packages/plugins/src/modules/feishu/tests/channels-feishu-decode.test.ts",
       "sha256": "4f2424c771ed7ded118d124492b0b5465998edb17fbcacc84e20b685fc094a8e"
     },
@@ -14568,7 +14580,7 @@
     },
     {
       "file": "packages/plugins/src/modules/interactions/genui/src/sqlite.ts",
-      "sha256": "240136cd6cf29525f0373d94316932b4a219ca7578e293c06ce23b97bfd84dbd"
+      "sha256": "7c0157115252d0067291db3fd175138a4eddbf0b211c2db760a9929bae4ad009"
     },
     {
       "file": "packages/plugins/src/modules/interactions/genui/src/surface-handlers.ts",
@@ -15500,11 +15512,15 @@
     },
     {
       "file": "packages/plugins/src/modules/meeting/sqlite.ts",
-      "sha256": "8d92639ec65cb263937c671227c01c165241151e79c5fb8be5f2654791e53ba8"
+      "sha256": "47407f4bf11efebc019d514d2bb4fa2d6e5bba65f32e0db3446be33e8142e3e5"
     },
     {
       "file": "packages/plugins/src/modules/meeting/store.ts",
       "sha256": "939e69736b7f90d158ba2a394cd5a61e93b33a7d7e56cd65b50c892b9645b462"
+    },
+    {
+      "file": "packages/plugins/src/modules/meeting/tests/research-pending-index.test.ts",
+      "sha256": "995d3fc37bb8e190b51c280a08b1604d4826ce2d58dde1d28e57686214ff5c2b"
     },
     {
       "file": "packages/plugins/src/modules/meeting/tools.ts",
@@ -17916,7 +17932,7 @@
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/reminders.ts",
-      "sha256": "fd0c63c36c2b4c97e4eb0a82809bcd01e03d196ee7d3e89978423d621a9691bc"
+      "sha256": "f476ba130b6ff07989bbd78cf4bee544c144b55a9e24020af6eba5c19ded37a9"
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/remote.ts",
@@ -17924,15 +17940,19 @@
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/repository.ts",
-      "sha256": "6ad25d6671dd2a69613fb7fdf73d2b2e5d8b63620efd7565c257dffde45b2516"
+      "sha256": "5ea02de9980205b6a9579a95511668324266e1f8a765709e0c2f7eadc7eda6f0"
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/service.ts",
-      "sha256": "b7f7497efcdc8ebe8baccc1bbc8a080ebd92a32b7c40cffb95ff923cca594a09"
+      "sha256": "aa99f3282ac59209436d7b0546e8c574f84281c3bcfe7587868002f8ff4ddb96"
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/sharing.ts",
       "sha256": "1fdb9c3a84cb27d3176f5b95393f7da5fe2d69154a52972918dc8d10fb10d855"
+    },
+    {
+      "file": "packages/plugins/src/modules/personal-todos/tests/reminders-index.test.ts",
+      "sha256": "c882cc1e10919626f48b4113947899fb17b3574f877a6d7d7a71239d33d2f2f8"
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/tools.ts",
@@ -17952,7 +17972,7 @@
     },
     {
       "file": "packages/plugins/src/modules/project-files/local-changes.ts",
-      "sha256": "0aa88e8b0977f866cf6b5c3e198e2ea0efbdd70b566d168171f4cdc550d9f20e"
+      "sha256": "0b7191fce583c3d9a8b4c3b29616fc8ed1489c7d7de45d600a1079bb712d0be7"
     },
     {
       "file": "packages/plugins/src/modules/project-files/local-environments.ts",
@@ -18061,6 +18081,10 @@
     {
       "file": "packages/plugins/src/modules/project-files/shell-tools.ts",
       "sha256": "aa5f2c8762bd4d50c436cfe2217c0b2d624da99f45da1c88145c9c3fcacf0aa4"
+    },
+    {
+      "file": "packages/plugins/src/modules/project-files/tests/ignored-directories.test.ts",
+      "sha256": "1e8d67ba91ec262116b04eb4465eabe999a00502917432a2be0b39f541ac5df1"
     },
     {
       "file": "packages/plugins/src/modules/project-files/tools.ts",
@@ -19260,7 +19284,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/sqlite.ts",
-      "sha256": "c0cbf43867907a227b9d65b354cfd9066dd29d63a7924fc03fdb151fa52fe5ce"
+      "sha256": "ed719b9921c1cea9a64c8622f4b3968d19ca1c749e4a14535c40da8d14badc4f"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/steer-annotations.ts",
@@ -19348,7 +19372,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/sync/replicas-sqlite.ts",
-      "sha256": "0e177e5bcc2f82c44599666ec56a96d3f2ef2a67a1958cd0e34db33834455968"
+      "sha256": "81ecc11f71661d6d325cd12a0f40bb46074b9a192ab7a4e885fb929e8064d423"
     },
     {
       "file": "packages/plugins/src/modules/sessions/service/src/sync/runtime.ts",
@@ -19397,6 +19421,10 @@
     {
       "file": "packages/plugins/src/modules/sessions/service/tsconfig.json",
       "sha256": "13626c8c1e01450015243f4a729c58ec1e8c006836888ce78e6eb25528c7c80c"
+    },
+    {
+      "file": "packages/plugins/src/modules/sessions/tests/thermal-indexes.test.ts",
+      "sha256": "8297dfa12c91196ff02a75f39c2e5a43194c8b00198f58a2a644bcb8d16326f1"
     },
     {
       "file": "packages/plugins/src/modules/sessions/tools.ts",
@@ -19492,7 +19520,7 @@
     },
     {
       "file": "packages/plugins/src/modules/skills/installation-host.ts",
-      "sha256": "97aa5f4fce328eec09e895f1d08984a69ac8ea943c25c3d6a289489a41be2aaa"
+      "sha256": "295a125e6708fb78206dc491bf652ae62610c0cf79ffa8ee6c48b58a54ea4705"
     },
     {
       "file": "packages/plugins/src/modules/skills/library-content.ts",
@@ -19649,6 +19677,10 @@
     {
       "file": "packages/plugins/src/modules/skills/service/tsconfig.json",
       "sha256": "93785de7a4951873bf5345ce9216fd9fd04d92ba24cf70ef8c863978da8e1b46"
+    },
+    {
+      "file": "packages/plugins/src/modules/skills/tests/installation-host-idle.test.ts",
+      "sha256": "af22b2ab1fa861f9dfb665ea6a48cfca43fede1870202aef5e082dd84392c8c7"
     },
     {
       "file": "packages/plugins/src/modules/skills/tests/skill-library-content.test.ts",
@@ -20088,7 +20120,11 @@
     },
     {
       "file": "packages/plugins/src/modules/user-terminal/service.ts",
-      "sha256": "220b7a1dbc668cf0976863c7eaa53b919d4c29cc9de09a841c0df3b02df0117f"
+      "sha256": "c16e671a03e97d0b83bbb83c78821207995a1e8975ac082f76668f2668d48a0c"
+    },
+    {
+      "file": "packages/plugins/src/modules/user-terminal/tests/ps-batching.test.ts",
+      "sha256": "16b343ea7232fdf128fa2651428bb4da4586f21f451d84f418871c33ff4efef9"
     },
     {
       "file": "packages/plugins/src/modules/websearch/catalog-metadata.json",

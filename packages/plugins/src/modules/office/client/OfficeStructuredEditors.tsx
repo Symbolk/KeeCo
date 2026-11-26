@@ -12,7 +12,6 @@ import {
 } from './OfficeWordText';
 import {
   applyWordFormatChange,
-  underlineCssStyle,
   underlineStyle,
   wordParagraphStyle,
   wordStyleChoices,
@@ -1629,18 +1628,6 @@ export function OfficeTextEditor({
               style.border === 'horizontal' ? '1px solid var(--keeco-color-border)' : undefined,
             fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
-            textDecorationLine:
-              style.underline === undefined
-                ? undefined
-                : underlineStyle(style.underline)
-                  ? 'underline'
-                  : 'none',
-            textDecorationStyle: style.underline
-              ? underlineCssStyle(underlineStyle(style.underline)!)
-              : undefined,
-            // CSS has no thick line style; thicken a solid underline instead.
-            textDecorationThickness:
-              underlineStyle(style.underline) === 'thick' ? '0.12em' : undefined,
             ...wordParagraphStyle(style),
             color: (block.textBaseFormat
               ? block.textBaseFormat.textColor

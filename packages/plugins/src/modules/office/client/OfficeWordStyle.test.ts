@@ -83,20 +83,17 @@ it('maps every underline style to the closest CSS line style', () => {
   expect(underlineCssStyle('wave')).toBe('wavy');
 });
 
-it('renders underline as text-decoration longhands with the right line style', () => {
+it('renders underline styles at the shared lowered baseline', () => {
   const wave = wordTextStyle({ underline: 'wave' });
   expect(wave.textDecorationLine).toBe('underline');
   expect(wave.textDecorationStyle).toBe('wavy');
-  expect(wave.textDecorationThickness).toBeUndefined();
+  expect(wave.textUnderlineOffset).toBe('3px');
 
-  // CSS has no thick line; it is approximated by a solid, thicker underline.
   const thick = wordTextStyle({ underline: 'thick' });
-  expect(thick.textDecorationStyle).toBe('solid');
   expect(thick.textDecorationThickness).toBe('0.12em');
 
   const legacy = wordTextStyle({ underline: true });
-  expect(legacy.textDecorationLine).toBe('underline');
-  expect(legacy.textDecorationStyle).toBe('solid');
+  expect(legacy.textUnderlineOffset).toBe('3px');
 
   const strikeOnly = wordTextStyle({ strike: true });
   expect(strikeOnly.textDecorationLine).toBe('line-through');

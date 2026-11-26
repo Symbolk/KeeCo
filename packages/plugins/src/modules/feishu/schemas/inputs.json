@@ -278,6 +278,60 @@
       "required": ["spreadsheetToken"],
       "additionalProperties": false
     },
+    "base-read-records": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        },
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "数据表 ID，从 table-list 获取"
+        }
+      },
+      "required": ["appToken", "tableId"],
+      "additionalProperties": false
+    },
+    "base-table-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        }
+      },
+      "required": ["appToken"],
+      "additionalProperties": false
+    },
+    "base-field-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        },
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "数据表 ID，从 table-list 获取"
+        }
+      },
+      "required": ["appToken", "tableId"],
+      "additionalProperties": false
+    },
     "read-sheet-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

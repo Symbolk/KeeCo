@@ -7,7 +7,7 @@ export const feishuModuleOperations = {
   wiki: ['list-wiki-spaces', 'get-wiki-node', 'list-wiki-nodes'],
   drive: ['list-files'],
   sheets: ['read-sheet-range', 'cells-get', 'list-sheets'],
-  base: ['read-base-records'],
+  base: ['read-base-records', 'table-list', 'field-list'],
   tasks: ['read-task'],
   minutes: ['read-transcript'],
   whiteboard: ['read-nodes']

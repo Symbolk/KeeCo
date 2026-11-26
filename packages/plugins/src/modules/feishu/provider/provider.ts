@@ -12,6 +12,7 @@ import { feishuAppInput, feishuCredential } from '../connection/api.js';
 import { createFeishuWorkspaceConnector } from './workspace.js';
 import { createFeishuDriveConnector } from './drive.js';
 import { createFeishuSheetsConnector } from './sheets.js';
+import { createFeishuBaseConnector } from './base.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -207,6 +208,14 @@ export function feishuProviderDefinition(
         title: '读取多维表格记录',
         dataClasses: ['personal-read', 'enterprise-read']
       },
+      'base:record:read': {
+        title: '读取多维表格记录',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'base:table:read': {
+        title: '读取多维表格数据表',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'base:record:update': {
         title: '修改多维表格记录',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
@@ -399,6 +408,7 @@ export function createFeishuProviderPlugin(
       ctx.connections.connector(createFeishuWorkspaceConnector());
       ctx.connections.connector(createFeishuDriveConnector());
       ctx.connections.connector(createFeishuSheetsConnector());
+      ctx.connections.connector(createFeishuBaseConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -419,6 +429,7 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.connector(createFeishuWorkspaceConnector());
       ctx.connections.connector(createFeishuDriveConnector());
       ctx.connections.connector(createFeishuSheetsConnector());
+      ctx.connections.connector(createFeishuBaseConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

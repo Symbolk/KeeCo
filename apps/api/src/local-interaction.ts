@@ -32,7 +32,8 @@ export function mountLocalInteraction(
   afterHandback?: InteractionRouteOptions['afterHandback'],
   beforeTakeover?: InteractionRouteOptions['beforeTakeover'],
   locateWorkflowForm?: InteractionRouteOptions['locateWorkflowForm'],
-  prepareWorkflowReturn?: InteractionRouteOptions['prepareWorkflowReturn']
+  prepareWorkflowReturn?: InteractionRouteOptions['prepareWorkflowReturn'],
+  isWorkflowReturnPrepared?: InteractionRouteOptions['isWorkflowReturnPrepared']
 ) {
   const { interactionStore: store, browser, attachments } = local,
     provider = browser.provider;
@@ -70,6 +71,7 @@ export function mountLocalInteraction(
     protocolVersion: { major: 1, minor: 0 },
     ...(afterHandback ? { afterHandback } : {}),
     ...(prepareWorkflowReturn ? { prepareWorkflowReturn } : {}),
+    ...(isWorkflowReturnPrepared ? { isWorkflowReturnPrepared } : {}),
     ...(beforeTakeover ? { beforeTakeover } : {}),
     ...(locateWorkflowForm && assertSession
       ? {

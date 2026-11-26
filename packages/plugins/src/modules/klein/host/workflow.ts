@@ -309,14 +309,31 @@ export class KleinWorkflowHost {
     };
   }
   async prepareHandback(tenantId: string, subjectId: string, resourceId: string, fence: number) {
-    for (const [scope, row] of this.pending) {
-      if (row.tenantId !== tenantId || row.subjectId !== subjectId || row.resourceId !== resourceId)
-        continue;
-      await this.db.query(
-        "INSERT INTO klein_workflow_returns VALUES (?,?,?,?,'prepared',NULL) ON CONFLICT DO NOTHING",
-        [newEntityId(), scope, resourceId, fence]
-      );
-    }
+    const pending = this.pendingHandback(tenantId, subjectId, resourceId, fence);
+    if (!pending) return false;
+    await this.db.query(
+      "INSERT INTO klein_workflow_returns VALUES (?,?,?,?,'prepared',NULL) ON CONFLICT DO NOTHING",
+      [newEntityId(), pending[0], resourceId, fence]
+    );
+    return true;
+  }
+  async isHandbackPrepared(tenantId: string, subjectId: string, resourceId: string, fence: number) {
+    const pending = this.pendingHandback(tenantId, subjectId, resourceId, fence);
+    if (!pending) return false;
+    const result = await this.db.query(
+      "SELECT id FROM klein_workflow_returns WHERE scope=? AND resource_id=? AND fence=? AND status='prepared'",
+      [pending[0], resourceId, fence]
+    );
+    return result.rows.length === 1;
+  }
+  private pendingHandback(tenantId: string, subjectId: string, resourceId: string, fence: number) {
+    return [...this.pending].find(
+      ([, row]) =>
+        row.tenantId === tenantId &&
+        row.subjectId === subjectId &&
+        row.resourceId === resourceId &&
+        row.fence <= fence
+    );
   }
   async handback(
     tenantId: string,
@@ -332,29 +349,34 @@ export class KleinWorkflowHost {
         row.resourceId === resourceId &&
         fence > row.fence
       ) {
-        row.returnedFence = fence;
-        const prepared =
-          execute &&
-          (
-            await this.db.query(
-              "SELECT id FROM klein_workflow_returns WHERE scope=? AND resource_id=? AND fence<? AND status='prepared' ORDER BY fence DESC LIMIT 1",
-              [scope, resourceId, fence]
-            )
-          ).rows[0];
-        const id = prepared ? String(prepared.id) : newEntityId();
-        if (prepared)
-          await this.db.query("UPDATE klein_workflow_returns SET status='queued' WHERE id=?", [id]);
-        if (execute && !prepared)
+        let id: string | undefined;
+        if (execute) {
+          const [_, claimed] = await this.db.transaction([
+            {
+              sql: `UPDATE klein_mcp_workflows SET returned_fence=?,resume_status='queued'
+                    WHERE scope=? AND EXISTS (
+                      SELECT 1 FROM klein_workflow_returns
+                      WHERE scope=? AND resource_id=? AND fence=? AND status='prepared'
+                    )`,
+              params: [fence, scope, scope, resourceId, fence - 1]
+            },
+            {
+              sql: `UPDATE klein_workflow_returns SET status='queued'
+                    WHERE scope=? AND resource_id=? AND fence=? AND status='prepared' RETURNING id`,
+              params: [scope, resourceId, fence - 1]
+            }
+          ]);
+          const receipt = claimed?.rows[0];
+          if (!receipt) continue;
+          id = String(receipt.id);
+        } else {
           await this.db.query(
-            "INSERT INTO klein_workflow_returns VALUES (?,?,?,?,'queued',NULL) ON CONFLICT DO NOTHING",
-            [id, scope, resourceId, fence]
+            'UPDATE klein_mcp_workflows SET returned_fence=?,resume_status=NULL WHERE scope=?',
+            [fence, scope]
           );
-        // Durable before dispatch; a lost HTTP response cannot lose the user's return.
-        await this.db.query(
-          'UPDATE klein_mcp_workflows SET returned_fence=?,resume_status=? WHERE scope=?',
-          [fence, execute ? 'queued' : null, scope]
-        );
-        if (execute && row.resume && !this.resuming.has(scope)) {
+        }
+        row.returnedFence = fence;
+        if (id && row.resume && !this.resuming.has(scope)) {
           this.resuming.add(scope);
           const resume = row.resume;
           const task = (async () => {

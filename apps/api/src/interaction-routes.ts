@@ -110,6 +110,7 @@ const CLIENT_PORT_STATUS: Record<ClientPortError['code'], number> = {
   already_human_controlled: 409,
   not_controller: 409,
   handoff_pending: 409,
+  handback_observation_failed: 503,
   observer_missing: 503,
   view_not_negotiable: 409,
   observation_stale: 409,
@@ -142,7 +143,13 @@ export interface InteractionRouteOptions {
     userId: string,
     resourceId: string,
     fence: number
-  ): Promise<void>;
+  ): Promise<boolean>;
+  isWorkflowReturnPrepared?(
+    tenantId: string,
+    userId: string,
+    resourceId: string,
+    fence: number
+  ): Promise<boolean>;
   beforeTakeover?(tenantId: string, userId: string, resourceId: string): Promise<void>;
   locateWorkflowForm?(
     principal: NonNullable<FastifyRequest['localActor']>,
@@ -429,18 +436,21 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       const { expectedFence } = resumeBodySchema.parse(request.body ?? {});
       const actor = request.localActor;
       const execute = (request.query as { workflow?: string }).workflow === 'true';
-      if (actor && execute && options.prepareWorkflowReturn) {
-        const facts = await port(request).stateFacts(id);
-        if (facts.controlMode === 'human')
-          await options.prepareWorkflowReturn(actor.tenantId, actor.userId, id, facts.fence);
-      }
-      const result = await port(request).resume(id, expectedFence);
+      const { prepareWorkflowReturn, isWorkflowReturnPrepared } = options;
+      const workflow =
+        actor && execute && prepareWorkflowReturn && isWorkflowReturnPrepared
+          ? {
+              prepare: (fence: number) =>
+                prepareWorkflowReturn(actor.tenantId, actor.userId, id, fence),
+              isPrepared: (fence: number) =>
+                isWorkflowReturnPrepared(actor.tenantId, actor.userId, id, fence)
+            }
+          : undefined;
+      const result = await port(request).resume(id, expectedFence, workflow);
       const continuation = actor
         ? await options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence, execute)
         : undefined;
-      return continuation && (request.query as { workflow?: string }).workflow === 'true'
-        ? { ...result, continuation }
-        : result;
+      return continuation && execute ? { ...result, continuation } : result;
     });
 
     routes.post('/api/v1/interactions/:resourceId/stop', async (request) => {

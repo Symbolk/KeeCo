@@ -37,7 +37,7 @@ import {
   type PluginPackage
 } from '../pluginLibraryPresentation';
 import { useSkillRegistry } from '../SkillRegistry';
-import { readOwnSkillRevision } from './creatorSkills';
+import { readOwnSkillAsset, readOwnSkillRevision } from './creatorSkills';
 import { CreatorPluginEditor } from './CreatorPluginEditor';
 import { CreatorPublish, type PublishTarget } from './CreatorPublish';
 import { CreatorSkillEditor, type CreatorSkillTarget } from './CreatorSkillEditor';
@@ -70,21 +70,11 @@ type Work = {
 
 type MenuItem = NonNullable<MenuProps['items']>[number];
 
-/** One entry per package: every stored release of it is the same work. */
+/** The catalog returns a package's revisions in descending sequence order. */
 function latestRevisions(packages: PluginPackage[]) {
   const latest = new Map<string, PluginPackage>();
-  for (const pkg of packages) {
-    const current = latest.get(pkg.packageKey);
-    if (!current || versionRank(pkg.originalVersion) > versionRank(current.originalVersion))
-      latest.set(pkg.packageKey, pkg);
-  }
+  for (const pkg of packages) if (!latest.has(pkg.packageKey)) latest.set(pkg.packageKey, pkg);
   return [...latest.values()];
-}
-
-/** Numeric dot-separated versions rank by their parts; anything else ranks below all of them. */
-function versionRank(version: string | null | undefined) {
-  if (!version || !/^\d+(?:\.\d+)*$/.test(version)) return [-1];
-  return version.split('.').map(Number);
 }
 
 function CreateMenu({
@@ -207,18 +197,33 @@ export function CreatorCenterPage() {
     });
   const exportSkill = (target: CreatorSkillTarget) =>
     exportWork(async () => {
-      const revision = target.latestRevisionId
-        ? await readOwnSkillRevision(target.latestRevisionId)
-        : null;
+      const revisionId = target.latestRevisionId;
+      if (!revisionId) throw Error('Skill has no revision to export');
+      const { manifest } = await readOwnSkillRevision(revisionId);
+      if (!manifest?.entry && !manifest?.instructionTemplate)
+        throw Error('Skill revision has no entry to export');
+      const files = manifest.entry
+        ? Object.fromEntries(
+            await Promise.all(
+              (manifest.assets ?? []).map(
+                async ({ path, contentDigest }) =>
+                  [path, await readOwnSkillAsset(revisionId, contentDigest)] as const
+              )
+            )
+          )
+        : undefined;
       downloadPackage(
         target.name,
-        skillPackageFiles({
-          key: target.key,
-          title: target.name,
-          description: target.description,
-          instruction: revision?.manifest?.instructionTemplate ?? '',
-          revision: target.revisionNumber
-        })
+        skillPackageFiles(
+          {
+            key: target.key,
+            title: target.name,
+            description: target.description,
+            instruction: manifest.instructionTemplate ?? '',
+            revision: target.revisionNumber
+          },
+          files
+        )
       );
     });
 

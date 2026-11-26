@@ -105,7 +105,7 @@ const generatedPlugin = {
   packageId: id(960),
   packageKey: 'ruoyi',
   digest: 'generated',
-  originalVersion: '1.0.0',
+  originalVersion: '0.10.0',
   name: 'Ruoyi',
   summary: '若依用户管理中按登录名称查询',
   components: [],
@@ -215,11 +215,11 @@ function developedWorks() {
       return Promise.resolve({ data: [importedSkill], unavailable: [] } as never);
     if (path.endsWith('/packages'))
       return Promise.resolve({
-        // Two stored releases of the same generated plugin precede the current one.
+        // The catalog returns a package's latest revision before its older revisions.
         packages: [
-          { ...generatedPlugin, packageId: id(967), digest: 'first', originalVersion: '0.1.0' },
-          { ...generatedPlugin, packageId: id(968), digest: 'second', originalVersion: '0.10.0' },
           generatedPlugin,
+          { ...generatedPlugin, packageId: id(968), digest: 'second', originalVersion: '0.9.0' },
+          { ...generatedPlugin, packageId: id(967), digest: 'first', originalVersion: '0.1.0' },
           importedPlugin,
           writtenPlugin,
           connector
@@ -306,7 +306,7 @@ it('sits last in the capabilities sidebar and lists only what the user developed
   // Every stored release of a plugin is one work, shown at its highest version.
   const plugin = list.getByRole('link', { name: 'Ruoyi' });
   expect(within(plugin).getByText('插件')).toBeTruthy();
-  expect(within(plugin).getByText('版本 1.0.0')).toBeTruthy();
+  expect(within(plugin).getByText('版本 0.10.0')).toBeTruthy();
   // What was written by hand is a work by the host's record, not by anything the package says.
   const written = list.getByRole('link', { name: '团队工具' });
   expect(within(written).getByText('插件')).toBeTruthy();
@@ -459,7 +459,7 @@ it('publishes each kind of work the way that kind is published', async () => {
     kind: 'plugins',
     name: 'Ruoyi',
     key: 'ruoyi',
-    version: '1.0.0',
+    version: '0.10.0',
     summary: '若依用户管理中按登录名称查询'
   });
 });
@@ -713,6 +713,47 @@ it('saves a skill and an agent as keeco.yaml packages holding their current cont
     )
   );
   expect(screen.queryByText('导出失败')).toBeNull();
+});
+
+it('exports the file-backed skill entry and attachments from the selected revision', async () => {
+  developedWorks();
+  const entry =
+    '---\nname: weekly-notes\ndescription: Weekly notes\n---\nUse references/guide.md.\n';
+  const guide = '# Guide\n\nKeep this text.\n';
+  const assets = { 'sha256:entry': entry, 'sha256:guide': guide };
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path === '/api/self/v1/skill/revisions/detail')
+      return {
+        id: id(954),
+        manifest: {
+          entry: 'SKILL.md',
+          assets: [
+            { path: 'SKILL.md', contentDigest: 'sha256:entry' },
+            { path: 'references/guide.md', contentDigest: 'sha256:guide' }
+          ]
+        }
+      } as never;
+    if (path === '/api/self/v1/skill/assets/detail')
+      return { content: assets[options?.query?.digest as keyof typeof assets] } as never;
+    return fallback(path, options);
+  });
+
+  await openCreatorCenter();
+  const skill = (await screen.findByText('周报写作')).closest<HTMLElement>('.keeco-list-row')!;
+  fireEvent.click(within(skill).getByRole('button', { name: '导出' }));
+  await waitFor(() =>
+    expect(downloadPackage).toHaveBeenCalledWith('周报写作', {
+      'keeco.yaml': expect.stringContaining('sourceName: weekly-notes'),
+      'SKILL.md': entry,
+      'references/guide.md': guide
+    })
+  );
+  for (const digest of Object.keys(assets)) {
+    expect(pluginApiGet).toHaveBeenCalledWith('/api/self/v1/skill/assets/detail', {
+      query: { revisionId: id(954), digest, format: 'content' }
+    });
+  }
 });
 
 it('reports a failed export where it was asked for', async () => {

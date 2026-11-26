@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
+import { BrowserHumanPort } from '@keeco/plugins/browser';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
@@ -522,7 +523,31 @@ it.skipIf(!workflowRoot)(
           }
         }
       });
-      expect(await api(target + '/resume?workflow=true', {})).toMatchObject({
+      const { fence: expectedFence } = await api(target + '/state');
+      const observer = vi
+        .spyOn(BrowserHumanPort.prototype, 'observeFresh')
+        .mockRejectedValueOnce(new Error('Document temporarily unavailable'));
+      try {
+        const failed = await runtime.app.inject({
+          method: 'POST',
+          url: target + '/resume?workflow=true',
+          headers,
+          payload: { expectedFence }
+        });
+        expect(failed.statusCode).toBe(503);
+        expect(failed.json()).toMatchObject({ error: { code: 'handback_observation_failed' } });
+      } finally {
+        observer.mockRestore();
+      }
+      expect(await api(target + '/state')).toMatchObject({
+        controlMode: 'agent',
+        fence: expectedFence + 1
+      });
+      const prepared = await runtime.runtime.context.sqliteDatabase.query(
+        'SELECT status, fence FROM klein_workflow_returns'
+      );
+      expect(prepared.rows).toEqual([{ status: 'prepared', fence: expectedFence }]);
+      expect(await api(target + '/resume?workflow=true', { expectedFence })).toMatchObject({
         continuation: { installationId: selection.installationId, sessionId: consumer.sessionId }
       });
       await vi.waitFor(

@@ -7801,7 +7801,9 @@ export async function startPersonalLocal(
           handoffId
         ),
       (tenant, user, resource, fence) =>
-        kleinWorkflows.prepareHandback(tenant, user, resource, fence)
+        kleinWorkflows.prepareHandback(tenant, user, resource, fence),
+      (tenant, user, resource, fence) =>
+        kleinWorkflows.isHandbackPrepared(tenant, user, resource, fence)
     );
     registerProjectRoutes(
       app,

@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { stringify as stringifyYaml } from 'yaml';
+import { parseDocument, stringify as stringifyYaml } from 'yaml';
 
 /** A KeeCo package as the files of one directory, by package-relative path. */
 export type PackageFiles = Record<string, string>;
@@ -45,8 +45,17 @@ export interface SkillPackageInput {
 }
 
 /** A skill as the package KeeCo installs: a `keeco.yaml` Skill document and the SKILL.md it points at. */
-export function skillPackageFiles(skill: SkillPackageInput): PackageFiles {
-  const entryName = skillEntryName(skill.title);
+export function skillPackageFiles(skill: SkillPackageInput, assets?: PackageFiles): PackageFiles {
+  const entry = assets?.['SKILL.md'];
+  if (assets && entry === undefined) throw Error('Skill revision assets are missing SKILL.md');
+  const header = entry?.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+  const metadata = header === undefined ? undefined : parseDocument(header);
+  const sourceName = metadata?.errors.length === 0 ? metadata.get('name') : undefined;
+  const hasSourceName =
+    typeof sourceName === 'string' && [...sourceName].length <= 64 && skillName.test(sourceName);
+  const entryName = hasSourceName ? sourceName : skillEntryName(skill.title);
+  const directory = assets && Object.hasOwn(assets, 'keeco.yaml') ? 'skill/' : '';
+  const path = directory + 'SKILL.md';
   const name =
     skill.key && resourceName.test(skill.key) && skill.key.length <= 253
       ? skill.key
@@ -55,16 +64,21 @@ export function skillPackageFiles(skill: SkillPackageInput): PackageFiles {
   const description = (skill.description?.trim() || skill.title).slice(0, 1024);
   const version = release(skill.revision);
   return {
+    ...Object.fromEntries(
+      Object.entries(assets ?? {}).map(([file, content]) => [directory + file, content])
+    ),
     'keeco.yaml': stringifyYaml(
       {
         apiVersion: 'keeco.dev/v1alpha1',
         kind: 'Skill',
         metadata: { name, title: skill.title, description, version },
-        spec: { path: 'SKILL.md', ...(entryName !== name ? { sourceName: entryName } : {}) }
+        spec: { path, ...(entryName !== name ? { sourceName: entryName } : {}) }
       },
       { lineWidth: 0 }
     ),
-    'SKILL.md': `---\n${stringifyYaml({ name: entryName, description, version }, { lineWidth: 0 })}---\n${skill.instruction.trim()}\n`
+    [path]: hasSourceName
+      ? entry!
+      : `---\n${stringifyYaml({ name: entryName, description, version }, { lineWidth: 0 })}---\n${entry ?? skill.instruction.trim() + '\n'}`
   };
 }
 

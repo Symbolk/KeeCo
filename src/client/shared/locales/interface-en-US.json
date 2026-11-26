@@ -952,6 +952,7 @@
   "交给本次选定的能力处理": "Handled by the capabilities chosen for this task",
   "交还代理": "Return control to agent",
   "交还给智能体": "Return control to agent",
+  "重试交还": "Retry handback",
   "产品信息": "Product information",
   "产品信息与版本": "Product info and version",
   "产品名称": "Product name",

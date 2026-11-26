@@ -40,8 +40,8 @@ export class StandardMcpSession {
     if (!('installationId' in selection)) return false;
     return (
       await (metadataOnly
-        ? this.service.installationContext(standardActor(actor))
-        : this.service.listInstallations(standardActor(actor)))
+        ? this.service.installationContext(standardActor(actor), 'mcp-server')
+        : this.service.listInstallations(standardActor(actor), 'mcp-server'))
     ).some(
       (row) =>
         row.installation.id === selection.installationId &&
@@ -53,8 +53,9 @@ export class StandardMcpSession {
     metadataOnly = false
   ): Promise<CordisPluginDocument[]> {
     const rows = await (metadataOnly
-      ? this.service.installationContext(standardActor(actor))
-      : this.service.listInstallations(standardActor(actor)));
+      ? this.service.installationContext(standardActor(actor), 'mcp-server')
+      : this.service.listInstallations(standardActor(actor), 'mcp-server'));
+    if (!rows.length) return [];
     const ready = await this.owner[metadataOnly ? 'componentContext' : 'availableComponents']({
       tenantId: actor.tenantId,
       workspaceId: this.workspaceId,

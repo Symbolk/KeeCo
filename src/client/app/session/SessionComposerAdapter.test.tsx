@@ -1974,7 +1974,8 @@ describe('unified session composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
-      kind: 'advance',
+      // Queueing while the run is live is an explicit queue admission.
+      kind: 'queue',
       skills: [
         {
           skillId: '019f0000-0000-7000-8000-000000000001',
@@ -2108,7 +2109,7 @@ describe('unified session composer', () => {
       knowledgeBaseIds: preferences.knowledgeBaseIds,
       runtimeMode: preferences.runtimeMode,
       executionOptions: { approvalMode: 'on_demand' },
-      kind: 'advance',
+      kind: 'queue',
       agentId: 'agent-next'
     });
     expect(submit.mock.calls[1]![0]).not.toHaveProperty('modelId');
@@ -4319,7 +4320,8 @@ it('queues what is typed while a task runs and offers no delivery switch', async
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '另一个任务', kind: 'advance' })
+      // A queued send is an explicit queue admission, not an advance.
+      expect.objectContaining({ text: '另一个任务', kind: 'queue' })
     )
   );
   await waitFor(() =>
@@ -4350,7 +4352,8 @@ it('follows the immediate append setting and queues one send when the modifier r
   fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
   await waitFor(() =>
     expect(submit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ text: '另一个任务', kind: 'advance' })
+      // The modifier's queue delivery is the same queue admission.
+      expect.objectContaining({ text: '另一个任务', kind: 'queue' })
     )
   );
 });
@@ -4585,7 +4588,8 @@ it('releases the editor when the message leaves the queue and keeps its text as 
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '十点出发', kind: 'advance' })
+      // The run is still live, so the resend is a queue admission.
+      expect.objectContaining({ text: '十点出发', kind: 'queue' })
     )
   );
 });

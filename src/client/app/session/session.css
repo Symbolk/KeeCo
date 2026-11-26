@@ -2491,6 +2491,7 @@
 }
 /* Document ideas share the message surface, without a second card shell. */
 .sess-document-references {
+  margin-left: 12px;
   width: 100%;
   min-width: 0;
   font-size: var(--keeco-font-caption);

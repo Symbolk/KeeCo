@@ -46,5 +46,5 @@ packages/dsh-conversation-core/src
 # Regenerated from pinned LinkeeMem Python sources.
 packages/linkeemem/index.js
 
-# Hook entry points are POSIX shell, not source files prettier can parse.
-scripts/git-hooks/*
+# Hook entry point is POSIX shell, not a source file prettier can parse.
+scripts/git-hooks/pre-commit

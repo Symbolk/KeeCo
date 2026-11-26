@@ -60,7 +60,8 @@ export function keeWorkspacePlugin(
       // example a plugin authority's commit scope), and those scopes expire
       // when the admitting call returns. Capture the plugin's own context and
       // start every drain from it so a later governed read does not inherit an
-      // already-revoked use.
+      // already-revoked use. apply() must itself run in the host startup
+      // context, outside transient plugin authority or request scopes.
       const runDetached = AsyncLocalStorage.snapshot();
       await store.open();
       await store.recover();
@@ -86,6 +87,10 @@ export function keeWorkspacePlugin(
           }
           const attempt = newEntityId();
           if (!(await store.claim(actor, id, attempt))) continue;
+          if (stop.signal.aborted) {
+            await store.finish(actor, id, attempt, 'unknown');
+            return;
+          }
           let invalidated = false;
           let awaitingProvider = false;
           try {
@@ -110,6 +115,10 @@ export function keeWorkspacePlugin(
               }
             };
             await store.withRead(actor, () => store.attestRead(actor, id, attempt));
+            if (stop.signal.aborted) {
+              await store.finish(actor, id, attempt, 'unknown');
+              return;
+            }
             if (!source.priorJudgment && source.before === source.after) {
               await store.finish(actor, id, attempt, 'quiet');
               continue;

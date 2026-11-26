@@ -37,11 +37,15 @@ describe('SQLite commit observers', () => {
         params: ['two']
       }
     ]);
-    expect(batches).toHaveLength(3);
+    await database.query(
+      'WITH replace(value) AS (SELECT ?1), next(value) AS (SELECT value FROM replace) INSERT INTO records(value) SELECT value FROM next',
+      ['three']
+    );
+    expect(batches).toHaveLength(4);
 
     stop();
     await database.query('UPDATE records SET value=? WHERE id=1', ['updated']);
-    expect(batches).toHaveLength(3);
+    expect(batches).toHaveLength(4);
   });
 
   it('classifies commented writes and PRAGMA writes, but not reads', async () => {
@@ -91,6 +95,36 @@ describe('SQLite commit observers', () => {
       'ANALYZE'
     ]);
     stop();
+  });
+
+  it('ignores CTE functions and inspecting pragma arguments, including assignments', async () => {
+    const database = await open();
+    const batches: string[] = [];
+    database.onCommit((statements) => {
+      batches.push(...statements.map(({ sql }) => sql));
+    });
+    await database.query("WITH t(x) AS (SELECT 'a') SELECT replace(x, 'a', 'b') FROM t");
+    await database.query('WITH replace(x) AS (SELECT 1), t(y) AS (SELECT 2) SELECT x FROM replace');
+    await database.query('PRAGMA integrity_check = 1');
+    await database.query('PRAGMA main."quick_check"(1)');
+    expect(batches).toEqual([]);
+  });
+
+  it('reports pragma assignments after comments and quoted schema/name tokens', async () => {
+    const database = await open();
+    const batches: string[] = [];
+    database.onCommit((statements) => {
+      batches.push(...statements.map(({ sql }) => sql));
+    });
+    const writes = [
+      'PRAGMA user_version /* comment */ = 7',
+      'PRAGMA main."user_version" = 9',
+      'PRAGMA "main" /* schema */ . [user_version] -- assignment\n = 11',
+      'PRAGMA `user_version` /* argument */ (13)'
+    ];
+    for (const sql of writes) await database.query(sql);
+    expect((await database.query('PRAGMA user_version')).rows[0]!.user_version).toBe(13);
+    expect(batches).toEqual(writes);
   });
 
   it('does not report a rolled-back transaction', async () => {

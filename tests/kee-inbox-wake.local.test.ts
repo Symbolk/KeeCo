@@ -43,10 +43,29 @@ async function stubModel() {
 }
 
 it('drains a correction committed inside an admitting plugin scope without expiring the read', async () => {
-  const model = await stubModel();
-  const fixture = await sessionPluginHost({ admissionRuns: true });
-  const { host, database } = fixture;
+  // Keep the recovery timer outside this test's acceptance window even if
+  // host setup or the API calls preceding the correction are slow in CI.
+  const realSetTimeout = globalThis.setTimeout;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation((<TArgs extends unknown[]>(
+    callback: (...args: TArgs) => void,
+    delay?: number,
+    ...args: TArgs
+  ) => realSetTimeout(callback, delay === 30_000 ? 300_000 : delay, ...args)) as typeof setTimeout);
+  const unsubscribed = vi.fn();
+  const subscribe = KeeStore.prototype.onInboxChange;
+  vi.spyOn(KeeStore.prototype, 'onInboxChange').mockImplementation(function (this: KeeStore, wake) {
+    const stop = subscribe.call(this, wake);
+    return () => {
+      stop();
+      unsubscribed();
+    };
+  });
+  let model: Awaited<ReturnType<typeof stubModel>> | undefined;
+  let fixture: Awaited<ReturnType<typeof sessionPluginHost>> | undefined;
   try {
+    model = await stubModel();
+    fixture = await sessionPluginHost({ admissionRuns: true });
+    const { host, database } = fixture;
     const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'Kee wake' });
     const headers = {
       origin: 'http://127.0.0.1',
@@ -142,9 +161,44 @@ it('drains a correction committed inside an admitting plugin scope without expir
           result.value.message === 'session_application_unavailable'
       )
     ).toEqual([]);
+
+    // Hold a drain through shutdown. Its final query must still have a live
+    // database when its subscription is removed, before storage disposal.
+    let release!: () => void;
+    let entered!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const draining = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let readDuringShutdown: Promise<unknown> | undefined;
+    vi.spyOn(KeeStore.prototype, 'next').mockImplementationOnce(async () => {
+      entered();
+      await pending;
+      readDuringShutdown = database.query('SELECT 1');
+      await readDuringShutdown;
+      return undefined;
+    });
+    await database.query('UPDATE kee_inbox SET state=state');
+    await draining;
+    const closing = fixture.close();
+    try {
+      await vi.waitFor(() => expect(unsubscribed).toHaveBeenCalledOnce(), { timeout: 20_000 });
+    } finally {
+      release();
+      await closing;
+    }
+    await expect(readDuringShutdown).resolves.toBeDefined();
   } finally {
-    vi.restoreAllMocks();
-    await fixture.close();
-    await model.close();
+    try {
+      await fixture?.close();
+    } finally {
+      try {
+        await model?.close();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    }
   }
 }, 240_000);

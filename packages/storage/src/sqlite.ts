@@ -78,8 +78,7 @@ function statementStart(sql: string): string {
 
 /** Command words at parenthesis depth zero; quoted text, identifiers and
  * comments are skipped, so a literal keyword never reads as a statement verb. */
-function topLevelWords(sql: string): string[] {
-  const words: string[] = [];
+function* topLevelWords(sql: string): Generator<string> {
   let depth = 0;
   let index = 0;
   while (index < sql.length) {
@@ -120,19 +119,21 @@ function topLevelWords(sql: string): string[] {
     // top-level terminator is never executed with it.
     if (char === ';' && depth === 0) break;
     if (char === '(') depth += 1;
-    else if (char === ')') depth = Math.max(0, depth - 1);
+    else if (char === ')') {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) yield ')';
+    } else if (char === ',' && depth === 0) yield ',';
     else {
       WORD.lastIndex = index;
       const word = WORD.exec(sql);
       if (word) {
-        if (depth === 0) words.push(word[0].toUpperCase());
+        if (depth === 0) yield word[0].toUpperCase();
         index += word[0].length;
         continue;
       }
     }
     index += 1;
   }
-  return words;
 }
 
 // These pragmas take a table name in the parenthesized form and only inspect
@@ -159,26 +160,41 @@ const READ_ONLY_PRAGMAS = new Set([
 /** An assignment after the pragma name writes; a bare read does not.
  * Trailing comments never supply the assignment operator. */
 function pragmaWrites(statement: string): boolean {
-  const name = /^PRAGMA\s+(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)/iu.exec(
-    statement
-  );
+  // SQLite accepts quoted pragma/schema names and comments between tokens.
+  const identifier = /^(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_]*)/u;
+  let rest = statementStart(statement.slice('PRAGMA'.length));
+  const readName = () => {
+    const token = identifier.exec(rest)?.[0];
+    if (!token) return undefined;
+    rest = statementStart(rest.slice(token.length));
+    return token.replace(/^["`[]|["`\]]$/gu, '').toLowerCase();
+  };
+  let name = readName();
+  if (rest.startsWith('.')) {
+    rest = statementStart(rest.slice(1));
+    name = readName();
+  }
   if (!name) return true;
-  const rest = statement.slice(name[0].length).trimStart();
-  if (rest.startsWith('--') || rest.startsWith('/*')) return false;
-  if (rest.startsWith('=')) return true;
-  return rest.startsWith('(') && !READ_ONLY_PRAGMAS.has(name[1]!.toLowerCase());
+  if (READ_ONLY_PRAGMAS.has(name)) return false;
+  return rest.startsWith('=') || rest.startsWith('(');
 }
 
-/** True when a statement can change the database. Only the leading command
- * counts, except that a CTE prefixes its verb; EXPLAIN and PRAGMA reads stay
- * false so literals and identifiers cannot read as statement verbs. */
+/** Only inspect the command, stopping before the query body. A CTE's command
+ * follows its closing body parenthesis; identifiers/functions are not verbs. */
 function isMutatingSql(sql: string): boolean {
   const statement = statementStart(sql);
   const words = topLevelWords(statement);
-  const verb = words[0];
+  const verb = words.next().value;
   if (!verb || verb === 'EXPLAIN') return false;
   if (verb === 'PRAGMA') return pragmaWrites(statement);
-  if (verb === 'WITH') return words.slice(1).some((word) => WRITE_VERBS.has(word));
+  if (verb === 'WITH') {
+    let afterBody = false;
+    for (const word of words) {
+      if (afterBody && (word === 'SELECT' || WRITE_VERBS.has(word))) return WRITE_VERBS.has(word);
+      afterBody = word === ')';
+    }
+    return false;
+  }
   return WRITE_VERBS.has(verb);
 }
 

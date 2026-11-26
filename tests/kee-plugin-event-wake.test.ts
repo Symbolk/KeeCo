@@ -15,12 +15,20 @@ function harness() {
   let trigger = () => {};
   const next = vi.fn(async (): Promise<string | undefined> => undefined);
   const claim = vi.fn(async () => false);
+  const source = vi.fn(async () => ({ revision: 'r1', before: 'before', after: 'after' }));
+  const attestRead = vi.fn(async () => {});
+  const finish = vi.fn(async () => {});
+  const generate = vi.fn(async () => '{"action":"quiet"}');
   const warn = vi.fn();
   const store = {
     open: vi.fn(async () => {}),
     recover: vi.fn(async () => {}),
     next,
     claim,
+    source,
+    attestRead,
+    finish,
+    withRead: async (_actor: unknown, read: () => Promise<unknown>) => read(),
     onInboxChange: vi.fn((wake: () => void) => {
       subscribed = true;
       trigger = () => {
@@ -42,16 +50,15 @@ function harness() {
   const flush = async () => {
     for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
   };
-  const start = () =>
-    keeWorkspacePlugin(
-      store as never,
-      async () => actor,
-      async () => ''
-    ).apply(ctx);
+  const start = () => keeWorkspacePlugin(store as never, async () => actor, generate).apply(ctx);
   return {
     next,
     claim,
     warn,
+    source,
+    attestRead,
+    finish,
+    generate,
     flush,
     start,
     trigger: () => trigger(),
@@ -149,6 +156,49 @@ describe('Kee workspace event wake', () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('releases a claim completed during disposal without starting a source read', async () => {
+    const { next, claim, source, finish, warn, flush, start, dispose } = harness();
+    const pending = deferred<boolean>();
+    next.mockResolvedValueOnce('event-1');
+    claim.mockImplementationOnce(() => pending.promise);
+    await start();
+    await flush();
+    expect(claim).toHaveBeenCalledOnce();
+    const disposal = dispose();
+    pending.resolve(true);
+    await disposal;
+    expect(source).not.toHaveBeenCalled();
+    expect(finish).toHaveBeenCalledWith(
+      expect.anything(),
+      'event-1',
+      expect.any(String),
+      'unknown'
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch a model read when disposal starts during attestation', async () => {
+    const { next, claim, source, attestRead, finish, generate, flush, start, dispose } = harness();
+    const pending = deferred<void>();
+    next.mockResolvedValueOnce('event-1');
+    claim.mockResolvedValueOnce(true);
+    attestRead.mockImplementationOnce(() => pending.promise);
+    await start();
+    await vi.waitFor(() => expect(attestRead).toHaveBeenCalledOnce());
+    const disposal = dispose();
+    pending.resolve();
+    await disposal;
+    await flush();
+    expect(generate).not.toHaveBeenCalled();
+    expect(source).toHaveBeenCalledOnce();
+    expect(finish).toHaveBeenCalledWith(
+      expect.anything(),
+      'event-1',
+      expect.any(String),
+      'unknown'
+    );
   });
 
   it('does not claim an item that next() returns after disposal started', async () => {

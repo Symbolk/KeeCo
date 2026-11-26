@@ -11310,6 +11310,9 @@ export async function startPersonalLocal(
         // before the runtime closes it — a pass in flight is waited out, and
         // its half-written pair can never outlive the process.
         await maintenance.stop();
+        // Kee owns an asynchronous inbox drain on the owner database. Stop it
+        // before HTTP/plugin teardown and the runtime's storage owner disposal.
+        await keeFiber.dispose();
         await app.close();
         if (delegationAuthorization !== null) {
           delegationAuthorization.close();

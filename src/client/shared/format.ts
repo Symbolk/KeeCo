@@ -135,7 +135,7 @@ export function formatTokenWindow(tokens: string | number | null | undefined): s
     const parsed = parseTokenWindow(raw);
     return parsed === null ? raw : formatTokenWindow(parsed);
   }
-  if (!tokens || tokens <= 0) return '-';
+  if (!tokens || tokens <= 0 || !Number.isSafeInteger(tokens)) return '-';
   if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
   if (tokens >= 1000) return `${Math.round(tokens / 1000)}K`;
   return `${tokens}`;

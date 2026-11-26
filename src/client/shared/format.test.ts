@@ -103,6 +103,8 @@ describe('token window helpers', () => {
     expect(formatTokenWindow('1M')).toBe('1M');
     expect(formatTokenWindow(1500000)).toBe('1.5M');
     expect(formatTokenWindow(0)).toBe('-');
+    expect(formatTokenWindow(Infinity)).toBe('-');
+    expect(formatTokenWindow(4096.5)).toBe('-');
   });
 
   it('parses numeric, K, and M context window inputs', () => {

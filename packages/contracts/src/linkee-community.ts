@@ -1,10 +1,10 @@
-export type LingjiCommunityAuthorization =
+export type LinkeeCommunityAuthorization =
   | { state: 'unchecked' | 'unavailable' }
   | { state: 'verified'; canPublish: boolean; scopes: string[] };
 
-export type LingjiCommunityStatus = {
+export type LinkeeCommunityStatus = {
   enabled: true;
-  authorization: LingjiCommunityAuthorization;
+  authorization: LinkeeCommunityAuthorization;
   settingsUrl: string;
   authorizationRequest: { url: string; expiresAt: string } | null;
   authorizationNotice: 'expired' | 'denied' | null;

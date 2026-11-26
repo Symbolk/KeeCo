@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { LingjiCommunityStatus as CommunityStatus } from '@keeco/contracts';
+import type { LinkeeCommunityStatus as CommunityStatus } from '@keeco/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -13,11 +13,11 @@ export const hubNames = {
 } as const;
 export type HubKind = keyof typeof hubNames;
 export type Connection = CommunityStatus | { enabled: false };
-export const communityPath = '/api/v1/lingji-community';
+export const communityPath = '/api/v1/linkee-community';
 export function useCommunityConnection(enabled = true) {
   const { user } = useAuth();
   return useQuery<Connection>({
-    queryKey: ['lingji-community', authSubjectId(user), user?.tenantId],
+    queryKey: ['linkee-community', authSubjectId(user), user?.tenantId],
     enabled: !!user && enabled,
     retry: false,
     refetchInterval: (query) =>

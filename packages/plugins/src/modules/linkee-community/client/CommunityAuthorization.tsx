@@ -10,7 +10,7 @@ import { Button } from '@keeco/components/basic';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import type { LingjiCommunityStatus as CommunityStatus } from '@keeco/contracts';
+import type { LinkeeCommunityStatus as CommunityStatus } from '@keeco/contracts';
 import { communityPath, connectionPhase } from './connection';
 import './community.css';
 

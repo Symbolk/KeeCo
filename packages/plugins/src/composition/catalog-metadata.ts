@@ -25,7 +25,7 @@ import interactions from '../modules/interactions/catalog-metadata.json' with { 
 import klein from '../modules/klein/catalog-metadata.json' with { type: 'json' };
 import knowledge from '../modules/knowledge/catalog-metadata.json' with { type: 'json' };
 import knowledge_subscription from '../modules/knowledge-subscription/catalog-metadata.json' with { type: 'json' };
-import lingji_community from '../modules/lingji-community/catalog-metadata.json' with { type: 'json' };
+import linkee_community from '../modules/linkee-community/catalog-metadata.json' with { type: 'json' };
 import meeting from '../modules/meeting/catalog-metadata.json' with { type: 'json' };
 import meeting_agenda from '../modules/meeting-agenda/catalog-metadata.json' with { type: 'json' };
 import memory from '../modules/memory/catalog-metadata.json' with { type: 'json' };
@@ -78,7 +78,7 @@ export const pluginCatalogMetadata = new Map<
       klein,
       knowledge,
       knowledge_subscription,
-      lingji_community,
+      linkee_community,
       meeting,
       meeting_agenda,
       memory,

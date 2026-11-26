@@ -39,7 +39,7 @@ async function startHost() {
       server: { port },
       personal: { dataRoot: join(dir, 'data') },
       artifacts: { directory: join(dir, 'attachments') },
-      identity: { mode: 'local-default', localOrigin, cookieName: 'lingji_' + suffix },
+      identity: { mode: 'local-default', localOrigin, cookieName: 'linkee_' + suffix },
       pluginCommunity: { origin: 'https://linkee.ac.cn', identityKeyFile: fixture.identityKeyFile },
       logging: { level: 'error' }
     }),
@@ -119,7 +119,7 @@ async function login(site, name) {
     })
   ).access_token;
 }
-const link = 'lingji-community',
+const link = 'linkee-community',
   accounts = {};
 // With a built admin bundle, exercise the real login and consent components on the loopback TLS fixture.
 async function browserApproval(url, site) {

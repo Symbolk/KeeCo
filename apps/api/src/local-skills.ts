@@ -1,6 +1,6 @@
 import { publicSkillSource } from './public-skill-network.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
-import { communitySkillSource } from '@keeco/plugins/lingji-community';
+import { communitySkillSource } from '@keeco/plugins/linkee-community';
 import {
   SkillPublicationSource,
   type PluginResourceServices,

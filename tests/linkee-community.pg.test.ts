@@ -9,21 +9,21 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
   async () => {
     const cleanup: (() => Promise<unknown>)[] = [];
     try {
-      const { app } = await accountWorld(cleanup, 'lingji', {
+      const { app } = await accountWorld(cleanup, 'linkee', {
         secrets: { masterKey: randomBytes(32).toString('base64') }
       });
       async function register(email: string) {
         const response = await app.inject({
           method: 'POST',
           url: '/api/v1/auth/register',
-          payload: { email, password: 'Lingji-test-account-123' }
+          payload: { email, password: 'Linkee-test-account-123' }
         });
         expect(response.statusCode, response.body).toBe(201);
         return { cookie: accountCookie(response), origin: 'http://localhost' };
       }
       const owner = await register('community-owner@example.test');
       const other = await register('community-other@example.test');
-      const url = '/api/v1/lingji-community';
+      const url = '/api/v1/linkee-community';
       const state = async (headers: typeof owner) => {
         const result = await app.inject({ url, headers });
         expect(result.statusCode, result.body).toBe(200);
@@ -38,7 +38,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           .json()
           .find(
             (row: { revision: { packageKey: string } }) =>
-              row.revision.packageKey === '@keeco/plugins/lingji-community'
+              row.revision.packageKey === '@keeco/plugins/linkee-community'
           );
         const result = await app.inject({
           method: 'POST',

@@ -9,11 +9,12 @@ export { defaultCommunity, communitySkillSource } from './sites.js';
 export type { CommunityOptions } from './sites.js';
 
 import type {
-  LingjiCommunityStatus as CommunityStatus,
-  LingjiCommunityAuthorization as CommunityAuthorization
+  LinkeeCommunityStatus as CommunityStatus,
+  LinkeeCommunityAuthorization as CommunityAuthorization
 } from '@keeco/contracts';
 
-export const communityPackage = '@keeco/plugins/lingji-community';
+export const communityPackage = '@keeco/plugins/linkee-community';
+const communityCredentialNamespace = 'linkee-community';
 export type CommunityActor = { tenantId: string; subjectId: string };
 const session = z.object({
   connectionId: z.uuid(),
@@ -90,7 +91,7 @@ const verifiedIdentity = z.object({
   token: z.object({ scopes: z.array(z.string()).max(128) }),
   canPublish: z.boolean()
 });
-export class LingjiCommunity {
+export class LinkeeCommunity {
   private readonly sites: ReturnType<typeof communitySites>;
   private readonly transport: SafeWebTransport;
   constructor(
@@ -275,7 +276,7 @@ export class LingjiCommunity {
   }
   private storage(actor: CommunityActor) {
     if (!this.vault) throw new CommunityError(503, '凭据库尚未就绪。');
-    return { vault: this.vault, key: credentialKey('lingji-community', actor.subjectId) };
+    return { vault: this.vault, key: credentialKey(communityCredentialNamespace, actor.subjectId) };
   }
   private draining = new Map<string, Promise<void>>();
   private drain(actor: CommunityActor, items: z.infer<typeof revocation>[]) {
@@ -333,7 +334,7 @@ export class LingjiCommunity {
   private async readConnection(actor: CommunityActor) {
     const raw = await this.vault?.readRecord(
       actor.tenantId,
-      credentialKey('lingji-community', actor.subjectId)
+      credentialKey(communityCredentialNamespace, actor.subjectId)
     );
     return raw ? record.parse(raw) : null;
   }
@@ -619,7 +620,7 @@ export class LingjiCommunity {
     const { vault } = this.storage(actor);
     const access = await this.token(actor, { expectedUserId: expectedPublisherId });
     const receiptKey = credentialKey(
-      'lingji-community',
+      communityCredentialNamespace,
       'submission-' +
         createHash('sha256')
           .update(
@@ -678,20 +679,20 @@ export class LingjiCommunity {
 }
 declare module '@keeco/cordis' {
   interface Context {
-    lingjiCommunity: LingjiCommunity;
+    linkeeCommunity: LinkeeCommunity;
   }
 }
-export function createLingjiCommunityPlugin(
+export function createLinkeeCommunityPlugin(
   source: CommunityOptions,
   vault: CredentialStore | null
 ): Plugin.Object {
   return {
-    name: 'keeco-lingji-community',
-    provide: ['lingjiCommunity'],
+    name: 'keeco-linkee-community',
+    provide: ['linkeeCommunity'],
     apply(ctx) {
       const controller = new AbortController();
-      const community = new LingjiCommunity(source, vault, controller.signal);
-      ctx.provide('lingjiCommunity', community);
+      const community = new LinkeeCommunity(source, vault, controller.signal);
+      ctx.provide('linkeeCommunity', community);
       ctx.effect(() => () => {
         controller.abort();
         return community.close();

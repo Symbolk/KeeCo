@@ -46,8 +46,8 @@
     "./interactions": "./dist/modules/interactions/index.js",
     "./knowledge": "./dist/modules/knowledge/index.js",
     "./memory": "./dist/modules/memory/index.js",
-    "./memory/agent-plugin/plugin.json": "./src/modules/memory/agent-plugin/plugin.json",
-    "./memory/agent-plugin/keeco.yaml": "./src/modules/memory/agent-plugin/keeco.yaml",
+    "./memory/plugin.json": "./src/modules/memory/plugin.json",
+    "./memory/keeco.yaml": "./src/modules/memory/keeco.yaml",
     "./memory/materials": "./dist/modules/memory/materials/index.js",
     "./model-routing": "./dist/modules/model-routing/index.js",
     "./permission-control": {
@@ -140,10 +140,10 @@
       "browser": "./src/modules/memory/public.ts",
       "import": "./dist/modules/memory/public.js"
     },
-    "./lingji-community/client": {
-      "types": "./src/modules/lingji-community/client/index.ts",
-      "browser": "./src/modules/lingji-community/client/index.ts",
-      "import": "./src/modules/lingji-community/client/index.ts"
+    "./linkee-community/client": {
+      "types": "./src/modules/linkee-community/client/index.ts",
+      "browser": "./src/modules/linkee-community/client/index.ts",
+      "import": "./src/modules/linkee-community/client/index.ts"
     },
     "./memory/client": {
       "types": "./src/modules/memory/client/index.tsx",
@@ -1136,12 +1136,12 @@
       "browser": "./src/modules/speech/client/VoiceInputSettings.tsx",
       "import": "./src/modules/speech/client/VoiceInputSettings.tsx"
     },
-    "./lingji-community": {
-      "keeco-source": "./src/modules/lingji-community/entry.ts",
-      "types": "./dist/modules/lingji-community/entry.d.ts",
-      "import": "./dist/releases/lingji-community/dist/plugin.mjs"
+    "./linkee-community": {
+      "keeco-source": "./src/modules/linkee-community/entry.ts",
+      "types": "./dist/modules/linkee-community/entry.d.ts",
+      "import": "./dist/releases/linkee-community/dist/plugin.mjs"
     },
-    "./lingji-community/package.json": "./dist/releases/lingji-community/package.json",
+    "./linkee-community/package.json": "./dist/releases/linkee-community/package.json",
     "./photos": {
       "keeco-source": "./src/modules/system-photos/entry.ts",
       "types": "./dist/modules/system-photos/entry.d.ts",
@@ -1419,10 +1419,10 @@
       "browser": "./src/modules/connections/client/catalogProviders.ts",
       "import": "./src/modules/connections/client/catalogProviders.ts"
     },
-    "./lingji-community/client/catalogDetail": {
-      "types": "./src/modules/lingji-community/client/catalogDetail.tsx",
-      "browser": "./src/modules/lingji-community/client/catalogDetail.tsx",
-      "import": "./src/modules/lingji-community/client/catalogDetail.tsx"
+    "./linkee-community/client/catalogDetail": {
+      "types": "./src/modules/linkee-community/client/catalogDetail.tsx",
+      "browser": "./src/modules/linkee-community/client/catalogDetail.tsx",
+      "import": "./src/modules/linkee-community/client/catalogDetail.tsx"
     },
     "./office/client/catalogDetail": {
       "types": "./src/modules/office/client/catalogDetail.tsx",
@@ -1624,11 +1624,6 @@
       "types": "./src/modules/memory/public.ts",
       "browser": "./src/modules/memory/public.ts",
       "import": "./dist/modules/memory/public.js"
-    },
-    "./builtin/lingji-community/client": {
-      "types": "./src/modules/lingji-community/client/index.ts",
-      "browser": "./src/modules/lingji-community/client/index.ts",
-      "import": "./src/modules/lingji-community/client/index.ts"
     },
     "./builtin/memory/client": {
       "types": "./src/modules/memory/client/index.tsx",
@@ -3045,7 +3040,11 @@
     "src/modules/coding/configuration.md",
     "src/modules/meeting-agenda/occurrences.ts",
     "src/modules/memory/client",
-    "src/modules/memory/agent-plugin",
+    "src/modules/memory/keeco.yaml",
+    "src/modules/memory/plugin.json",
+    "src/modules/memory/mcp.json",
+    "src/modules/memory/icon.svg",
+    "src/modules/memory/skills",
     "src/modules/memory/host/serve.py",
     "src/modules/memory/host/linkeemem-37c1197.tar.gz",
     "src/modules/appweave/runtime",
@@ -3070,7 +3069,7 @@
     "src/modules/external-agents/client",
     "src/modules/work-management/client",
     "src/modules/websearch/client",
-    "src/modules/lingji-community/client",
+    "src/modules/linkee-community/client",
     "src/modules/speech/client",
     "src/modules/conversion/client",
     "src/modules/automation/client",

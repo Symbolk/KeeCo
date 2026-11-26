@@ -332,6 +332,119 @@
       "required": ["appToken", "tableId"],
       "additionalProperties": false
     },
+    "task-read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskGuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "任务 GUID，从 get-my-tasks、get-related-tasks 或 search 的返回结果中获取"
+        }
+      },
+      "required": ["taskGuid"],
+      "additionalProperties": false
+    },
+    "task-get-my-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "按任务摘要过滤，支持部分匹配"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回"
+        },
+        "createdFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看此时间之后创建的任务"
+        },
+        "dueFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之后的任务"
+        },
+        "dueTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之前的任务"
+        }
+      },
+      "additionalProperties": false
+    },
+    "task-get-related-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回"
+        }
+      },
+      "additionalProperties": false
+    },
+    "task-search": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "搜索关键词"
+        },
+        "creatorIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "创建人 open_id 列表"
+        },
+        "assigneeIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "负责人 open_id 列表"
+        },
+        "followerIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "关注人 open_id 列表"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成"
+        },
+        "dueFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之后的任务"
+        },
+        "dueTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之前的任务"
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "task-tasklists-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
     "read-sheet-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

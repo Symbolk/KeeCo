@@ -201,6 +201,11 @@ spec:
           dataClasses:
             - personal-read
             - enterprise-read
+        task:tasklist:read:
+          title: 读取任务清单
+          dataClasses:
+            - personal-read
+            - enterprise-read
         task:task:write:
           title: 查看、创建、更新和删除任务
           dataClasses:
@@ -490,6 +495,51 @@ spec:
             title: List Base fields
             description: List the fields of a Feishu Base table with their names, types and primary flag.
             requirements: Connect a Feishu user account and grant Base read access.
+    feishu-task.read-task:
+      order: 24
+      requirements: 连接个人飞书账号，并授权任务读取。
+      metadata:
+        i18n:
+          en:
+            title: Read a task
+            description: Read one Feishu task by its GUID, including its summary, due time and completion state.
+            requirements: Connect a Feishu user account and grant Task read access.
+    feishu-task.get-my-tasks:
+      order: 25
+      requirements: 连接个人飞书账号，并授权任务读取。
+      metadata:
+        i18n:
+          en:
+            title: List my tasks
+            description: List tasks assigned to the connected account, optionally filtered by completion and time.
+            requirements: Connect a Feishu user account and grant Task read access.
+    feishu-task.get-related-tasks:
+      order: 26
+      requirements: 连接个人飞书账号，并授权任务读取。
+      metadata:
+        i18n:
+          en:
+            title: List related tasks
+            description: List tasks related to the connected account as creator, assignee or follower.
+            requirements: Connect a Feishu user account and grant Task read access.
+    feishu-task.search:
+      order: 27
+      requirements: 连接个人飞书账号，并授权任务读取。
+      metadata:
+        i18n:
+          en:
+            title: Search tasks
+            description: Search Feishu tasks by keyword and optional creator, assignee, follower and due filters.
+            requirements: Connect a Feishu user account and grant Task read access.
+    feishu-task.list-tasklists:
+      order: 28
+      requirements: 连接个人飞书账号，并授权任务清单读取。
+      metadata:
+        i18n:
+          en:
+            title: List tasklists
+            description: List the Feishu tasklists visible to the connected account.
+            requirements: Connect a Feishu user account and grant Tasklist read access.
   operationGroups:
     calendar:
       order: 1
@@ -604,6 +654,21 @@ spec:
         - feishu-base.read-base-records
         - feishu-base.table-list
         - feishu-base.field-list
+    tasks:
+      order: 10
+      title: 任务
+      description: 读取飞书任务、任务清单和任务搜索结果。
+      metadata:
+        i18n:
+          en:
+            title: Tasks
+            description: Read Feishu tasks, tasklists and task search results.
+      operations:
+        - feishu-task.read-task
+        - feishu-task.get-my-tasks
+        - feishu-task.get-related-tasks
+        - feishu-task.search
+        - feishu-task.list-tasklists
   operations:
     calendar.list-calendars:
       kind: application
@@ -1238,6 +1303,116 @@ spec:
           scopeAlternatives:
             base:field:read:
               - base:field:read
+    feishu-task.read-task:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书任务
+      description: 按 GUID 读取单个飞书任务，包含摘要、截止时间和完成状态。
+      connector: feishu-task
+      operation: read-task
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-read
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: read-task
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
+    feishu-task.get-my-tasks:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出分配给我的飞书任务
+      description: 列出分配给当前账号的任务，可按完成状态和时间过滤。
+      connector: feishu-task
+      operation: get-my-tasks
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-get-my-tasks
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: get-my-tasks
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
+    feishu-task.get-related-tasks:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出与我相关的飞书任务
+      description: 列出与当前账号相关的任务，覆盖创建、负责和关注三种关系。
+      connector: feishu-task
+      operation: get-related-tasks
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-get-related-tasks
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: get-related-tasks
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
+    feishu-task.search:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索飞书任务
+      description: 按关键词搜索飞书任务，可按创建人、负责人、关注人、完成状态和截止时间过滤。
+      connector: feishu-task
+      operation: search
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-search
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: search
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
+    feishu-task.list-tasklists:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出飞书任务清单
+      description: 列出当前账号可见的飞书任务清单。
+      connector: feishu-task
+      operation: list-tasklists
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/task-tasklists-list
+      permissions:
+        feishu.tasklist:
+          resourceType: feishu.tasklist
+          action: tasklists.list
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            task:tasklist:read:
+              - task:tasklist:read
     feishu-documents-personal.read-document:
       kind: connector
       entry: keeco-feishu

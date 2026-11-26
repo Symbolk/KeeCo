@@ -8,7 +8,7 @@ export const feishuModuleOperations = {
   drive: ['list-files'],
   sheets: ['read-sheet-range', 'cells-get', 'list-sheets'],
   base: ['read-base-records', 'table-list', 'field-list'],
-  tasks: ['read-task'],
+  tasks: ['read-task', 'get-my-tasks', 'get-related-tasks', 'search', 'list-tasklists'],
   minutes: ['read-transcript'],
   whiteboard: ['read-nodes']
 } satisfies Record<string, string[]>;

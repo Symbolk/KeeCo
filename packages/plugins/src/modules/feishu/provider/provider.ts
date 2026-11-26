@@ -13,6 +13,7 @@ import { createFeishuWorkspaceConnector } from './workspace.js';
 import { createFeishuDriveConnector } from './drive.js';
 import { createFeishuSheetsConnector } from './sheets.js';
 import { createFeishuBaseConnector } from './base.js';
+import { createFeishuTaskConnector } from './task.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -225,6 +226,10 @@ export function feishuProviderDefinition(
         dataClasses: ['personal-read', 'enterprise-read']
       },
       'task:task:read': { title: '读取任务', dataClasses: ['personal-read', 'enterprise-read'] },
+      'task:tasklist:read': {
+        title: '读取任务清单',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'task:task:write': {
         title: '查看、创建、更新和删除任务',
         dataClasses: [
@@ -409,6 +414,7 @@ export function createFeishuProviderPlugin(
       ctx.connections.connector(createFeishuDriveConnector());
       ctx.connections.connector(createFeishuSheetsConnector());
       ctx.connections.connector(createFeishuBaseConnector());
+      ctx.connections.connector(createFeishuTaskConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -430,6 +436,7 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.connector(createFeishuDriveConnector());
       ctx.connections.connector(createFeishuSheetsConnector());
       ctx.connections.connector(createFeishuBaseConnector());
+      ctx.connections.connector(createFeishuTaskConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

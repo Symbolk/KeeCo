@@ -116,14 +116,13 @@ import {
   preparedInputEntryProtocol,
   LlmDispatchBlockedError,
   LlmInputRefreshRequired,
-  adapterFailureCause
+  adapterFailureCause,
+  lastAssistantStreamChunk
 } from '@keeco/harness/runtime/models';
 import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
 import {
   resumeHumanLoopDecision,
-  ensureOutputContinuation,
-  outputContinuationPrefix,
-  OutputContinuationStalledError
+  discardLegacyOutputContinuations
 } from '@keeco/harness';
 import type {
   AcceptRunInputResult,
@@ -1060,6 +1059,7 @@ export class AgentRunBridge {
                 .findLast((e) => e.type === 'assistant/message' && e.data.turn === turn);
               if (
                 last?.type !== 'assistant/message' ||
+                lastAssistantStreamChunk(last.data.stream, 'finish')?.reason.kind === 'max-tokens' ||
                 last.data.message.content.some((block) => block.type === 'tool-call')
               )
                 return;
@@ -1349,37 +1349,7 @@ export class AgentRunBridge {
                           agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [
                             context
                           ]);
-                        if (turnPlan.reason.kind === 'max-tokens') {
-                          try {
-                            ensureOutputContinuation(
-                              agent,
-                              AbortSignal.any([signal, hold.abort.signal])
-                            );
-                          } catch (error) {
-                            if (!(error instanceof OutputContinuationStalledError)) throw error;
-                            if (
-                              !agent.session
-                                .workingEvents()
-                                .some(
-                                  (event) =>
-                                    event.type === 'step/end' &&
-                                    event.data.turn === turnPlan.turn &&
-                                    event.data.step === turnPlan.step
-                                )
-                            )
-                              agent.session.append('step/end', {
-                                turn: turnPlan.turn,
-                                step: turnPlan.step
-                              });
-                            agent.session.append('turn/end', {
-                              turn: turnPlan.turn,
-                              reason: {
-                                kind: 'error',
-                                error: { code: 'UNKNOWN', message: error.message }
-                              }
-                            });
-                          }
-                        }
+                        discardLegacyOutputContinuations(agent, turnPlan.legacyContinuationIds);
                         if (turnPlan.finish)
                           await finishRecoveredTurn(
                             agent,
@@ -3025,12 +2995,6 @@ function attachDurableDispatch(
             writerFence: ownership.writerFence
           });
       }
-      // Capture the chain before any in-flight steering arrives. Use durable
-      // history so request compaction cannot drop already-produced answer text.
-      const continuationPrefix =
-        session && isAgentLoopRequest(options)
-          ? outputContinuationPrefix(session.workingEvents())
-          : '';
       const callId = dispatchCallId(options);
       const modelInput =
         ledger.modelInputProtocol === 'native-model-input-v1' ? modelInputOf(options) : undefined;
@@ -3489,12 +3453,7 @@ function attachDurableDispatch(
               record,
               receiptOf(
                 'succeeded',
-                {
-                  ...settled,
-                  ...(chunk.reason.kind === 'stop' && continuationPrefix
-                    ? { outputText: continuationPrefix + settled.text }
-                    : {})
-                },
+                settled,
                 undefined,
                 settled.usage,
                 assembler.receiptBlocks()
@@ -3902,7 +3861,7 @@ function usageChunkToUsage(chunk: StreamChunk): NonNullable<DispatchReceipt['usa
 
 function receiptOf(
   outcome: DispatchReceipt['outcome'],
-  assembled: Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'> & { outputText?: string },
+  assembled: Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'>,
   reason?: string,
   usage?: DispatchReceipt['usage'],
   blocks?: readonly ReceiptBlock[]

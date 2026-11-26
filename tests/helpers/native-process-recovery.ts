@@ -745,7 +745,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
 
       if (group === 'admission') {
         it.each(['model-consumed', 'prepared', 'model-receipt'] as const)(
-          'preserves queued followup consumption after SIGKILL at truncated continuation %s',
+          'preserves queued followup consumption after SIGKILL around a truncated response %s',
           async (boundary) => {
             const service = new AgentRunService({
               store,
@@ -794,13 +794,10 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
             ).rows;
             const models = effects.filter((row) => row.kind === 'model');
             expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
-            expect(models).toHaveLength(boundary === 'model-consumed' ? 3 : 4);
+            expect(models).toHaveLength(3);
             expect(JSON.stringify(models[0])).not.toContain('Use only the corrected answer');
-            expect(JSON.stringify(models.at(-1))).toContain('Use only the corrected answer');
-            if (boundary !== 'model-consumed')
-              expect(JSON.stringify(models.slice(0, 3))).not.toContain(
-                'Use only the corrected answer'
-              );
+            expect(JSON.stringify(models[1])).toContain('Use only the corrected answer');
+            expect(JSON.stringify(models[2])).toContain('Use only the corrected answer');
             const calls = await ledger.loadCorrelations(runId);
             for (const call of before.filter((call) => call.receiptRecordedAt))
               expect(calls.find((after) => after.callId === call.callId)?.receipt).toEqual(
@@ -904,7 +901,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               'original authorized material'
             ]);
             const stoppedTools = mode.startsWith('model-consumed-max-tokens-tools');
-            const continuedOutput = mode.startsWith('model-consumed-max-tokens');
+            const truncatedOutput = mode.startsWith('model-consumed-max-tokens');
             const earlierMaxTokens = mode.endsWith('-after-max-tokens');
             const modelConsumed = mode.startsWith('model-consumed');
             const stopSteer = mode.includes('steer');
@@ -1266,7 +1263,9 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 settlement: { settled: true }
               });
             const unsafe = mode === 'entered' || mode === 'provider';
-            expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(base.hasTool ? 1 : 0);
+            expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(
+              base.hasTool && !truncatedOutput ? 1 : 0
+            );
             expect(
               effects.filter((row) => row.kind === 'model'),
               JSON.stringify(result)
@@ -1275,16 +1274,13 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 ? mode === 'provider'
                   ? 1
                   : 0
-                : stoppedTools
+                : responseCorrection
                   ? 3
-                  : responseCorrection
-                    ? 3
-                    : continuedOutput ||
-                        earlierMaxTokens ||
-                        modelAdditional ||
-                        (base.hasTool && !concludes && !stoppedTools)
-                      ? 2
-                      : 1
+                  : earlierMaxTokens ||
+                      modelAdditional ||
+                      (base.hasTool && !concludes && !truncatedOutput)
+                    ? 2
+                    : 1
             );
             if (unsafe) {
               expect(result.kind).toBe('refused');
@@ -1301,17 +1297,20 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
             }
             expect(result).toMatchObject({
               kind: 'done',
-              settlement: { settled: true, outcome: failedReceipt ? 'failed' : 'succeeded' }
+              settlement: {
+                settled: true,
+                outcome: failedReceipt || truncatedOutput ? 'failed' : 'succeeded'
+              }
             });
             expect(inputs.every((row) => row.processedAt)).toBe(true);
             expect((await store.getRun(runId))?.status).toBe(
-              failedReceipt ? 'failed' : 'succeeded'
+              failedReceipt || truncatedOutput ? 'failed' : 'succeeded'
             );
             const lastEffect = effects.filter((row) => row.kind === 'model').at(-1)!;
             expect(lastEffect.pid).toBe(
               mode === 'tool-receipt-next-model'
                 ? second.child.pid
-                : (modelConsumed && !modelAdditional && !continuedOutput) ||
+                : (modelConsumed && !modelAdditional) ||
                     (receiptReplay && !base.hasTool) ||
                     concludes
                   ? first.child.pid
@@ -1338,11 +1337,11 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
             expect(foldInputProcessing(events).unresolved.size).toBe(0);
             if (modelConsumed) {
               expect(events.filter((event) => event.type === 'assistant/message')).toHaveLength(
-                stoppedTools ? 3 : continuedOutput || modelAdditional ? 2 : 1
+                modelAdditional ? 2 : 1
               );
-              if (mode.startsWith('model-consumed-max-tokens'))
+              if (truncatedOutput)
                 expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
-                  reason: { kind: 'completed' }
+                  reason: { kind: 'max-tokens' }
                 });
             }
             if (earlierMaxTokens)
@@ -1359,8 +1358,8 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                   }
                 ]
               });
-              expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(1);
-              expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(1);
+              expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(0);
+              expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(0);
             }
             if (toolReceipt) {
               const results = events.filter((event) => event.type === 'tool/result');
@@ -1414,9 +1413,9 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 ? 4
                 : earlierMaxTokens
                   ? 3
-                  : stoppedTools
-                    ? 4
-                    : continuedOutput || concludes || modelAdditional
+                  : truncatedOutput
+                    ? 1
+                    : concludes || modelAdditional
                       ? 2
                       : base.hasTool
                         ? 3

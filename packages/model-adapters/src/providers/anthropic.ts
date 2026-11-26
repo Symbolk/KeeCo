@@ -1,5 +1,6 @@
 import { materializeModelInput } from './content.js';
-import type { ModelClient } from '@keeco/agent-protocol';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
+import { validateModelDispatch, type ModelClient } from '@keeco/agent-protocol';
 import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
@@ -266,7 +267,7 @@ async function consumeAnthropicSse(
 export class AnthropicMessagesModelAdapter implements ModelClient {
   readonly id: string;
   private readonly options: ResolvedProviderOptions;
-  private modelMaxTokens: number | undefined;
+  private defaultOutputCapacity: number | undefined;
 
   constructor(options: ProviderModelOptions) {
     this.id = options.id ?? `anthropic-messages:${options.model}`;
@@ -280,16 +281,19 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       ...anthropicInput(rendered, this.options.model),
       stream: request.stream === true
     };
+    let options = this.options;
     if (
-      !this.options.dispatch &&
-      !request.callBudget &&
-      this.options.requestedOutputTokens === undefined &&
-      this.options.generationParameters?.maxOutputTokens === undefined
+      !options.dispatch &&
+      options.modelOutputCapacity === undefined &&
+      request.callBudget?.maxOutputTokens === undefined &&
+      options.requestedOutputTokens === undefined &&
+      options.generationParameters?.maxOutputTokens === undefined
     ) {
-      this.modelMaxTokens ??=
-        this.options.modelOutputCapacity ??
-        (await resolveAnthropicRequestLimit(this.options, request.signal));
-      body.max_tokens = this.modelMaxTokens;
+      if (this.defaultOutputCapacity === undefined) {
+        await validateModelDispatch(request);
+        this.defaultOutputCapacity = await resolveAnthropicRequestLimit(options, request.signal);
+      }
+      options = { ...options, modelOutputCapacity: this.defaultOutputCapacity };
     }
     return completeProviderTurn({
       protocol: 'anthropic.messages',
@@ -299,7 +303,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
         'anthropic-version': '2023-06-01'
       },
       body,
-      options: this.options,
+      options,
       request,
       parseJson: (response) => parseAnthropicBody(response, callId),
       consumeSse: (frames, onDelta) => consumeAnthropicSse(frames, onDelta, callId)
@@ -315,7 +319,7 @@ export async function resolveAnthropicRequestLimit(
     return await fetchAnthropicOutputCapacity(...args);
   } catch (error) {
     if (error instanceof ProviderHttpError && error.code === 'provider_output_capacity_unknown')
-      return 8192;
+      return DEFAULT_MAX_TOKENS;
     throw error;
   }
 }

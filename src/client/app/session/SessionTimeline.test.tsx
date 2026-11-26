@@ -316,9 +316,66 @@ describe('SessionTimeline', () => {
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
     const chip = screen.getByRole('button', { name: '插件：Reports' });
     expect(chip.querySelector('img')?.getAttribute('src')).toBe('/assets/reports.svg');
-    expect(chip.closest('.sess-message-bubble')?.textContent).toBe(
-      'Reports 发给 a@Reports.example'
-    );
+    expect(
+      chip.closest('.sess-message-bubble')?.querySelector('.session-message-plugin-body')
+        ?.textContent
+    ).toBe('发给 a@Reports.example');
+  });
+
+  it('fits a prefix and its overflow button in two rows while keeping inline references in the body', async () => {
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('session-message-plugin-probe')) return new DOMRect(0, 0, 190);
+        if (this.parentElement?.classList.contains('session-message-plugin-probe')) {
+          return new DOMRect(
+            0,
+            0,
+            this.classList.contains('session-message-plugin-more') ? 34 : 88
+          );
+        }
+        return measure.call(this);
+      });
+    const names = ['知识订阅', 'Office', '待办', 'LinkeeMem', '日程', '项目'];
+    try {
+      render(
+        <SessionTimeline
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          state={stateWith([
+            item('input:plugins', 'user_message', {
+              excerpt: '用 @Office 整理简报',
+              plugins: names.map((name) => ({ name, version: '1', operations: ['read'] }))
+            })
+          ])}
+        />
+      );
+      const strip = within(screen.getByRole('group', { name: '本轮插件' }));
+      expect(strip.getAllByRole('button').map((button) => button.textContent)).toEqual([
+        '知识订阅',
+        '待办',
+        'LinkeeMem',
+        '+2'
+      ]);
+      expect(screen.getByRole('button', { name: '插件：Office' }).parentElement?.textContent).toBe(
+        '用 Office 整理简报'
+      );
+      const more = strip.getByRole('button', { name: '查看全部 6 个本轮插件' });
+      fireEvent.click(more);
+      const list = await screen.findByRole('dialog', { name: '本轮插件' });
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent)
+      ).toEqual(names);
+      fireEvent.click(within(list).getByRole('button', { name: '项目' }));
+      const details = await screen.findByRole('dialog', { name: '插件详情' });
+      expect(within(details).getByText('read')).toBeTruthy();
+      expect(within(details).queryByRole('button', { name: '移除引用' })).toBeNull();
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it('does not invent application history for messages without a snapshot and explains unreadable records', () => {
@@ -1295,6 +1352,19 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
     expect(screen.queryByText(/HTTP|1210|复制问题信息|查看详情/)).toBeNull();
+  });
+
+  it('explains when a reply reached the output limit', () => {
+    const rows = [
+      item('run1', 'notice', {
+        runId: 'r1',
+        lastEventType: 'run.settled',
+        status: 'failed',
+        failure: { code: 'bridge_settled_failed', message: 'provider_truncated' }
+      })
+    ];
+    render(<SessionTimeline state={stateWith(rows)} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByText('模型输出达到长度上限，回复不完整。')).toBeTruthy();
   });
 
   it('continues from the completed browser read belonging to the interrupted run', async () => {

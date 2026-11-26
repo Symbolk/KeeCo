@@ -185,6 +185,8 @@ export function toAnthropicMessages(transcript: DriverTranscriptEntry[]): unknow
           name: call.name,
           input: parseToolArguments(call.arguments)
         });
+      // We cannot replay unsigned thinking as a Messages content block.
+      if (!content.length && !entry.content && entry.reasoning) continue;
       messages.push({ role: 'assistant', content: content.length ? content : entry.content });
       continue;
     }

@@ -218,7 +218,7 @@ function imageSource(url: unknown): Json {
   return match ? { type: 'base64', media_type: match[1], data: match[2] } : { type: 'url', url };
 }
 
-function toClaude(body: Json, resolveMessagesCapacity: boolean): Json {
+function toClaude(body: Json): Json {
   const system: unknown[] = [];
   const messages: Json[] = [];
   for (const raw of list(body['messages'])) {
@@ -258,12 +258,9 @@ function toClaude(body: Json, resolveMessagesCapacity: boolean): Json {
       messages.push({ role: message['role'], content: parts });
     }
   }
-  // Structured generation can resolve an omitted limit at its authorized Messages destination.
+  // The gateway applies omitted allowances after choosing the upstream.
   const max = body['max_completion_tokens'] ?? body['max_tokens'];
-  if (
-    !(resolveMessagesCapacity && max === undefined) &&
-    (typeof max !== 'number' || !Number.isSafeInteger(max) || max <= 0)
-  )
+  if (max !== undefined && (typeof max !== 'number' || !Number.isSafeInteger(max) || max <= 0))
     requireNative();
   const choice = body['tool_choice'];
   return {
@@ -426,8 +423,7 @@ function toResponses(body: Json): Json {
 export function translateProtocolRequest(
   request: NativeModelRequest,
   upstream: string,
-  model: string,
-  resolveMessagesCapacity = false
+  model: string
 ): NativeModelRequest {
   if (supportsVideoTranslation(request.protocol, upstream)) {
     if (request.body instanceof FormData) return requireNative();
@@ -455,7 +451,7 @@ export function translateProtocolRequest(
   let body = chat(upstream)
     ? canonical
     : upstream === 'anthropic.messages'
-      ? toClaude(canonical, resolveMessagesCapacity)
+      ? toClaude(canonical)
       : upstream === 'gemini.generate_content'
         ? toGemini(canonical)
         : toResponses(canonical);

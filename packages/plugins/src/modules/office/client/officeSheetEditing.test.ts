@@ -594,6 +594,42 @@ it('matches dotted capital I with its decomposed lowercase form without conflati
   });
 });
 
+it('matches special simple-case-folding pairs and leading combining-dot boundaries consistently', () => {
+  for (const length of [1, 500, 501]) {
+    const pairs = cells({
+      A1: 'ﬅ'.repeat(length),
+      B1: 'ΐ'.repeat(length),
+      C1: 'ΰ'.repeat(length)
+    });
+    expect(sheetFindMatches(pairs, 'ﬆ'.repeat(length))).toEqual(['A1']);
+    expect(sheetFindMatches(pairs, 'ΐ'.repeat(length))).toEqual(['B1']);
+    expect(sheetFindMatches(pairs, 'ΰ'.repeat(length))).toEqual(['C1']);
+    expect(sheetReplaceValues(pairs, 's1', 'ﬆ'.repeat(length), 'x')?.values).toEqual({
+      'cell:s1:A1': 'x'
+    });
+  }
+  const dottedTail = 'a'.repeat(500);
+  const dottedCells = cells({ A1: `i\u0307${dottedTail}`, B1: `a\u0307${dottedTail}` });
+  expect(sheetFindMatches(dottedCells, `\u0307${'a'.repeat(499)}`)).toEqual(['B1']);
+  expect(sheetFindMatches(dottedCells, `\u0307${dottedTail}`)).toEqual(['B1']);
+  expect(sheetReplaceValues(dottedCells, 's1', `\u0307${dottedTail}`, 'x')?.values).toEqual({
+    'cell:s1:B1': 'ax'
+  });
+});
+
+it('skips replacements that would exceed the cell character limit without throwing RangeError', () => {
+  expect(
+    sheetReplaceValues(cells({ A1: 'a'.repeat(32767), B1: 'a' }), 's1', 'a', 'x'.repeat(16385))
+  ).toEqual({
+    commands: [
+      { type: 'setRangeValues', sheetId: 's1', range: 'B1', values: [['x'.repeat(16385)]] }
+    ],
+    values: { 'cell:s1:B1': 'x'.repeat(16385) },
+    replaced: 1
+  });
+  expect(sheetReplaceValues(cells({ A1: 'a' }), 's1', 'a', 'x'.repeat(32768))).toBeUndefined();
+});
+
 it('handles oversized, multi-chunk, and repetitive near-miss queries in linear time', () => {
   const emojis = '😀'.repeat(20000);
   const dotted = 'İ'.repeat(8000);
@@ -615,6 +651,10 @@ it('handles oversized, multi-chunk, and repetitive near-miss queries in linear t
     ['A2', { value: 'i\u0307'.repeat(32767) }]
   ]);
   expect(sheetFindMatches(repetitiveDotted, `${'İ'.repeat(16000)}b`)).toEqual([]);
+  const largeDotted = new Map(
+    Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i\u0307'.repeat(16383) }])
+  );
+  expect(sheetFindMatches(largeDotted, `${'İ'.repeat(499)}b`)).toEqual([]);
   expect(
     sheetReplaceValues(
       cells({ A1: `${'Σ'.repeat(501)}ς`, A2: `${'ẞ'.repeat(501)}ı` }),

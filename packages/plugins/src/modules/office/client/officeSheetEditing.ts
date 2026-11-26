@@ -315,16 +315,17 @@ export function sheetReplaceValues(
   find: string,
   replacement: string
 ): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
-  const matcher = sheetSearchMatcher(find, true);
+  const matcher = sheetSearchMatcher(find);
   if (!matcher) return;
+  const replacementCps = [...replacement].length;
   const changed: Record<string, string> = {};
   const commands: OfficeCommand[] = [];
   let replaced = 0;
   for (const [address, cell] of cells) {
     if (cell.formula) continue;
     const text = cell.value ?? cell.rawValue ?? '';
-    const next = matcher.replace(text, replacement);
-    if (next === text || [...next].length > SHEET_MAX_CELL_LENGTH) continue;
+    const next = matcher.replace(text, replacement, replacementCps);
+    if (next === undefined || next === text) continue;
     changed[`cell:${sheetId}:${address}`] = next;
     commands.push({ type: 'setRangeValues', sheetId, range: address, values: [[next]] });
     replaced += 1;
@@ -333,46 +334,47 @@ export function sheetReplaceValues(
   return { commands, values: changed, replaced };
 }
 
-const SHEET_SEARCH_REGEX_MAX_UNITS = 500;
+// Code points whose ECMAScript `/iu` simple case folding differs from
+// `toUpperCase().toLowerCase()` / `toLowerCase()`.
+const SPECIAL_UNICODE_FOLDS: Readonly<Record<number, string>> = {
+  0x0131: '\u0131', // dotless ı stays distinct from i
+  0x1fd3: '\u0390', // ΐ -> ΐ
+  0x1fe3: '\u03b0', // ΰ -> ΰ
+  0xfb06: '\ufb05' // ﬆ -> ﬅ
+};
 
-function sheetSearchUnitSources(query: string): string[] {
-  const units: string[] = [];
-  for (const token of query.matchAll(/i\u0307|\u0130|i|[\s\S]/giu)) {
-    const value = token[0];
-    if (value === '\u0130' || value === 'i\u0307' || value === 'I\u0307') {
-      units.push('(?:\\u0130|i\\u0307)');
-    } else if (value === 'i' || value === 'I') {
-      // Plain `i` must not match the base of decomposed `i\u0307` / `I\u0307`.
-      units.push('i(?!\\u0307)');
-    } else {
-      units.push(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    }
-  }
-  return units;
-}
+const nonAsciiFoldCache = new Map<number, string>();
 
-function compileCheckedPattern(source: string, flags: string): RegExp | undefined {
-  try {
-    const pattern = new RegExp(source, flags);
-    // V8 compiles separate 1-byte and 2-byte bytecode lazily on execution;
-    // probe both before returning so oversized regexes never throw later.
-    pattern.test('a');
-    pattern.test('\u4e2d');
-    pattern.lastIndex = 0;
-    return pattern;
-  } catch {
-    return undefined;
+function foldNonAsciiCodePoint(code: number, ch: string): string {
+  const cached = nonAsciiFoldCache.get(code);
+  if (cached !== undefined) return cached;
+  const special = SPECIAL_UNICODE_FOLDS[code];
+  let folded: string;
+  if (special !== undefined) {
+    folded = special;
+  } else {
+    const upper = ch.toUpperCase();
+    folded = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
   }
+  if (nonAsciiFoldCache.size < 4096) nonAsciiFoldCache.set(code, folded);
+  return folded;
 }
 
 /**
  * Tokenize text into case-folded search units with UTF-16 [start, end] spans
- * matching `RegExp(..., 'iu')` simple case folding plus `İ` <-> `i\u0307`.
+ * and code-point counts, matching ECMAScript `/iu` simple case folding plus
+ * `İ` (U+0130) <-> `i\u0307` / `I\u0307` without conflating `İ` with plain `i`.
  */
-function tokenizeSearchUnits(text: string): { keys: string[]; starts: number[]; ends: number[] } {
+function tokenizeSearchUnits(text: string): {
+  keys: string[];
+  starts: number[];
+  ends: number[];
+  cps: number[];
+} {
   const keys: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
+  const cps: number[] = [];
   for (let index = 0; index < text.length;) {
     const code = text.codePointAt(index)!;
     const width = code > 0xffff ? 2 : 1;
@@ -381,6 +383,7 @@ function tokenizeSearchUnits(text: string): { keys: string[]; starts: number[]; 
       keys.push('\u0130');
       starts.push(index);
       ends.push(nextIndex + 1);
+      cps.push(2);
       index = nextIndex + 1;
       continue;
     }
@@ -388,26 +391,23 @@ function tokenizeSearchUnits(text: string): { keys: string[]; starts: number[]; 
       keys.push('\u0130');
       starts.push(index);
       ends.push(nextIndex);
+      cps.push(1);
       index = nextIndex;
       continue;
     }
-    let folded: string;
-    if (code >= 0x41 && code <= 0x5a) {
-      folded = String.fromCharCode(code + 32);
-    } else if (code < 0x80 || code === 0x0131) {
-      // `ı` (U+0131) does not match `i` under ECMAScript `/iu`.
-      folded = text.slice(index, nextIndex);
-    } else {
-      const ch = text.slice(index, nextIndex);
-      const upper = ch.toUpperCase();
-      folded = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
-    }
+    const folded =
+      code >= 0x41 && code <= 0x5a
+        ? String.fromCharCode(code + 32)
+        : code < 0x80
+          ? text.slice(index, nextIndex)
+          : foldNonAsciiCodePoint(code, text.slice(index, nextIndex));
     keys.push(folded);
     starts.push(index);
     ends.push(nextIndex);
+    cps.push(1);
     index = nextIndex;
   }
-  return { keys, starts, ends };
+  return { keys, starts, ends, cps };
 }
 
 function buildKmpLps(pattern: string[]): number[] {
@@ -430,14 +430,22 @@ function matchKmp(
   text: string,
   qKeys: string[],
   lps: number[],
-  replaceWith?: string
-): { matched: boolean; text: string } {
-  if (text.length < qKeys.length) return { matched: false, text };
-  const { keys, starts, ends } = tokenizeSearchUnits(text);
-  if (keys.length < qKeys.length) return { matched: false, text };
+  replacement?: string,
+  replacementCps = 0
+): { matched: boolean; text?: string } {
+  if (text.length < qKeys.length) return { matched: false };
+  const { keys, starts, ends, cps } = tokenizeSearchUnits(text);
+  if (keys.length < qKeys.length) return { matched: false };
+  let cpPrefix: Int32Array | undefined;
+  if (replacement !== undefined) {
+    cpPrefix = new Int32Array(keys.length + 1);
+    for (let k = 0; k < cps.length; k += 1) cpPrefix[k + 1] = cpPrefix[k]! + cps[k]!;
+  }
   let i = 0;
   let j = 0;
-  let emitFrom = 0;
+  let emitUnit = 0;
+  let emitUtf16 = 0;
+  let outCps = 0;
   let matched = false;
   let out = '';
   while (i < keys.length) {
@@ -446,9 +454,14 @@ function matchKmp(
       j += 1;
       if (j === qKeys.length) {
         matched = true;
-        if (replaceWith === undefined) return { matched: true, text };
-        out += text.slice(emitFrom, starts[i - j]!) + replaceWith;
-        emitFrom = ends[i - 1]!;
+        if (replacement === undefined) return { matched: true };
+        const matchUnitStart = i - j;
+        outCps += cpPrefix![matchUnitStart]! - cpPrefix![emitUnit]! + replacementCps;
+        // Bail out before allocating oversized replacement strings.
+        if (outCps > SHEET_MAX_CELL_LENGTH) return { matched: true, text: undefined };
+        out += text.slice(emitUtf16, starts[matchUnitStart]!) + replacement;
+        emitUnit = i;
+        emitUtf16 = ends[i - 1]!;
         j = 0;
       }
     } else if (j > 0) {
@@ -457,42 +470,32 @@ function matchKmp(
       i += 1;
     }
   }
-  if (!matched || replaceWith === undefined) return { matched, text };
-  return { matched: true, text: out + text.slice(emitFrom) };
+  if (!matched || replacement === undefined) return { matched };
+  outCps += cpPrefix![keys.length]! - cpPrefix![emitUnit]!;
+  if (outCps > SHEET_MAX_CELL_LENGTH) return { matched: true, text: undefined };
+  return { matched: true, text: out + text.slice(emitUtf16) };
 }
 
 /**
- * Compile a case-insensitive literal Unicode matcher shared by find,
- * navigation, and replacement. `iu` handles 1-to-1 Unicode case folding (such
- * as Greek `Σ`/`σ`/`ς`), while `İ` (U+0130) <-> `i\u0307` preserves dotted-I
- * equivalence without conflating `İ` with plain `i`. Queries longer than
- * 500 units run a linear-time KMP matcher over folded units so neither V8
- * RegExp limits nor repetitive near-misses can stall or throw.
+ * Compile a linear-time Unicode case-insensitive literal matcher shared by
+ * find, navigation, and replacement so all query lengths use identical rules
+ * without hitting V8 RegExp limits or backtracking stalls.
  */
-function sheetSearchMatcher(
-  needle: string,
-  global = false
-):
-  | { test: (text: string) => boolean; replace: (text: string, replacement: string) => string }
+function sheetSearchMatcher(needle: string):
+  | {
+      test: (text: string) => boolean;
+      replace: (text: string, replacement: string, replacementCps: number) => string | undefined;
+    }
   | undefined {
   const query = needle.trim();
   if (!query || query.length > SHEET_MAX_CELL_LENGTH * 2) return undefined;
-  const units = sheetSearchUnitSources(query);
-  if (units.length > SHEET_MAX_CELL_LENGTH) return undefined;
-  if (units.length <= SHEET_SEARCH_REGEX_MAX_UNITS) {
-    const pattern = compileCheckedPattern(units.join(''), global ? 'giu' : 'iu');
-    if (pattern) {
-      return {
-        test: (text) => pattern.test(text),
-        replace: (text, replacement) => text.replaceAll(pattern, () => replacement)
-      };
-    }
-  }
   const qKeys = tokenizeSearchUnits(query).keys;
+  if (qKeys.length > SHEET_MAX_CELL_LENGTH) return undefined;
   const lps = buildKmpLps(qKeys);
   return {
     test: (text) => matchKmp(text, qKeys, lps).matched,
-    replace: (text, replacement) => matchKmp(text, qKeys, lps, replacement).text
+    replace: (text, replacement, replacementCps) =>
+      matchKmp(text, qKeys, lps, replacement, replacementCps).text
   };
 }
 

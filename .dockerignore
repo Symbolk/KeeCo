@@ -7,7 +7,6 @@
 !.dockerignore
 !tsconfig.json
 !tsconfig.base.json
-!release-manifest.json
 !apps
 !packages
 !src
@@ -20,6 +19,7 @@ scripts/*
 !scripts/build-plugin-bundles.mjs
 !scripts/check-container.mjs
 !scripts/prepare-terminal-runtime.mjs
+!scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs
 !deploy
 deploy/*

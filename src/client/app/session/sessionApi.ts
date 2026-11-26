@@ -112,6 +112,14 @@ export interface SessionSubmitInputRequest {
    * Session 边界终审（steer_content_invalid）。普通发送不带此字段。
    */
   content?: { text?: string; annotations?: SessionSteerAnnotation[] };
+  /**
+   * 省略表示“本轮没有显式选择”：宿主默认的会话插件与连接工具仍然生效。
+   * 显式的空数组在 `queue` 轮次表示本轮不接纳任何插件：不附加宿主默认值，
+   * 也不复用目标 Run 的插件工具。
+   *
+   * 主输入框在运行中选择排队时发送 `kind: 'queue'` 并带上本轮的实际选择；
+   * 桌面本地会话总把选择序列化为数组，远端会话省略未选择项。
+   */
   plugins?: SessionPluginSelection[];
   connectors?: import('@keeco/contracts').SessionConnectorSelection[];
   modelId?: string;

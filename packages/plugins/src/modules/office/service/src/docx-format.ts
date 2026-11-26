@@ -1997,6 +1997,11 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
   const properties = (tail: boolean) => {
     if (!props) return '';
     const removed = directChildren(props, WORD, tail ? 'pageBreakBefore' : 'sectPr');
+    // A horizontal divider belongs to the original paragraph, never the new line.
+    if (tail && paragraphFormat(props)['border'] === 'horizontal') {
+      const bottom = child(child(props, 'pBdr')!, 'bottom');
+      if (bottom) removed.push(bottom);
+    }
     if (!removed.length) return raw(props);
     return decode(
       applyBytePatches(
@@ -2216,13 +2221,29 @@ function applyStructure(
     throw new OfficeError('operationInvalid', 'Word tables must be inserted in the body.');
   const allocate = paragraphIdAllocator(ids);
   const prefix = body.prefix;
-  if (command.type === 'insertParagraph')
-    return insertAt(
-      documentPart,
-      body,
-      anchor,
-      insertedParagraph(command.text, command.style ?? '', allocate(), prefix, command.border)
+  if (command.type === 'insertParagraph') {
+    const parent = anchor ? parentOf(body, anchor)! : body;
+    const following = parent.children.some(
+      (node) =>
+        node.kind === 'element' &&
+        node !== anchor &&
+        (!anchor || node.start >= anchor.end) &&
+        node.ns === WORD &&
+        ['p', 'tbl'].includes(node.localName)
     );
+    const paragraphMarkup = insertedParagraph(
+      command.text,
+      command.style ?? '',
+      allocate(),
+      prefix,
+      command.border
+    );
+    const trailing =
+      command.border === 'horizontal' && (anchor ? !following : true)
+        ? insertedParagraph('', '', allocate(), prefix)
+        : '';
+    return insertAt(documentPart, body, anchor, paragraphMarkup + trailing);
+  }
   const geometry = pageLayout(body);
   const available =
     ((geometry['widthPt'] as number) -

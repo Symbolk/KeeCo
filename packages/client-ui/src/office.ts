@@ -139,6 +139,8 @@ export interface DocxBlock {
     charSpacingPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    /** A paragraph bottom border, i.e. the Word "horizontal line". */
+    border?: 'horizontal';
   };
 }
 

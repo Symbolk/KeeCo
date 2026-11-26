@@ -454,6 +454,72 @@ describe('Word format computation', () => {
     ).toThrow(/paragraph formatting/);
   });
 
+  test('inserts a horizontal line and clears it from a paragraph', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="00000001"><w:r><w:t>上方</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const divided = engine.apply(source, [
+      { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+    ]);
+    // The line is an empty paragraph carrying a single bottom border.
+    expect(documentXml(divided.document)).toContain('<w:pBdr><w:bottom w:val="single"');
+    expect(divided.metadata).toMatchObject({
+      blocks: [{ text: '上方' }, { text: '', format: { border: 'horizontal' } }]
+    });
+
+    // setParagraphStyle adds and removes the border on an existing paragraph.
+    const ruled = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'horizontal' }
+    ]);
+    expect(ruled.metadata).toMatchObject({ blocks: [{ format: { border: 'horizontal' } }] });
+    const cleared = engine.apply(ruled.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'none' }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: {} }] });
+    expect(documentXml(cleared.document)).toContain('w:val="none"');
+
+    // A line cannot carry text, and unknown border values are rejected.
+    expect(() =>
+      engine.apply(source, [
+        { type: 'insertParagraph', text: 'x', afterBlockId: 'p1', border: 'horizontal' }
+      ])
+    ).toThrow(/paragraph insertion/);
+    expect(() =>
+      engine.apply(source, [
+        // @ts-expect-error an unknown border value must be rejected.
+        { type: 'setParagraphStyle', blockId: 'p1', border: 'double' }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
+  test('places the paragraph border after pStyle when both apply', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>标题</w:t></w:r></w:p></w:body></w:document>`
+      ),
+      'word/styles.xml': bytes(
+        `<w:styles xmlns:w="${WORD}"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>`
+      )
+    });
+    const result = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', style: 'Heading1', border: 'horizontal' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    // CT_PPr order: pStyle precedes pBdr.
+    expect(xml.indexOf('<w:pStyle')).toBeLessThan(xml.indexOf('<w:pBdr'));
+    expect(xml).toContain('<w:pBdr><w:bottom');
+  });
+
   test('sets and clears run character spacing in points', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

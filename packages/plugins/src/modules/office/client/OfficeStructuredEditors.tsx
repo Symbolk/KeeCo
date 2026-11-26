@@ -901,6 +901,19 @@ export function OfficeTextEditor({
     if (pageBreakUnavailable || !selectedBlock) return;
     splitAtSelection(selectedBlock, textRange, selectedText, true);
   };
+  // A divider is an empty paragraph with a bottom border, inserted after the
+  // current paragraph so it reads as a horizontal line under that text.
+  const insertDivider = () => {
+    if (pageBreakUnavailable || !selectedBlock) return;
+    session.stage(`insert-divider:${selectedBlock.blockId}`, [
+      {
+        type: 'insertParagraph',
+        text: '',
+        afterBlockId: selectedBlock.blockId,
+        border: 'horizontal'
+      }
+    ]);
+  };
   const paintSelection = (target: EventTarget | null) => {
     const snapshot = painterRef.current;
     const root = wordRoot.current;
@@ -1585,9 +1598,11 @@ export function OfficeTextEditor({
           }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
-            .replace(/\s/g, '')}`}
+            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+            borderBottom:
+              style.border === 'horizontal' ? '1px solid var(--keeco-color-border)' : undefined,
             fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
             textDecoration:
@@ -2332,6 +2347,17 @@ export function OfficeTextEditor({
             onClick={insertPageBreak}
           >
             {interfaceCopy('分页符')}
+          </TextButton>
+        ),
+        dividerTool: (
+          <TextButton
+            type="text"
+            disabled={pageBreakUnavailable}
+            title={interfaceCopy('在下方插入一条水平分隔线')}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertDivider}
+          >
+            {interfaceCopy('分隔线')}
           </TextButton>
         )
       })}

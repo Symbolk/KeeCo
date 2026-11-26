@@ -115,6 +115,11 @@
 .office-word-paragraph[aria-disabled='true'] {
   opacity: 0.75;
 }
+/* A divider is an empty paragraph carrying a bottom border; keep it compact so
+   the line does not leave a full blank line above it. */
+.office-word-paragraph.is-divider[contenteditable] {
+  min-height: 0;
+}
 .office-word-editor .office-word-block-tools {
   position: absolute;
   inset-block-start: 0;

@@ -594,7 +594,7 @@ it('matches dotted capital I with its decomposed lowercase form without conflati
   });
 });
 
-it('handles oversized and multi-chunk queries safely across two-byte and dotted-I cells', () => {
+it('handles oversized, multi-chunk, and repetitive near-miss queries in linear time', () => {
   const emojis = '😀'.repeat(20000);
   const dotted = 'İ'.repeat(8000);
   const decomposedDotted = 'i\u0307'.repeat(8000);
@@ -606,6 +606,23 @@ it('handles oversized and multi-chunk queries safely across two-byte and dotted-
   expect(sheetFindMatches(cells({ A1: `${'a'.repeat(501)}b` }), `${'a'.repeat(500)}b`)).toEqual([
     'A1'
   ]);
+  const repetitiveAscii = new Map(
+    Array.from({ length: 8 }, (_, index) => [`A${index + 1}`, { value: 'a'.repeat(32767) }])
+  );
+  expect(sheetFindMatches(repetitiveAscii, `${'a'.repeat(16000)}b`)).toEqual([]);
+  const repetitiveDotted = new Map([
+    ['A1', { value: 'i\u0307'.repeat(32767) }],
+    ['A2', { value: 'i\u0307'.repeat(32767) }]
+  ]);
+  expect(sheetFindMatches(repetitiveDotted, `${'İ'.repeat(16000)}b`)).toEqual([]);
+  expect(
+    sheetReplaceValues(
+      cells({ A1: `${'Σ'.repeat(501)}ς`, A2: `${'ẞ'.repeat(501)}ı` }),
+      's1',
+      `${'ς'.repeat(501)}Σ`,
+      'ok'
+    )?.values
+  ).toEqual({ 'cell:s1:A1': 'ok' });
   expect(sheetFindMatches(cells({ A1: 'word' }), 'a'.repeat(70000))).toEqual([]);
   expect(sheetFindCell(cells({ A1: 'word' }), 'a'.repeat(32768))).toBeUndefined();
   expect(sheetReplaceValues(cells({ A1: 'word' }), 's1', 'a'.repeat(70000), 'x')).toBeUndefined();

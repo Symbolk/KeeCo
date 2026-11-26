@@ -333,7 +333,7 @@ export function sheetReplaceValues(
   return { commands, values: changed, replaced };
 }
 
-const SHEET_SEARCH_CHUNK_UNITS = 500;
+const SHEET_SEARCH_REGEX_MAX_UNITS = 500;
 
 function sheetSearchUnitSources(query: string): string[] {
   const units: string[] = [];
@@ -365,41 +365,97 @@ function compileCheckedPattern(source: string, flags: string): RegExp | undefine
   }
 }
 
-function matchChunked(
+/**
+ * Tokenize text into case-folded search units with UTF-16 [start, end] spans
+ * matching `RegExp(..., 'iu')` simple case folding plus `İ` <-> `i\u0307`.
+ */
+function tokenizeSearchUnits(text: string): { keys: string[]; starts: number[]; ends: number[] } {
+  const keys: string[] = [];
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let index = 0; index < text.length;) {
+    const code = text.codePointAt(index)!;
+    const width = code > 0xffff ? 2 : 1;
+    const nextIndex = index + width;
+    if ((code === 0x69 || code === 0x49) && text.charCodeAt(nextIndex) === 0x0307) {
+      keys.push('\u0130');
+      starts.push(index);
+      ends.push(nextIndex + 1);
+      index = nextIndex + 1;
+      continue;
+    }
+    if (code === 0x0130) {
+      keys.push('\u0130');
+      starts.push(index);
+      ends.push(nextIndex);
+      index = nextIndex;
+      continue;
+    }
+    let folded: string;
+    if (code >= 0x41 && code <= 0x5a) {
+      folded = String.fromCharCode(code + 32);
+    } else if (code < 0x80 || code === 0x0131) {
+      // `ı` (U+0131) does not match `i` under ECMAScript `/iu`.
+      folded = text.slice(index, nextIndex);
+    } else {
+      const ch = text.slice(index, nextIndex);
+      const upper = ch.toUpperCase();
+      folded = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
+    }
+    keys.push(folded);
+    starts.push(index);
+    ends.push(nextIndex);
+    index = nextIndex;
+  }
+  return { keys, starts, ends };
+}
+
+function buildKmpLps(pattern: string[]): number[] {
+  const lps = new Array<number>(pattern.length).fill(0);
+  for (let i = 1, len = 0; i < pattern.length;) {
+    if (pattern[i] === pattern[len]) {
+      len += 1;
+      lps[i] = len;
+      i += 1;
+    } else if (len > 0) {
+      len = lps[len - 1]!;
+    } else {
+      i += 1;
+    }
+  }
+  return lps;
+}
+
+function matchKmp(
   text: string,
-  head: RegExp,
-  tail: RegExp[],
+  qKeys: string[],
+  lps: number[],
   replaceWith?: string
 ): { matched: boolean; text: string } {
-  let searchFrom = 0;
+  if (text.length < qKeys.length) return { matched: false, text };
+  const { keys, starts, ends } = tokenizeSearchUnits(text);
+  if (keys.length < qKeys.length) return { matched: false, text };
+  let i = 0;
+  let j = 0;
   let emitFrom = 0;
   let matched = false;
   let out = '';
-  while (searchFrom <= text.length) {
-    head.lastIndex = searchFrom;
-    const hit = head.exec(text);
-    if (!hit) break;
-    const start = hit.index;
-    let end = head.lastIndex;
-    let allMatched = true;
-    for (const chunk of tail) {
-      chunk.lastIndex = end;
-      if (!chunk.test(text)) {
-        allMatched = false;
-        break;
+  while (i < keys.length) {
+    if (keys[i] === qKeys[j]) {
+      i += 1;
+      j += 1;
+      if (j === qKeys.length) {
+        matched = true;
+        if (replaceWith === undefined) return { matched: true, text };
+        out += text.slice(emitFrom, starts[i - j]!) + replaceWith;
+        emitFrom = ends[i - 1]!;
+        j = 0;
       }
-      end = chunk.lastIndex;
+    } else if (j > 0) {
+      j = lps[j - 1]!;
+    } else {
+      i += 1;
     }
-    if (!allMatched) {
-      const code = text.codePointAt(start);
-      searchFrom = start + (code !== undefined && code > 0xffff ? 2 : 1);
-      continue;
-    }
-    matched = true;
-    if (replaceWith === undefined) return { matched: true, text };
-    out += text.slice(emitFrom, start) + replaceWith;
-    emitFrom = end;
-    searchFrom = end;
   }
   if (!matched || replaceWith === undefined) return { matched, text };
   return { matched: true, text: out + text.slice(emitFrom) };
@@ -410,8 +466,8 @@ function matchChunked(
  * navigation, and replacement. `iu` handles 1-to-1 Unicode case folding (such
  * as Greek `Σ`/`σ`/`ς`), while `İ` (U+0130) <-> `i\u0307` preserves dotted-I
  * equivalence without conflating `İ` with plain `i`. Queries longer than
- * 500 units are split into sticky chunks so V8's RegExp size/stack limits
- * never throw on long surrogate-pair or dotted-I queries.
+ * 500 units run a linear-time KMP matcher over folded units so neither V8
+ * RegExp limits nor repetitive near-misses can stall or throw.
  */
 function sheetSearchMatcher(
   needle: string,
@@ -423,29 +479,20 @@ function sheetSearchMatcher(
   if (!query || query.length > SHEET_MAX_CELL_LENGTH * 2) return undefined;
   const units = sheetSearchUnitSources(query);
   if (units.length > SHEET_MAX_CELL_LENGTH) return undefined;
-  if (units.length <= SHEET_SEARCH_CHUNK_UNITS) {
+  if (units.length <= SHEET_SEARCH_REGEX_MAX_UNITS) {
     const pattern = compileCheckedPattern(units.join(''), global ? 'giu' : 'iu');
-    if (!pattern) return undefined;
-    return {
-      test: (text) => pattern.test(text),
-      replace: (text, replacement) => text.replaceAll(pattern, () => replacement)
-    };
+    if (pattern) {
+      return {
+        test: (text) => pattern.test(text),
+        replace: (text, replacement) => text.replaceAll(pattern, () => replacement)
+      };
+    }
   }
-  const chunks: string[] = [];
-  for (let index = 0; index < units.length; index += SHEET_SEARCH_CHUNK_UNITS) {
-    chunks.push(units.slice(index, index + SHEET_SEARCH_CHUNK_UNITS).join(''));
-  }
-  const head = compileCheckedPattern(chunks[0]!, 'giu');
-  if (!head) return undefined;
-  const tail: RegExp[] = [];
-  for (const chunkSource of chunks.slice(1)) {
-    const compiled = compileCheckedPattern(chunkSource, 'iyu');
-    if (!compiled) return undefined;
-    tail.push(compiled);
-  }
+  const qKeys = tokenizeSearchUnits(query).keys;
+  const lps = buildKmpLps(qKeys);
   return {
-    test: (text) => matchChunked(text, head, tail).matched,
-    replace: (text, replacement) => matchChunked(text, head, tail, replacement).text
+    test: (text) => matchKmp(text, qKeys, lps).matched,
+    replace: (text, replacement) => matchKmp(text, qKeys, lps, replacement).text
   };
 }
 

@@ -4237,9 +4237,11 @@ export async function startPersonalLocal(
       }
     };
     const current = todoService.forInvocation(invocation);
-    await deliverTodoReminders({
-      list: (cursor) => current.list(owner.ownerId, cursor),
-      deliver: (todo, sourceKey) =>
+    type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
+    const reminderPort = {
+      list: (cursor?: string) => current.list(owner.ownerId, cursor),
+      listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
+      deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
         database.withCommitGuard(
           [
             {
@@ -4262,7 +4264,8 @@ export async function startPersonalLocal(
             });
           }
         )
-    });
+    };
+    await deliverTodoReminders(reminderPort);
   };
   let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
   app.addHook('onReady', async () => {

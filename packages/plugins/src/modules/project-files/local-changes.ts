@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { watch as watchNative } from 'node:fs';
+import { lstatSync, watch as watchNative } from 'node:fs';
 import { lstat } from 'node:fs/promises';
-import { relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { watch } from 'chokidar';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
@@ -16,12 +16,38 @@ type Observation = {
   retryAt?: number;
   state: 'starting' | 'watching' | 'unavailable';
 };
-const ignoredDirectories = new Set(['node_modules', 'dist', 'target', '__pycache__']);
-const ignoredPath = (name: string) => {
+const ignoredDirectories = new Set([
+  'node_modules',
+  'dist',
+  'target',
+  '__pycache__',
+  '.local',
+  '.next',
+  '.nuxt',
+  '.cache',
+  '.keeco',
+  '.turbo',
+  '.parcel-cache',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.tox',
+  '.venv',
+  '.gradle',
+  '.terraform',
+  '.expo',
+  '.dart_tool',
+  '.metals',
+  '.serverless'
+]);
+const ignoredPath = (name: string, stats?: { isDirectory(): boolean }) => {
   const parts = name.split(sep);
   return (
     parts.length > 33 ||
-    parts.some((part) => ignoredDirectories.has(part)) ||
+    parts.some(
+      (part, index) =>
+        ignoredDirectories.has(part) && (index < parts.length - 1 || stats?.isDirectory())
+    ) ||
     (parts[0] === '.git' &&
       (['objects', 'logs'].includes(parts[1] ?? '') || name.endsWith('.lock')))
   );
@@ -70,8 +96,17 @@ export class LocalProjectChanges {
     // macOS supplies recursive FSEvents for a directory with one watcher.
     if (process.platform === 'darwin' && this.limits.entries === undefined) {
       try {
+        const watchStats = (name: string) => ({
+          isDirectory: () => {
+            try {
+              return lstatSync(join(root, name)).isDirectory();
+            } catch {
+              return false;
+            }
+          }
+        });
         const watcher = watchNative(root, { recursive: true, persistent: false }, (_, name) => {
-          if (name === null || !ignoredPath(name)) entry.revision += 1;
+          if (name === null || !ignoredPath(name, watchStats(name))) entry.revision += 1;
         });
         entry.close = () => watcher.close();
         watcher.on('error', unavailable);
@@ -98,7 +133,7 @@ export class LocalProjectChanges {
       ignored: (path, stats) => {
         if (stopped) return true;
         const name = relative(root, path);
-        if (ignoredPath(name)) return true;
+        if (ignoredPath(name, stats)) return true;
         if (!stats || !name || entries.has(name)) return false;
         if (entries.size < limit) {
           entries.add(name);

@@ -1411,6 +1411,8 @@ export class OfficeService {
     const { actor } = context;
     if (operation === 'confirmtemplate' && context.source !== 'human')
       throw new OfficeServiceError('permission_denied', '模板用途须由本人确认。');
+    if (operation === 'confirmbrand' && context.source !== 'human')
+      throw new OfficeServiceError('permission_denied', '品牌套件须由本人确认。');
     if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
     if (operation === 'savebrand') {
       if (!invocation.args.key || !invocation.args.name) throw invalidRequest();
@@ -1429,6 +1431,13 @@ export class OfficeService {
       return { brands: [saved] };
     }
     if (operation === 'listbrands') return { brands: await catalog.listBrands(actor) };
+    if (operation === 'confirmbrand' || operation === 'revokebrand') {
+      const brandId = String(invocation.args.brandId ?? '');
+      if (!brandId) throw invalidRequest();
+      if (operation === 'confirmbrand') await catalog.confirmBrand(actor, brandId);
+      else await catalog.revokeBrand(actor, brandId);
+      return { brands: await catalog.listBrands(actor) };
+    }
     if (operation === 'getdefaults') return await catalog.readDefaults(actor);
     if (operation === 'setdefaults') {
       let themeId = invocation.args.themeId;
@@ -1470,16 +1479,6 @@ export class OfficeService {
       if (revisionId === '') throw invalidRequest();
       await catalog.revoke(actor, revisionId);
       return { templates: [] };
-    }
-    if (operation === 'revokebrand' || operation === 'confirmbrand') {
-      const brandId = String(invocation.args.brandId ?? '');
-      if (brandId === '') throw invalidRequest();
-      if (!catalog) throw new OfficeServiceError('unavailable', 'Office 插件未启用');
-      // Revocation only affects future use: documents that already copied the
-      // kit keep their colors and fonts, matching template revocation.
-      if (operation === 'revokebrand') await catalog.revokeBrand(actor, brandId);
-      else await catalog.confirmBrand(actor, brandId);
-      return { brands: operation === "confirmbrand" ? await catalog.listBrands(actor) : [] };
     }
     if (operation === 'savetemplate') {
       if (invocation.args.key?.startsWith('builtin.office.')) throw invalidRequest();

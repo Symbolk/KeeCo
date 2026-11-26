@@ -2082,7 +2082,7 @@ describe('XLSX worksheet structure edits', () => {
     const content = source.replace('xl/workbook.xml', bytes(original.replace('<sheets>', views + '<sheets>')));
     const hidden = engine.apply(content, [{ type: 'setSheetVisibility', sheetId: 's5', visibility: 'hidden' }]);
     expect(hidden.metadata).toMatchObject({
-      sheets: [{ sheetId: 's5', hidden: true }, { sheetId: 's6' }]
+      sheets: [{ sheetId: 's5', visibility: 'hidden' }, { sheetId: 's6' }]
     });
     const archive = new OoxmlPackage(hidden.document);
     expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain('activeTab="1" firstSheet="1"');
@@ -2093,7 +2093,7 @@ describe('XLSX worksheet structure edits', () => {
     const restored = engine.apply(hidden.document, [
       { type: 'setSheetVisibility', sheetId: 's5', visibility: 'visible' }
     ]);
-    expect(restored.metadata).not.toMatchObject({ sheets: [{ hidden: true }, {}] });
+    expect(restored.metadata).not.toMatchObject({ sheets: [{ visibility: 'hidden' }, {}] });
   });
 
   test('renames a referenced worksheet and rewrites formulas and defined names', () => {

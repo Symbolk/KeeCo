@@ -9,8 +9,10 @@ export function officeSheetTabs(sheets: XlsxSheet[]): {
   hidden: XlsxSheet[];
 } {
   return {
-    visible: sheets.filter((sheet) => !sheet.hidden),
-    hidden: sheets.filter((sheet) => sheet.hidden)
+    visible: sheets.filter((sheet) => !sheet.visibility && !sheet.hidden),
+    hidden: sheets.filter(
+      (sheet) => sheet.visibility === 'hidden' || (!sheet.visibility && sheet.hidden)
+    )
   };
 }
 
@@ -122,7 +124,7 @@ type SortableCell = {
   formula?: string;
   truncated?: boolean;
   calculation?: string;
-  format?: Pick<XlsxCellFormat, 'fontSizePt' | 'wrapText'>;
+  format?: XlsxCellFormat;
 };
 
 /** Built-in number formats arrive as ids; the format painter writes the code back. */
@@ -216,55 +218,36 @@ export function sheetAutoColumnWidths(
   return widths;
 }
 
-/**
- * Fit each selected row to the text already loaded in the window. The estimate
- * mirrors sheetAutoColumnWidths: wrapped cells use their column's current width, so
- * the row needs as many lines as the widest cell spills over. Explicit line
- * breaks count too. Each cell's font size scales both its estimated glyph
- * width and line height; the tallest cell determines the row height.
- */
-const SHEET_DEFAULT_ROW_HEIGHT = 15;
-const SHEET_MAX_ROW_HEIGHT = 409;
 export function sheetAutoRowHeights(
-  cells: Map<string, SortableCell>,
+  cells: ReadonlyMap<string, SortableCell>,
   range: { left: number; right: number; top: number; bottom: number },
-  columnWidths: Record<string, number> = {}
+  columnWidths: Readonly<Record<string, number>> = {},
+  defaultHeight = 15
 ): Array<{ row: number; height: number }> {
   const heights: Array<{ row: number; height: number }> = [];
   for (let row = range.top; row <= range.bottom; row += 1) {
-    let height = 0;
-    let loaded = false;
+    let height = defaultHeight;
     for (let column = range.left; column <= range.right; column += 1) {
-      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      const name = sheetColumnName(column);
+      const cell = cells.get(`${name}${row}`);
       if (!cell) continue;
-      loaded = true;
       const text =
         cell.calculation === 'deferred'
           ? '待重算'
           : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
       if (!text) continue;
-      const fontSize = cell.format?.fontSizePt;
-      const fontScale =
-        fontSize !== undefined && Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
-      const available = Math.max(1, columnWidths[sheetColumnName(column)] ?? 8.43);
-      // Explicit line breaks always count; only wrapText cells wrap at the column width.
-      const needed = text
-        .split('\n')
-        .reduce(
-          (total, line) =>
-            total +
-            (cell.format?.wrapText
-              ? Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / available))
-              : 1),
-          0
-        );
-      height = Math.max(height, needed * SHEET_DEFAULT_ROW_HEIGHT * fontScale);
+      const fontSize = cell.format?.fontSizePt ?? 11;
+      const fontScale = Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
+      const width = Math.max(1, columnWidths[name] ?? 8.43);
+      let lines = 0;
+      for (const line of text.split(/\r\n?|\n/)) {
+        lines += cell.format?.wrapText
+          ? Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / width))
+          : 1;
+      }
+      height = Math.max(height, lines * defaultHeight * fontScale);
     }
-    if (!loaded || height <= SHEET_DEFAULT_ROW_HEIGHT) continue;
-    heights.push({
-      row,
-      height: Math.min(SHEET_MAX_ROW_HEIGHT, Math.ceil(height))
-    });
+    heights.push({ row, height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height) });
   }
   return heights;
 }

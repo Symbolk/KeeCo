@@ -2939,11 +2939,10 @@ export function OfficeSheetEditor({
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
-  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
   const sheet =
-    visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0] ?? sheets[0];
+    visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0];
   const clipboard = useOfficeSheetClipboard(
     session.document,
     sheet?.sheetId,
@@ -3022,11 +3021,11 @@ export function OfficeSheetEditor({
     `${session.document?.documentId}:${sheet?.sheetId}:${start}:${columnStart}`,
     Boolean(sheetWindow.sheet)
   );
+  const workbookBusy = Boolean(
+    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+  );
   const locked = Boolean(
-    session.busy ||
-    session.conflict ||
-    session.uncertain ||
-    session.awaitingRefresh ||
+    workbookBusy ||
     inspect?.editable === false ||
     sheet?.editable === false ||
     !sheetWindow.sheet
@@ -3513,6 +3512,8 @@ export function OfficeSheetEditor({
       </TextButton>
     </Popover>
   );
+  const tabsLocked = workbookBusy || inspect?.sheetStructureConstraint === 'protected_workbook';
+  const visibilityLocked = tabsLocked || !xlsxCommands?.includes('setSheetVisibility');
   const sheetTabs = (
     <div
       className="office-sheet-tabs tm-option-switch"
@@ -3538,29 +3539,29 @@ export function OfficeSheetEditor({
               {
                 key: 'move-left',
                 label: interfaceCopy('左移工作表'),
-                disabled: locked || moveLocked || position === 0,
+                disabled: tabsLocked || moveLocked || position === 0,
                 onClick: () => {
                   if (position === 0) return;
                   void session.run('transact', {
-                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position - 1 }]
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: sheets.findIndex(({ sheetId }) => sheetId === visibleSheets[position - 1]?.sheetId) }]
                   });
                 }
               },
               {
                 key: 'move-right',
                 label: interfaceCopy('右移工作表'),
-                disabled: locked || moveLocked || position >= visibleSheets.length - 1,
+                disabled: tabsLocked || moveLocked || position >= visibleSheets.length - 1,
                 onClick: () => {
                   if (position >= visibleSheets.length - 1) return;
                   void session.run('transact', {
-                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: position + 1 }]
+                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: sheets.findIndex(({ sheetId }) => sheetId === visibleSheets[position + 1]?.sheetId) }]
                   });
                 }
               },
               {
                 key: 'duplicate',
                 label: interfaceCopy('复制工作表'),
-                disabled: locked || duplicateLocked,
+                disabled: tabsLocked || duplicateLocked,
                 onClick: () => {
                   void session.run('transact', {
                     commands: [{ type: 'duplicateSheet', sheetId: item.sheetId }]
@@ -3570,7 +3571,7 @@ export function OfficeSheetEditor({
               {
                 key: 'hide',
                 label: interfaceCopy('隐藏工作表'),
-                disabled: locked || hideLocked || visibleSheets.length <= 1,
+                disabled: visibilityLocked || visibleSheets.length <= 1,
                 title:
                   visibleSheets.length <= 1
                     ? interfaceCopy('隐藏工作表 · 至少保留一张可见工作表')
@@ -3599,7 +3600,7 @@ export function OfficeSheetEditor({
                     {
                       key: 'unhide',
                       label: interfaceCopy('取消隐藏工作表'),
-                      disabled: locked || hideLocked,
+                      disabled: visibilityLocked,
                       children: hiddenSheets.map((hidden) => ({
                         key: `unhide:${hidden.sheetId}`,
                         label: hidden.name,

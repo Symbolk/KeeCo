@@ -815,17 +815,93 @@ export function parallelDelegations(items: Parameters<typeof delegationGroups>[0
   return new Set(delegationGroups(items).keys());
 }
 
+interface CallHierarchyIndex {
+  byParent: Map<string, number[]>;
+  indicesById: Map<string, number[]>;
+}
+
+const callHierarchyCache = new WeakMap<
+  readonly { itemId: string; parentItemId: string | null }[],
+  CallHierarchyIndex
+>();
+
+function callHierarchyIndex(
+  all: readonly { itemId: string; parentItemId: string | null }[]
+): CallHierarchyIndex {
+  let cached = callHierarchyCache.get(all);
+  if (cached) return cached;
+  const byParent = new Map<string, number[]>();
+  const indicesById = new Map<string, number[]>();
+  for (let index = 0; index < all.length; index++) {
+    const item = all[index]!;
+    const idIndices = indicesById.get(item.itemId);
+    if (idIndices) idIndices.push(index);
+    else indicesById.set(item.itemId, [index]);
+    if (item.parentItemId) {
+      const children = byParent.get(item.parentItemId);
+      if (children) children.push(index);
+      else byParent.set(item.parentItemId, [index]);
+    }
+  }
+  cached = { byParent, indicesById };
+  callHierarchyCache.set(all, cached);
+  return cached;
+}
+
 export function callFamily<T extends { itemId: string; parentItemId: string | null }>(
   roots: readonly T[],
   all: readonly T[]
 ): T[] {
-  const included = new Set(roots.map((item) => item.itemId));
-  for (;;) {
-    const size = included.size;
-    for (const item of all) {
-      if (item.parentItemId && included.has(item.parentItemId)) included.add(item.itemId);
+  if (!roots.length || !all.length) return [];
+  const { byParent, indicesById } = callHierarchyIndex(all);
+  const included = new Set<string>();
+  const queue: string[] = [];
+  for (const root of roots) {
+    if (!included.has(root.itemId)) {
+      included.add(root.itemId);
+      queue.push(root.itemId);
     }
-    if (size === included.size) break;
   }
-  return all.filter((item) => included.has(item.itemId));
+  for (let head = 0; head < queue.length; head++) {
+    const childIndices = byParent.get(queue[head]!);
+    if (!childIndices) continue;
+    for (const childIndex of childIndices) {
+      const childId = all[childIndex]!.itemId;
+      if (!included.has(childId)) {
+        included.add(childId);
+        queue.push(childId);
+      }
+    }
+  }
+  const matchedIndices: number[] = [];
+  for (const id of included) {
+    const indices = indicesById.get(id);
+    if (indices) matchedIndices.push(...indices);
+  }
+  matchedIndices.sort((a, b) => a - b);
+  return matchedIndices.map((index) => all[index]!);
+}
+
+const EMPTY_DIRECT_CHILDREN: readonly never[] = Object.freeze([]);
+const directCallChildCache = new WeakMap<
+  readonly { itemId: string; parentItemId: string | null; kind?: string }[],
+  Map<string, unknown[]>
+>();
+
+/** Group direct child calls by parent once per ordered array so sibling subtrees resolve in O(1). */
+export function directCallChildren<
+  T extends { itemId: string; parentItemId: string | null; kind?: string }
+>(parentItemId: string, all: readonly T[]): readonly T[] {
+  let byParent = directCallChildCache.get(all);
+  if (!byParent) {
+    byParent = new Map<string, T[]>();
+    for (const row of all) {
+      if (row.kind !== 'call' || !row.parentItemId) continue;
+      const bucket = byParent.get(row.parentItemId);
+      if (bucket) bucket.push(row);
+      else byParent.set(row.parentItemId, [row]);
+    }
+    directCallChildCache.set(all, byParent);
+  }
+  return (byParent.get(parentItemId) as readonly T[] | undefined) ?? EMPTY_DIRECT_CHILDREN;
 }

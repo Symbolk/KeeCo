@@ -248,6 +248,35 @@ describePg('automation durable owner-scoped work', () => {
     expect(await store.listRuns(actor, once.id)).toHaveLength(1);
   });
 
+  it('keeps the catch-up cursor when an unrelated field is edited', async () => {
+    const task = await store.write(actor, command);
+    expect(task.nextDueAt).toBe('2026-09-22T01:00:00.000Z');
+    // Three days of downtime: the dispatcher has not caught up before the user edits.
+    now = new Date('2026-09-25T00:00:00Z');
+    const renamed = await store.write(actor, { name: 'Renamed', patchFields: ['name'] }, task.id);
+    expect(renamed.nextDueAt).toBe('2026-09-22T01:00:00.000Z');
+    for (let pass = 0; pass < 4; pass++) await store.materializeDue();
+    expect((await store.listRuns(actor, task.id)).map((run) => run.scheduledAt).sort()).toEqual([
+      '2026-09-22T01:00:00.000Z',
+      '2026-09-23T01:00:00.000Z',
+      '2026-09-24T01:00:00.000Z'
+    ]);
+  });
+
+  it('re-anchors the cursor when the schedule itself changes', async () => {
+    const task = await store.write(actor, command);
+    now = new Date('2026-09-25T00:00:00Z');
+    const moved = await store.write(
+      actor,
+      {
+        schedule: { kind: 'daily', time: '10:00', timezone: 'Asia/Shanghai' },
+        patchFields: ['schedule']
+      },
+      task.id
+    );
+    expect(moved.nextDueAt).toBe('2026-09-25T02:00:00.000Z');
+  });
+
   it('rolls back occurrence creation if schedule advancement fails', async () => {
     const task = await store.write(actor, command);
     now = new Date('2026-09-22T01:00:00Z');

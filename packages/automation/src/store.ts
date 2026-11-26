@@ -233,7 +233,20 @@ export class PgAutomationStore implements AutomationStore {
       if (current) assertAutomationDefinition(current, command.expectedDefinitionDigest);
       const definition = applyCommand(command, current);
       const now = this.now();
-      const next = definition.enabled ? nextOccurrence(definition.schedule, now) : null;
+      // The stored nextDueAt is the durable catch-up cursor; materializeDue advances it one
+      // occurrence per pass. Editing an unrelated field must not re-arm it past missed runs.
+      const rearm =
+        !current ||
+        definition.enabled !== current.enabled ||
+        digest(normalizeSchedule(definition.schedule)) !==
+          digest(normalizeSchedule(current.schedule));
+      const next = !definition.enabled
+        ? null
+        : rearm
+          ? nextOccurrence(definition.schedule, now)
+          : current.nextDueAt
+            ? new Date(current.nextDueAt)
+            : null;
       // Exhausted one-shots are valid definitions, but no longer enabled.
       definition.enabled =
         definition.enabled && (next !== null || definition.schedule.kind === 'change');

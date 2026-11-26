@@ -34,7 +34,11 @@ export interface OfficeSource {
   name: string;
 }
 type Pending = { operation: OfficeOperation; input: Record<string, unknown>; key: string };
-type Draft = { staged: Record<string, OfficeCommand[]>; values: Record<string, string> };
+type Draft = {
+  staged: Record<string, OfficeCommand[]>;
+  values: Record<string, string>;
+  formulaClears?: string[];
+};
 
 function isDefinitiveStorageLimit(reason: unknown): boolean {
   return reason instanceof ApiError && apiProblemCode(reason) === 'document_state_limit';
@@ -152,82 +156,147 @@ function hasCellClearBeforeWrite(
   return false;
 }
 
-function previousHasCellClear(
-  previous: Record<string, OfficeCommand[]>,
+function stagedCoversCell(
+  staged: Record<string, OfficeCommand[]>,
   sheetId: string,
   cell: string
 ): boolean {
   const target = cell.toUpperCase();
-  const cellEntry = previous[`cell:${sheetId}:${cell}`] ?? previous[`cell:${sheetId}:${target}`];
-  if (cellEntry && hasCellClearBeforeWrite(cellEntry, sheetId, cell)) return true;
+  if (staged[`cell:${sheetId}:${cell}`]?.length || staged[`cell:${sheetId}:${target}`]?.length)
+    return true;
+  const pos = sheetCellPosition(target);
+  if (!pos) return false;
   const pastePrefix = `paste:${sheetId}:`;
-  return Object.entries(previous).some(
-    ([entryKey, entryCommands]) =>
-      entryKey.startsWith(pastePrefix) && hasCellClearBeforeWrite(entryCommands, sheetId, cell)
-  );
+  return Object.entries(staged).some(([entryKey, commands]) => {
+    if (!entryKey.startsWith(pastePrefix) || !commands.length) return false;
+    const bounds = sheetReferenceRange(entryKey.slice(pastePrefix.length));
+    return Boolean(
+      bounds &&
+      pos.row >= bounds.top &&
+      pos.row <= bounds.bottom &&
+      pos.column >= bounds.left &&
+      pos.column <= bounds.right
+    );
+  });
 }
 
-function withSheetFormulaClears(
+function pruneFormulaClears(
+  clears: readonly string[] | undefined,
+  view: OfficeDocument,
+  staged: Record<string, OfficeCommand[]>
+): string[] | undefined {
+  if (!clears?.length) return undefined;
+  const next = clears.filter((entry) => {
+    const colon = entry.indexOf(':');
+    if (colon <= 0) return false;
+    const sheetId = entry.slice(0, colon);
+    const cell = entry.slice(colon + 1);
+    if (!stagedCoversCell(staged, sheetId, cell)) return false;
+    const inspected = inspectedSheetCell(view, sheetId, cell);
+    return inspected ? Boolean(inspected.formula) : true;
+  });
+  return next.length ? [...new Set(next)] : undefined;
+}
+
+function stageSheetDraft(
+  previous: Draft,
   key: string,
   commands: OfficeCommand[],
   committing: unknown,
-  previous: Record<string, OfficeCommand[]>
-): OfficeCommand[] {
-  if (!commands.length) return commands;
-  if (key.startsWith('cell:')) {
-    const writesTableCell = commands.some((command) => command.type === 'setTableCell');
-    if (!writesTableCell && !commands.some((command) => command.type === 'setCellFormula'))
-      return commands;
-    const [, sheetId, cell] = key.split(':');
-    if (
-      !sheetId ||
-      !cell ||
-      hasCellClearBeforeWrite(commands, sheetId, cell) ||
-      (!previousHasCellClear(previous, sheetId, cell) &&
-        !(writesTableCell && pendingWritesFormula(committing, sheetId, cell)))
-    )
-      return commands;
-    return [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }, ...commands];
-  }
-  if (!key.startsWith('paste:')) return commands;
-  const firstColon = key.indexOf(':');
-  const secondColon = key.indexOf(':', firstColon + 1);
-  if (secondColon <= firstColon) return commands;
-  const sheetId = key.slice(firstColon + 1, secondColon);
-  const cleared = new Set<string>();
-  const clears: OfficeCommand[] = [];
-  for (const command of commands) {
-    if (
-      command.type !== 'setRangeValues' ||
-      command.sheetId !== sheetId ||
-      !Array.isArray(command.values)
-    )
-      continue;
-    const bounds = sheetReferenceRange(String(command.range));
-    if (!bounds) continue;
-    for (let row = bounds.top; row <= bounds.bottom; row++) {
-      const rowValues = (command.values as unknown[][])[row - bounds.top];
-      if (!Array.isArray(rowValues)) continue;
-      for (let column = bounds.left; column <= bounds.right; column++) {
-        const coord = `${sheetColumnName(column)}${row}`;
-        const cellValue = rowValues[column - bounds.left];
-        if (cellValue === null) cleared.add(coord);
-        if (cellValue == null || cleared.has(coord)) continue;
-        const isFormulaCell =
-          Boolean(command.parseFormulas) &&
-          typeof cellValue === 'string' &&
-          cellValue.startsWith('=');
-        if (
-          previousHasCellClear(previous, sheetId, coord) ||
-          (!isFormulaCell && pendingWritesFormula(committing, sheetId, coord))
-        ) {
-          cleared.add(coord);
-          clears.push({ type: 'setRangeValues', sheetId, range: coord, values: [[null]] });
+  editingDuringSave: boolean
+): { staged: Record<string, OfficeCommand[]>; formulaClears?: string[] } {
+  const clears = new Set(previous.formulaClears ?? []);
+  let nextCommands = commands;
+  if (!commands.length) {
+    if (!editingDuringSave) {
+      if (key.startsWith('cell:')) {
+        const [, sheetId, cell] = key.split(':');
+        if (sheetId && cell) clears.delete(`${sheetId}:${cell.toUpperCase()}`);
+      } else if (key.startsWith('paste:') || key.startsWith('clear:')) {
+        const firstColon = key.indexOf(':');
+        const secondColon = key.indexOf(':', firstColon + 1);
+        const sheetId = secondColon > firstColon ? key.slice(firstColon + 1, secondColon) : '';
+        const bounds =
+          secondColon > firstColon ? sheetReferenceRange(key.slice(secondColon + 1)) : undefined;
+        if (sheetId && bounds) {
+          for (const entry of [...clears]) {
+            if (!entry.startsWith(`${sheetId}:`)) continue;
+            const pos = sheetCellPosition(entry.slice(sheetId.length + 1));
+            if (
+              pos &&
+              pos.row >= bounds.top &&
+              pos.row <= bounds.bottom &&
+              pos.column >= bounds.left &&
+              pos.column <= bounds.right
+            )
+              clears.delete(entry);
+          }
         }
       }
     }
+  } else if (key.startsWith('cell:')) {
+    const [, sheetId, cell] = key.split(':');
+    if (sheetId && cell) {
+      const coordKey = `${sheetId}:${cell.toUpperCase()}`;
+      if (editingDuringSave && pendingWritesFormula(committing, sheetId, cell))
+        clears.add(coordKey);
+      if (
+        commands.some((command) => command.type === 'setTableCell') &&
+        !hasCellClearBeforeWrite(commands, sheetId, cell) &&
+        clears.has(coordKey)
+      ) {
+        nextCommands = [
+          { type: 'setRangeValues', sheetId, range: cell, values: [[null]] },
+          ...commands
+        ];
+      }
+    }
+  } else if (key.startsWith('paste:')) {
+    const firstColon = key.indexOf(':');
+    const secondColon = key.indexOf(':', firstColon + 1);
+    if (secondColon > firstColon) {
+      const sheetId = key.slice(firstColon + 1, secondColon);
+      const cleared = new Set<string>();
+      const prepends: OfficeCommand[] = [];
+      for (const command of commands) {
+        if (
+          command.type !== 'setRangeValues' ||
+          command.sheetId !== sheetId ||
+          !Array.isArray(command.values)
+        )
+          continue;
+        const bounds = sheetReferenceRange(String(command.range));
+        if (!bounds) continue;
+        for (let row = bounds.top; row <= bounds.bottom; row++) {
+          const rowValues = (command.values as unknown[][])[row - bounds.top];
+          if (!Array.isArray(rowValues)) continue;
+          for (let column = bounds.left; column <= bounds.right; column++) {
+            const coord = `${sheetColumnName(column)}${row}`;
+            const coordKey = `${sheetId}:${coord}`;
+            if (editingDuringSave && pendingWritesFormula(committing, sheetId, coord))
+              clears.add(coordKey);
+            const cellValue = rowValues[column - bounds.left];
+            if (cellValue === null) cleared.add(coord);
+            if (cellValue == null || cleared.has(coord)) continue;
+            const isFormulaCell =
+              Boolean(command.parseFormulas) &&
+              typeof cellValue === 'string' &&
+              cellValue.startsWith('=');
+            if (!isFormulaCell && clears.has(coordKey)) {
+              cleared.add(coord);
+              prepends.push({ type: 'setRangeValues', sheetId, range: coord, values: [[null]] });
+            }
+          }
+        }
+      }
+      if (prepends.length) nextCommands = [...prepends, ...commands];
+    }
   }
-  return clears.length ? [...clears, ...commands] : commands;
+  const staged = stageSheetCommands(previous.staged, key, nextCommands);
+  return {
+    staged,
+    ...(clears.size ? { formulaClears: [...clears] } : {})
+  };
 }
 
 function cellValueCommands(
@@ -270,6 +339,7 @@ export function useOfficeSession(source: OfficeSource) {
   const [document, setDocument] = useState<OfficeDocument>();
   const [staged, setStaged] = useState<Record<string, OfficeCommand[]>>({});
   const [values, setValues] = useState<Record<string, string>>({});
+  const [formulaClears, setFormulaClears] = useState<string[] | undefined>(undefined);
   const draft = useRef<Draft>({ staged: {}, values: {} });
   const draftPast = useRef<Draft[]>([]);
   const draftFuture = useRef<Draft[]>([]);
@@ -278,7 +348,7 @@ export function useOfficeSession(source: OfficeSource) {
   const localHistoryHead = useRef<number | undefined>(undefined);
   const redoHistoryHead = useRef<number | undefined>(undefined);
   const [, refreshHistory] = useState(0);
-  draft.current = { staged, values };
+  draft.current = { staged, values, ...(formulaClears?.length ? { formulaClears } : {}) };
   const [proposals, setProposals] = useState<OfficeProposalSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -352,7 +422,7 @@ export function useOfficeSession(source: OfficeSource) {
   }, [persistDraft]);
   useEffect(() => {
     schedulePersistDraft();
-  }, [schedulePersistDraft, staged, values]);
+  }, [schedulePersistDraft, staged, values, formulaClears]);
   // Identity, receipts and save outcomes are recovery boundaries, not typing.
   // Flush them immediately, including a save completing after scope admission.
   useEffect(() => {
@@ -413,12 +483,19 @@ export function useOfficeSession(source: OfficeSource) {
     (view: OfficeDocument, resumed: Draft = { staged: {}, values: {} }) => {
       setRecovered(false);
       const previous = current.current;
+      const nextFormulaClears = pruneFormulaClears(resumed.formulaClears, view, resumed.staged);
+      const nextDraft: Draft = {
+        staged: resumed.staged,
+        values: resumed.values,
+        ...(nextFormulaClears ? { formulaClears: nextFormulaClears } : {})
+      };
       current.current = view;
       dirtyRef.current = Object.values(resumed.staged).some((commands) => commands.length > 0);
       setDocument(view);
       setStaged(resumed.staged);
       setValues(resumed.values);
-      draft.current = resumed;
+      setFormulaClears(nextFormulaClears);
+      draft.current = nextDraft;
       draftPast.current = [];
       draftFuture.current = [];
       setError('');
@@ -693,37 +770,45 @@ export function useOfficeSession(source: OfficeSource) {
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
     draftFuture.current = [];
     redoVersions.current = [];
-    const mergeStaged = (
-      previous: Record<string, OfficeCommand[]>
-    ): Record<string, OfficeCommand[]> => {
+    const applyStage = (previous: Draft): Draft => {
+      const nextValues = {
+        ...previous.values,
+        ...(typeof value === 'string' ? { [key]: value } : (value ?? {}))
+      };
       if (current.current?.format === 'docx') {
-        return stageWordCommands(
+        return {
+          staged: stageWordCommands(
+            previous.staged,
+            key,
+            effectiveCommands,
+            typeof value === 'string' ? value : undefined
+          ),
+          values: nextValues
+        };
+      }
+      if (current.current?.format === 'xlsx') {
+        const sheetResult = stageSheetDraft(
           previous,
           key,
           effectiveCommands,
-          typeof value === 'string' ? value : undefined
+          committingCommands.current,
+          editingDuringSave
         );
+        return {
+          staged: sheetResult.staged,
+          values: nextValues,
+          ...(sheetResult.formulaClears ? { formulaClears: sheetResult.formulaClears } : {})
+        };
       }
-      if (current.current?.format === 'xlsx') {
-        const nextCommands = withSheetFormulaClears(
-          key,
-          effectiveCommands,
-          editingDuringSave ? committingCommands.current : undefined,
-          previous
-        );
-        return stageSheetCommands(previous, key, nextCommands);
-      }
-      const ordered = { ...previous };
+      const ordered = { ...previous.staged };
       delete ordered[key];
-      return { ...ordered, [key]: effectiveCommands };
+      return {
+        staged: { ...ordered, [key]: effectiveCommands },
+        values: nextValues,
+        ...(previous.formulaClears?.length ? { formulaClears: previous.formulaClears } : {})
+      };
     };
-    const next = {
-      staged: mergeStaged(draft.current.staged),
-      values: {
-        ...draft.current.values,
-        ...(typeof value === 'string' ? { [key]: value } : (value ?? {}))
-      }
-    };
+    const next = applyStage(draft.current);
     const nextDirty = Object.values(next.staged).some((items) => items.length > 0);
     if (isSourceDocumentFormat(current.current?.format)) {
       if (!wasDirty && nextDirty && current.current)
@@ -737,10 +822,9 @@ export function useOfficeSession(source: OfficeSource) {
     dirtyRef.current = nextDirty || sourceRebasePendingRef.current;
     setStaged(next.staged);
     setValues(next.values);
+    setFormulaClears(next.formulaClears);
     if (editingDuringSave) {
-      inFlightEdits.current.staged = mergeStaged(inFlightEdits.current.staged);
-      if (typeof value === 'string') inFlightEdits.current.values[key] = value;
-      else if (value) Object.assign(inFlightEdits.current.values, value);
+      inFlightEdits.current = applyStage(inFlightEdits.current);
     }
     schedulePersistDraft();
   };
@@ -1096,6 +1180,7 @@ export function useOfficeSession(source: OfficeSource) {
     dirtyRef.current = Object.values(next.staged).some((commands) => commands.length > 0);
     setStaged(next.staged);
     setValues(next.values);
+    setFormulaClears(next.formulaClears?.length ? next.formulaClears : undefined);
     persistDraft();
   };
   const undo = async () => {

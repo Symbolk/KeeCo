@@ -2029,6 +2029,29 @@ function rewriteFormulaSheetReferences(
 ): string {
   let output = '';
   let index = 0;
+  // Scan one bare or quoted sheet-name token; returns the offset behind it.
+  const scanName = (from: number): number => {
+    if (formula[from] === "'") {
+      let end = from + 1;
+      while (end < formula.length) {
+        if (formula[end] === "'") {
+          if (formula[end + 1] === "'") {
+            end += 2;
+            continue;
+          }
+          return end + 1;
+        }
+        end += 1;
+      }
+      return end;
+    }
+    if (/[A-Za-z_\u0080-\uFFFF]/.test(formula[from] ?? '')) {
+      SHEET_REFERENCE_TOKEN.lastIndex = from;
+      const token = SHEET_REFERENCE_TOKEN.exec(formula);
+      if (token) return SHEET_REFERENCE_TOKEN.lastIndex;
+    }
+    return from;
+  };
   while (index < formula.length) {
     const char = formula[index]!;
     if (char === '"') {
@@ -2049,6 +2072,27 @@ function rewriteFormulaSheetReferences(
         index += 1;
       }
       continue;
+    }
+    if (char === '[') {
+      // `[n]` at the start of a reference is an external workbook prefix: the
+      // sheet name behind it belongs to the linked workbook, so a same-named
+      // local sheet must never rewrite or invalidate it. Consume the prefix
+      // plus its (optionally quoted, optionally 3D) sheet reference verbatim.
+      // After a name character the bracket opens a structured reference such
+      // as `Table1[Column]` and is left to the normal copy path.
+      const bracket = /^\[\d{1,7}\]/.exec(formula.slice(index, index + 16));
+      const previous = output[output.length - 1] ?? '';
+      if (bracket && !/[A-Za-z0-9_.\u0080-\uFFFF]/.test(previous)) {
+        let end = scanName(index + bracket[0].length);
+        if (end > index + bracket[0].length && formula[end] === ':') {
+          const second = scanName(end + 1);
+          if (second > end + 1) end = second;
+        }
+        if (formula[end] === '!') end += 1;
+        output += formula.slice(index, end);
+        index = end;
+        continue;
+      }
     }
     let names: string[] | undefined;
     // `cursor` is the end of the token that must be consumed as a unit, whether
@@ -2111,7 +2155,8 @@ function rewriteFormulaSheetReferences(
 
 /** Worksheet elements whose text is formula syntax that can carry sheet
  * references: cell formulas plus data-validation and conditional-formatting
- * formulas. Shared-formula followers are empty and stay untouched. */
+ * formulas. Shared-formula followers are empty and stay untouched. Internal
+ * hyperlink targets live in the `location` attribute and are rewritten too. */
 const REFERENCE_FORMULA_ELEMENTS = new Set(['f', 'formula', 'formula1', 'formula2']);
 
 function rewriteWorksheetSheetReferences(
@@ -2122,7 +2167,33 @@ function rewriteWorksheetSheetReferences(
   const encoder = new TextEncoder();
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   walkElements(root, (element) => {
-    if (element.ns !== SHEET || !REFERENCE_FORMULA_ELEMENTS.has(element.localName)) return;
+    if (element.ns !== SHEET) return;
+    if (element.localName === 'hyperlink') {
+      // Internal hyperlinks carry their jump target in `location`; a reference
+      // to a renamed sheet follows the new name and a deleted sheet
+      // invalidates it to #REF!, matching how cell formulas are rewritten.
+      // External hyperlinks (r:id, no location) are not touched.
+      const location = attr(element, 'location');
+      if (location === undefined) return;
+      if (location.length > 2048)
+        throw new OfficeError(
+          'operationUnsupported',
+          'Worksheet hyperlink location exceeds the safe edit limit.'
+        );
+      const hash = location.startsWith('#');
+      const body = hash ? location.slice(1) : location;
+      const rewritten = rewriteFormulaSheetReferences(body, resolve);
+      if (rewritten !== body)
+        patches.push({
+          start: element.start,
+          end: element.openEnd,
+          bytes: encoder.encode(
+            openMarkup(element, { location: `${hash ? '#' : ''}${rewritten}` })
+          )
+        });
+      return;
+    }
+    if (!REFERENCE_FORMULA_ELEMENTS.has(element.localName)) return;
     if (element.end === element.openEnd) return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
       throw new OfficeError('operationUnsupported', 'Worksheet formula has unsupported content.');

@@ -2085,6 +2085,71 @@ describe('XLSX worksheet structure edits', () => {
     }
   });
 
+  /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) where Summary carries an
+   * external-workbook formula prefix, a structured reference whose bracket
+   * happens to name Data, and internal hyperlinks: the non-formula places
+   * real Excel files keep sheet references in. */
+  function externallyReferencedWorkbook(): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Summary' }]);
+    const archive = new OoxmlPackage(added.document);
+    const summary = new TextDecoder().decode(archive.part('xl/worksheets/sheet1.xml'));
+    return archive.replaceParts({
+      'xl/worksheets/sheet1.xml': bytes(
+        summary
+          .replace(
+            '<sheetData/>',
+            `<sheetData><row r="1"><c r="A1"><f>[1]Data!A1+Data!A2+[1]Summary!B1+SUM(Table1[Data])+Data!A3</f></c></row></sheetData>`
+          )
+          .replace(
+            '</worksheet>',
+            `<hyperlinks><hyperlink ref="B7" location="Data!A1" display="Data!A1"/><hyperlink ref="B8" location="'Summary'!B2" display="top"/><hyperlink ref="B9" xmlns:r="${REL}" r:id="rId1"/></hyperlinks></worksheet>`
+          )
+      ),
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/hyperlink" Target="https://example.com" TargetMode="External"/></Relationships>`
+      )
+    });
+  }
+
+  test('renaming and deleting a worksheet never touch external workbook references', () => {
+    const engine = new XlsxFormatEngine();
+    const source = externallyReferencedWorkbook();
+    // `[1]Data!` belongs to the linked workbook 1, `Table1[Data]` is a
+    // structured reference; only the local `Data!` references follow.
+    const renamed = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    expect(formulasOf(renamed.document, 'xl/worksheets/sheet1.xml')).toEqual([
+      '[1]Data!A1+Report!A2+[1]Summary!B1+SUM(Table1[Data])+Report!A3'
+    ]);
+    const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(formulasOf(deleted.document, 'xl/worksheets/sheet1.xml')).toEqual([
+      '[1]Data!A1+#REF!A2+[1]Summary!B1+SUM(Table1[Data])+#REF!A3'
+    ]);
+  });
+
+  test('internal hyperlink locations follow sheet renames and invalidate on delete', () => {
+    const engine = new XlsxFormatEngine();
+    const source = externallyReferencedWorkbook();
+    const decode = (document: Uint8Array): string =>
+      new TextDecoder().decode(new OoxmlPackage(document).part('xl/worksheets/sheet1.xml'));
+
+    const renamed = decode(
+      engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]).document
+    );
+    expect(renamed).toContain('location="Report!A1"');
+    // Unrelated locations survive: the self reference and the external link
+    // without a location are left alone.
+    expect(renamed).toContain(`location="'Summary'!B2"`);
+    expect(renamed).toContain('r:id="rId1"');
+
+    const deleted = decode(
+      engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]).document
+    );
+    expect(deleted).toContain('location="#REF!A1"');
+    expect(deleted).toContain(`location="'Summary'!B2"`);
+    expect(deleted).toContain('r:id="rId1"');
+  });
+
   /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) with cross-sheet formula
    * references, defined names (global, sheet-scoped, later index) and a calc
    * chain: the shape real Excel uploads arrive in. */

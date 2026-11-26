@@ -74,6 +74,7 @@ export class UserTerminalService {
   private active = true;
   private timer: ReturnType<typeof setInterval> | undefined;
   private checking = false;
+  private inFlightSweepSnapshot: Promise<void> | null = null;
   constructor(private readonly options: UserTerminalOptions) {}
   async initialize() {
     await this.options.db.query(`CREATE TABLE IF NOT EXISTS user_terminal_events (
@@ -115,22 +116,42 @@ export class UserTerminalService {
     if (this.checking || !this.active) return;
     this.checking = true;
     try {
-      const candidates = [...this.live.values()].filter(
-        (live) => live.processTrackingInitialized && live.info.state === 'running'
-      );
+      const candidates = [...this.live.values()]
+        .filter(
+          (live) =>
+            live.processTrackingInitialized &&
+            (live.info.state === 'running' ||
+              (live.info.state === 'exited' && live.processes.size > 0))
+        )
+        .map((live) => ({ live, knownParents: new Map(live.processes) }));
       if (!candidates.length) return;
-      // Record descendants before validators can yield and a shell can exit and reparent them.
-      const snapshot =
-        process.platform === 'win32' ? null : await processSnapshot().catch(() => null);
-      if (snapshot !== null) {
-        for (const live of candidates) {
-          if (live.info.state !== 'running' && live.info.state !== 'exited') continue;
-          applyProcessSnapshot(live, snapshot, false);
+      // Record descendants before validators can yield or a shell exits/closes and reparents them.
+      const snapshotPass = (async () => {
+        const snapshot =
+          process.platform === 'win32' ? null : await processSnapshot().catch(() => null);
+        if (snapshot !== null) {
+          for (const { live, knownParents } of candidates) {
+            if (live.info.state === 'running' || live.info.state === 'exited') {
+              applyProcessSnapshot(live, snapshot, false);
+            } else if (live.info.state === 'closing') {
+              addDescendantsFromSnapshot(live, snapshot, knownParents);
+            }
+          }
         }
+      })();
+      this.inFlightSweepSnapshot = snapshotPass;
+      try {
+        await snapshotPass;
+      } finally {
+        if (this.inFlightSweepSnapshot === snapshotPass) this.inFlightSweepSnapshot = null;
       }
       await Promise.all(
-        candidates.map(async (live) => {
-          if (live.info.state !== 'running') return;
+        candidates.map(async ({ live }) => {
+          if (
+            live.info.state !== 'running' &&
+            !(live.info.state === 'exited' && live.processes.size > 0)
+          )
+            return;
           try {
             await this.assertAvailable();
             await live.authority.validate();
@@ -475,6 +496,7 @@ export class UserTerminalService {
     if (live.stopping) return live.stopping;
     live.lease = null;
     live.info.state = 'closing';
+    const pendingSweep = this.inFlightSweepSnapshot;
     live.stopping = (async () => {
       try {
         // An audit storage failure must never prevent revocation/process cleanup.
@@ -482,7 +504,9 @@ export class UserTerminalService {
           () => null,
           (error) => error
         );
-        await terminateTree(live);
+        await terminateTree(live, async () => {
+          await pendingSweep?.catch(() => undefined);
+        });
         await live.flush;
         if (live.finalScreen === undefined)
           live.finalScreen = live.serializer.serialize({ scrollback: 500 });
@@ -587,7 +611,25 @@ function applyProcessSnapshot(live: Live, rows: readonly ProcessRow[], initial: 
       }
   }
 }
-async function terminateTree(live: Live) {
+function addDescendantsFromSnapshot(
+  live: Live,
+  rows: readonly ProcessRow[],
+  knownParents: ReadonlyMap<number, string>
+) {
+  const lineage = new Map(knownParents);
+  for (const [pid, birth] of live.processes) lineage.set(pid, birth);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const row of rows) {
+      if (!lineage.has(row.parent) || live.processes.has(row.pid)) continue;
+      live.processes.set(row.pid, row.birth);
+      lineage.set(row.pid, row.birth);
+      changed = true;
+    }
+  }
+}
+async function terminateTree(live: Live, settlePendingSweep?: () => Promise<void>) {
   if (process.platform === 'win32') {
     if (live.info.exitCode === null && exists(live.pty.pid))
       await execute('taskkill', ['/pid', String(live.pty.pid), '/T', '/F'], { timeout: 5000 });
@@ -598,18 +640,26 @@ async function terminateTree(live: Live) {
   } else {
     // Include job-control groups, not just the shell's foreground group.
     await observeProcesses(live);
-    for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-      const current = await processSnapshot();
-      for (const [pid, birth] of [...live.processes].reverse()) {
-        if (!current.some((row) => row.pid === pid && row.birth === birth)) continue;
-        try {
-          process.kill(pid, signal);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+    let sweepSettled = false;
+    for (;;) {
+      for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+        if (!live.processes.size) break;
+        const current = await processSnapshot();
+        for (const [pid, birth] of [...live.processes].reverse()) {
+          if (!current.some((row) => row.pid === pid && row.birth === birth)) continue;
+          try {
+            process.kill(pid, signal);
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+          }
         }
+        await delay(signal === 'SIGTERM' ? 250 : 100);
+        await observeProcesses(live);
+        if (!live.processes.size) break;
       }
-      await delay(signal === 'SIGTERM' ? 250 : 100);
-      await observeProcesses(live);
+      if (sweepSettled || !settlePendingSweep) break;
+      await settlePendingSweep();
+      sweepSettled = true;
       if (!live.processes.size) break;
     }
   }

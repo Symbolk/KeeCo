@@ -289,4 +289,107 @@ describe('UserTerminalService process snapshot batching', () => {
       expect(activePids).not.toContain(child);
     }
   );
+
+  it.skipIf(process.platform === 'win32')(
+    'hands off children captured by an in-flight sweep to close after shell exit and reparenting',
+    async () => {
+      vi.useFakeTimers();
+      const { service, actor, shell, killSpy } = await setup();
+      const terminal = await service.create(actor, { requestKey: 'close-handoff', shell });
+      const child = 1102;
+      activePids.push(child);
+      parents.set(child, 1001);
+
+      let snapshots = 0;
+      const sweepCaptured = Promise.withResolvers<void>();
+      const closeEnteredTerminate = Promise.withResolvers<void>();
+      const releaseSweep = Promise.withResolvers<void>();
+      const closeKillSnapshot = Promise.withResolvers<void>();
+      beforeSnapshotReturns = async () => {
+        snapshots += 1;
+        if (snapshots === 1) {
+          // Sweep captured `{1001, child->1001}`; now shell exits & user closes before sweep resolves.
+          activePids = activePids.filter((pid) => pid !== 1001);
+          exitHandlers.get(1001)?.({ exitCode: 0 });
+          parents.delete(child);
+          sweepCaptured.resolve();
+          await releaseSweep.promise;
+        } else if (snapshots === 2) {
+          // terminateTree reached initial observeProcesses(live) before settling pendingSweep.
+          closeEnteredTerminate.resolve();
+        } else if (snapshots === 3) {
+          // terminateTree reached signal snapshot after receiving handed-off child.
+          closeKillSnapshot.resolve();
+        }
+      };
+
+      try {
+        await vi.advanceTimersByTimeAsync(2000);
+        await sweepCaptured.promise;
+        const close = service.operate(actor, terminal.id, { action: 'close' });
+        await closeEnteredTerminate.promise;
+        releaseSweep.resolve();
+        await closeKillSnapshot.promise;
+        await vi.advanceTimersByTimeAsync(600);
+
+        await expect(close).resolves.toMatchObject({ info: { state: 'closed' } });
+        expect(killSpy).toHaveBeenCalledWith(child, 'SIGTERM');
+        expect(activePids).not.toContain(child);
+      } finally {
+        sweepCaptured.resolve();
+        closeEnteredTerminate.resolve();
+        releaseSweep.resolve();
+        closeKillSnapshot.resolve();
+      }
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'revokes surviving descendants even if the shell exits while /bin/ps is pending',
+    async () => {
+      vi.useFakeTimers();
+      let revoked = false;
+      const { service, actor, shell, killSpy } = await setup(async () => {
+        if (revoked) throw new Error('revoked');
+      });
+      await service.create(actor, { requestKey: 'exited-revoked', shell });
+      const child = 1103;
+      activePids.push(child);
+      parents.set(child, 1001);
+
+      let snapshots = 0;
+      const sweepInFlight = Promise.withResolvers<void>();
+      const releaseSweep = Promise.withResolvers<void>();
+      const closeKillSnapshot = Promise.withResolvers<void>();
+      beforeSnapshotReturns = async () => {
+        snapshots += 1;
+        if (snapshots === 1) {
+          // Shell exits and authorization is revoked while sweep's /bin/ps is pending.
+          activePids = activePids.filter((pid) => pid !== 1001);
+          exitHandlers.get(1001)?.({ exitCode: 0 });
+          parents.delete(child);
+          revoked = true;
+          sweepInFlight.resolve();
+          await releaseSweep.promise;
+        } else if (snapshots === 3) {
+          closeKillSnapshot.resolve();
+        }
+      };
+
+      try {
+        await vi.advanceTimersByTimeAsync(2000);
+        await sweepInFlight.promise;
+        releaseSweep.resolve();
+        await closeKillSnapshot.promise;
+        await vi.advanceTimersByTimeAsync(600);
+
+        expect(killSpy).toHaveBeenCalledWith(child, 'SIGTERM');
+        expect(activePids).not.toContain(child);
+      } finally {
+        sweepInFlight.resolve();
+        releaseSweep.resolve();
+        closeKillSnapshot.resolve();
+      }
+    }
+  );
 });

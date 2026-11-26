@@ -97,6 +97,7 @@ export function wordInsertItems({
   linkTool,
   symbolTool,
   bookmarkTool,
+  commentTool,
   pageBreakTool,
   dividerTool
 }: {
@@ -105,6 +106,7 @@ export function wordInsertItems({
   linkTool?: ReactNode;
   symbolTool?: ReactNode;
   bookmarkTool?: ReactNode;
+  commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
 }): WordMenuItem[] {
@@ -131,7 +133,12 @@ export function wordInsertItems({
       icon: Omega,
       disabled: !symbolTool
     },
-    { ...pending('comment', '批注'), icon: MessageSquarePlus },
+    {
+      key: 'comment',
+      label: commentTool ?? interfaceCopy('批注'),
+      icon: MessageSquarePlus,
+      disabled: !commentTool
+    },
     {
       key: 'divider',
       label: dividerTool ?? interfaceCopy('分隔线'),

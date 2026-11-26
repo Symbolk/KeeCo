@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4cb74d5bf069",
-  "sourceDigest": "4cb74d5bf069e9cd10f5707fd4897c0e0dc15642a34ba85338b81c76babb8165",
+  "release": "keeco-d058b3801483",
+  "sourceDigest": "d058b380148383b3e534f0fd046f2af482e023d8cb97e149d5027aaee912e2a6",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16280,11 +16280,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "17fa83c4807ccd48433c528da88033cce6b24158634973b66edc94b2abdba601"
+      "sha256": "70e9c5f49f3e319c908768090d86b7a6bc0d089289f65256dc209175d70f3884"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "14a84de99335cf34b109844cac2ea83ccc53dcd93c79fcd151b0c004c24394e9"
+      "sha256": "34bf34cc711a165cacf02a76c68fe1aaac726ffa534995b676fa64029a8f5766"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16800,11 +16800,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
-      "sha256": "0a1d379467750b7fe7ba819464d0ee76a5b025d1ebb011478122474dd12610d1"
+      "sha256": "ec30f89efb21efd0616e52d4e05713265b840d872b459fda30a1ccb0b3021a95"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "80cc048bc563885eecdd72e772a812cd2a6808a0f676eb7517389c3d08caf4b3"
+      "sha256": "2647b9317cb8db6e911fff2df51f239be69dc7b265925a3c0640325f4bb55144"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",

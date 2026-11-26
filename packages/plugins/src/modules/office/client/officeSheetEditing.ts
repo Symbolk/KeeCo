@@ -345,11 +345,17 @@ const SPECIAL_UNICODE_FOLDS: Readonly<Record<number, number>> = {
   0xfb06: 0xfb05 // ﬆ -> ﬅ
 };
 
-const nonAsciiFoldCache = new Map<number, number>();
+const bmpNonAsciiFolds = new Uint32Array(0x10000);
+const nonAsciiAstralFoldCache = new Map<number, number>();
 
 function foldNonAsciiCodePoint(code: number): number {
-  const cached = nonAsciiFoldCache.get(code);
-  if (cached !== undefined) return cached;
+  if (code <= 0xffff) {
+    const cached = bmpNonAsciiFolds[code]!;
+    if (cached) return cached;
+  } else {
+    const cached = nonAsciiAstralFoldCache.get(code);
+    if (cached !== undefined) return cached;
+  }
   const special = SPECIAL_UNICODE_FOLDS[code];
   let folded: number;
   if (special !== undefined) {
@@ -360,7 +366,15 @@ function foldNonAsciiCodePoint(code: number): number {
     const mapped = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
     folded = mapped.codePointAt(0)!;
   }
-  if (nonAsciiFoldCache.size < 4096) nonAsciiFoldCache.set(code, folded);
+  if (code <= 0xffff) {
+    bmpNonAsciiFolds[code] = folded;
+  } else {
+    if (nonAsciiAstralFoldCache.size >= 4096) {
+      const oldest = nonAsciiAstralFoldCache.keys().next().value;
+      if (oldest !== undefined) nonAsciiAstralFoldCache.delete(oldest);
+    }
+    nonAsciiAstralFoldCache.set(code, folded);
+  }
   return folded;
 }
 

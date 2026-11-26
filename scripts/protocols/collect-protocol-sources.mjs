@@ -37,8 +37,7 @@ if (args[0] === '--save') {
   fs.mkdirSync(saveDir, { recursive: true });
 }
 
-const repoRoot = path.resolve(new URL('.', import.meta.url).pathname, '..', '..');
-const lockPath = path.join(repoRoot, 'tests', 'fixtures', 'protocols', 'sources.lock.json');
+const lockPath = new URL('../../tests/fixtures/protocols/sources.lock.json', import.meta.url);
 const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
 
 const failures = [];

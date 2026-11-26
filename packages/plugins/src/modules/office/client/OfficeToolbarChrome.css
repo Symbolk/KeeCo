@@ -220,6 +220,24 @@
   font-size: 12px;
 }
 
+.office-word-bookmark-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.office-word-bookmark-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.office-word-bookmark-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 /* Format chrome stays outside the document canvas and does not wrap into extra rows. */
 .office-sheet-toolbar-shell {
   display: flex;

@@ -53,6 +53,7 @@ import {
   PaintRoller,
   FileText,
   Italic,
+  Bookmark,
   Link2,
   Omega,
   Plus,
@@ -141,6 +142,7 @@ import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
+import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -452,6 +454,13 @@ export function OfficeTextEditor({
   useEffect(() => {
     if (!active || symbolDialog?.documentId !== session.document?.documentId)
       setSymbolDialog(undefined);
+  }, [active, session.document?.documentId]);
+  const [bookmarkDialog, setBookmarkDialog] = useState<
+    WordBookmarkSelection & { documentId: string }
+  >();
+  useEffect(() => {
+    if (!active || bookmarkDialog?.documentId !== session.document?.documentId)
+      setBookmarkDialog(undefined);
   }, [active, session.document?.documentId]);
   const cancelPainter = () => {
     painterRef.current = undefined;
@@ -847,6 +856,27 @@ export function OfficeTextEditor({
     cancelPainter();
     const draft = wordDraftBlock(selectedBlock, structuralDraft.staged);
     setSymbolDialog({
+      blockId: selectedBlock.blockId,
+      start: textRange.start,
+      count: textRange.count,
+      paragraphText: draft.text ?? '',
+      documentId: session.document.documentId
+    });
+  };
+  const bookmarkUnavailable =
+    formatLocked ||
+    Boolean(selectedImage) ||
+    !active ||
+    !selectedBlock ||
+    !session.document ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    multiSelection.length > 1;
+  const openBookmark = () => {
+    if (bookmarkUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    const draft = wordDraftBlock(selectedBlock, structuralDraft.staged);
+    setBookmarkDialog({
       blockId: selectedBlock.blockId,
       start: textRange.start,
       count: textRange.count,
@@ -2423,6 +2453,17 @@ export function OfficeTextEditor({
             {interfaceCopy('符号')}
           </TextButton>
         ),
+        bookmarkTool: (
+          <TextButton
+            type="text"
+            disabled={bookmarkUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openBookmark}
+          >
+            <Bookmark size={15} />
+            {interfaceCopy('书签')}
+          </TextButton>
+        ),
         pageBreakTool: (
           <TextButton
             type="text"
@@ -2642,6 +2683,22 @@ export function OfficeTextEditor({
           >
             <Omega size={15} />
             {interfaceCopy('符号')}
+          </TextButton>
+        }
+        bookmarkTool={
+          <TextButton
+            type="text"
+            title={
+              bookmarkUnavailable
+                ? interfaceCopy('请将光标放在可编辑的正文段落中')
+                : interfaceCopy('在光标或选区处插入书签')
+            }
+            disabled={bookmarkUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openBookmark}
+          >
+            <Bookmark size={15} />
+            {interfaceCopy('书签')}
           </TextButton>
         }
         toolbarToggle={
@@ -3030,6 +3087,42 @@ export function OfficeTextEditor({
               );
               editor?.focus();
               const restored = target;
+              restoreWordSelection(root, [
+                {
+                  blockId: target.blockId,
+                  startCharacter: restored.start,
+                  endCharacter: restored.start + restored.count
+                }
+              ]);
+            });
+          }}
+        />
+      ) : null}
+      {bookmarkDialog && active && bookmarkDialog.documentId === session.document?.documentId ? (
+        <OfficeWordBookmarkDialog
+          session={session}
+          selection={bookmarkDialog}
+          locked={Boolean(formatLocked)}
+          onClose={(range) => {
+            const target = bookmarkDialog;
+            setBookmarkDialog(undefined);
+            requestAnimationFrame(() => {
+              const root = wordRoot.current;
+              if (
+                !root?.isConnected ||
+                root.dataset.officeDocumentId !== target.documentId ||
+                root.dataset.officeActive !== 'true'
+              )
+                return;
+              const editor = [
+                ...root.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]')
+              ].find(
+                (node) =>
+                  node.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock ===
+                  target.blockId
+              );
+              editor?.focus();
+              const restored = range ?? target;
               restoreWordSelection(root, [
                 {
                   blockId: target.blockId,

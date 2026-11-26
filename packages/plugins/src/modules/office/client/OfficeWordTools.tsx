@@ -74,6 +74,7 @@ export function OfficeWordTools({
   toolbarToggle,
   linkTools,
   symbolTool,
+  bookmarkTool,
   pageBreakTool,
   dividerTool,
   toolbarNotice,
@@ -94,6 +95,7 @@ export function OfficeWordTools({
   toolbarToggle?: ReactNode;
   linkTools?: ReactNode;
   symbolTool?: ReactNode;
+  bookmarkTool?: ReactNode;
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
   toolbarNotice?: ReactNode;
@@ -167,6 +169,7 @@ export function OfficeWordTools({
           tableTool,
           linkTool: linkTools,
           symbolTool,
+          bookmarkTool,
           pageBreakTool,
           dividerTool
         })

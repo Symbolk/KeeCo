@@ -314,7 +314,12 @@ it('shows a stable PDF reading footer for a single read-only page without a save
 
 it('renders original PDF bytes instead of extracted text and does not auto-select unnamed imported notes', async () => {
   await openPDF();
-  expect(invokeOffice).toHaveBeenCalledWith('render', { documentId: 'pdf' });
+  expect(invokeOffice).toHaveBeenCalledWith(
+    'render',
+    { documentId: 'pdf', targetVersion: 2 },
+    undefined,
+    expect.any(AbortSignal)
+  );
   expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toBe(
     '%PDF-original-bytes'
   );

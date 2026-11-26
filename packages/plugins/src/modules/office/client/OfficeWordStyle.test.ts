@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { applyWordFormatChange, wordStyleChoices, wordTextStyle } from './OfficeWordStyle';
+import {
+  applyWordFormatChange,
+  underlineCssStyle,
+  underlineStyle,
+  wordStyleChoices,
+  wordTextStyle
+} from './OfficeWordStyle';
 
 it('labels the built-in styles and always offers both list styles', () => {
   const choices = wordStyleChoices([
@@ -42,7 +48,6 @@ it('falls back to the built-in styles when the document declares none', () => {
     'ListNumber'
   ]);
 });
-
 it('restores inherited color on textColor none, keeps shading none explicit, and omits raw none from CSS', () => {
   const inherited = { textColor: '#224466', shading: '#FFEEAA' };
   const format = { textColor: '#FF0000', shading: '#00FF00' };
@@ -57,4 +62,47 @@ it('restores inherited color on textColor none, keeps shading none explicit, and
     color: undefined,
     backgroundColor: undefined
   });
+});
+
+it('normalizes the underline flag and line styles', () => {
+  expect(underlineStyle(undefined)).toBeUndefined();
+  expect(underlineStyle(false)).toBeUndefined();
+  expect(underlineStyle(true)).toBe('single');
+  expect(underlineStyle('single')).toBe('single');
+  expect(underlineStyle('wave')).toBe('wave');
+});
+
+it('maps every underline style to the closest CSS line style', () => {
+  expect(underlineCssStyle('single')).toBe('solid');
+  expect(underlineCssStyle('thick')).toBe('solid');
+  expect(underlineCssStyle('double')).toBe('double');
+  expect(underlineCssStyle('dotted')).toBe('dotted');
+  expect(underlineCssStyle('dashed')).toBe('dashed');
+  expect(underlineCssStyle('dotDash')).toBe('dashed');
+  expect(underlineCssStyle('dotDotDash')).toBe('dotted');
+  expect(underlineCssStyle('wave')).toBe('wavy');
+});
+
+it('renders underline as text-decoration longhands with the right line style', () => {
+  const wave = wordTextStyle({ underline: 'wave' });
+  expect(wave.textDecorationLine).toBe('underline');
+  expect(wave.textDecorationStyle).toBe('wavy');
+  expect(wave.textDecorationThickness).toBeUndefined();
+
+  // CSS has no thick line; it is approximated by a solid, thicker underline.
+  const thick = wordTextStyle({ underline: 'thick' });
+  expect(thick.textDecorationStyle).toBe('solid');
+  expect(thick.textDecorationThickness).toBe('0.12em');
+
+  const legacy = wordTextStyle({ underline: true });
+  expect(legacy.textDecorationLine).toBe('underline');
+  expect(legacy.textDecorationStyle).toBe('solid');
+
+  const strikeOnly = wordTextStyle({ strike: true });
+  expect(strikeOnly.textDecorationLine).toBe('line-through');
+  expect(strikeOnly.textDecorationStyle).toBeUndefined();
+
+  const cleared = wordTextStyle({ underline: false });
+  expect(cleared.textDecorationLine).toBe('none');
+  expect(cleared.textDecorationStyle).toBeUndefined();
 });

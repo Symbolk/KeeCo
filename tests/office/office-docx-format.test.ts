@@ -1102,6 +1102,88 @@ describe('Word format computation', () => {
       expect(replacedSaved).toContain('<w:b/>');
     }
   );
+  test('writes and reads back each underline line style', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const styles = [
+      'single',
+      'double',
+      'thick',
+      'dotted',
+      'dashed',
+      'dotDash',
+      'dotDotDash',
+      'wave'
+    ] as const;
+    let source = documentFixture();
+    for (const style of styles) {
+      const result = engine.apply(source, [
+        { type: 'setRunStyle', blockId: 'p10', underline: style }
+      ]);
+      expect(documentXml(result.document)).toContain(`<w:u w:val="${style}"/>`);
+      // Single reads back as the legacy `true` flag; the others keep their style.
+      const expected = style === 'single' ? true : style;
+      const runs = (result.metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+        'runs'
+      ] as Array<Record<string, unknown>>;
+      expect(runs.length).toBeGreaterThan(0);
+      for (const run of runs)
+        expect((run['format'] as Record<string, unknown>)['underline']).toBe(expected);
+      source = result.document;
+    }
+  });
+
+  test('maps the boolean underline aliases and rejects unknown styles', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const on = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', underline: true }
+    ]);
+    expect(documentXml(on.document)).toContain('<w:u w:val="single"/>');
+    const onRuns = (on.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of onRuns)
+      expect((run['format'] as Record<string, unknown>)['underline']).toBe(true);
+    const off = engine.apply(on.document, [
+      { type: 'setRunStyle', blockId: 'p10', underline: false }
+    ]);
+    expect(documentXml(off.document)).toContain('<w:u w:val="none"/>');
+    const offRuns = (off.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of offRuns)
+      expect((run['format'] as Record<string, unknown>)['underline']).toBe(false);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown style must be rejected, not written.
+        { type: 'setRunStyle', blockId: 'p10', underline: 'squiggly' }
+      ])
+    ).toThrow(/underline/);
+  });
+
+  test('keeps a style-inherited double underline in the paragraph base format', () => {
+    const engine = new DocxFormatEngine();
+    const styled = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`
+      ),
+      'word/styles.xml': bytes(
+        `<w:styles xmlns:w="${WORD}"><w:docDefaults><w:rPrDefault><w:rPr><w:u w:val="double"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:styleId="Heavy"><w:rPr><w:u w:val="dashDotHeavy"/></w:rPr></w:style></w:styles>`
+      ),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body><w:p w14:paraId="0000000A"><w:r><w:t>Inherited</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    // The docDefaults double underline survives into the paragraph base format
+    // instead of collapsing to a boolean.
+    expect(
+      (engine.inspect(styled).metadata['blocks'] as Array<Record<string, unknown>>)[0]
+    ).toMatchObject({ textBaseFormat: { underline: 'double' } });
+  });
 
   test('scales characters horizontally and reads the percentage back', () => {
     const engine = new DocxFormatEngine();

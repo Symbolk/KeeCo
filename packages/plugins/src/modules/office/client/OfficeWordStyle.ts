@@ -1,6 +1,39 @@
 import type { CSSProperties } from 'react';
-import type { DocxBlock } from '@keeco/shared/api/types/office';
+import type { DocxBlock, UnderlineStyle } from '@keeco/shared/api/types/office';
 type TextFormat = NonNullable<DocxBlock['format']>;
+
+/** Normalize a run underline value to a line style, or undefined when there is
+ *  none. `true` is the legacy single alias and `false`/absent means no
+ *  underline. */
+export function underlineStyle(
+  value: boolean | UnderlineStyle | undefined
+): UnderlineStyle | undefined {
+  if (value === true) return 'single';
+  if (!value) return undefined;
+  return value;
+}
+
+/** Map an OOXML underline style to the closest CSS `text-decoration-style`.
+ *  CSS has no dash-dot or thick line styles, so those are approximated; the
+ *  stored OOXML value stays exact. */
+export function underlineCssStyle(
+  style: UnderlineStyle
+): 'solid' | 'double' | 'dotted' | 'dashed' | 'wavy' {
+  switch (style) {
+    case 'double':
+      return 'double';
+    case 'dotted':
+    case 'dotDotDash':
+      return 'dotted';
+    case 'dashed':
+    case 'dotDash':
+      return 'dashed';
+    case 'wave':
+      return 'wavy';
+    default:
+      return 'solid';
+  }
+}
 export type WordFormatChange = TextFormat & {
   start?: number;
   count?: number;
@@ -89,6 +122,7 @@ export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
 };
 export function wordTextStyle(format: TextFormat): CSSProperties {
   const script = format.verticalAlign === 'superscript' || format.verticalAlign === 'subscript';
+  const underline = underlineStyle(format.underline);
   return {
     fontSize: format.fontSizePt
       ? `${format.fontSizePt * (script ? 0.75 : 1)}pt`
@@ -97,12 +131,17 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         : undefined,
     fontWeight: format.bold === undefined ? undefined : format.bold ? 700 : 400,
     fontStyle: format.italic === undefined ? undefined : format.italic ? 'italic' : 'normal',
-    textDecoration:
+    // Longhands, not the shorthand: the line style needs text-decoration-style
+    // and text-decoration-thickness alongside the line itself.
+    textDecorationLine:
       format.underline === undefined && format.strike === undefined
         ? undefined
-        : [format.underline ? 'underline' : '', format.strike ? 'line-through' : '']
+        : [underline ? 'underline' : '', format.strike ? 'line-through' : '']
             .filter(Boolean)
             .join(' ') || 'none',
+    textDecorationStyle: underline ? underlineCssStyle(underline) : undefined,
+    // CSS has no "thick" line style; thicken a solid underline instead.
+    textDecorationThickness: underline === 'thick' ? '0.12em' : undefined,
     verticalAlign:
       format.verticalAlign === 'superscript'
         ? 'super'

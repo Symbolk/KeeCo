@@ -753,6 +753,20 @@ export function createAgentRunSessionExecutionPort(options: {
           };
         }
       }
+      if (
+        [input.retryRunId, input.continuationRunId, input.parentRunId, input.targetRunId].filter(
+          Boolean
+        ).length > 1
+      ) {
+        return {
+          ok: false,
+          reason: input.retryRunId
+            ? 'recovery_not_authorized'
+            : input.continuationRunId
+              ? 'continuation_not_authorized'
+              : 'delegation_parent_not_authorized'
+        };
+      }
       const targetId =
         input.retryRunId ?? input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
       const target = targetId ? await options.runStore.getRun(targetId) : null;
@@ -833,7 +847,6 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       if (input.continuationRunId) {
         if (
-          Boolean(input.targetRunId) ||
           (input.actor.type !== 'service' && !input.retryRunId) ||
           !input.sessionId ||
           target?.input.sessionContext?.sessionId !== input.sessionId ||
@@ -868,8 +881,7 @@ export function createAgentRunSessionExecutionPort(options: {
         inherited = undefined;
       if (
         input.parentRunId &&
-        (Boolean(input.targetRunId) ||
-          !target ||
+        (!target ||
           !input.sessionId ||
           target?.input.sessionContext?.sessionId !== input.sessionId ||
           target.input.principal?.subject.id !== principal.subject.id ||

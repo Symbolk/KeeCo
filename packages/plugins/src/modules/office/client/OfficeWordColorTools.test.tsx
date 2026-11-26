@@ -42,7 +42,7 @@ it('clears the fill through 无颜色 and stays inert without a handler', async 
   const change = vi.fn();
   render(<OfficeWordColorTool kind="shading" value="#FFFF00" onChange={change} />);
   fireEvent.click(screen.getByRole('button', { name: '底纹颜色 更多选项' }));
-  fireEvent.click(await screen.findByRole('button', { name: '无颜色' }));
+  fireEvent.click(await screen.findByRole('button', { name: '无底纹颜色' }));
   expect(change).toHaveBeenLastCalledWith('none');
 
   cleanup();
@@ -60,7 +60,7 @@ it('resets the text color to the inherited color through 默认', async () => {
   const change = vi.fn();
   render(<OfficeWordColorTool kind="text" value="#2972F4" onChange={change} />);
   fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
-  const reset = await screen.findByRole('button', { name: '默认' });
+  const reset = await screen.findByRole('button', { name: '默认文字颜色' });
   expect(reset.hasAttribute('disabled')).toBe(false);
   fireEvent.click(reset);
   expect(change).toHaveBeenLastCalledWith('none');

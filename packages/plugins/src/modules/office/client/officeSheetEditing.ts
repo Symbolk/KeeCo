@@ -63,29 +63,151 @@ export function parseSheetClipboard(text: string): string[][] {
     columns = Math.max(columns, row.length);
     if (rows.length * columns > 5000) throw new Error('一次最多粘贴 5000 个单元格。');
   };
-  let field = '',
-    quoted = false;
-  const source = text.replace(/\r\n?/g, '\n');
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index]!;
-    if (char === '"' && (quoted || field === '')) {
-      if (quoted && source[index + 1] === '"') {
+  let field = '';
+  let fieldStarted = false;
+  let quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]!;
+    if (char === '"' && (quoted || !fieldStarted)) {
+      fieldStarted = true;
+      if (quoted && text[index + 1] === '"') {
         field += '"';
         index++;
       } else quoted = !quoted;
-    } else if (!quoted && (char === '\t' || char === '\n')) {
+    } else if (!quoted && (char === '\t' || char === '\n' || char === '\r')) {
       appendField(field);
       field = '';
-      if (char === '\n') rows.push([]);
-    } else field += char;
+      fieldStarted = false;
+      if (char !== '\t') {
+        if (char === '\r' && text[index + 1] === '\n') index++;
+        rows.push([]);
+      }
+    } else {
+      field += char;
+      fieldStarted = true;
+    }
   }
   if (quoted) throw new Error('粘贴内容的引号没有闭合。');
-  if (source.endsWith('\n') && rows.at(-1)?.length === 0 && field === '') rows.pop();
+  if (rows.length > 1 && !rows.at(-1)!.length && !fieldStarted) rows.pop();
   else appendField(field);
   return rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? ''));
 }
 
 const SHEET_MAX_CELL_LENGTH = 32767;
+
+export function sheetCellInputValue(value: string): string | number {
+  // Preserve identifiers, leading zeros and precision beyond 15 digits.
+  return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
+    ? Number(value)
+    : value;
+}
+
+type SheetRect = { top: number; bottom: number; left: number; right: number };
+
+function subtractRectFromRangeCommand(
+  command: OfficeCommand,
+  sheetId: string,
+  cut: SheetRect
+): OfficeCommand[] {
+  if (
+    command.type !== 'setRangeValues' ||
+    command.sheetId !== sheetId ||
+    !Array.isArray(command.values)
+  )
+    return [command];
+  const matrix = command.values as unknown[][];
+  const bounds = sheetReferenceRange(String(command.range));
+  if (!bounds) return [command];
+  const interTop = Math.max(bounds.top, cut.top);
+  const interBottom = Math.min(bounds.bottom, cut.bottom);
+  const interLeft = Math.max(bounds.left, cut.left);
+  const interRight = Math.min(bounds.right, cut.right);
+  if (interTop > interBottom || interLeft > interRight) return [command];
+  const slice = (top: number, bottom: number, left: number, right: number): OfficeCommand[] => {
+    if (top > bottom || left > right) return [];
+    const values = matrix
+      .slice(top - bounds.top, bottom - bounds.top + 1)
+      .map((row) =>
+        Array.isArray(row) ? row.slice(left - bounds.left, right - bounds.left + 1) : []
+      );
+    return [
+      {
+        ...command,
+        range: `${sheetColumnName(left)}${top}:${sheetColumnName(right)}${bottom}`,
+        values
+      }
+    ];
+  };
+  return [
+    ...slice(bounds.top, interTop - 1, bounds.left, bounds.right),
+    ...slice(interTop, interBottom, bounds.left, interLeft - 1),
+    ...slice(interTop, interBottom, interRight + 1, bounds.right),
+    ...slice(interBottom + 1, bounds.bottom, bounds.left, bounds.right)
+  ];
+}
+
+function cellInRect(cell: string, cut: SheetRect): boolean {
+  const position = sheetCellPosition(cell);
+  return Boolean(
+    position &&
+    position.row >= cut.top &&
+    position.row <= cut.bottom &&
+    position.column >= cut.left &&
+    position.column <= cut.right
+  );
+}
+
+/**
+ * Reconcile staged sheet value edits so restoring or overwriting a cell excludes
+ * those coordinates from earlier staged range pastes/clears (and vice versa),
+ * while keeping insertion order up to date.
+ */
+export function stageSheetCommands(
+  staged: Record<string, OfficeCommand[]>,
+  key: string,
+  commands: OfficeCommand[]
+): Record<string, OfficeCommand[]> {
+  const ordered = { ...staged };
+  delete ordered[key];
+  let sheetId = '';
+  let cut: SheetRect | undefined;
+  let cutCellEntries = false;
+  if (key.startsWith('cell:')) {
+    const [, parsedSheet, cell] = key.split(':');
+    sheetId = parsedSheet ?? '';
+    const pos = cell ? sheetCellPosition(cell) : undefined;
+    if (pos) cut = { top: pos.row, bottom: pos.row, left: pos.column, right: pos.column };
+  } else if (key.startsWith('paste:') || key.startsWith('clear:')) {
+    const firstColon = key.indexOf(':');
+    const secondColon = key.indexOf(':', firstColon + 1);
+    if (secondColon > firstColon) {
+      sheetId = key.slice(firstColon + 1, secondColon);
+      cut = sheetReferenceRange(key.slice(secondColon + 1));
+      cutCellEntries = true;
+    }
+  }
+  if (sheetId && cut) {
+    const cellPrefix = `cell:${sheetId}:`;
+    const pastePrefix = `paste:${sheetId}:`;
+    const clearPrefix = `clear:${sheetId}:`;
+    for (const [entryKey, entryCommands] of Object.entries(ordered)) {
+      if (
+        entryKey.startsWith(pastePrefix) ||
+        (entryKey.startsWith(clearPrefix) && (key.startsWith('clear:') || !commands.length))
+      ) {
+        const next = entryCommands.flatMap((cmd) =>
+          subtractRectFromRangeCommand(cmd, sheetId, cut)
+        );
+        if (next.length) ordered[entryKey] = next;
+        else delete ordered[entryKey];
+      } else if (cutCellEntries && entryKey.startsWith(cellPrefix)) {
+        const entryCell = entryKey.slice(cellPrefix.length);
+        if (cellInRect(entryCell, cut)) delete ordered[entryKey];
+      }
+    }
+  }
+  return { ...ordered, [key]: commands };
+}
 
 export function sheetPaste(
   sheetId: string,
@@ -106,10 +228,7 @@ export function sheetPaste(
       values[
         `cell:${sheetId}:${sheetColumnName(start.column + columnIndex)}${start.row + rowIndex}`
       ] = value;
-      // Preserve identifiers, leading zeros and precision beyond 15 digits.
-      return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
-        ? Number(value)
-        : value;
+      return sheetCellInputValue(value);
     })
   );
   return {
@@ -339,29 +458,41 @@ export function sheetFindCell(
 
 /**
  * Replace every occurrence of `needle` in the loaded cells' text with
- * `replacement`, the text half of Excel's 查找和替换. Matching is the same as
- * sheetFindCell (trimmed, case-insensitive), but the whole needle is replaced
- * every time it appears, keeping the rest of the cell intact.
+ * `replacement`, the text half of Excel's 查找和替换. Matching is trimmed and
+ * case-insensitive like `sheetFindCell`, except `truncated` cells stay findable
+ * while replacement skips them so partial excerpts cannot overwrite full text.
  *
  * Formula cells are skipped: their text is a computed value, and rewriting it
- * would silently discard the formula. Cells that would exceed the 32767
- * character limit are skipped too. Returns undefined when nothing matched.
+ * would silently discard the formula. `truncated` cells and results over the
+ * 32767 character limit are skipped too. Returns undefined when nothing changed.
  */
 export function sheetReplaceValues(
   cells: Map<string, SortableCell>,
   sheetId: string,
   find: string,
   replacement: string
-): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
+):
+  | {
+      commands: OfficeCommand[];
+      values: Record<string, string>;
+      replaced: number;
+      skippedTruncated: number;
+    }
+  | undefined {
   const matcher = sheetSearchMatcher(find, true);
   if (!matcher) return;
   const replacementCps = [...replacement].length;
   const changed: Record<string, string> = {};
   const commands: OfficeCommand[] = [];
   let replaced = 0;
+  let skippedTruncated = 0;
   for (const [address, cell] of cells) {
     if (cell.formula) continue;
     const text = cell.value ?? cell.rawValue ?? '';
+    if (cell.truncated) {
+      if (matcher.test(text)) skippedTruncated += 1;
+      continue;
+    }
     const next = matcher.replace(text, replacement, replacementCps);
     if (next === undefined || next === text) continue;
     changed[`cell:${sheetId}:${address}`] = next;
@@ -369,7 +500,7 @@ export function sheetReplaceValues(
     replaced += 1;
   }
   if (!replaced) return;
-  return { commands, values: changed, replaced };
+  return { commands, values: changed, replaced, skippedTruncated };
 }
 
 const SHEET_SEARCH_REGEX_MAX_UNITS = 500;
@@ -730,9 +861,7 @@ export function sheetSortValues(
       const address = `${sheetColumnName(area.left + columnIndex)}${first + rowIndex}`;
       values[`cell:${sheetId}:${address}`] = value;
       // Match paste and split: keep numeric-looking identifiers and leading zeros.
-      return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
-        ? Number(value)
-        : value;
+      return sheetCellInputValue(value);
     })
   );
   return {
@@ -825,9 +954,7 @@ export function sheetSplitValues(
       values[`cell:${sheetId}:${sheetColumnName(area.left + columnIndex)}${area.top + rowIndex}`] =
         value;
       // Keep identifiers, leading zeros and precision beyond 15 digits as text.
-      return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.replace(/[-.]/g, '').length <= 15
-        ? Number(value)
-        : value;
+      return sheetCellInputValue(value);
     })
   );
   return {

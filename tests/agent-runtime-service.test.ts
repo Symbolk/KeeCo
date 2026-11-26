@@ -7,6 +7,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   AgentRunService,
+  buildExecutionBinding,
   EchoModelAdapter,
   ProviderHttpError,
   InMemoryRunStore,
@@ -472,6 +473,91 @@ function serviceContract(
       expect(refused?.status).toBe('failed');
       expect(refused?.error?.code).toBe('no_execution_target');
       expect(refused?.sideEffect).toBe('external-unknown');
+    });
+
+    it('dispatches a provider-sanitized wire alias to the sealed capability', async () => {
+      const handle = await make();
+      const executions: Record<string, unknown>[] = [];
+      const readDocument: ToolCapability = {
+        id: 'connector.feishu-workspace.read-document',
+        version: '1.0.0',
+        sideEffect: 'none',
+        description: 'Read a Feishu document.',
+        inputSchema: {
+          type: 'object',
+          properties: { documentId: { type: 'string' } },
+          required: ['documentId'],
+          additionalProperties: false
+        },
+        async run(input) {
+          executions.push(input);
+          return { ok: true };
+        }
+      };
+      const { service } = await makeService(
+        handle,
+        new ScriptedModelAdapter([
+          {
+            content: null,
+            // The model emits the OpenAI wire form of the dotted capability id.
+            toolCalls: [
+              {
+                id: 'tc1',
+                name: 'connector_feishu-workspace_read-document',
+                arguments: '{"documentId":"doc-1"}'
+              }
+            ]
+          },
+          { content: 'after alias', toolCalls: [] }
+        ]),
+        { capabilities: [readDocument] }
+      );
+      const binding = buildExecutionBinding({
+        principal: {
+          tenantId: 'tenant-a',
+          workspaceId: 'ws-1',
+          subject: { kind: 'user', id: 'usr_test' },
+          source: 'http-session',
+          delegatedBy: null
+        },
+        agent: null,
+        model: null,
+        tools: [
+          {
+            capability: 'connector.feishu-workspace.read-document',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: []
+          }
+        ],
+        skills: [],
+        budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 },
+        targetRequirements: {
+          networkPolicy: null,
+          deploymentTarget: null,
+          sandboxProvider: null
+        },
+        compilerVersion: 'execution-binding-compiler/v1'
+      });
+      const submitted = await service.submit(
+        {
+          idempotencyKey: 'wire-alias-0001',
+          prompt: 'x',
+          tools: ['connector.feishu-workspace.read-document']
+        },
+        { principal: binding.principal, existingBinding: binding }
+      );
+      await service.dispatchAll();
+      const calls = await handle.store.listCalls(runOf(submitted).id);
+      const resolved = calls.find(
+        (call) => call.capabilityId === 'connector.feishu-workspace.read-document'
+      );
+      expect(resolved?.status).toBe('succeeded');
+      expect(resolved?.input['name']).toBe('connector.feishu-workspace.read-document');
+      expect(executions[0]?.['documentId']).toBe('doc-1');
+      const run = await handle.store.getRun(runOf(submitted).id);
+      expect(run?.status).toBe('succeeded');
+      expect(run?.output).toBe('after alias');
     });
 
     it('never executes a registered tool the run did not declare (registry is not authorization)', async () => {

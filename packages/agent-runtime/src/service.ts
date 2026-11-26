@@ -1,5 +1,6 @@
 import type { AssetLocalization } from '@keeco/contracts';
 import { modelFacingToolSchema } from './execution/tool-schema.js';
+import { resolveSealedToolAlias } from './execution/tool-alias.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import { directExternalCapability } from './execution/direct-external.js';
@@ -1359,22 +1360,30 @@ export class AgentRunService {
             })
           ).map((call) => call.idempotencyKey)
         );
+        const sealedTools = run.binding?.tools ?? [];
         const pending = action.tools
-          .map((tool) => ({
-            tool,
-            prepared: prepareToolInput(
+          .map((tool) => {
+            // A model may emit the provider-sanitized wire name for a sealed
+            // capability (dots become underscores). Resolve only an unambiguous
+            // sealed match; an unknown or ambiguous name stays fail-closed.
+            const capabilityId = resolveSealedToolAlias(tool.name, sealedTools);
+            return {
               tool,
-              state.iteration,
-              this.admissibleTarget(tool.name, run.binding?.targetRequirements ?? null)?.capability
-                ?.inputSchema
-            ),
-            idempotencyKey: `${runId}:tool:g${run.leaseGeneration}:${state.iteration}:${tool.toolCallId}`
-          }))
+              capabilityId,
+              prepared: prepareToolInput(
+                { ...tool, name: capabilityId },
+                state.iteration,
+                this.admissibleTarget(capabilityId, run.binding?.targetRequirements ?? null)
+                  ?.capability?.inputSchema
+              ),
+              idempotencyKey: `${runId}:tool:g${run.leaseGeneration}:${state.iteration}:${tool.toolCallId}`
+            };
+          })
           .filter(({ idempotencyKey }) => !existingKeys.has(idempotencyKey));
         if (pending.length) {
           const waivers = await Promise.all(
-            pending.map(({ tool, prepared }) =>
-              this.approvalWaiverOf(run, tool.name, prepared.input)
+            pending.map(({ capabilityId, prepared }) =>
+              this.approvalWaiverOf(run, capabilityId, prepared.input)
             )
           );
           // Trusted correlation metadata first, the verbatim model payload under
@@ -1386,18 +1395,18 @@ export class AgentRunService {
             expectedGeneration: run.leaseGeneration,
             patch: { driverState: state },
             now: this.now(),
-            calls: pending.map(({ tool, prepared, idempotencyKey }, index) => ({
+            calls: pending.map(({ prepared, capabilityId, idempotencyKey }, index) => ({
               callId: this.makeId('call'),
               kind: 'tool',
-              capabilityId: tool.name,
+              capabilityId,
               capabilityVersion: this.capabilityVersionOf(
-                tool.name,
+                capabilityId,
                 run.binding?.targetRequirements ?? null
               ),
               input: prepared.input,
               idempotencyKey,
               sideEffect: this.sideEffectOf(
-                tool.name,
+                capabilityId,
                 prepared.input,
                 run.binding?.targetRequirements ?? null
               ),
@@ -1424,15 +1433,17 @@ export class AgentRunService {
             continue;
           }
           for (const [index, call] of committed.calls.entries()) {
-            const { tool, prepared } = pending[index]!;
+            const { tool, prepared, capabilityId } = pending[index]!;
             this.observe({
               layer: 'L2',
               level: prepared.admission ? 'warn' : 'info',
               component: 'agent-runtime',
               name: 'call.created',
               message: prepared.admission
-                ? `Tool call intent recorded (${tool.name}, admission: ${prepared.admission.code})`
-                : `Tool call intent recorded (${tool.name})`,
+                ? `Tool call intent recorded (${capabilityId}, admission: ${prepared.admission.code})`
+                : `Tool call intent recorded (${capabilityId}${
+                    tool.name === capabilityId ? '' : `, wire alias ${tool.name}`
+                  })`,
               runId,
               callId: call.id
             });
@@ -3074,11 +3085,7 @@ export class AgentRunService {
     // Human confirmation approves the operation, not future changes to the
     // capability authority. A current explicit denial or failed authority read
     // still fences dispatch through the original policy port.
-    const live = await this.approvalWaiverOf(
-      claim.run,
-      claim.call.capabilityId,
-      claim.call.input
-    );
+    const live = await this.approvalWaiverOf(claim.run, claim.call.capabilityId, claim.call.input);
     if (
       live === 'authorization-denied' ||
       (claim.call.approval?.decidedBy === 'policy:persistent-grant' &&

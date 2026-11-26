@@ -96,6 +96,7 @@ export function wordInsertItems({
   tableTool,
   linkTool,
   symbolTool,
+  bookmarkTool,
   pageBreakTool,
   dividerTool
 }: {
@@ -103,6 +104,7 @@ export function wordInsertItems({
   tableTool?: ReactNode;
   linkTool?: ReactNode;
   symbolTool?: ReactNode;
+  bookmarkTool?: ReactNode;
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
 }): WordMenuItem[] {
@@ -117,7 +119,12 @@ export function wordInsertItems({
     { key: 'table', label: tableTool ?? interfaceCopy('表格'), icon: Table2, disabled: !tableTool },
     { ...pending('text-box', '文本框'), icon: TextCursorInput },
     { key: 'link', label: linkTool ?? interfaceCopy('链接'), icon: Link2, disabled: !linkTool },
-    { ...pending('bookmark', '书签'), icon: Bookmark },
+    {
+      key: 'bookmark',
+      label: bookmarkTool ?? interfaceCopy('书签'),
+      icon: Bookmark,
+      disabled: !bookmarkTool
+    },
     {
       key: 'symbol',
       label: symbolTool ?? interfaceCopy('符号'),

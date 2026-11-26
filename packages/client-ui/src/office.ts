@@ -108,6 +108,8 @@ export interface DocxBlock {
   truncated?: boolean;
   editable?: boolean;
   hasHyperlinks?: boolean;
+  /** Bookmark anchors in this paragraph, in document order. */
+  bookmarks?: { name: string; start: number; end: number }[];
   pageBreakBefore?: boolean;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;

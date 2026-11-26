@@ -90,6 +90,23 @@ it('cropping is idempotent for multiple ranges and discards full runs and image 
   expect(selectedDocxMetadata(metadata, [{ ...scope, endCharacter: 99 }])).toBeUndefined();
 });
 
+it('authorizes a bookmark only inside the selected text, including a caret at its edge', () => {
+  const bookmark = (start: number, count: number) => ({
+    type: 'setBookmark',
+    blockId: 'p1',
+    start,
+    count,
+    expectedText: '文'.repeat(count),
+    name: 'Mark1'
+  });
+  expect(allows([scope], [bookmark(2, 2)])).toBe(true);
+  expect(allows([scope], [bookmark(2, 0)])).toBe(true);
+  expect(allows([scope], [bookmark(4, 0)])).toBe(true);
+  expect(allows([scope], [bookmark(1, 1)])).toBe(false);
+  expect(allows([scope], [bookmark(3, 2)])).toBe(false);
+  expect(allows([scope], [{ ...bookmark(2, 2), blockId: 'p2' }])).toBe(false);
+});
+
 it('does not let selected-paragraph grants delete structural boundaries across paragraphs', () => {
   const command = {
     type: 'deleteParagraphRange',

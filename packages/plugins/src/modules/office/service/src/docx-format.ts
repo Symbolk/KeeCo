@@ -29,6 +29,13 @@ import {
   wordRunLink,
   type WordLinkCommand
 } from './docx-hyperlinks.js';
+import {
+  applyWordBookmark,
+  documentBookmarks,
+  validWordBookmarkName,
+  wordParagraphBookmarks,
+  type WordBookmarkCommand
+} from './docx-bookmarks.js';
 import { applyDocxListLabels, ensureDocxListStyles } from './docx-numbering.js';
 import { wordTableGeometry, type WordCellView } from './docx-tables.js';
 import { WordImageReader } from './docx-images.js';
@@ -501,6 +508,10 @@ function paragraphView(
     style: style ? attribute(style, 'val') : '',
     editable,
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
+    ...(() => {
+      const bookmarks = wordParagraphBookmarks(paragraph, wordText);
+      return bookmarks.length ? { bookmarks } : {};
+    })(),
     ...(regions.length > 1
       ? {
           textSegments: regions.map((region) =>
@@ -1018,6 +1029,10 @@ interface InsertTableCommand {
   columns: number;
 }
 
+/** Bookmarks are invisible anchors: `start`/`count` address a native text range
+ * and the bookmark spans exactly that range (or a caret point when count is 0). */
+type SetBookmarkCommand = WordBookmarkCommand;
+
 interface PageLayoutCommand {
   type: 'setPageLayout';
   pageLayout: {
@@ -1090,6 +1105,7 @@ type WordCommand =
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
+  | SetBookmarkCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
@@ -1408,6 +1424,28 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word hyperlink requires an exact scalar range, expectedText and an http(s), mailto or bookmark URL; null removes the link.'
         );
       parsed.push(command as unknown as WordLinkCommand);
+      continue;
+    }
+    if (command['type'] === 'setBookmark') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'start', 'count', 'expectedText', 'name'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        !Number.isSafeInteger(command['start']) ||
+        (command['start'] as number) < 0 ||
+        !Number.isSafeInteger(command['count']) ||
+        (command['count'] as number) < 0 ||
+        typeof command['expectedText'] !== 'string' ||
+        !validWordText(command['expectedText']) ||
+        [...command['expectedText']].length !== command['count'] ||
+        !validWordBookmarkName(command['name'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word bookmark requires blockId, a scalar start/count range matching expectedText, and a valid bookmark name.'
+        );
+      parsed.push(command as unknown as SetBookmarkCommand);
       continue;
     }
     if (command['type'] === 'setPageLayout') {
@@ -3784,6 +3822,7 @@ export class DocxFormatEngine {
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
+        'setBookmark',
         'setRunStyle'
       ],
       commandSchemas: {
@@ -3861,6 +3900,21 @@ export class DocxFormatEngine {
             count: { type: 'integer', minimum: 1 },
             expectedText: { type: 'string' },
             url: { type: ['string', 'null'], maxLength: 2048 }
+          }
+        },
+        setBookmark: {
+          type: 'object',
+          required: ['type', 'blockId', 'start', 'count', 'expectedText', 'name'],
+          additionalProperties: false,
+          description:
+            'Insert a bookmark spanning an exact Unicode scalar range, or a caret point when count is 0. The name starts with a letter/underscore and uses letters, digits or underscores (max 40); duplicate names in the same paragraph are rejected. Use a #name hyperlink to link to it. Does not split grapheme clusters or pictures.',
+          properties: {
+            type: { const: 'setBookmark' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            start: { type: 'integer', minimum: 0 },
+            count: { type: 'integer', minimum: 0 },
+            expectedText: { type: 'string' },
+            name: { type: 'string', pattern: '^[\\p{L}_][\\p{L}\\p{N}_]{0,39}$' }
           }
         },
         deleteParagraphRange: {
@@ -4229,6 +4283,20 @@ export class DocxFormatEngine {
         );
         documentPart = updated.document;
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
+      if (command.type === 'setBookmark') {
+        const { paragraph } = paragraphById(documentPart, command.blockId);
+        if (!editableParagraph(paragraph))
+          throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+        documentPart = applyWordBookmark(
+          documentPart,
+          paragraph,
+          command,
+          wordText,
+          rangeRunCanSplit,
+          textParts
+        );
         continue;
       }
       if (

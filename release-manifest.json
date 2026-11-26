@@ -1,6 +1,6 @@
 {
-  "release": "keeco-28f8486a1dc0",
-  "sourceDigest": "28f8486a1dc0993347dc2acf90cc03aedf61179b7fdcca3172e2580f8b263359",
+  "release": "keeco-d9660d775769",
+  "sourceDigest": "d9660d775769efbd81ce864917f90214142ebd4ab1ec96fe75cbd02e47a9b464",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -22556,11 +22556,11 @@
     },
     {
       "file": "src/client/app/components/PlatformFeedback.test.tsx",
-      "sha256": "663a6c113b762d6027924ae36f6d797cd0960a889ea3ce6796dff16154641c08"
+      "sha256": "62dd74ea5ac6861a9ad596e91200ffe849192aa40096d3fa7d2cb854b0d6e0fc"
     },
     {
       "file": "src/client/app/components/PlatformFeedback.tsx",
-      "sha256": "7b907cbe0534ebdb5df4f8373e1b59fd33950243a3367051785a4de6632bb052"
+      "sha256": "826859b5481e57af17eb20afa3f73416264563289c5525878a9c3028840a42ff"
     },
     {
       "file": "src/client/app/components/sensitiveKey.ts",
@@ -22940,7 +22940,7 @@
     },
     {
       "file": "src/client/app/kee/keeWorkspace.css",
-      "sha256": "6681578b4c4e83dfdc68a4c4bd0bb64e65f559dc27c3149eef460d0b4d5587e1"
+      "sha256": "8210ca852017f2f3a85226e01fe7d76c66805ee3bad6461ee04a1e79e93ea7f9"
     },
     {
       "file": "src/client/app/kee/useHomeSources.ts",

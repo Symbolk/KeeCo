@@ -12,6 +12,8 @@ import {
 } from './OfficeWordText';
 import {
   applyWordFormatChange,
+  underlineCssStyle,
+  underlineStyle,
   wordParagraphStyle,
   wordStyleChoices,
   type WordFormatChange
@@ -702,15 +704,17 @@ export function OfficeTextEditor({
       ...Object.keys(style.format)
     ]) as Set<keyof WordFormat>) {
       const value = (format: WordFormat) =>
-        ['bold', 'italic', 'underline', 'strike'].includes(key)
-          ? Boolean(format[key])
-          : key === 'highlight' || key === 'shading'
-            ? (format[key] ?? 'none')
-            : key === 'verticalAlign'
-              ? (format[key] ?? 'baseline')
-              : key === 'textColor'
-                ? String(format[key] ?? '').toLowerCase()
-                : format[key];
+        key === 'underline'
+          ? (underlineStyle(format.underline) ?? 'none')
+          : ['bold', 'italic', 'strike'].includes(key)
+            ? Boolean(format[key])
+            : key === 'highlight' || key === 'shading'
+              ? (format[key] ?? 'none')
+              : key === 'verticalAlign'
+                ? (format[key] ?? 'baseline')
+                : key === 'textColor'
+                  ? String(format[key] ?? '').toLowerCase()
+                  : format[key];
       if (value(selectionStyle.format) !== value(style.format)) selectionStyle.mixed.add(key);
     }
   }
@@ -1625,8 +1629,18 @@ export function OfficeTextEditor({
               style.border === 'horizontal' ? '1px solid var(--keeco-color-border)' : undefined,
             fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
-            textDecoration:
-              style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
+            textDecorationLine:
+              style.underline === undefined
+                ? undefined
+                : underlineStyle(style.underline)
+                  ? 'underline'
+                  : 'none',
+            textDecorationStyle: style.underline
+              ? underlineCssStyle(underlineStyle(style.underline)!)
+              : undefined,
+            // CSS has no thick line style; thicken a solid underline instead.
+            textDecorationThickness:
+              underlineStyle(style.underline) === 'thick' ? '0.12em' : undefined,
             ...wordParagraphStyle(style),
             color: (block.textBaseFormat
               ? block.textBaseFormat.textColor
@@ -1815,8 +1829,8 @@ export function OfficeTextEditor({
       </TextButton>
       <OfficeWordUnderlineMenu
         disabled={Boolean(formatLocked)}
-        underlined={selectionStyle.mixed.has('underline') ? 'mixed' : Boolean(format.underline)}
-        onSingle={() => setFormat({ underline: true })}
+        underlined={selectionStyle.mixed.has('underline') ? 'mixed' : format.underline}
+        onSelect={(style) => setFormat({ underline: style })}
         action={
           <TextButton
             autoInsertSpace={false}

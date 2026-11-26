@@ -642,7 +642,26 @@ const capability: ToolCapability = {
                 count: { type: 'integer', minimum: 0 },
                 bold: { type: 'boolean' },
                 italic: { type: 'boolean' },
-                underline: { type: 'boolean' },
+                // DOCX accepts a line style; the PPTX/Excel engines still
+                // require a boolean and reject a string at execution.
+                underline: {
+                  anyOf: [
+                    { type: 'boolean' },
+                    {
+                      type: 'string',
+                      enum: [
+                        'single',
+                        'double',
+                        'thick',
+                        'dotted',
+                        'dashed',
+                        'dotDash',
+                        'dotDotDash',
+                        'wave'
+                      ]
+                    }
+                  ]
+                },
                 strike: { type: 'boolean' },
                 baseline: { type: 'integer', minimum: -100000, maximum: 100000 },
                 textColor: { type: 'string' },

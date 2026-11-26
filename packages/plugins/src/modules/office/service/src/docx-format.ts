@@ -227,7 +227,19 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     ['strike', 'strike']
   ] as const) {
     const element = child(props, name);
-    if (element) format[key] = !['0', 'false', 'off', 'none'].includes(attribute(element, 'val'));
+    if (!element) continue;
+    const value = attribute(element, 'val');
+    if (key !== 'underline') {
+      format[key] = !['0', 'false', 'off', 'none'].includes(value);
+      continue;
+    }
+    // Keep the line style, but report single as `true` so existing data and
+    // callers that treat underline as a flag keep working; unknown heavy
+    // variants fall back to `true` rather than being dropped.
+    if (['0', 'false', 'off', 'none'].includes(value)) format[key] = false;
+    else if (value !== 'single' && (UNDERLINE_STYLES as readonly string[]).includes(value))
+      format[key] = value;
+    else format[key] = true;
   }
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
@@ -1031,7 +1043,7 @@ interface RunStyleFields {
   fontSizePt?: number;
   bold?: boolean;
   italic?: boolean;
-  underline?: boolean;
+  underline?: boolean | UnderlineStyle;
   textColor?: string;
   strike?: boolean;
   highlight?: string;
@@ -1112,6 +1124,24 @@ const SHADING_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
 /** Text color accepts one color or `none` to restore the inherited color. */
 const TEXT_COLOR_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
 
+/** The `w:u w:val` line styles Word writes. `false` means no underline and
+ *  `true` is the legacy alias for single, so `none` is not listed here. */
+const UNDERLINE_STYLES = [
+  'single',
+  'double',
+  'thick',
+  'dotted',
+  'dashed',
+  'dotDash',
+  'dotDotDash',
+  'wave'
+] as const;
+type UnderlineStyle = (typeof UNDERLINE_STYLES)[number];
+/** Convert a run underline value to its `w:u w:val` attribute. */
+function underlineXmlValue(value: boolean | UnderlineStyle): string {
+  return value === false ? 'none' : value === true ? 'single' : value;
+}
+
 const RUN_STYLE_FIELDS = [
   'fontLatin',
   'fontEa',
@@ -1129,7 +1159,7 @@ const RUN_STYLE_FIELDS = [
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1149,8 +1179,15 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     )
       return false;
   }
-  for (const field of ['bold', 'italic', 'underline', 'strike'])
+  for (const field of ['bold', 'italic', 'strike'])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
+  const underline = command['underline'];
+  if (
+    underline !== undefined &&
+    typeof underline !== 'boolean' &&
+    !(typeof underline === 'string' && (UNDERLINE_STYLES as readonly string[]).includes(underline))
+  )
+    return false;
   const size = command['fontSizePt'];
   if (
     size !== undefined &&
@@ -2697,7 +2734,14 @@ function runStyleProperties(
     if (value !== undefined)
       properties.push({
         localName: name,
-        values: { val: key === 'underline' ? (value ? 'single' : 'none') : value ? '1' : '0' }
+        values: {
+          val:
+            key === 'underline'
+              ? underlineXmlValue(value as boolean | UnderlineStyle)
+              : value
+                ? '1'
+                : '0'
+        }
       });
   }
   if (command.strike !== undefined) properties.push({ localName: 'dstrike', values: { val: '0' } });
@@ -3899,7 +3943,9 @@ export class DocxFormatEngine {
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             bold: { type: 'boolean' },
             italic: { type: 'boolean' },
-            underline: { type: 'boolean' },
+            underline: {
+              anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
+            },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
@@ -3925,7 +3971,9 @@ export class DocxFormatEngine {
             clearFormatting: { const: true },
             bold: { type: 'boolean' },
             italic: { type: 'boolean' },
-            underline: { type: 'boolean' },
+            underline: {
+              anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
+            },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },

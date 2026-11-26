@@ -4351,7 +4351,7 @@ it('applies strike, script and highlight to exactly the selected Unicode range t
   fireEvent.click(await wordFormatControl('button', '文本高亮'));
   fireEvent.click(await screen.findByRole('menuitem', { name: '黄色' }));
   const changed = [...editor.querySelectorAll('span')].find((e) => e.textContent === '😀')!;
-  expect(changed.style.textDecoration).toBe('line-through');
+  expect(changed.style.textDecorationLine).toBe('line-through');
   expect(changed.style.verticalAlign).toBe('super');
   expect(changed.style.backgroundColor).toBe('rgb(255, 255, 0)');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));

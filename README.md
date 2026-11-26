@@ -109,8 +109,8 @@ Within a package, a resource is addressed as `Kind/namespace/name`, for example 
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Plugin`   | Organizes packaged members. It can assemble Cordis modules with `spec.patches` and declare native operations with `spec.operations`.               |
 | `Agent`    | Points to an agent graph with `spec.path`, declares native operations with `spec.operations`, or composes capabilities with `contains` and `uses`. |
-| `Skill`    | Points `spec.path` to a `SKILL.md` whose `name` matches the resource name.                                                                         |
-| `Mcp`      | Points `spec.path` to an MCP configuration and selects one entry in `mcpServers` by `metadata.name`.                                               |
+| `Skill`    | Points `spec.path` to a `SKILL.md`. Its `name` must match `spec.sourceName` if set, or `metadata.name` otherwise.                                  |
+| `Mcp`      | Points `spec.path` to an MCP configuration. Selects the `mcpServers` key given by `spec.sourceName`, or `metadata.name` if omitted.                |
 | `Workflow` | Points `spec.path` to a workflow graph that defines execution order.                                                                               |
 
 Implementation paths are relative to the package root and must resolve within the release. [Authoring guide for all five resource kinds](docs/standards/keeco-manifest/v1alpha1/authoring.md#五类资源)

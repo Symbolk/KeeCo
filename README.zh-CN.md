@@ -105,13 +105,13 @@ Lin[**KeeCo**](#collective-intelligence)-evolve 围绕经过验证的经验开�
 
 资源在包内按 `Kind/namespace/name` 寻址，例如 `Agent/editorial/reviewer`。命名空间逐文档声明，默认值为 `default`，对应简写 `Kind/name`。安装 ID 由宿主分配。
 
-| `kind`     | 资源提供的内容                                                                                           |
-| ---------- | -------------------------------------------------------------------------------------------------------- |
-| `Plugin`   | 组织随包成员，可通过 `spec.patches` 装配 Cordis 模块，通过 `spec.operations` 声明原生操作。              |
-| `Agent`    | 用 `spec.path` 指向智能体图，通过 `spec.operations` 声明原生操作，或通过 `contains` 和 `uses` 组合能力。 |
-| `Skill`    | 用 `spec.path` 指向技能的 `SKILL.md`，其中的 `name` 须与资源名称匹配。                                   |
-| `Mcp`      | 用 `spec.path` 指向 MCP 配置，并按 `metadata.name` 从 `mcpServers` 中选择一个服务。                      |
-| `Workflow` | 用 `spec.path` 指向工作流图，执行顺序由图定义。                                                          |
+| `kind`     | 资源提供的内容                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `Plugin`   | 组织随包成员，可通过 `spec.patches` 装配 Cordis 模块，通过 `spec.operations` 声明原生操作。                  |
+| `Agent`    | 用 `spec.path` 指向智能体图，通过 `spec.operations` 声明原生操作，或通过 `contains` 和 `uses` 组合能力。     |
+| `Skill`    | 用 `spec.path` 指向技能的 `SKILL.md`。其中的 `name` 须匹配 `spec.sourceName`，省略时须匹配 `metadata.name`。 |
+| `Mcp`      | 用 `spec.path` 指向 MCP 配置。用 `spec.sourceName` 选择 `mcpServers` 中的键，省略时使用 `metadata.name`。    |
+| `Workflow` | 用 `spec.path` 指向工作流图，执行顺序由图定义。                                                              |
 
 实现路径相对于包根目录，且必须位于发行包内。[五类资源的写法](docs/standards/keeco-manifest/v1alpha1/authoring.md#五类资源)
 

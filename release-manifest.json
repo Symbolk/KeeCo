@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4765ba99831f",
-  "sourceDigest": "4765ba99831fa369b276348845c85c9ea248de43fc7856569776ffc57abef0f9",
+  "release": "keeco-c521b73041fa",
+  "sourceDigest": "c521b73041fa5e2d10567503bbf7557089a14cf805e760aa35876d765a3a853d",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5760,7 +5760,7 @@
     },
     {
       "file": "packages/contracts/src/asset-localization.ts",
-      "sha256": "10d2160a00c7cecd46fc029e8147f2610e534247b249ec86afb539223e912d56"
+      "sha256": "f730890f1f58076a3af67b7c6c63949d74c74c743090613cebedef3054a24c8c"
     },
     {
       "file": "packages/contracts/src/authoring-execution.ts",

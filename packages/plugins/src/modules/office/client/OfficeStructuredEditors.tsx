@@ -78,6 +78,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties
@@ -3161,6 +3162,19 @@ export function OfficeSheetEditor({
     setSheetPainter(undefined);
     setEditingCell(undefined);
   }, [active, sheet?.sheetId]);
+  const cells = useMemo(
+    () => new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell])),
+    [sheetWindow.sheet?.cells]
+  );
+  const findMatches = useMemo(
+    () => (findOpen && findText.trim() ? sheetFindMatches(cells, findText) : []),
+    [findOpen, cells, findText]
+  );
+  const findCount = findMatches.length;
+  const truncatedFindCount = useMemo(
+    () => findMatches.filter((address) => cells.get(address)?.truncated).length,
+    [findMatches, cells]
+  );
   if (!sheet)
     return (
       <StatusNotice as="p" tone="neutral">
@@ -3190,7 +3204,6 @@ export function OfficeSheetEditor({
     if (onReferenceSelections) onReferenceSelections([reference]);
     else onReferenceSelection?.(reference, []);
   };
-  const cells = new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell]));
   const navigate = (
     row: number,
     column: number,
@@ -3459,9 +3472,6 @@ export function OfficeSheetEditor({
     if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
-  const findMatches = sheetFindMatches(cells, findText);
-  const findCount = findMatches.length;
-  const truncatedFindCount = findMatches.filter((address) => cells.get(address)?.truncated).length;
   const findAction = (
     <Popover
       classNames={{ root: 'office-sheet-find-popover' }}

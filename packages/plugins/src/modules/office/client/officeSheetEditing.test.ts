@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   sheetFormatPatch,
   sheetNumberFormat,
@@ -478,6 +478,40 @@ it('replaces complete cells without overwriting truncated cell content', () => {
       'final'
     )
   ).toBeUndefined();
+  expect(
+    sheetReplaceValues(
+      new Map([
+        ['A1', { value: 'foo', truncated: true }],
+        ['A2', { value: 'foo', truncated: true }],
+        ['A3', { value: 'foo' }]
+      ]),
+      's1',
+      'foo',
+      'bar'
+    )
+  ).toEqual({
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A3', values: [['bar']] }],
+    values: { 'cell:s1:A3': 'bar' },
+    replaced: 1,
+    skippedTruncated: 2
+  });
+  expect(
+    sheetReplaceValues(
+      new Map([
+        ['A1', { value: 'Σ', truncated: true }],
+        ['A2', { value: 'Σ', truncated: true }],
+        ['A3', { value: 'Σ' }]
+      ]),
+      's1',
+      'ς',
+      'x'
+    )
+  ).toEqual({
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A3', values: [['x']] }],
+    values: { 'cell:s1:A3': 'x' },
+    replaced: 1,
+    skippedTruncated: 2
+  });
 });
 
 it('writes only matching cells, preserving intervening values and formulas', () => {
@@ -598,6 +632,159 @@ it('splits the workbook tabs into the visible strip and the unhide menu', () => 
   // Hidden tabs keep workbook order so unhiding restores the original strip.
   expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
   expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
+});
+
+it('finds, navigates, and replaces the same Unicode case variants', () => {
+  const source = cells({ A1: 'Σ', B1: 'ς', C1: 'unrelated' });
+  expect(sheetFindMatches(source, ' ς ')).toEqual(['A1', 'B1']);
+  expect(sheetFindCell(source, ' ς ')).toBe('A1');
+  expect(sheetFindCell(source, ' ς ', 'A1')).toBe('B1');
+  expect(sheetFindCell(source, ' ς ', 'B1')).toBe('A1');
+  expect(sheetReplaceValues(source, 's1', ' ς ', '$&')?.values).toEqual({
+    'cell:s1:A1': '$&',
+    'cell:s1:B1': '$&'
+  });
+});
+
+it('treats regex punctuation literally during find as well as replacement', () => {
+  const source = cells({ A1: 'f(Σ)', B1: 'f[Σ]', C1: 'a.ς', D1: 'axσ' });
+  expect(sheetFindMatches(source, '(ς)')).toEqual(['A1']);
+  expect(sheetFindMatches(source, 'a.Σ')).toEqual(['C1']);
+  expect(sheetReplaceValues(source, 's1', 'a.Σ', 'x')?.values).toEqual({
+    'cell:s1:C1': 'x'
+  });
+});
+
+it('matches dotted capital I with its decomposed lowercase form without conflating plain i', () => {
+  const source = cells({ A1: 'İ', B1: 'i\u0307', C1: 'I\u0307', D1: 'i', E1: 'I' });
+  expect(sheetFindMatches(source, 'İ')).toEqual(['A1', 'B1', 'C1']);
+  expect(sheetFindMatches(source, 'i\u0307')).toEqual(['A1', 'B1', 'C1']);
+  expect(sheetFindMatches(source, 'i')).toEqual(['D1', 'E1']);
+  expect(sheetReplaceValues(source, 's1', 'İ', 'x')?.values).toEqual({
+    'cell:s1:A1': 'x',
+    'cell:s1:B1': 'x',
+    'cell:s1:C1': 'x'
+  });
+  expect(sheetReplaceValues(source, 's1', 'i\u0307', 'y')?.values).toEqual({
+    'cell:s1:A1': 'y',
+    'cell:s1:B1': 'y',
+    'cell:s1:C1': 'y'
+  });
+  expect(sheetReplaceValues(source, 's1', 'i', 'z')?.values).toEqual({
+    'cell:s1:D1': 'z',
+    'cell:s1:E1': 'z'
+  });
+});
+
+it('matches special simple-case-folding pairs and leading combining-dot boundaries consistently', () => {
+  for (const length of [1, 501]) {
+    const pairs = cells({
+      A1: 'ﬅ'.repeat(length),
+      B1: 'ΐ'.repeat(length),
+      C1: 'ΰ'.repeat(length),
+      D1: 'ẞ'.repeat(length)
+    });
+    expect(sheetFindMatches(pairs, 'ﬆ'.repeat(length))).toEqual(['A1']);
+    expect(sheetFindMatches(pairs, 'ΐ'.repeat(length))).toEqual(['B1']);
+    expect(sheetFindMatches(pairs, 'ΰ'.repeat(length))).toEqual(['C1']);
+    expect(sheetFindMatches(pairs, 'ß'.repeat(length))).toEqual(['D1']);
+    expect(sheetReplaceValues(pairs, 's1', 'ﬆ'.repeat(length), 'x')?.values).toEqual({
+      'cell:s1:A1': 'x'
+    });
+    expect(sheetReplaceValues(pairs, 's1', 'ß'.repeat(length), 'y')?.values).toEqual({
+      'cell:s1:D1': 'y'
+    });
+  }
+  const dottedTail = 'a'.repeat(500);
+  const dottedCells = cells({ A1: `i\u0307${dottedTail}`, B1: `a\u0307${dottedTail}` });
+  expect(sheetFindMatches(dottedCells, `\u0307${'a'.repeat(499)}`)).toEqual(['B1']);
+  expect(sheetFindMatches(dottedCells, `\u0307${dottedTail}`)).toEqual(['B1']);
+  expect(sheetReplaceValues(dottedCells, 's1', `\u0307${dottedTail}`, 'x')?.values).toEqual({
+    'cell:s1:B1': 'ax'
+  });
+});
+
+it('skips replacements that would exceed the cell character limit without throwing RangeError', () => {
+  expect(
+    sheetReplaceValues(cells({ A1: 'a'.repeat(32767), B1: 'a' }), 's1', 'a', 'x'.repeat(16385))
+  ).toEqual({
+    commands: [
+      { type: 'setRangeValues', sheetId: 's1', range: 'B1', values: [['x'.repeat(16385)]] }
+    ],
+    values: { 'cell:s1:B1': 'x'.repeat(16385) },
+    replaced: 1,
+    skippedTruncated: 0
+  });
+  expect(sheetReplaceValues(cells({ A1: 'a' }), 's1', 'a', 'x'.repeat(32768))).toBeUndefined();
+});
+
+it('handles oversized, large-viewport, and repetitive near-miss queries cleanly', () => {
+  const emojis = '😀'.repeat(20000);
+  const dotted = 'İ'.repeat(8000);
+  const decomposedDotted = 'i\u0307'.repeat(8000);
+  const source = cells({ A1: '中', B1: emojis, C1: 'a', D1: decomposedDotted });
+  expect(sheetFindMatches(source, emojis)).toEqual(['B1']);
+  expect(sheetReplaceValues(source, 's1', emojis, 'x')?.values).toEqual({ 'cell:s1:B1': 'x' });
+  expect(sheetFindMatches(source, dotted)).toEqual(['D1']);
+  expect(sheetReplaceValues(source, 's1', dotted, 'y')?.values).toEqual({ 'cell:s1:D1': 'y' });
+  expect(sheetFindMatches(cells({ A1: `${'a'.repeat(501)}b` }), `${'a'.repeat(500)}b`)).toEqual([
+    'A1'
+  ]);
+  const repetitiveAscii = new Map(
+    Array.from({ length: 8 }, (_, index) => [`A${index + 1}`, { value: 'a'.repeat(32767) }])
+  );
+  expect(sheetFindMatches(repetitiveAscii, `${'a'.repeat(16000)}b`)).toEqual([]);
+  const repetitiveDotted = new Map([
+    ['A1', { value: 'i\u0307'.repeat(32767) }],
+    ['A2', { value: 'i\u0307'.repeat(32767) }]
+  ]);
+  expect(sheetFindMatches(repetitiveDotted, `${'İ'.repeat(16000)}b`)).toEqual([]);
+  const largeDotted = new Map(
+    Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i\u0307'.repeat(16383) }])
+  );
+  expect(sheetFindMatches(largeDotted, `${'İ'.repeat(499)}b`)).toEqual([]);
+  const largeAsciiMisses = new Map(
+    Array.from({ length: 1000 }, (_, index) => [`A${index + 1}`, { value: 'b'.repeat(32767) }])
+  );
+  expect(sheetFindMatches(largeAsciiMisses, 'a')).toEqual([]);
+  const distinctCjk = Array.from({ length: 5000 }, (_, index) =>
+    String.fromCharCode(0x4e00 + index)
+  ).join('');
+  const cjkCells = cells({ A1: distinctCjk, B1: `${distinctCjk}I` });
+  expect(sheetFindMatches(cjkCells, 'i')).toEqual(['B1']);
+  expect(sheetFindMatches(cjkCells, 'i')).toEqual(['B1']);
+  const distinctAstral = Array.from({ length: 5000 }, (_, index) =>
+    String.fromCodePoint(0x20000 + index)
+  ).join('');
+  const astralCells = cells({ A1: distinctAstral, B1: `${distinctAstral}I` });
+  expect(sheetFindMatches(astralCells, 'i')).toEqual(['B1']);
+  expect(sheetFindMatches(astralCells, 'i')).toEqual(['B1']);
+  const largeRepetitiveIMisses = new Map(
+    Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i'.repeat(32767) }])
+  );
+  const regexpSpy = vi.spyOn(globalThis, 'RegExp');
+  try {
+    regexpSpy.mockClear();
+    expect(sheetFindMatches(largeRepetitiveIMisses, `${'I'.repeat(63)}b`)).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), 'i')).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), 'İ')).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), '\u0307')).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), 'a'.repeat(501))).toEqual([]);
+    expect(regexpSpy).not.toHaveBeenCalled();
+  } finally {
+    regexpSpy.mockRestore();
+  }
+  expect(
+    sheetReplaceValues(
+      cells({ A1: `${'Σ'.repeat(501)}ς`, A2: `${'ẞ'.repeat(501)}ı` }),
+      's1',
+      `${'ς'.repeat(501)}Σ`,
+      'ok'
+    )?.values
+  ).toEqual({ 'cell:s1:A1': 'ok' });
+  expect(sheetFindMatches(cells({ A1: 'word' }), 'a'.repeat(70000))).toEqual([]);
+  expect(sheetFindCell(cells({ A1: 'word' }), 'a'.repeat(32768))).toBeUndefined();
+  expect(sheetReplaceValues(cells({ A1: 'word' }), 's1', 'a'.repeat(70000), 'x')).toBeUndefined();
 });
 
 it('normalizes 15-significant-digit decimals identically and reconciles staged sheet ranges', () => {

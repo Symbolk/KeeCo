@@ -595,7 +595,7 @@ it('matches dotted capital I with its decomposed lowercase form without conflati
 });
 
 it('matches special simple-case-folding pairs and leading combining-dot boundaries consistently', () => {
-  for (const length of [1, 500, 501]) {
+  for (const length of [1, 65, 501]) {
     const pairs = cells({
       A1: 'ﬅ'.repeat(length),
       B1: 'ΐ'.repeat(length),
@@ -630,7 +630,7 @@ it('skips replacements that would exceed the cell character limit without throwi
   expect(sheetReplaceValues(cells({ A1: 'a' }), 's1', 'a', 'x'.repeat(32768))).toBeUndefined();
 });
 
-it('handles oversized, multi-chunk, and repetitive near-miss queries in linear time', () => {
+it('handles oversized, large-viewport, and repetitive near-miss queries cleanly', () => {
   const emojis = '😀'.repeat(20000);
   const dotted = 'İ'.repeat(8000);
   const decomposedDotted = 'i\u0307'.repeat(8000);
@@ -655,6 +655,10 @@ it('handles oversized, multi-chunk, and repetitive near-miss queries in linear t
     Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i\u0307'.repeat(16383) }])
   );
   expect(sheetFindMatches(largeDotted, `${'İ'.repeat(499)}b`)).toEqual([]);
+  const largeAsciiMisses = new Map(
+    Array.from({ length: 1000 }, (_, index) => [`A${index + 1}`, { value: 'b'.repeat(32767) }])
+  );
+  expect(sheetFindMatches(largeAsciiMisses, 'a')).toEqual([]);
   expect(
     sheetReplaceValues(
       cells({ A1: `${'Σ'.repeat(501)}ς`, A2: `${'ẞ'.repeat(501)}ı` }),

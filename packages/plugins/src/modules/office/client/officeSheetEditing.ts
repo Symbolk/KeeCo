@@ -315,7 +315,7 @@ export function sheetReplaceValues(
   find: string,
   replacement: string
 ): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
-  const matcher = sheetSearchMatcher(find);
+  const matcher = sheetSearchMatcher(find, true);
   if (!matcher) return;
   const replacementCps = [...replacement].length;
   const changed: Record<string, string> = {};
@@ -334,84 +334,84 @@ export function sheetReplaceValues(
   return { commands, values: changed, replaced };
 }
 
+const SHEET_SEARCH_REGEX_MAX_UNITS = 500;
+const SHEET_SEARCH_LOOKAHEAD_MAX_UNITS = 64;
+
 // Code points whose ECMAScript `/iu` simple case folding differs from
 // `toUpperCase().toLowerCase()` / `toLowerCase()`.
-const SPECIAL_UNICODE_FOLDS: Readonly<Record<number, string>> = {
-  0x0131: '\u0131', // dotless ı stays distinct from i
-  0x1fd3: '\u0390', // ΐ -> ΐ
-  0x1fe3: '\u03b0', // ΰ -> ΰ
-  0xfb06: '\ufb05' // ﬆ -> ﬅ
+const SPECIAL_UNICODE_FOLDS: Readonly<Record<number, number>> = {
+  0x0131: 0x0131, // dotless ı stays distinct from i
+  0x1fd3: 0x0390, // ΐ -> ΐ
+  0x1fe3: 0x03b0, // ΰ -> ΰ
+  0xfb06: 0xfb05 // ﬆ -> ﬅ
 };
 
-const nonAsciiFoldCache = new Map<number, string>();
+const nonAsciiFoldCache = new Map<number, number>();
 
-function foldNonAsciiCodePoint(code: number, ch: string): string {
+function foldNonAsciiCodePoint(code: number, ch: string): number {
   const cached = nonAsciiFoldCache.get(code);
   if (cached !== undefined) return cached;
   const special = SPECIAL_UNICODE_FOLDS[code];
-  let folded: string;
+  let folded: number;
   if (special !== undefined) {
     folded = special;
   } else {
     const upper = ch.toUpperCase();
-    folded = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
+    const mapped = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
+    folded = mapped.codePointAt(0)!;
   }
   if (nonAsciiFoldCache.size < 4096) nonAsciiFoldCache.set(code, folded);
   return folded;
 }
 
 /**
- * Tokenize text into case-folded search units with UTF-16 [start, end] spans
- * and code-point counts, matching ECMAScript `/iu` simple case folding plus
+ * Tokenize text into case-folded integer code-point units with UTF-16
+ * [start, end] spans and code-point counts, matching ECMAScript `/iu` plus
  * `İ` (U+0130) <-> `i\u0307` / `I\u0307` without conflating `İ` with plain `i`.
  */
 function tokenizeSearchUnits(text: string): {
-  keys: string[];
+  codes: Uint32Array;
   starts: number[];
   ends: number[];
   cps: number[];
 } {
-  const keys: string[] = [];
+  const codes: number[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   const cps: number[] = [];
   for (let index = 0; index < text.length;) {
-    const code = text.codePointAt(index)!;
-    const width = code > 0xffff ? 2 : 1;
-    const nextIndex = index + width;
-    if ((code === 0x69 || code === 0x49) && text.charCodeAt(nextIndex) === 0x0307) {
-      keys.push('\u0130');
+    const charCode = text.charCodeAt(index);
+    if (charCode < 0x80) {
+      if ((charCode === 0x69 || charCode === 0x49) && text.charCodeAt(index + 1) === 0x0307) {
+        codes.push(0x0130);
+        starts.push(index);
+        ends.push(index + 2);
+        cps.push(2);
+        index += 2;
+        continue;
+      }
+      codes.push(charCode >= 0x41 && charCode <= 0x5a ? charCode + 32 : charCode);
       starts.push(index);
-      ends.push(nextIndex + 1);
-      cps.push(2);
-      index = nextIndex + 1;
-      continue;
-    }
-    if (code === 0x0130) {
-      keys.push('\u0130');
-      starts.push(index);
-      ends.push(nextIndex);
+      ends.push(index + 1);
       cps.push(1);
-      index = nextIndex;
+      index += 1;
       continue;
     }
-    const folded =
-      code >= 0x41 && code <= 0x5a
-        ? String.fromCharCode(code + 32)
-        : code < 0x80
-          ? text.slice(index, nextIndex)
-          : foldNonAsciiCodePoint(code, text.slice(index, nextIndex));
-    keys.push(folded);
+    const code = text.codePointAt(index)!;
+    const nextIndex = index + (code > 0xffff ? 2 : 1);
+    codes.push(
+      code === 0x0130 ? 0x0130 : foldNonAsciiCodePoint(code, text.slice(index, nextIndex))
+    );
     starts.push(index);
     ends.push(nextIndex);
     cps.push(1);
     index = nextIndex;
   }
-  return { keys, starts, ends, cps };
+  return { codes: Uint32Array.from(codes), starts, ends, cps };
 }
 
-function buildKmpLps(pattern: string[]): number[] {
-  const lps = new Array<number>(pattern.length).fill(0);
+function buildKmpLps(pattern: Uint32Array): Int32Array {
+  const lps = new Int32Array(pattern.length);
   for (let i = 1, len = 0; i < pattern.length;) {
     if (pattern[i] === pattern[len]) {
       len += 1;
@@ -426,21 +426,51 @@ function buildKmpLps(pattern: string[]): number[] {
   return lps;
 }
 
-function matchKmp(
-  text: string,
-  qKeys: string[],
-  lps: number[],
-  replacement?: string,
-  replacementCps = 0
-): { matched: boolean; text?: string } {
-  if (text.length < qKeys.length) return { matched: false };
-  const { keys, starts, ends, cps } = tokenizeSearchUnits(text);
-  if (keys.length < qKeys.length) return { matched: false };
-  let cpPrefix: Int32Array | undefined;
-  if (replacement !== undefined) {
-    cpPrefix = new Int32Array(keys.length + 1);
-    for (let k = 0; k < cps.length; k += 1) cpPrefix[k + 1] = cpPrefix[k]! + cps[k]!;
+/** Zero-allocation streaming KMP for find-only scans over cell text. */
+function matchKmpFind(text: string, qCodes: Uint32Array, lps: Int32Array): boolean {
+  const m = qCodes.length;
+  const n = text.length;
+  if (n < m) return false;
+  let index = 0;
+  let j = 0;
+  while (index < n) {
+    let key: number;
+    const charCode = text.charCodeAt(index);
+    if (charCode < 0x80) {
+      if ((charCode === 0x69 || charCode === 0x49) && text.charCodeAt(index + 1) === 0x0307) {
+        key = 0x0130;
+        index += 2;
+      } else {
+        key = charCode >= 0x41 && charCode <= 0x5a ? charCode + 32 : charCode;
+        index += 1;
+      }
+    } else {
+      const code = text.codePointAt(index)!;
+      const nextIndex = index + (code > 0xffff ? 2 : 1);
+      key = code === 0x0130 ? 0x0130 : foldNonAsciiCodePoint(code, text.slice(index, nextIndex));
+      index = nextIndex;
+    }
+    while (j > 0 && key !== qCodes[j]) j = lps[j - 1]!;
+    if (key === qCodes[j]) {
+      j += 1;
+      if (j === m) return true;
+    }
   }
+  return false;
+}
+
+function matchKmpReplace(
+  text: string,
+  qCodes: Uint32Array,
+  lps: Int32Array,
+  replacement: string,
+  replacementCps: number
+): string | undefined {
+  if (text.length < qCodes.length) return undefined;
+  const { codes, starts, ends, cps } = tokenizeSearchUnits(text);
+  if (codes.length < qCodes.length) return undefined;
+  const cpPrefix = new Int32Array(codes.length + 1);
+  for (let k = 0; k < cps.length; k += 1) cpPrefix[k + 1] = cpPrefix[k]! + cps[k]!;
   let i = 0;
   let j = 0;
   let emitUnit = 0;
@@ -448,17 +478,16 @@ function matchKmp(
   let outCps = 0;
   let matched = false;
   let out = '';
-  while (i < keys.length) {
-    if (keys[i] === qKeys[j]) {
+  while (i < codes.length) {
+    if (codes[i] === qCodes[j]) {
       i += 1;
       j += 1;
-      if (j === qKeys.length) {
+      if (j === qCodes.length) {
         matched = true;
-        if (replacement === undefined) return { matched: true };
         const matchUnitStart = i - j;
-        outCps += cpPrefix![matchUnitStart]! - cpPrefix![emitUnit]! + replacementCps;
+        outCps += cpPrefix[matchUnitStart]! - cpPrefix[emitUnit]! + replacementCps;
         // Bail out before allocating oversized replacement strings.
-        if (outCps > SHEET_MAX_CELL_LENGTH) return { matched: true, text: undefined };
+        if (outCps > SHEET_MAX_CELL_LENGTH) return undefined;
         out += text.slice(emitUtf16, starts[matchUnitStart]!) + replacement;
         emitUnit = i;
         emitUtf16 = ends[i - 1]!;
@@ -470,18 +499,72 @@ function matchKmp(
       i += 1;
     }
   }
-  if (!matched || replacement === undefined) return { matched };
-  outCps += cpPrefix![keys.length]! - cpPrefix![emitUnit]!;
-  if (outCps > SHEET_MAX_CELL_LENGTH) return { matched: true, text: undefined };
-  return { matched: true, text: out + text.slice(emitUtf16) };
+  if (!matched) return undefined;
+  outCps += cpPrefix[codes.length]! - cpPrefix[emitUnit]!;
+  if (outCps > SHEET_MAX_CELL_LENGTH) return undefined;
+  return out + text.slice(emitUtf16);
+}
+
+function countCodePoints(text: string, from: number, to: number): number {
+  let count = 0;
+  for (let index = from; index < to;) {
+    const code = text.codePointAt(index)!;
+    index += code > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  return count;
+}
+
+function replaceWithPattern(
+  text: string,
+  pattern: RegExp,
+  replacement: string,
+  replacementCps: number
+): string | undefined {
+  pattern.lastIndex = 0;
+  let match = pattern.exec(text);
+  if (!match) return undefined;
+  let emitUtf16 = 0;
+  let outCps = 0;
+  let out = '';
+  while (match) {
+    outCps += countCodePoints(text, emitUtf16, match.index) + replacementCps;
+    if (outCps > SHEET_MAX_CELL_LENGTH) return undefined;
+    out += text.slice(emitUtf16, match.index) + replacement;
+    emitUtf16 = match.index + match[0].length;
+    if (match[0].length === 0) break;
+    match = pattern.exec(text);
+  }
+  outCps += countCodePoints(text, emitUtf16, text.length);
+  if (outCps > SHEET_MAX_CELL_LENGTH) return undefined;
+  return out + text.slice(emitUtf16);
+}
+
+function compileCheckedPattern(query: string, global: boolean): RegExp | undefined {
+  const source = query.replace(/[.*+?^${}()|[\]\\]|i/giu, (token) =>
+    token === 'i' || token === 'I' ? 'i(?!\\u0307)' : `\\${token}`
+  );
+  try {
+    const pattern = new RegExp(source, global ? 'giu' : 'iu');
+    pattern.test('a');
+    pattern.test('\u4e2d');
+    pattern.lastIndex = 0;
+    return pattern;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Compile a linear-time Unicode case-insensitive literal matcher shared by
- * find, navigation, and replacement so all query lengths use identical rules
- * without hitting V8 RegExp limits or backtracking stalls.
+ * Compile a Unicode case-insensitive literal matcher shared by find,
+ * navigation, and replacement. Short queries without dotted-I/combining-dot
+ * use native `/iu` RegExp for SIMD scan speed; dotted-I, combining-dot, and
+ * long queries use streaming linear-time KMP with identical case folding.
  */
-function sheetSearchMatcher(needle: string):
+function sheetSearchMatcher(
+  needle: string,
+  global = false
+):
   | {
       test: (text: string) => boolean;
       replace: (text: string, replacement: string, replacementCps: number) => string | undefined;
@@ -489,13 +572,28 @@ function sheetSearchMatcher(needle: string):
   | undefined {
   const query = needle.trim();
   if (!query || query.length > SHEET_MAX_CELL_LENGTH * 2) return undefined;
-  const qKeys = tokenizeSearchUnits(query).keys;
-  if (qKeys.length > SHEET_MAX_CELL_LENGTH) return undefined;
-  const lps = buildKmpLps(qKeys);
+  const qCodes = tokenizeSearchUnits(query).codes;
+  if (qCodes.length > SHEET_MAX_CELL_LENGTH) return undefined;
+  const hasDottedMarker = query.includes('\u0130') || query.includes('\u0307');
+  const canUseRegexFastPath =
+    !hasDottedMarker &&
+    (qCodes.length <= SHEET_SEARCH_LOOKAHEAD_MAX_UNITS ||
+      (qCodes.length <= SHEET_SEARCH_REGEX_MAX_UNITS && !/[iI]/.test(query)));
+  if (canUseRegexFastPath) {
+    const pattern = compileCheckedPattern(query, global);
+    if (pattern) {
+      return {
+        test: (text) => pattern.test(text),
+        replace: (text, replacement, replacementCps) =>
+          replaceWithPattern(text, pattern, replacement, replacementCps)
+      };
+    }
+  }
+  const lps = buildKmpLps(qCodes);
   return {
-    test: (text) => matchKmp(text, qKeys, lps).matched,
+    test: (text) => matchKmpFind(text, qCodes, lps),
     replace: (text, replacement, replacementCps) =>
-      matchKmp(text, qKeys, lps, replacement, replacementCps).text
+      matchKmpReplace(text, qCodes, lps, replacement, replacementCps)
   };
 }
 

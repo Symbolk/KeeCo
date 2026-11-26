@@ -77,6 +77,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties
@@ -3177,7 +3178,10 @@ export function OfficeSheetEditor({
     if (onReferenceSelections) onReferenceSelections([reference]);
     else onReferenceSelection?.(reference, []);
   };
-  const cells = new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell]));
+  const cells = useMemo(
+    () => new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell])),
+    [sheetWindow.sheet?.cells]
+  );
   const navigate = (
     row: number,
     column: number,
@@ -3437,7 +3441,10 @@ export function OfficeSheetEditor({
     if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
-  const findCount = sheetFindMatches(cells, findText).length;
+  const findCount = useMemo(
+    () => (findOpen && findText.trim() ? sheetFindMatches(cells, findText).length : 0),
+    [findOpen, cells, findText]
+  );
   const findAction = (
     <Popover
       classNames={{ root: 'office-sheet-find-popover' }}

@@ -7,6 +7,7 @@ const documentXml = (content: Uint8Array) =>
   new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
 type Block = {
   blockId: string;
+  type?: string;
   text: string;
   style?: string;
   editable: boolean;
@@ -75,4 +76,21 @@ it('inserts the entries after the requested anchor paragraph', () => {
   // The TOC lands immediately after the title paragraph p1, before the body text.
   expect(order.slice(0, 4)).toEqual(['目录', '第一章', '第一节', '第一章']);
   expect(firstEntry).toBe(1);
+});
+
+it('excludes headings inside table cells, like Word', () => {
+  const withTable = engine.apply(headingsDoc(), [
+    { type: 'insertTable', rows: 1, columns: 1 }
+  ]).document;
+  const cell = (engine.inspect(withTable).metadata.blocks as Block[]).find(
+    (block) => block.type === 'cell' && block.text === ''
+  )!;
+  const styled = engine.apply(withTable, [
+    { type: 'setTextBody', blockId: cell.blockId, text: '单元格标题' },
+    { type: 'setParagraphStyle', blockId: cell.blockId, style: 'Heading 2' }
+  ]).document;
+  const result = engine.apply(styled, [{ type: 'insertTableOfContents' }]).document;
+  const names = [...documentXml(result).matchAll(/w:name="([^"]+)"/g)].map((m) => m[1]);
+  // Only the two body headings get bookmarks; the table-cell heading does not.
+  expect(names).toEqual(['_Toc_1', '_Toc_2']);
 });

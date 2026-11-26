@@ -38,6 +38,23 @@ it('wraps an exact Unicode range in bookmarkStart/bookmarkEnd and reads it back'
   expect(block(result)).toMatchObject({ text: '前😀链接后', editable: true });
 });
 
+it('assigns document-unique bookmark ids across paragraphs', () => {
+  // Word requires w:id to be unique document-wide; a per-paragraph counter that
+  // restarts at 0 produces two bookmarks with id 0 and a corrupt document.
+  const twoParagraphs = engine.apply(engine.create('书签', 'blank').document, [
+    { type: 'insertParagraph', text: 'AAA' },
+    { type: 'insertParagraph', text: 'BBB' }
+  ]).document;
+  const withA = engine.apply(twoParagraphs, [
+    { type: 'setBookmark', blockId: 'p2', start: 0, count: 3, expectedText: 'AAA', name: 'A1' }
+  ]).document;
+  const both = engine.apply(withA, [
+    { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'B1' }
+  ]).document;
+  const ids = [...documentXml(both).matchAll(/w:bookmarkStart w:id="(\d+)"/g)].map((m) => m[1]);
+  expect(ids).toEqual(['0', '1']);
+});
+
 it('inserts a caret (point) bookmark when count is 0', () => {
   const result = engine.apply(source(), [
     { type: 'setBookmark', blockId: 'p2', start: 2, count: 0, expectedText: '', name: 'Caret' }
@@ -121,6 +138,35 @@ it('keeps unrelated package parts byte-identical', () => {
     after = new OoxmlPackage(result);
   for (const name of before.names().filter((n) => n !== 'word/document.xml'))
     expect(after.part(name)).toEqual(before.part(name));
+});
+
+it('rejects a bookmark name already used by another paragraph', () => {
+  // Word requires bookmark names to be unique document-wide; a duplicate name
+  // opens as a corrupt document. Same-paragraph duplicates are covered above.
+  const twoParagraphs = engine.apply(engine.create('书签', 'blank').document, [
+    { type: 'insertParagraph', text: 'AAA' },
+    { type: 'insertParagraph', text: 'BBB' }
+  ]).document;
+  const withMark = engine.apply(twoParagraphs, [
+    { type: 'setBookmark', blockId: 'p2', start: 0, count: 3, expectedText: 'AAA', name: 'Mark' }
+  ]).document;
+  expect(() =>
+    engine.apply(withMark, [
+      { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'Mark' }
+    ])
+  ).toThrow(/already exists/);
+  // The check is case-insensitive, matching Word's own bookmark rules.
+  expect(() =>
+    engine.apply(withMark, [
+      { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'mark' }
+    ])
+  ).toThrow(/already exists/);
+  // A distinct name in the other paragraph still succeeds.
+  const ok = engine.apply(withMark, [
+    { type: 'setBookmark', blockId: 'p3', start: 0, count: 3, expectedText: 'BBB', name: 'Other' }
+  ]).document;
+  const p3 = (engine.inspect(ok).metadata.blocks as Block[]).find((b) => b.blockId === 'p3')!;
+  expect(p3.bookmarks?.[0]?.name).toBe('Other');
 });
 
 it('validates bookmark names', () => {

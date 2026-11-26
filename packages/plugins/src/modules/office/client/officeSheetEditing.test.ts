@@ -595,7 +595,7 @@ it('matches dotted capital I with its decomposed lowercase form without conflati
 });
 
 it('matches special simple-case-folding pairs and leading combining-dot boundaries consistently', () => {
-  for (const length of [1, 65, 501]) {
+  for (const length of [1, 501]) {
     const pairs = cells({
       A1: 'ﬅ'.repeat(length),
       B1: 'ΐ'.repeat(length),
@@ -659,6 +659,10 @@ it('handles oversized, large-viewport, and repetitive near-miss queries cleanly'
     Array.from({ length: 1000 }, (_, index) => [`A${index + 1}`, { value: 'b'.repeat(32767) }])
   );
   expect(sheetFindMatches(largeAsciiMisses, 'a')).toEqual([]);
+  const largeRepetitiveIMisses = new Map(
+    Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i'.repeat(32767) }])
+  );
+  expect(sheetFindMatches(largeRepetitiveIMisses, `${'I'.repeat(63)}b`)).toEqual([]);
   expect(
     sheetReplaceValues(
       cells({ A1: `${'Σ'.repeat(501)}ς`, A2: `${'ẞ'.repeat(501)}ı` }),

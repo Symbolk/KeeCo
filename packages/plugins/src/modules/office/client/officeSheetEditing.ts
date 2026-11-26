@@ -335,7 +335,6 @@ export function sheetReplaceValues(
 }
 
 const SHEET_SEARCH_REGEX_MAX_UNITS = 500;
-const SHEET_SEARCH_LOOKAHEAD_MAX_UNITS = 64;
 
 // Code points whose ECMAScript `/iu` simple case folding differs from
 // `toUpperCase().toLowerCase()` / `toLowerCase()`.
@@ -541,9 +540,7 @@ function replaceWithPattern(
 }
 
 function compileCheckedPattern(query: string, global: boolean): RegExp | undefined {
-  const source = query.replace(/[.*+?^${}()|[\]\\]|i/giu, (token) =>
-    token === 'i' || token === 'I' ? 'i(?!\\u0307)' : `\\${token}`
-  );
+  const source = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   try {
     const pattern = new RegExp(source, global ? 'giu' : 'iu');
     pattern.test('a');
@@ -557,9 +554,9 @@ function compileCheckedPattern(query: string, global: boolean): RegExp | undefin
 
 /**
  * Compile a Unicode case-insensitive literal matcher shared by find,
- * navigation, and replacement. Short queries without dotted-I/combining-dot
- * use native `/iu` RegExp for SIMD scan speed; dotted-I, combining-dot, and
- * long queries use streaming linear-time KMP with identical case folding.
+ * navigation, and replacement. Short queries free of `i`/`I`/`İ`/`\u0307`
+ * use native `/iu` RegExp for SIMD scan speed; `i`/`I`/dotted-I/combining-dot
+ * and long queries use streaming linear-time KMP with identical case folding.
  */
 function sheetSearchMatcher(
   needle: string,
@@ -574,12 +571,12 @@ function sheetSearchMatcher(
   if (!query || query.length > SHEET_MAX_CELL_LENGTH * 2) return undefined;
   const qCodes = tokenizeSearchUnits(query).codes;
   if (qCodes.length > SHEET_MAX_CELL_LENGTH) return undefined;
-  const hasDottedMarker = query.includes('\u0130') || query.includes('\u0307');
-  const canUseRegexFastPath =
-    !hasDottedMarker &&
-    (qCodes.length <= SHEET_SEARCH_LOOKAHEAD_MAX_UNITS ||
-      (qCodes.length <= SHEET_SEARCH_REGEX_MAX_UNITS && !/[iI]/.test(query)));
-  if (canUseRegexFastPath) {
+  const hasDottedFamily =
+    query.includes('i') ||
+    query.includes('I') ||
+    query.includes('\u0130') ||
+    query.includes('\u0307');
+  if (!hasDottedFamily && qCodes.length <= SHEET_SEARCH_REGEX_MAX_UNITS) {
     const pattern = compileCheckedPattern(query, global);
     if (pattern) {
       return {

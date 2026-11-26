@@ -49,6 +49,7 @@ import { observeProductTasks } from './productTaskObservations';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 
 const TIMELINE_PAGE_SIZE = 40;
+const EMPTY_INHERITED_MESSAGES: SessionForkOriginView['messages'] = [];
 
 export interface SessionSubmitInput {
   reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
@@ -1215,7 +1216,9 @@ export function useSessionView(
       hasOlder,
       loadingOlder,
       inheritedMessages:
-        state.connection === 'revoked' || state.needsResync ? [] : inheritedMessages,
+        state.connection === 'revoked' || state.needsResync
+          ? EMPTY_INHERITED_MESSAGES
+          : inheritedMessages,
       showForkOrigin,
       reconnect,
       refresh: loadDetail

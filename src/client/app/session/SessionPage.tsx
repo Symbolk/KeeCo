@@ -106,7 +106,15 @@ import {
 import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import '../pages/AgentDocumentLayout.css';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import { Modal } from '@keeco/components/basic';
 import { ChevronLeft, PanelRightOpen, Wrench } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
@@ -168,6 +176,8 @@ import {
 } from './sessionReducer';
 import type { SessionItemView, SessionTargetAnnotationMark } from './types';
 import { useSharedSessionLayout, type SessionLayoutContext } from './SessionLayout';
+
+const EMPTY_APPROVALS: ReturnType<typeof pendingApprovals> = [];
 
 export default function SessionPage() {
   const interfaceLanguage = useInterfaceLanguage();
@@ -928,17 +938,20 @@ function SessionPageContent() {
   const [chosenAttempts, setChosenAttempts] = useState<Record<string, string>>({});
   const members = useMemo(() => sessionAgentMembers(Object.values(state.items)), [state.items]);
   const mainConversation = useMemo(() => coordinatorView(state, members), [state, members]);
-  const mainItems = useMemo(() => orderedItems(mainConversation), [mainConversation]);
+  const mainItems = useMemo(
+    () => orderedItems(mainConversation),
+    [mainConversation.items, mainConversation.itemOrder, mainConversation.inputs]
+  );
   const liveRunId = liveRootRunId(state);
   // The status row summarizes the main conversation: its current checklist and its members.
   const statusPlan = useMemo(() => planStatus(mainItems, liveRunId), [mainItems, liveRunId]);
   const statusMembers = useMemo(
     () => memberActivityRows(members, state, user),
-    [members, state, user, i18n.language]
+    [members, state.items, user, i18n.language]
   );
   const statusTasks = useMemo(() => collaborationActivities(mainItems), [mainItems, i18n.language]);
   // The task tab lists every delegation, the members' included, with what each one waits for.
-  const allItems = useMemo(() => orderedItems(state), [state]);
+  const allItems = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
   const statusDelegations = useMemo(
     () => collaborationActivities(allItems).length,
     [allItems, i18n.language]
@@ -1060,11 +1073,14 @@ function SessionPageContent() {
     }
   };
   const workflowExecutionId = workflowExecutionOf(state);
-  const queuePresentation = useMemo(() => inputQueuePresentation(state), [state]);
+  const queuePresentation = useMemo(
+    () => inputQueuePresentation(state),
+    [state.items, state.inputs, state.session?.dispatchPaused]
+  );
   // Appended messages wait for the running task; a paused task can no longer take them.
   const appendedInputs = useMemo(
     () => (state.session?.dispatchPaused ? [] : pendingSteers(state)),
-    [state]
+    [state.inputs, state.session?.dispatchPaused]
   );
   const rejectedInputs = useMemo(
     () => state.inputs.filter((input) => input.status === 'rejected'),
@@ -1079,21 +1095,30 @@ function SessionPageContent() {
     appendedInputs.length > 0 ||
     rejectedInputs.length > 0 ||
     Boolean(state.session?.dispatchPaused && queuePresentation.continuationPending);
-  const artifacts = useMemo(() => artifactItems(state), [state]);
-  const questions = useMemo(() => openQuestions(state), [state]);
-  const waitingDecision = Object.values(state.items).some((item) => {
-    const decision = (
-      item.payload as { decision?: { providerKind: string; status: string } } | null
-    )?.decision;
-    return decision?.providerKind === 'human' && ['pending', 'answered'].includes(decision.status);
-  });
-  const decisionNeedsResponse = Object.values(state.items).some((item) => {
-    const decision = (
-      item.payload as { decision?: { providerKind: string; status: string } } | null
-    )?.decision;
-    return decision?.providerKind === 'human' && decision.status === 'pending';
-  });
-  const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state, i18n.language]);
+  const artifacts = useMemo(() => artifactItems(state, allItems), [allItems]);
+  const questions = useMemo(
+    () => openQuestions(state, allItems),
+    [allItems, state.session?.stopEpoch]
+  );
+  const { waitingDecision, decisionNeedsResponse } = useMemo(() => {
+    let waiting = false;
+    let needsResponse = false;
+    for (const item of Object.values(state.items)) {
+      const decision = (
+        item.payload as { decision?: { providerKind: string; status: string } } | null
+      )?.decision;
+      if (decision?.providerKind !== 'human') continue;
+      if (decision.status === 'pending') {
+        waiting = true;
+        needsResponse = true;
+        break;
+      }
+      if (decision.status === 'answered') waiting = true;
+    }
+    return { waitingDecision: waiting, decisionNeedsResponse: needsResponse };
+  }, [state.items]);
+  const rawApprovals = useMemo(() => pendingApprovals(allItems), [allItems, i18n.language]);
+  const approvals = rawApprovals.length ? rawApprovals : EMPTY_APPROVALS;
   const activity =
     decisionNeedsResponse ||
     approvals.length ||
@@ -1183,6 +1208,46 @@ function SessionPageContent() {
       await session.refresh();
     }
   };
+  const interactionHandlersRef = useRef({ answer, decideApproval, questions });
+  useLayoutEffect(() => {
+    interactionHandlersRef.current = { answer, decideApproval, questions };
+  });
+  const connectionRevoked = state.connection === 'revoked';
+  const remoteAccess = state.session?.remoteAccess;
+  const renderTimelineInteraction = useCallback(
+    (itemId: string) => {
+      if (!user || connectionRevoked) return null;
+      const pendingQuestions: typeof questions = [];
+      const pendingCallApprovals =
+        !remoteSession || remoteAccess?.actions.includes('approval.respond')
+          ? approvals.filter((request) => request.itemId === itemId)
+          : [];
+      if (!pendingQuestions.length && !pendingCallApprovals.length) return null;
+      return (
+        <InteractionDock
+          presentation="inline"
+          questions={pendingQuestions}
+          approvals={pendingCallApprovals}
+          allowPersistentPermission={!remoteSession}
+          onAnswer={(answers) => interactionHandlersRef.current.answer(answers)}
+          onDecideApproval={(request, decision, offerDigest) =>
+            interactionHandlersRef.current.decideApproval(
+              request.runId,
+              request.callId,
+              request.requestDigest,
+              decision,
+              offerDigest
+            )
+          }
+        />
+      );
+    },
+    [user, connectionRevoked, remoteSession, remoteAccess, approvals]
+  );
+  const timelineCollaboration = useMemo(
+    () => (canOpenMembers ? { members, onOpen: openMember } : undefined),
+    [canOpenMembers, members, openMember]
+  );
   const keeSession =
     !hasMobileNativeCarrier() &&
     !remoteSession &&
@@ -1949,44 +2014,17 @@ function SessionPageContent() {
                         }
                         supplementalEntries={contributionUI.timelineEntries}
                         processDefinitions={contributionUI.processDefinitions}
-                        renderInteraction={(itemId) => {
-                          if (!user || state.connection === 'revoked') return null;
-                          const pendingQuestions: typeof questions = [];
-                          const pendingApprovals =
-                            !remoteSession ||
-                            state.session?.remoteAccess?.actions.includes('approval.respond')
-                              ? approvals.filter((request) => request.itemId === itemId)
-                              : [];
-                          if (!pendingQuestions.length && !pendingApprovals.length) return null;
-                          return (
-                            <InteractionDock
-                              presentation="inline"
-                              questions={pendingQuestions}
-                              approvals={pendingApprovals}
-                              allowPersistentPermission={!remoteSession}
-                              onAnswer={answer}
-                              onDecideApproval={(request, decision, offerDigest) =>
-                                decideApproval(
-                                  request.runId,
-                                  request.callId,
-                                  request.requestDigest,
-                                  decision,
-                                  offerDigest
-                                )
-                              }
-                            />
-                          );
-                        }}
+                        renderInteraction={renderTimelineInteraction}
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
                         state={mainConversation}
                         hoistLivePlan
-                        collaboration={canOpenMembers ? { members, onOpen: openMember } : undefined}
+                        collaboration={timelineCollaboration}
                         draft={!sessionId}
                         inheritedMessages={
                           state.session?.nativeHistory?.state === 'ready'
                             ? state.session.nativeHistory.projected
-                              ? []
+                              ? undefined
                               : state.session.nativeHistory.messages
                             : session.inheritedMessages
                         }

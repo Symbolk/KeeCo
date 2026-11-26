@@ -83,6 +83,7 @@ export function pluginLifecycleSettled(lifecycle: SessionPluginLifecycle): boole
 }
 
 type LifecycleRow = Pick<PluginLifecycleInstallation, 'installationId' | 'controlVersion'>;
+type TitledLifecycleRow = LifecycleRow & Pick<PluginLifecycleInstallation, 'title'>;
 
 /**
  * Numbers and writes lifecycle checkpoints. The last checkpoint is read from the event log,
@@ -126,21 +127,11 @@ export class PluginLifecycleWriter {
     scope: SessionTenantScope,
     sessionId: string,
     runId: string,
-    installation: Pick<PluginLifecycleInstallation, 'installationId' | 'controlVersion' | 'title'>,
+    installation: TitledLifecycleRow,
     draft: SessionPluginLifecycleDraft,
     at: Date
   ): Promise<boolean> {
-    return this.take(scope, sessionId, runId, installation, async () => {
-      const prior = await this.last(scope, sessionId, runId, installation);
-      await this.store.appendEvents(scope, sessionId, [
-        pluginLifecycleEvent(
-          runId,
-          { ...draft, revision: (prior?.revision ?? 0) + 1, at: at.toISOString() },
-          installation.title
-        )
-      ]);
-      return true;
-    });
+    return this.writeNext(scope, sessionId, runId, installation, at, () => draft);
   }
 
   /**
@@ -155,45 +146,61 @@ export class PluginLifecycleWriter {
   ): Promise<number> {
     let closed = 0;
     for (const installation of input.installations) {
-      const prior = await this.last(scope, sessionId, input.runId, installation);
-      if (!prior || pluginLifecycleSettled(prior)) continue;
-      await this.write(
+      const wrote = await this.writeNext(
         scope,
         sessionId,
         input.runId,
         installation,
-        {
-          state: 'released',
-          reason: 'host_restart',
-          pluginId: prior.pluginId,
-          installationId: prior.installationId,
-          controlVersion: prior.controlVersion,
-          ...(prior.packageVersion !== undefined ? { packageVersion: prior.packageVersion } : {}),
-          dependencies: prior.dependencies.map((service) => ({ ...service, satisfied: false })),
-          effects: prior.effects
-        },
-        input.at
+        input.at,
+        (prior) => {
+          if (!prior || pluginLifecycleSettled(prior)) return;
+          return {
+            state: 'released',
+            reason: 'host_restart',
+            pluginId: prior.pluginId,
+            installationId: prior.installationId,
+            controlVersion: prior.controlVersion,
+            ...(prior.packageVersion !== undefined ? { packageVersion: prior.packageVersion } : {}),
+            dependencies: prior.dependencies.map((service) => ({ ...service, satisfied: false })),
+            effects: prior.effects
+          };
+        }
       );
-      closed += 1;
+      if (wrote) closed += 1;
     }
     return closed;
   }
 
-  private take(
+  private writeNext(
     scope: SessionTenantScope,
     sessionId: string,
     runId: string,
-    row: LifecycleRow,
-    task: () => Promise<boolean>
+    installation: TitledLifecycleRow,
+    at: Date,
+    next: (prior: SessionPluginLifecycle | undefined) => SessionPluginLifecycleDraft | undefined
   ): Promise<boolean> {
     const key = JSON.stringify([
       scope.tenantId,
       sessionId,
-      sessionPluginItemId(runId, row.installationId, row.controlVersion)
+      sessionPluginItemId(runId, installation.installationId, installation.controlVersion)
     ]);
-    const turn = (this.turns.get(key) ?? Promise.resolve()).then(task).finally(() => {
-      if (this.turns.get(key) === turn) this.turns.delete(key);
-    });
+    const turn = (this.turns.get(key) ?? Promise.resolve())
+      .then(async () => {
+        const prior = await this.last(scope, sessionId, runId, installation);
+        const draft = next(prior);
+        if (!draft) return false;
+        await this.store.appendEvents(scope, sessionId, [
+          pluginLifecycleEvent(
+            runId,
+            { ...draft, revision: (prior?.revision ?? 0) + 1, at: at.toISOString() },
+            installation.title
+          )
+        ]);
+        return true;
+      })
+      .finally(() => {
+        if (this.turns.get(key) === turn) this.turns.delete(key);
+      });
     this.turns.set(key, turn);
     return turn;
   }

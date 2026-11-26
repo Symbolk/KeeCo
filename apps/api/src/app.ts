@@ -2052,8 +2052,8 @@ async function buildAppCore(
     principalOf: async (runId) =>
       (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
   });
-  // Where a run's plugins record how they stand in their session. A checkpoint that fails
-  // to be written is logged and never fails the run.
+  // Execution and interrupted-run recovery share the writer's per-row queue. A checkpoint
+  // that fails to be written is logged and never fails the run.
   const pluginLifecycle = pool ? new PluginLifecycleWriter(new PgSessionStore(pool)) : undefined;
   const apiRunOrchestrator =
     installationLifecycle && apiRunLedger
@@ -8108,7 +8108,6 @@ async function buildAppCore(
           })
         : undefined;
       if (sessionTitleGeneration) app.addHook('onClose', () => sessionTitleGeneration.close());
-      const sessionPluginLifecycle = new PluginLifecycleWriter(unifiedSessionStore);
       const sessionAdvance = new SessionAdvance({
         service: unifiedSessions,
         admission: unifiedSessionAdmission,
@@ -8129,7 +8128,7 @@ async function buildAppCore(
             runId: string;
             installations: readonly PluginLifecycleInstallation[];
           }) =>
-            sessionPluginLifecycle.releaseInterrupted({ tenantId }, sessionId, {
+            pluginLifecycle!.releaseInterrupted({ tenantId }, sessionId, {
               runId,
               installations,
               at: new Date()

@@ -295,6 +295,57 @@ describe('a plugin lifecycle in the session', () => {
     const [untouched] = await legacy.project();
     expect(lifecycle(untouched!)).toBeUndefined();
   });
+
+  it.each([
+    { state: 'failed', phase: 'release', error: 'cleanup refused' },
+    { state: 'released' }
+  ] as const)(
+    'preserves a concurrent $state checkpoint during interrupted release',
+    async (terminal) => {
+      const { tenantId, sessionId, writer, project } = await openSession();
+      const scope = { tenantId };
+      const runId = newEntityId();
+      const row = {
+        installationId: newEntityId(),
+        controlVersion: 2,
+        pluginId: 'knowledge'
+      };
+      const installation = { ...row, title: '载入插件 知识订阅' };
+      const draft = {
+        ...row,
+        dependencies: [],
+        effects: { provided: ['knowledge'], capabilities: 1 }
+      };
+      await writer.write(
+        scope,
+        sessionId,
+        runId,
+        installation,
+        { ...draft, state: 'mounted' },
+        new Date()
+      );
+
+      const [wrote, recovered] = await Promise.all([
+        writer.write(scope, sessionId, runId, installation, { ...draft, ...terminal }, new Date()),
+        writer.releaseInterrupted(scope, sessionId, {
+          runId,
+          installations: [installation],
+          at: new Date()
+        })
+      ]);
+
+      expect(wrote).toBe(true);
+      expect(recovered).toBe(0);
+      const expected = { revision: 2, ...terminal };
+      expect(await writer.last(scope, sessionId, runId, installation)).toMatchObject(expected);
+      const [item] = await project();
+      expect(item!.payload).toMatchObject({ pluginLifecycle: expected });
+      expect(projectSessionProcess(item!)).toMatchObject({
+        kind: 'plugin',
+        status: terminal.state === 'failed' ? 'failed' : 'succeeded'
+      });
+    }
+  );
 });
 
 describe('the plugin lifecycle observer', () => {

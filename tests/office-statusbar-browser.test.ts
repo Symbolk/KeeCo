@@ -66,6 +66,7 @@ beforeAll(async () => {
         'packages/plugins/src/modules/office/client/OfficePreview.css',
         'packages/plugins/src/modules/office/client/OfficeEditor.css',
         'packages/plugins/src/modules/office/client/OfficeSuite.css',
+        'packages/plugins/src/modules/office/client/OfficeToolbarChrome.css',
         'packages/plugins/src/modules/projects/client/workspace/WorkspaceFiles.css',
         'src/client/app/session/SessionTabs.css'
       ].map(styles)
@@ -128,6 +129,32 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
     await page.locator('.office-document-statusbar-left').waitFor({ timeout: 10000 });
     await page.evaluate(() => document.fonts.ready);
     expect(await page.locator('.workspace-tabs-slot > div > .sess-tabs').count()).toBe(1);
+    await page.setViewportSize({ width: 800, height: 939 });
+    const toolbar = page.locator('.office-ppt-start-toolbar');
+    await toolbar.waitFor();
+    const scrollRight = page.getByRole('button', { name: '向右滚动开始工具栏' });
+    await scrollRight.waitFor({ timeout: 3000 });
+    await toolbar.hover();
+    await page.mouse.wheel(0, 160);
+    await expect.poll(() => toolbar.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    const scrollLeft = page.getByRole('button', { name: '向左滚动开始工具栏' });
+    await expect.poll(() => scrollLeft.isVisible()).toBe(true);
+    await scrollLeft.click();
+    await expect.poll(() => toolbar.evaluate((element) => element.scrollLeft)).toBe(0);
+    await scrollRight.click();
+    await expect.poll(() => toolbar.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    await toolbar.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+    });
+    await expect.poll(() => scrollRight.isVisible()).toBe(false);
+    const lastCommand = toolbar.getByRole('button', { name: '打印', exact: true });
+    expect(
+      await lastCommand.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const viewport = element.closest('.office-ppt-start-toolbar')!.getBoundingClientRect();
+        return box.left >= viewport.left && box.right <= viewport.right + 1;
+      })
+    ).toBe(true);
     const cases = [
       ...[0.67, 0.8, 1, 1.25, 1.5, 2].map((zoom) => ({ zoom, width: 1365, height: 939 })),
       { zoom: 1, width: 640, height: 600 },

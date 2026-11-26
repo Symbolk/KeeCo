@@ -181,6 +181,8 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-sheets.read-sheet-range'
     );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-sheets.cells-get');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-sheets.list-sheets');
     for (const tool of tools) {
       const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
       expect(target.describeCapability(tool.capability)).toMatchObject({

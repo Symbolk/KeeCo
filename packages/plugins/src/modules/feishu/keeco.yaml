@@ -435,6 +435,24 @@ spec:
             title: Read a spreadsheet range
             description: Read cell values from a Feishu spreadsheet range such as Sheet1!A1:B2.
             requirements: Connect a Feishu user account and grant spreadsheet read access.
+    feishu-sheets.cells-get:
+      order: 19
+      requirements: 连接个人飞书账号，并授权电子表格读取。
+      metadata:
+        i18n:
+          en:
+            title: Read spreadsheet cells
+            description: Read cell values and formulas from one or more Feishu spreadsheet ranges.
+            requirements: Connect a Feishu user account and grant spreadsheet read access.
+    feishu-sheets.list-sheets:
+      order: 20
+      requirements: 连接个人飞书账号，并授权电子表格读取。
+      metadata:
+        i18n:
+          en:
+            title: List spreadsheet sheets
+            description: List a spreadsheet's sub-sheets with their ids, titles, dimensions, freeze and hidden state.
+            requirements: Connect a Feishu user account and grant spreadsheet read access.
   operationGroups:
     calendar:
       order: 1
@@ -534,6 +552,8 @@ spec:
             description: Read a cell range from a Feishu spreadsheet.
       operations:
         - feishu-sheets.read-sheet-range
+        - feishu-sheets.cells-get
+        - feishu-sheets.list-sheets
   operations:
     calendar.list-calendars:
       kind: application
@@ -1032,6 +1052,62 @@ spec:
         feishu.spreadsheet:
           resourceType: feishu.spreadsheet
           action: read-sheet-range
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            sheets:spreadsheet:readonly:
+              - sheets:spreadsheet:readonly
+            sheets:spreadsheet:
+              - sheets:spreadsheet
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-sheets.cells-get:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书电子表格单元格
+      description: 读取指定范围的单元格值和公式，例如 Sheet1!A1:B2。
+      connector: feishu-sheets
+      operation: cells-get
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/sheets-cells-get
+      permissions:
+        feishu.spreadsheet:
+          resourceType: feishu.spreadsheet
+          action: cells-get
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            sheets:spreadsheet:readonly:
+              - sheets:spreadsheet:readonly
+            sheets:spreadsheet:
+              - sheets:spreadsheet
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-sheets.list-sheets:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出飞书电子表格的子表
+      description: 列出电子表格的子表，包括 sheet_id、标题、行列数、冻结和隐藏状态。
+      connector: feishu-sheets
+      operation: list-sheets
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/sheets-list
+      permissions:
+        feishu.spreadsheet:
+          resourceType: feishu.spreadsheet
+          action: list-sheets
           connection: feishu
           identities:
             - user

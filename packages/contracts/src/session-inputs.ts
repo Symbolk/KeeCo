@@ -110,10 +110,11 @@ export const sessionSubmissionRequestSchema = z
     expectedControlRevision: z.number().int().nonnegative().optional(),
     discussionPolicyRevision: z.number().int().nonnegative().optional(),
     discussionReference: sessionDiscussionReferenceSchema.optional(),
-    /** Omitted is serialized as []. A queued submission without plugins is its
-     *  own plugin admission, so the host does not add its ordinary session-plugin
-     *  defaults to that turn. */
-    plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
+    /** Omitted means "no explicit selection": ordinary host plugin defaults
+     *  apply. An explicit empty list on a `queue` turn is its own plugin
+     *  admission, so the host neither adds its session-plugin defaults nor
+     *  reuses the target run's plugin tools for that turn. */
+    plugins: z.array(sessionPluginSelectionSchema).max(32).optional(),
     /** T6 connector selections: references to the submitter's own authorized
      *  external-service accounts. The server re-validates each authorization
      *  (owner/organization visibility, active, granted operations) and seals
@@ -250,7 +251,7 @@ export const sessionSubmissionRequestSchema = z
           !body.agentId &&
           !body.agentDebug &&
           !body.agents?.length &&
-          !body.plugins.length &&
+          !body.plugins?.length &&
           !body.connectors.length &&
           !body.skills?.length &&
           !body.documentReferences?.length &&

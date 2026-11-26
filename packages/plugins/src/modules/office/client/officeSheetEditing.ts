@@ -347,7 +347,7 @@ const SPECIAL_UNICODE_FOLDS: Readonly<Record<number, number>> = {
 
 const nonAsciiFoldCache = new Map<number, number>();
 
-function foldNonAsciiCodePoint(code: number, ch: string): number {
+function foldNonAsciiCodePoint(code: number): number {
   const cached = nonAsciiFoldCache.get(code);
   if (cached !== undefined) return cached;
   const special = SPECIAL_UNICODE_FOLDS[code];
@@ -355,6 +355,7 @@ function foldNonAsciiCodePoint(code: number, ch: string): number {
   if (special !== undefined) {
     folded = special;
   } else {
+    const ch = String.fromCodePoint(code);
     const upper = ch.toUpperCase();
     const mapped = [...upper].length === 1 ? upper.toLowerCase() : ch.toLowerCase();
     folded = mapped.codePointAt(0)!;
@@ -398,9 +399,7 @@ function tokenizeSearchUnits(text: string): {
     }
     const code = text.codePointAt(index)!;
     const nextIndex = index + (code > 0xffff ? 2 : 1);
-    codes.push(
-      code === 0x0130 ? 0x0130 : foldNonAsciiCodePoint(code, text.slice(index, nextIndex))
-    );
+    codes.push(code === 0x0130 ? 0x0130 : foldNonAsciiCodePoint(code));
     starts.push(index);
     ends.push(nextIndex);
     cps.push(1);
@@ -446,7 +445,7 @@ function matchKmpFind(text: string, qCodes: Uint32Array, lps: Int32Array): boole
     } else {
       const code = text.codePointAt(index)!;
       const nextIndex = index + (code > 0xffff ? 2 : 1);
-      key = code === 0x0130 ? 0x0130 : foldNonAsciiCodePoint(code, text.slice(index, nextIndex));
+      key = code === 0x0130 ? 0x0130 : foldNonAsciiCodePoint(code);
       index = nextIndex;
     }
     while (j > 0 && key !== qCodes[j]) j = lps[j - 1]!;
@@ -465,9 +464,8 @@ function matchKmpReplace(
   replacement: string,
   replacementCps: number
 ): string | undefined {
-  if (text.length < qCodes.length) return undefined;
+  if (!matchKmpFind(text, qCodes, lps)) return undefined;
   const { codes, starts, ends, cps } = tokenizeSearchUnits(text);
-  if (codes.length < qCodes.length) return undefined;
   const cpPrefix = new Int32Array(codes.length + 1);
   for (let k = 0; k < cps.length; k += 1) cpPrefix[k + 1] = cpPrefix[k]! + cps[k]!;
   let i = 0;

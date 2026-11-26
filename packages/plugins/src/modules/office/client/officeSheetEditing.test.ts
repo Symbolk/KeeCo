@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   sheetFormatPatch,
   sheetSplitValues,
@@ -599,13 +599,18 @@ it('matches special simple-case-folding pairs and leading combining-dot boundari
     const pairs = cells({
       A1: 'ﬅ'.repeat(length),
       B1: 'ΐ'.repeat(length),
-      C1: 'ΰ'.repeat(length)
+      C1: 'ΰ'.repeat(length),
+      D1: 'ẞ'.repeat(length)
     });
     expect(sheetFindMatches(pairs, 'ﬆ'.repeat(length))).toEqual(['A1']);
     expect(sheetFindMatches(pairs, 'ΐ'.repeat(length))).toEqual(['B1']);
     expect(sheetFindMatches(pairs, 'ΰ'.repeat(length))).toEqual(['C1']);
+    expect(sheetFindMatches(pairs, 'ß'.repeat(length))).toEqual(['D1']);
     expect(sheetReplaceValues(pairs, 's1', 'ﬆ'.repeat(length), 'x')?.values).toEqual({
       'cell:s1:A1': 'x'
+    });
+    expect(sheetReplaceValues(pairs, 's1', 'ß'.repeat(length), 'y')?.values).toEqual({
+      'cell:s1:D1': 'y'
     });
   }
   const dottedTail = 'a'.repeat(500);
@@ -662,7 +667,18 @@ it('handles oversized, large-viewport, and repetitive near-miss queries cleanly'
   const largeRepetitiveIMisses = new Map(
     Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i'.repeat(32767) }])
   );
-  expect(sheetFindMatches(largeRepetitiveIMisses, `${'I'.repeat(63)}b`)).toEqual([]);
+  const regexpSpy = vi.spyOn(globalThis, 'RegExp');
+  try {
+    regexpSpy.mockClear();
+    expect(sheetFindMatches(largeRepetitiveIMisses, `${'I'.repeat(63)}b`)).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), 'i')).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), 'İ')).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), '\u0307')).toEqual([]);
+    expect(sheetFindMatches(cells({ A1: 'a' }), 'a'.repeat(501))).toEqual([]);
+    expect(regexpSpy).not.toHaveBeenCalled();
+  } finally {
+    regexpSpy.mockRestore();
+  }
   expect(
     sheetReplaceValues(
       cells({ A1: `${'Σ'.repeat(501)}ς`, A2: `${'ẞ'.repeat(501)}ı` }),

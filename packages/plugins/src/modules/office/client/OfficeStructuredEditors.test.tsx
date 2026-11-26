@@ -15,6 +15,7 @@ import {
   type OfficeSelection
 } from '@keeco/shared/api/types/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
@@ -4098,4 +4099,62 @@ it('keeps nested Word table settings mounted while editing dimensions from the r
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );
+});
+
+it('keeps OfficeSheetEditor hook order stable when transitioning between zero and loaded sheets', () => {
+  type SheetEntry = {
+    sheetId: string;
+    name: string;
+    rowCount: number;
+    cells: Array<{ cell: string; value: string }>;
+  };
+  const sessionFor = (sheets: SheetEntry[]) =>
+    ({
+      document: {
+        documentId: 'sheet-hooks',
+        version: 1,
+        digest: 'sheet-1',
+        format: 'xlsx',
+        result: { inspect: { kind: 'xlsx', sheets } }
+      },
+      values: {},
+      staged: {},
+      dirty: false,
+      busy: false,
+      conflict: false,
+      uncertain: false,
+      awaitingRefresh: false,
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+      stage: vi.fn(),
+      run: vi.fn(async () => true)
+    }) as unknown as Parameters<typeof OfficeSheetEditor>[0]['session'];
+
+  const renderSheet = (sheets: SheetEntry[]) => (
+    <OfficeSheetEditor
+      session={sessionFor(sheets)}
+      onSelection={vi.fn()}
+      annotations={[]}
+      submittedAnnotationIds={[]}
+      proposalReviewScopes={[]}
+      selectionForTarget={() => undefined}
+      onAddAnnotation={vi.fn()}
+      onUpdateAnnotation={vi.fn()}
+      onRebindAnnotation={vi.fn()}
+      onDeleteAnnotation={vi.fn()}
+    />
+  );
+
+  const { rerender } = render(renderSheet([]));
+  expect(screen.getByText('暂无工作表')).toBeTruthy();
+  rerender(
+    renderSheet([
+      { sheetId: 's1', name: 'Sheet1', rowCount: 1, cells: [{ cell: 'A1', value: 'Σ' }] }
+    ])
+  );
+  expect(screen.getByRole('gridcell', { name: 'Sheet1 A1 单元格' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), { target: { value: 'ς' } });
+  expect(screen.getByText('找到 1 个单元格')).toBeTruthy();
+  rerender(renderSheet([]));
+  expect(screen.getByText('暂无工作表')).toBeTruthy();
 });

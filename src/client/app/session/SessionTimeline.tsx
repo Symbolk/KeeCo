@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import { UNSAFE_LocationContext } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
@@ -864,10 +865,11 @@ function AgentAnswerSource({
   loadOlder?: (() => void) | undefined;
 }) {
   const viewer = useContext(AuthContext)?.user;
+  const routerLocation = useContext(UNSAFE_LocationContext)?.location;
   const remote = useRemoteSession();
   const source = answer.contribution;
   if (!source) return null;
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(routerLocation?.search ?? window.location.search);
   if (request) params.set('highlightItem', request.itemId);
   const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
@@ -1577,6 +1579,52 @@ function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean 
     if (!samePresentationEntry(a.entries[i]!, b.entries[i]!)) return false;
   return true;
 }
+
+const EMPTY_RECEIVED_PREVIEWS: Record<string, string> = {};
+
+const SESSION_ROUND_ROW_PROP_KEYS = {
+  round: true,
+  sessionKey: true,
+  showPin: true,
+  awaitingTurn: true,
+  isLive: true,
+  state: true,
+  items: true,
+  receivedPreviews: true,
+  toolPreviews: true,
+  conversationById: true,
+  failureCards: true,
+  memberRequests: true,
+  deliveredFilesByRun: true,
+  savedPages: true,
+  parallel: true,
+  memberRowsByKey: true,
+  collaborationMembers: true,
+  collaborationOnOpen: true,
+  connectionRequests: true,
+  backgroundRunIds: true,
+  processDefinitions: true,
+  presentation: true,
+  hoistLivePlan: true,
+  agentProfile: true,
+  callExtensions: true,
+  remoteSession: true,
+  draft: true,
+  hasOlder: true,
+  loadingOlder: true,
+  interfaceLanguage: true,
+  branching: true,
+  restoring: true,
+  restoreDisabled: true,
+  renderInteraction: true,
+  onLoadOlder: true,
+  onSurfaceApplied: true,
+  onOpenArtifact: true,
+  onBranch: true,
+  onContinueRead: true,
+  onRestore: true
+} as const satisfies Record<keyof SessionRoundRowProps, true>;
+void SESSION_ROUND_ROW_PROP_KEYS;
 
 function areSessionRoundPropsEqual(
   prev: SessionRoundRowProps,
@@ -2926,8 +2974,8 @@ export default function SessionTimeline({
                       isLive={isLive}
                       state={state}
                       items={items}
-                      receivedPreviews={receivedPreviews}
-                      toolPreviews={toolPreviews}
+                      receivedPreviews={isLive ? receivedPreviews : EMPTY_RECEIVED_PREVIEWS}
+                      toolPreviews={isLive ? toolPreviews : EMPTY_TOOL_PREVIEWS}
                       conversationById={conversation.byId}
                       failureCards={failureCards}
                       memberRequests={memberRequests}

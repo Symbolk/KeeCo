@@ -2702,3 +2702,143 @@ it('aborts a stalled /resume request on its 15s deadline and unblocks watch lane
     vi.useRealTimers();
   }
 });
+
+it('ignores hidden AbortError from post-handback refreshState', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input',
+    continuation: { sessionId: 's1', installationId: 'inst-1', controlVersion: 1 }
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let abortStateNext = false;
+  let abortStateStarted = false;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/state') && abortStateNext) {
+      abortStateNext = false;
+      abortStateStarted = true;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
+        );
+      });
+    }
+    return route(input, init);
+  });
+
+  let resolveHandback!: () => void;
+  const handbackPromise = new Promise<void>((resolve) => {
+    resolveHandback = resolve;
+  });
+  const onWorkflowHandback = vi.fn(() => handbackPromise);
+  try {
+    render(
+      <InteractionView
+        resourceId="r1"
+        resourceKind="browser"
+        layout="workspace"
+        active
+        onWorkflowHandback={onWorkflowHandback}
+      />
+    );
+    await act(async () => {});
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '交还给智能体' }));
+      await Promise.resolve();
+    });
+    expect(onWorkflowHandback).toHaveBeenCalledTimes(1);
+
+    abortStateNext = true;
+    await act(async () => {
+      resolveHandback();
+      for (let i = 0; i < 10 && !abortStateStarted; i++) await Promise.resolve();
+    });
+    expect(abortStateStarted).toBe(true);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/aborted/i)).toBeNull();
+  } finally {
+    resolveHandback();
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  }
+});
+
+it('checks /navigation access and transitions to closed while slow workflow handback awaits', async () => {
+  vi.useFakeTimers();
+  const routes: TestRoutes = {
+    transport: 'cdp-screencast',
+    mode: 'human',
+    waitingOn: 'human_input',
+    continuation: { sessionId: 's1', installationId: 'inst-1', controlVersion: 1 }
+  };
+  installFetchRoutes(routes);
+  const route = fetchMock.getMockImplementation()!;
+  let returnPage404 = false;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/navigation') && returnPage404) {
+      return Promise.resolve(jsonResponse({ error: 'closed', code: 'page_closed' }, 404));
+    }
+    if (url.endsWith('/state') && returnPage404) {
+      return Promise.resolve(
+        jsonResponse({
+          resourceId: 'r1',
+          controlMode: 'agent',
+          controller: null,
+          waitingOn: 'agent_step',
+          fence: 5,
+          revision: 5,
+          eventCursor: '1',
+          lastFrameAt: null,
+          status: 'closed'
+        })
+      );
+    }
+    return route(input, init);
+  });
+
+  let resolveHandback!: () => void;
+  const handbackPromise = new Promise<void>((resolve) => {
+    resolveHandback = resolve;
+  });
+  const onWorkflowHandback = vi.fn(() => handbackPromise);
+  try {
+    render(
+      <InteractionView
+        resourceId="r1"
+        resourceKind="browser"
+        layout="workspace"
+        active
+        onWorkflowHandback={onWorkflowHandback}
+      />
+    );
+    await act(async () => {});
+
+    routes.mode = 'agent';
+    routes.waitingOn = 'agent_step';
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '交还给智能体' }));
+      await Promise.resolve();
+    });
+    expect(onWorkflowHandback).toHaveBeenCalledTimes(1);
+
+    returnPage404 = true;
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByText('网页已关闭')).toBeTruthy();
+  } finally {
+    resolveHandback();
+    vi.useRealTimers();
+  }
+});

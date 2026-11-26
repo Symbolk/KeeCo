@@ -10215,11 +10215,17 @@ export async function startPersonalLocal(
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
     let companionRecovery: Promise<void> | undefined;
     let companionNotificationPump: Promise<void> | undefined;
+    let capabilityRevisionWork: Promise<void> | undefined;
     let bridgeAdoption: Promise<void> | undefined;
     let nextCompanionRecoveryAt = 0;
     app.addHook('onClose', async () => {
       await sessionLoop?.stop();
-      await Promise.all([companionRecovery, companionNotificationPump, bridgeAdoption]);
+      await Promise.all([
+        companionRecovery,
+        companionNotificationPump,
+        capabilityRevisionWork,
+        bridgeAdoption
+      ]);
     });
     sessionLoop = createPersonalLocalSessionLoop({
       currentCodingSource: async (actor, sessionId, rootId, executionId, digest) => {
@@ -10310,8 +10316,19 @@ export async function startPersonalLocal(
               companionRecovery = undefined;
             });
         }
-        await localSessionCapabilities?.recover();
-        await revisionTasks?.advance();
+        // Keep slow session capability recovery & document revision reads off the ready-run dispatch path.
+        if (localSessionCapabilities || revisionTasks) {
+          capabilityRevisionWork ??= (async () => {
+            await localSessionCapabilities?.recover();
+            await revisionTasks?.advance();
+          })()
+            .catch((err: unknown) =>
+              app.log.warn({ err }, 'session capability/revision recovery failed')
+            )
+            .finally(() => {
+              capabilityRevisionWork = undefined;
+            });
+        }
         // Keep desktop notification IPC off the ready-run dispatch path.
         companionNotificationPump ??= companionNotifications
           .pump()

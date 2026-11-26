@@ -216,7 +216,12 @@ it('does not fetch the next cursor or publish a partial roster if hidden during 
     </SessionActivityProvider>
   );
   await act(async () => vi.advanceTimersByTimeAsync(5000));
-  expect(list).toHaveBeenLastCalledWith({ runningOnly: true, limit: 100, cursor: 'page-2' });
+  expect(list).toHaveBeenLastCalledWith({
+    runningOnly: true,
+    limit: 100,
+    cursor: 'page-2',
+    signal: expect.any(AbortSignal)
+  });
   Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
   fireEvent(document, new Event('visibilitychange'));
   await act(async () => finishSecondPage({ sessions: [], nextCursor: 'page-3' }));
@@ -226,7 +231,12 @@ it('does not fetch the next cursor or publish a partial roster if hidden during 
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   await act(async () => fireEvent(document, new Event('visibilitychange')));
   expect(list).toHaveBeenCalledTimes(4);
-  expect(list).toHaveBeenLastCalledWith({ runningOnly: true, limit: 100, cursor: undefined });
+  expect(list).toHaveBeenLastCalledWith({
+    runningOnly: true,
+    limit: 100,
+    cursor: undefined,
+    signal: expect.any(AbortSignal)
+  });
   expect(screen.queryByRole('img', { name: '进行中' })).toBeNull();
 });
 

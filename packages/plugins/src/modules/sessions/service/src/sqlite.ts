@@ -587,8 +587,9 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           }
         ]);
       // v6 (migration 0422): a queued message can take a position ahead of its
-      // sequence, when the user sends it now or moves it by hand.
-      if (version <= 5)
+      // sequence, when the user sends it now or moves it by hand. Verify v6
+      // checksum when upgrading from <= v6 before advancing to v7.
+      if (version <= 6)
         await this.database.migrate('sessions', 6, [
           { sql: 'ALTER TABLE session_inputs ADD COLUMN queue_position INTEGER' }
         ]);

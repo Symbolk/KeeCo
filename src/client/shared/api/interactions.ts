@@ -305,8 +305,9 @@ export const interactionsApi = {
    * 属主发现面（A11：服务端只返回本账号的存活资源行）。带 sessionId 时为
    * 显式会话面——仅该会话 run 打开的资源（服务端 browser.open 时记录）。
    */
-  listResources: (kind?: 'browser' | 'computer', sessionId?: string) =>
+  listResources: (kind?: 'browser' | 'computer', sessionId?: string, signal?: AbortSignal) =>
     apiQuery<{ resources: InteractionResourceSummary[] }>('/api/v1/interactions/resources', {
+      ...(signal ? { signal } : {}),
       query: {
         ...(kind === undefined ? {} : { kind }),
         ...(sessionId === undefined ? {} : { sessionId })

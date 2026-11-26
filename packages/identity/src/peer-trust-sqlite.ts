@@ -988,7 +988,7 @@ export class SqlitePeerTrustStore {
       pair.state !== 'paired' ||
       (expiresAt !== null &&
         (!Number.isFinite(Date.parse(expiresAt)) ||
-          expiresAt <= now ||
+          Date.parse(expiresAt) <= Date.parse(now) ||
           Date.parse(expiresAt) > Date.parse(now) + 86400000))
     )
       throw new PeerTrustError('peer_webrtc_policy_invalid', 400);

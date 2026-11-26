@@ -24,7 +24,15 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
-  for (const close of cleanups.splice(0).reverse()) await close();
+  let firstError: unknown;
+  for (const close of cleanups.splice(0).reverse()) {
+    try {
+      await close();
+    } catch (error) {
+      firstError ??= error;
+    }
+  }
+  if (firstError !== undefined) throw firstError;
 });
 
 async function tempDb(name = 'authority.sqlite') {
@@ -826,5 +834,98 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         'WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1500000) SELECT sum(x) AS total FROM cnt'
       )
     ).rejects.toThrow('sqlite_request_deadline');
+  });
+
+  it('paginates nonSqlRuns claim across completed deep-JSON runs and aligns list() malformed-JSON error policy', async () => {
+    const { db } = await tempDb();
+    const store = await SqliteAutomationStore.open(db, {
+      now: () => new Date('2026-10-17T10:00:00.000Z')
+    });
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const taskInput = {
+      name: 'Deep JSON task',
+      prompt: 'run',
+      agentId: newEntityId(),
+      enabled: true,
+      schedule: { kind: 'change' as const, source: 'test', resource: 'document' }
+    };
+    const created = await store.write(actor, taskInput);
+    // Seed 75 completed deep-JSON rows (exceeding 1 page of 64) + 1 pending deep-JSON row at the end.
+    const deep = deepJson();
+    for (let i = 0; i < 75; i++) {
+      const id = `01900000-0000-7000-8000-${String(i).padStart(12, '0')}`;
+      const scheduledAt = new Date(Date.parse('2026-10-17T09:00:00.000Z') + i * 1000).toISOString();
+      await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+        id,
+        created.id,
+        actor.tenantId,
+        actor.userId,
+        scheduledAt,
+        JSON.stringify({
+          run: {
+            id,
+            tenantId: actor.tenantId,
+            ownerUserId: actor.userId,
+            taskId: created.id,
+            status: 'succeeded',
+            scheduledAt,
+            startedAt: scheduledAt,
+            finishedAt: scheduledAt,
+            agentExecutionId: null,
+            reason: null,
+            createdAt: scheduledAt
+          },
+          input: taskInput,
+          deep,
+          prepared: null,
+          fence: 1,
+          attempts: 1,
+          leaseUntil: null,
+          availableAt: 0
+        })
+      ]);
+    }
+    const activeId = '01900000-0000-7000-8000-000000009999';
+    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+      activeId,
+      created.id,
+      actor.tenantId,
+      actor.userId,
+      '2026-10-17T09:59:00.000Z',
+      JSON.stringify({
+        run: {
+          id: activeId,
+          tenantId: actor.tenantId,
+          ownerUserId: actor.userId,
+          taskId: created.id,
+          status: 'pending',
+          scheduledAt: '2026-10-17T09:59:00.000Z',
+          startedAt: null,
+          finishedAt: null,
+          agentExecutionId: null,
+          reason: null,
+          createdAt: '2026-10-17T09:59:00.000Z'
+        },
+        input: taskInput,
+        deep,
+        prepared: null,
+        fence: 0,
+        attempts: 0,
+        leaseUntil: null,
+        availableAt: 0
+      })
+    ]);
+    const claimed = await store.claim();
+    expect(claimed?.run.id).toBe(activeId);
+
+    // Corrupt automation_tasks row must throw consistently whether includePaused is true or false.
+    await db.query('INSERT INTO automation_tasks VALUES(?,?,?,?)', [
+      newEntityId(),
+      actor.tenantId,
+      actor.userId,
+      '{corrupt-json'
+    ]);
+    await expect(store.list(actor, 50, true)).rejects.toThrow();
+    await expect(store.list(actor, 50, false)).rejects.toThrow();
   });
 });

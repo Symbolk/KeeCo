@@ -208,3 +208,16 @@ it('filters a scoped preparation claim in SQLite before loading operation record
   expect(operationReads.map(([, params]) => params)).toEqual([[selected.operation.id]]);
   expect(await store.getOperation(owner, unrelated.operation.id)).toEqual(unrelated.operation);
 });
+
+it('verifies the v6 sessions migration checksum before applying v7', async () => {
+  const { db } = await openDatabase();
+  // Seed a v6 schema receipt whose recorded v6 checksum does not match migration 6.
+  const store = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
+  await store.initialize();
+  await db.query("UPDATE keeco_schema_versions SET version = 6 WHERE domain = 'sessions'");
+  await db.query(
+    "UPDATE keeco_domain_migrations SET checksum = 'tampered-v6-checksum' WHERE domain = 'sessions' AND version = 6"
+  );
+  const reopened = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
+  await expect(reopened.initialize()).rejects.toThrow('sqlite_migration_checksum_mismatch');
+});

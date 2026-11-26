@@ -367,11 +367,19 @@ export class LocalPeerSync implements PeerSyncPort {
       await this.deps.peer.trust.checkpointExpiries?.([grant.expiresAt], trustTime);
       throw new PeerTrustError('peer_grant_unavailable');
     }
+    const credentialDeadlineMs = (
+      value: z.infer<typeof PeerCredentialSchema>,
+      issuedAtMs: number
+    ) =>
+      value.lifetimeMs !== undefined ? issuedAtMs + value.lifetimeMs : Date.parse(value.expiresAt);
     const credentialKey = `${pair.id}:${grant.id}:${grant.revision}`;
     for (const [key, value] of this.useCredentials)
       if (Date.parse(value.expiresAt) <= trustNowMs + 1000) this.useCredentials.delete(key);
     let credential = this.useCredentials.get(credentialKey);
+    let issuedAtMs = trustNowMs;
     if (!credential) {
+      const requestTrustTime = await this.deps.peer.trust.time();
+      issuedAtMs = Date.parse(requestTrustTime);
       credential = PeerCredentialSchema.parse(
         await this.deps.peer.call(pair, '/v1/credentials', {
           version: 1,
@@ -380,9 +388,12 @@ export class LocalPeerSync implements PeerSyncPort {
         })
       );
     }
-    if (Date.parse(credential.expiresAt) <= trustNowMs) {
+    const deadlineMs = credentialDeadlineMs(credential, issuedAtMs);
+    if (deadlineMs <= trustNowMs) {
       this.useCredentials.delete(credentialKey);
-      await this.deps.peer.trust.checkpointExpiries?.([credential.expiresAt], trustTime);
+      if (credential.lifetimeMs === undefined && Date.parse(credential.expiresAt) <= trustNowMs) {
+        await this.deps.peer.trust.checkpointExpiries?.([credential.expiresAt], trustTime);
+      }
       throw new PeerTrustError('peer_credential_invalid');
     }
     if (

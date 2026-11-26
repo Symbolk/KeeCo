@@ -502,12 +502,13 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }
 
   function listSessions(
-    options: { cursor?: string; limit?: number; runningOnly?: boolean } = {}
+    options: { cursor?: string; limit?: number; runningOnly?: boolean; signal?: AbortSignal } = {}
   ): Promise<{
     sessions: SessionSummary[];
     nextCursor?: string;
   }> {
     return apiGet<{ sessions: SessionSummary[]; nextCursor?: string }>(`${BASE}/sessions`, {
+      ...(options.signal ? { signal: options.signal } : {}),
       query: {
         ...(options.runningOnly ? { runningOnly: 'true' } : {}),
         ...(options.cursor ? { cursor: options.cursor } : {}),

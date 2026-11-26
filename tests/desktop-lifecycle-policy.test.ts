@@ -20,6 +20,7 @@ type UpdateHooks = Pick<
 
 async function withDesktopHost(
   test: (host: {
+    app: EventEmitter & { isHidden: () => boolean };
     powerMonitor: EventEmitter & { isOnBatteryPower: () => boolean };
     enforce: ReturnType<typeof vi.fn<() => Promise<void>>>;
     expire: ReturnType<typeof vi.fn<() => void>>;
@@ -28,8 +29,13 @@ async function withDesktopHost(
     activity: () => unknown[];
     acquireCaptureWakeLock: () => void;
     showWindow: () => void;
+    setAppHidden: (hidden: boolean) => void;
   }) => void | Promise<void>,
-  duringStartupMaintenance?: (powerMonitor: EventEmitter) => void
+  duringStartupMaintenance?: (powerMonitor: EventEmitter) => void,
+  options?: {
+    initialIdleState?: 'active' | 'idle' | 'locked' | 'unknown';
+    nextExpiryDelayMs?: () => number | null;
+  }
 ) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-desktop-lifecycle-'));
   const desktopPath = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
@@ -63,7 +69,11 @@ async function withDesktopHost(
     focus = noop;
   }
   const handlers = new Map<string, (event: unknown) => unknown>();
-  const powerMonitor = Object.assign(new EventEmitter(), { isOnBatteryPower: () => false });
+  let appHidden = false;
+  const powerMonitor = Object.assign(new EventEmitter(), {
+    isOnBatteryPower: () => false,
+    getSystemIdleState: () => options?.initialIdleState ?? 'active'
+  });
   const app = Object.assign(new EventEmitter(), {
     isPackaged: false,
     whenReady: async () => {},
@@ -72,7 +82,7 @@ async function withDesktopHost(
     getAppPath: () => desktopPath,
     getLocale: () => 'en-US',
     getVersion: () => '0.0.0-test',
-    isHidden: () => false,
+    isHidden: () => appHidden,
     show: noop,
     setAppUserModelId: noop,
     setName: noop,
@@ -155,6 +165,7 @@ async function withDesktopHost(
   vi.doMock('../apps/desktop/src/agenda-notifications.js', () => ({
     AgendaNotifications: class {
       expire = expire;
+      nextExpiryDelayMs = options?.nextExpiryDelayMs ?? (() => null);
       dispose = noop;
     }
   }));
@@ -183,6 +194,7 @@ async function withDesktopHost(
     releaseMaintenance.resolve();
     const updates = await ready.promise;
     await test({
+      app,
       powerMonitor,
       enforce,
       expire,
@@ -198,7 +210,10 @@ async function withDesktopHost(
           senderFrame: { parent: null, url: origin }
         });
       },
-      showWindow: () => app.emit('activate')
+      showWindow: () => app.emit('activate'),
+      setAppHidden: (hidden: boolean) => {
+        appHidden = hidden;
+      }
     });
   } finally {
     releaseMaintenance.resolve();
@@ -541,5 +556,47 @@ describe('desktop power pause and window activity lifecycle', () => {
         paused: false
       })
     ).toEqual({ visible: true, capturing: true });
+  });
+
+  it('expires active agenda notifications once after screen lock without recurring interval, seeds locked startup, clamps backward clock jumps, and tracks macOS deferred hide/unhide', async () => {
+    const expiryDelay = vi.fn(() => 45_000);
+    await withDesktopHost(
+      async ({ app, powerMonitor, enforce, expire, activity, setAppHidden }) => {
+        // Seeded locked state at startup keeps both periodic timers paused until unlock-screen.
+        vi.advanceTimersByTime(35 * 60_000);
+        expect(enforce).toHaveBeenCalledTimes(1);
+        expect(expire).not.toHaveBeenCalled();
+
+        // Simulate backward clock jump before unlock: maintenance delay must stay clamped <= 30 min.
+        vi.setSystemTime(100_000);
+        powerMonitor.emit('unlock-screen');
+        expect(expire).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(30 * 60_000);
+        expect(enforce).toHaveBeenCalledTimes(2);
+
+        // Lock screen schedules one-shot expiry at remaining deadline (~45s) without 10s interval ticks.
+        const countBeforeLock = expire.mock.calls.length;
+        powerMonitor.emit('lock-screen');
+        vi.advanceTimersByTime(44_900);
+        expect(expire).toHaveBeenCalledTimes(countBeforeLock);
+        vi.advanceTimersByTime(200);
+        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 1);
+        vi.advanceTimersByTime(60_000);
+        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 1);
+
+        powerMonitor.emit('unlock-screen');
+        if (process.platform === 'darwin') {
+          app.emit('did-resign-active');
+          setAppHidden(true);
+          await new Promise((r) => setImmediate(r));
+          expect(activity().at(-1)).toEqual({ visible: false, capturing: false });
+          setAppHidden(false);
+          app.emit('did-become-active');
+          expect(activity().at(-1)).toEqual({ visible: true, capturing: false });
+        }
+      },
+      undefined,
+      { initialIdleState: 'locked', nextExpiryDelayMs: expiryDelay }
+    );
   });
 });

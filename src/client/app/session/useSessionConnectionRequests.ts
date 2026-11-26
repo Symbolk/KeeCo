@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
@@ -55,13 +63,32 @@ export function useSessionConnectionRequests({
     refetchOnWindowFocus: 'always'
   });
   const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
+  const [expiryTick, setExpiryTick] = useState(0);
   const requests = useMemo(() => {
+    void expiryTick;
     if (!active || denied) return EMPTY_REQUESTS;
+    const now = Date.now();
     const filtered = (query.data?.interactions ?? []).filter(
-      (request) => request.status === 'pending' || request.status === 'selected'
+      (request) =>
+        (request.status === 'pending' || request.status === 'selected') &&
+        (!request.expiresAt || Date.parse(request.expiresAt) > now)
     );
     return filtered.length ? filtered : EMPTY_REQUESTS;
-  }, [active, denied, query.data?.interactions]);
+  }, [active, denied, expiryTick, query.data?.interactions]);
+  useEffect(() => {
+    if (!active || requests.length === 0) return;
+    let earliest = Infinity;
+    for (const request of requests) {
+      if (!request.expiresAt) continue;
+      const deadline = Date.parse(request.expiresAt);
+      if (Number.isFinite(deadline) && deadline < earliest) earliest = deadline;
+    }
+    if (!Number.isFinite(earliest)) return;
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const delayMs = Math.min(MAX_TIMEOUT_MS, Math.max(0, earliest - Date.now()) + 10);
+    const timer = setTimeout(() => setExpiryTick((n) => n + 1), delayMs);
+    return () => clearTimeout(timer);
+  }, [active, requests, expiryTick]);
   const { refetch } = query;
   const refresh = useCallback(async () => {
     if (active && live.current.active && live.current.token === token) await refetch();

@@ -55,15 +55,20 @@ export default function TerminalPanel({
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const control = useRef(false);
+  const unavailableRef = useRef(false);
   const scheduleKeepaliveRef = useRef<(() => void) | undefined>(undefined);
   const sending = useRef(Promise.resolve());
   const releasing = useRef<Promise<unknown>>(Promise.resolve());
   const hasActiveLease = () => control.current && !!lease.current;
+  const hasRenewableLease = () => !unavailableRef.current && !!lease.current;
   const fail = (e: unknown) => {
     control.current = false;
+    const is404 = e instanceof ApiError && e.status === 404;
+    unavailableRef.current = is404;
+    if (is404) lease.current = null;
     if (screen.current) screen.current.options.disableStdin = true;
     setWritable(false);
-    setUnavailable(e instanceof ApiError && e.status === 404);
+    setUnavailable(is404);
     setError(e instanceof Error ? e.message : interfaceCopy('终端连接中断。'));
   };
   const resize = async () => {
@@ -192,7 +197,7 @@ export default function TerminalPanel({
       timer = undefined;
       if (canceled || !attachedReady || stopped) return;
       if (isHidden()) {
-        if (hasActiveLease()) {
+        if (hasRenewableLease()) {
           const delayMs =
             lastPollStartedAt === undefined
               ? HIDDEN_LEASE_KEEPALIVE_MS
@@ -225,7 +230,7 @@ export default function TerminalPanel({
         !attachedReady ||
         stopped ||
         activeRead ||
-        (isHidden() && !hasActiveLease())
+        (isHidden() && !hasRenewableLease())
       ) {
         return;
       }
@@ -251,6 +256,7 @@ export default function TerminalPanel({
         onTitleRef.current(frame.info.title);
         if (lease.current === attachedLease) {
           control.current = frame.writable;
+          if (!frame.writable && attachedLease !== null) lease.current = null;
           setWritable(frame.writable);
         }
         const term = screen.current!;

@@ -3987,3 +3987,100 @@ it('rerenders a settled round without duplicating MemberJoinCard when a member a
   );
   expect(screen.getAllByRole('button', { name: '查看协作者的会话' })).toHaveLength(1);
 });
+
+it('rerenders a settled historical round when itemsLoaded delivers a newer item revision', () => {
+  const settledInitial = stateWith([
+    item('u-hist', 'user_message', {
+      inputSeq: 1,
+      text: '历史问题',
+      timelineAt: '2026-11-20T10:00:00Z'
+    }),
+    item('a-hist', 'agent_message', {
+      inputSeq: 1,
+      runId: 'run-hist',
+      text: '旧版本答复',
+      timelineAt: '2026-11-20T10:00:01Z'
+    }),
+    item('u-next', 'user_message', {
+      inputSeq: 2,
+      text: '最新一轮',
+      timelineAt: '2026-11-20T10:01:00Z'
+    })
+  ]);
+  const view = render(
+    <SessionTimeline state={settledInitial} draft={false} onSurfaceApplied={vi.fn()} />
+  );
+  expect(screen.getByText('旧版本答复')).toBeTruthy();
+
+  const durableEdited = sessionViewReducer(settledInitial, {
+    type: 'itemsLoaded',
+    items: [
+      {
+        ...item('a-hist', 'agent_message', {
+          inputSeq: 1,
+          runId: 'run-hist',
+          text: '修订后的答复',
+          timelineAt: '2026-11-20T10:00:01Z'
+        }),
+        revision: 2
+      }
+    ]
+  });
+  view.rerender(<SessionTimeline state={durableEdited} draft={false} onSurfaceApplied={vi.fn()} />);
+  expect(screen.getByText('修订后的答复')).toBeTruthy();
+  expect(screen.queryByText('旧版本答复')).toBeNull();
+});
+
+it('updates AgentAnswerSource original-request search params reactively inside MemoryRouter', () => {
+  const source = {
+    ...item('input:req', 'user_message', { inputSeq: 1, text: '核对摘要' }),
+    requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
+  };
+  const answer = {
+    ...item('message:run-a:ans', 'agent_message', {
+      runId: 'run-a',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '已完成。',
+      lastEventType: 'agent.message.committed'
+    }),
+    contribution: { runId: 'run-a', agentId: 'writer', revisionId: 'r1', name: '助手' }
+  };
+  const settledTail = item('input:next', 'user_message', { inputSeq: 2, text: '下一轮' });
+  const state = stateWith([source, answer, settledTail]);
+  function NavHarness() {
+    const location = useLocation();
+    return (
+      <>
+        <span data-testid="loc">{location.search}</span>
+        <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
+      </>
+    );
+  }
+  const view = render(
+    <MemoryRouter initialEntries={['/session/s1?comparison=1&keep=yes']}>
+      <Routes>
+        <Route path="/session/s1" element={<NavHarness />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByText('查看答复来源'));
+  const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
+  expect(href1).toContain('comparison=1');
+  expect(href1).toContain('highlightItem=input%3Areq');
+  view.unmount();
+
+  const view2 = render(
+    <MemoryRouter initialEntries={['/session/s1?keep=yes']}>
+      <Routes>
+        <Route path="/session/s1" element={<NavHarness />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByText('查看答复来源'));
+  const href2 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
+  expect(href2).toContain('keep=yes');
+  expect(href2).not.toContain('comparison=1');
+  expect(href2).toContain('highlightItem=input%3Areq');
+  view2.unmount();
+});

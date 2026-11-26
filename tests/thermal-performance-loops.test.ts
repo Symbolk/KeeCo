@@ -2009,4 +2009,13 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     expect(await h.floor()).toBe(expiredAt);
     expect(callSpy.mock.calls.some(([, path]) => path === '/v1/credentials')).toBe(false);
   });
+
+  it('rejects millisecond-vs-Z WebRTC expiry ordering bugs when saving configureWebRtc consent', async () => {
+    const h = await openPeerTrustHarness('2026-10-17T10:00:00.500Z');
+    const pair = await h.pairPeer();
+    // DB clock ends in .500Z and deadline ends in :00Z; instant comparison rejects expired Z timestamps.
+    await expect(
+      h.trust.configureWebRtc(h.boot.token, pair.id, '2026-10-17T10:00:00Z')
+    ).rejects.toThrow();
+  });
 });

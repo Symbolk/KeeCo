@@ -189,7 +189,7 @@ export default function WhiteboardEditor({
     active.current = true;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let loading = false;
+    let activeController: AbortController | undefined;
     let pendingVisibleRefresh = false;
     const isHidden = () => document.visibilityState === 'hidden';
     const isAlive = () => !cancelled && active.current;
@@ -203,20 +203,25 @@ export default function WhiteboardEditor({
     const load = async () => {
       clearTimeout(timer);
       timer = undefined;
-      if (!isAlive() || !boardId || loading || isHidden()) return;
+      if (!isAlive() || !boardId || activeController || isHidden()) return;
       if (busy.current) {
         schedule();
         return;
       }
       pendingVisibleRefresh = false;
-      loading = true;
+      const passController = new AbortController();
+      activeController = passController;
       try {
-        const next = await apiGet<Whiteboard>(`/api/v1/whiteboards/${boardId}`);
-        if (isAlive() && currentId.current === boardId) accept(next);
+        const next = await apiGet<Whiteboard>(`/api/v1/whiteboards/${boardId}`, {
+          signal: passController.signal
+        });
+        if (isAlive() && !passController.signal.aborted && currentId.current === boardId)
+          accept(next);
       } catch (e) {
-        if (isAlive() && currentId.current === boardId) setError(message(e));
+        if (isAlive() && !passController.signal.aborted && currentId.current === boardId)
+          setError(message(e));
       } finally {
-        loading = false;
+        if (activeController === passController) activeController = undefined;
         if (isAlive()) {
           if (pendingVisibleRefresh && !busy.current && !isHidden()) {
             void load();
@@ -231,14 +236,15 @@ export default function WhiteboardEditor({
         pendingVisibleRefresh = false;
         clearTimeout(timer);
         timer = undefined;
+        activeController?.abort();
       } else {
         pendingVisibleRefresh = true;
-        if (!loading) void load();
+        if (!activeController) void load();
       }
     };
     if (boardId) {
       refreshAfterSave.current = () => {
-        if (pendingVisibleRefresh && !loading) void load();
+        if (pendingVisibleRefresh && !activeController) void load();
       };
       document.addEventListener('visibilitychange', onVisibilityChange);
       void load();
@@ -264,6 +270,8 @@ export default function WhiteboardEditor({
       active.current = false;
       refreshAfterSave.current = undefined;
       clearTimeout(timer);
+      activeController?.abort();
+      activeController = undefined;
       if (boardId) document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('beforeunload', beforeUnload);
       registerGuard(tabKey);

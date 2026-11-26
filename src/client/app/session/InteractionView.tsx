@@ -341,6 +341,7 @@ export function InteractionView({
   } | null>(null);
   const inputEpoch = useRef(0);
   const transferring = useRef(false);
+  const controlHandoffInFlight = useRef(false);
   const transferInFlight = useRef<{
     resourceId: string;
     kind: 'takeover' | 'resume';
@@ -879,7 +880,7 @@ export function InteractionView({
       const isCurrent = () =>
         !cancelled &&
         !passController.signal.aborted &&
-        !transferring.current &&
+        !controlHandoffInFlight.current &&
         controlGeneration.current === startedControlGen &&
         visibilityEpoch.current === startedEpoch;
       let keepPolling = true;
@@ -1020,6 +1021,12 @@ export function InteractionView({
         setFacts(current);
       }
     } catch (cause) {
+      if (
+        (cause instanceof DOMException || cause instanceof Error) &&
+        cause.name === 'AbortError' &&
+        document.visibilityState === 'hidden'
+      )
+        return;
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -1035,6 +1042,12 @@ export function InteractionView({
       );
       if (generation === viewGeneration.current) acceptObservation(observed);
     } catch (cause) {
+      if (
+        (cause instanceof DOMException || cause instanceof Error) &&
+        cause.name === 'AbortError' &&
+        document.visibilityState === 'hidden'
+      )
+        return;
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -1058,6 +1071,7 @@ export function InteractionView({
   const handleTakeover = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
+    controlHandoffInFlight.current = true;
     const generation = viewGeneration.current;
     const actionGen = ++actionGeneration.current;
     controlGeneration.current++;
@@ -1100,6 +1114,7 @@ export function InteractionView({
           setLeaseKeepalive(true);
           setControllerToken(token.controllerToken);
         } finally {
+          controlHandoffInFlight.current = false;
           settleControl();
         }
         await refreshState();
@@ -1110,6 +1125,7 @@ export function InteractionView({
       })
       .finally(() => {
         if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+        controlHandoffInFlight.current = false;
         transferring.current = false;
         setBusy(false);
       });
@@ -1120,6 +1136,7 @@ export function InteractionView({
   const handleResume = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
+    controlHandoffInFlight.current = true;
     const generation = viewGeneration.current;
     actionGeneration.current++;
     controlGeneration.current++;
@@ -1147,6 +1164,7 @@ export function InteractionView({
             setLastOutcome(null);
           }
         } finally {
+          controlHandoffInFlight.current = false;
           settleControl();
         }
         if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
@@ -1160,6 +1178,7 @@ export function InteractionView({
       })
       .finally(() => {
         if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+        controlHandoffInFlight.current = false;
         transferring.current = false;
         setBusy(false);
       });

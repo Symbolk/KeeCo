@@ -778,11 +778,7 @@ export function registerSessionEventRoutes(
           cursor !== undefined ? { cursor } : {}
         );
         if (closed) return;
-        if (page.events.length === 0 && resync === undefined) {
-          cursor = page.cursor;
-          return;
-        }
-        // Membership may change while the durable page is being read.
+        // Membership may change while the durable page is being read, even on empty pages.
         const confirmed = await accessFor(scope, userId, sessionId);
         if (!('ok' in confirmed)) {
           close();
@@ -801,6 +797,10 @@ export function registerSessionEventRoutes(
             reason: 'policy_changed',
             policyRevision: page.policyRevision
           });
+          return;
+        }
+        if (page.events.length === 0 && resync === undefined) {
+          cursor = page.cursor;
           return;
         }
         if (resync !== undefined) {

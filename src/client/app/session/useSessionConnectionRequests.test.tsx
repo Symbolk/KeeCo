@@ -173,3 +173,38 @@ it('does not read or answer when the host connection UI owner is absent', async 
   expect(f.get).not.toHaveBeenCalled();
   expect(f.command).not.toHaveBeenCalled();
 });
+
+it('drops expired connection requests at deadline even during transient poll errors', async () => {
+  vi.useFakeTimers();
+  try {
+    const baseTime = new Date('2026-11-26T10:00:00.000Z').getTime();
+    vi.setSystemTime(baseTime);
+    const f = await fixture();
+    f.get.mockResolvedValue({
+      interactions: [{ ...request, expiresAt: new Date(baseTime + 500).toISOString() }]
+    });
+    const { result } = renderHook(
+      () =>
+        useSessionConnectionRequests({
+          sessionId: 'session',
+          scopeKey: 'owner',
+          enabled: true,
+          api: f.api
+        }),
+      { wrapper: f.wrapper }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.requests).toHaveLength(1);
+
+    // Subsequent poll errors while deadline arrives.
+    f.get.mockRejectedValue(new ApiError(503, '读取失败'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(result.current.requests).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -148,4 +148,40 @@ describe('LocalProjectChanges ignored directories', () => {
       }
     }
   );
+
+  it('keeps watching Git-tracked files inside ignored directories like .serverless/handler.js while skipping untracked neighbors', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-git-tracked-')));
+    roots.push(root);
+    execFileSync('git', ['init', '-q', root]);
+    await mkdir(join(root, '.serverless'), { recursive: true });
+    await writeFile(join(root, '.serverless/handler.js'), 'export const handler = () => 1;\n');
+    await writeFile(join(root, '.serverless/bundle.zip'), 'untracked-binary-v1');
+    execFileSync('git', ['-C', root, 'add', '.serverless/handler.js']);
+
+    const changes = new LocalProjectChanges({
+      access: async () => ({ path: root, revision: 1, validate: async () => {} })
+    });
+    try {
+      await vi.waitFor(async () => {
+        expect((await changes.observe(actor, 'proj-1')).state).toBe('watching');
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      const baseline = await changes.observe(actor, 'proj-1');
+
+      await writeFile(join(root, '.serverless/bundle.zip'), 'untracked-binary-v2');
+      await new Promise((r) => setTimeout(r, 400));
+      expect((await changes.observe(actor, 'proj-1')).revision).toBe(baseline.revision);
+
+      await writeFile(join(root, '.serverless/handler.js'), 'export const handler = () => 2;\n');
+      await vi.waitFor(
+        async () => {
+          expect((await changes.observe(actor, 'proj-1')).revision).not.toBe(baseline.revision);
+        },
+        { timeout: 5000 }
+      );
+    } finally {
+      await changes.dispose();
+    }
+  });
 });

@@ -5,7 +5,8 @@ import { readTerminal, terminalCommand } from './terminalApi';
 
 const terminal = vi.hoisted(() => ({
   options: {} as Record<string, unknown>,
-  writeCb: undefined as ((data: string, cb?: () => void) => void) | undefined
+  writeCb: undefined as ((data: string, cb?: () => void) => void) | undefined,
+  dataCb: undefined as ((data: string) => void) | undefined
 }));
 
 vi.mock('@xterm/xterm', () => {
@@ -24,7 +25,10 @@ vi.mock('@xterm/xterm', () => {
     };
     loadAddon = vi.fn();
     open = vi.fn();
-    onData = vi.fn(() => ({ dispose: vi.fn() }));
+    onData = vi.fn((cb: (data: string) => void) => {
+      terminal.dataCb = cb;
+      return { dispose: vi.fn() };
+    });
     resize = vi.fn();
     reset = vi.fn();
     write = vi.fn((data: string, cb?: () => void) =>
@@ -606,5 +610,44 @@ describe('TerminalPanel visibility throttling', () => {
     await act(async () => pendingCallbacks.shift()?.());
 
     expect(afterCursors).toEqual([undefined, 1, 2]);
+  });
+
+  it('continues renewing a valid hidden lease after a transient command failure clears local control', async () => {
+    vi.useFakeTimers();
+    try {
+      let commandCalls = 0;
+      vi.mocked(terminalCommand).mockImplementation(async (_id, cmd) => {
+        commandCalls++;
+        if (cmd.action === 'attach') return { lease: 'lease-1' };
+        if (cmd.action === 'write') throw new Error('temporary network failure');
+        return { info: runningFrame(1).info };
+      });
+      const read = vi
+        .mocked(readTerminal)
+        .mockImplementation(async (_id, after, lease) =>
+          runningFrame((after ?? 0) + 1, lease === 'lease-1')
+        );
+
+      renderTerminal();
+      await act(async () => {});
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // Simulate a transient command failure right before the renderer becomes hidden.
+      terminal.dataCb?.('ls\n');
+      await act(async () => {});
+      expect(commandCalls).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText('只读')).toBeTruthy();
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+
+      // Hidden lease keepalive must continue renewing the still-valid server lease.
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenLastCalledWith('term-1', 1, 'lease-1', expect.any(AbortSignal));
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
   });
 });

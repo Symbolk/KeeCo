@@ -93,6 +93,8 @@ function host(
         workspaceId?: string;
         tenantId?: string;
         status?: string;
+        externalAgent?: 'codex';
+        discussionReview?: { inputId: string; policyRevision: number };
       } = {}
     ) {
       const id = newEntityId();
@@ -105,7 +107,16 @@ function host(
         workspaceId: patch.workspaceId ?? principal.workspaceId,
         input: {
           principal,
-          sessionContext: { sessionId: patch.sessionId ?? request.sessionId }
+          sessionContext: {
+            sessionId: patch.sessionId ?? request.sessionId,
+            ...(patch.externalAgent ? { externalAgent: patch.externalAgent } : {}),
+            ...(patch.discussionReview
+              ? {
+                  discussionReview: patch.discussionReview,
+                  policyRevision: patch.discussionReview.policyRevision
+                }
+              : {})
+          }
         }
       } as unknown as RunRecord);
       return id;
@@ -354,6 +365,101 @@ it('refuses a target run from another session, workspace, principal or a tampere
     ok: false,
     reason: 'target_not_authorized'
   });
+
+  // Omitted sessionId cannot adopt any target run (even one belonging to the same user).
+  const { sessionId: _omittedSession, ...withoutSession } = queued;
+  expect(await port.preflight({ ...withoutSession, targetRunId: setTarget(binding) })).toEqual({
+    ok: false,
+    reason: 'target_not_authorized'
+  });
+
+  // Authorization runs before inspecting target externalAgent metadata.
+  expect(
+    await port.preflight({
+      ...request,
+      kind: 'steer',
+      targetRunId: setTarget(binding, { sessionId: newEntityId(), externalAgent: 'codex' })
+    })
+  ).toEqual({ ok: false, reason: 'target_not_authorized' });
+});
+it('orders continuation and parent authorization before discussionReview origin checks and preserves failed review retries', async () => {
+  const { port, setTarget } = host();
+  const accepted = await port.preflight(request);
+  if (!accepted.ok) throw new Error(accepted.reason);
+  const binding = accepted.executionBinding as ExecutionBinding;
+  const discussionReview = { inputId: newEntityId(), policyRevision: 1 };
+  const foreignReview = setTarget(binding, {
+    sessionId: newEntityId(),
+    status: 'running',
+    discussionReview
+  });
+  const sameSessionReview = setTarget(binding, {
+    status: 'running',
+    discussionReview
+  });
+  const failedReview = setTarget(binding, {
+    status: 'failed',
+    discussionReview
+  });
+  const delegationActor = {
+    type: 'service' as const,
+    id: 'delegation',
+    authorityCeiling: {
+      ...principal,
+      onBehalfOf: { userId: principal.subject.id, source: 'http-session' }
+    }
+  };
+
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      continuationRunId: foreignReview
+    })
+  ).toEqual({ ok: false, reason: 'continuation_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      continuationRunId: sameSessionReview,
+      targetRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'continuation_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      parentRunId: foreignReview
+    })
+  ).toEqual({ ok: false, reason: 'delegation_parent_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      parentRunId: sameSessionReview,
+      targetRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'delegation_parent_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      continuationRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'discussion_review_origin_required' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      parentRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'discussion_review_origin_required' });
+  expect(
+    await port.preflight({
+      ...request,
+      retryRunId: failedReview
+    })
+  ).toMatchObject({ ok: true, recoveredReview: discussionReview });
 });
 it('keeps host defaults when a queue turn omits the plugin selection (channel /queue)', async () => {
   const { port, plugins } = host();

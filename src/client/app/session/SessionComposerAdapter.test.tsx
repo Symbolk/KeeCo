@@ -1007,7 +1007,7 @@ it.each(['accepted', 'attached', 'queued'])(
     fireEvent.click(screen.getByText('send'));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
-        expect.objectContaining({ text: '补充说明', kind: 'advance' })
+        expect.objectContaining({ text: '补充说明', kind: 'queue' })
       )
     );
     await waitFor(() =>
@@ -1185,6 +1185,9 @@ function renderWithProps(
     agentInstallationRevisionId?: string;
     onAgentChange?: React.ComponentProps<typeof SessionComposerAdapter>['onAgentChange'];
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
+    onCreatorHumanInput?: React.ComponentProps<
+      typeof SessionComposerAdapter
+    >['onCreatorHumanInput'];
     prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
     queueEditRequest?: import('react').ComponentProps<
       typeof SessionComposerAdapter
@@ -1215,6 +1218,7 @@ function renderWithProps(
             onAgentChange={props.onAgentChange}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
+            onCreatorHumanInput={props.onCreatorHumanInput}
             {...(props.prefill ? { prefill: props.prefill } : {})}
             queueEditRequest={props.queueEditRequest}
             onQueueEditSettled={props.onQueueEditSettled}
@@ -1247,6 +1251,7 @@ function renderWithProps(
                 onAgentChange={next.onAgentChange}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
+                onCreatorHumanInput={next.onCreatorHumanInput}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
                 queueEditRequest={next.queueEditRequest}
                 onQueueEditSettled={next.onQueueEditSettled}
@@ -4308,6 +4313,48 @@ it('opens a review in the originating session and submits the confirmed version 
   );
 });
 
+it.each(['queue', 'immediate'] as const)(
+  'queues when waiting to start with no live run under %s append mode',
+  async (mode) => {
+    act(() => setMessageAppendMode(mode, 'user'));
+    const submit = okSubmit();
+    renderComposer(
+      hookWith(submit, {
+        liveRun: null,
+        inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'queued' }]
+      })
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: `等待队列-${mode}` } });
+    expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: `等待队列-${mode}`,
+          kind: 'queue',
+          plugins: []
+        })
+      )
+    );
+  }
+);
+
+it('still routes typed creator decisions while an unrelated input is waiting to start', async () => {
+  const submit = okSubmit();
+  const onCreatorHumanInput = vi.fn(async (text: string) => text.trim() === '确认发布');
+  renderWithProps(
+    hookWith(submit, {
+      liveRun: null,
+      inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'accepted' }]
+    }),
+    { onCreatorHumanInput }
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '确认发布' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(onCreatorHumanInput).toHaveBeenCalledExactlyOnceWith('确认发布'));
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it('queues what is typed while a task runs and offers no delivery switch', async () => {
   const submit = okSubmit();
   renderComposer(hookWith(submit, { liveRun: { runId: 'running' } }));
@@ -4392,7 +4439,7 @@ it('offers no reversed delivery without a running task', () => {
 });
 
 it.each(['finished', 'canceling', 'paused', 'locked'])(
-  'keeps the draft and returns to an ordinary send when the task becomes %s',
+  'keeps the draft and leaves steer mode when the task becomes %s',
   async (transition) => {
     act(() => setMessageAppendMode('immediate', 'user'));
     const submit = okSubmit();
@@ -4410,15 +4457,22 @@ it.each(['finished', 'canceling', 'paused', 'locked'])(
       };
     view.rerenderWith({ locked: transition === 'locked' });
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这条补充');
+    if (transition === 'canceling') {
+      expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+    }
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     if (transition === 'locked') {
       expect(submit).not.toHaveBeenCalled();
     } else {
       await waitFor(() =>
         expect(submit).toHaveBeenCalledWith(
-          expect.objectContaining({ text: '保留这条补充', kind: 'advance' })
+          expect.objectContaining({
+            text: '保留这条补充',
+            kind: transition === 'canceling' ? 'queue' : 'advance'
+          })
         )
       );
+      expect(submit.mock.calls[0]?.[0]?.targetRunId).toBeUndefined();
     }
   }
 );

@@ -2,20 +2,15 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
-const receiptRelease = () => {
-  try {
-    return JSON.parse(readFileSync('release-manifest.json', 'utf8')).release ?? null;
-  } catch {
-    return process.env.KEECO_RELEASE ?? null;
-  }
-};
+import { readCheckoutRelease } from '../lib/release-receipt.mjs';
 
+const release = readCheckoutRelease();
 const loaded = await loadConfig('.local/test-database.yaml');
 assert.match(
   new URL(loaded.database.connectionString).pathname,
@@ -29,7 +24,7 @@ const key = randomBytes(32).toString('hex');
 const report = {
   passed: false,
   schema,
-  release: receiptRelease(),
+  release,
   checks: [],
   modelRequests: [],
   requests: 0

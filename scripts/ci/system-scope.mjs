@@ -132,7 +132,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       `CI impact scope: **${scope}**.\n\nRequired jobs: ${
         Object.keys(policy)
           .filter((name) => policy[name])
-          .join(', ') || 'source manifest only'
+          .join(', ') || 'none (scope gate only)'
       }.\n`
     );
 }

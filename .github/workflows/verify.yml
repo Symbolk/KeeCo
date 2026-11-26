@@ -72,6 +72,7 @@ jobs:
       - run: npm run setup -- --config-only
       - run: npm run bundles:check
       - run: npm run build:test
+      - run: node --test scripts/maintenance/documentation-host.test.mjs
       - id: build-pack
         run: node scripts/ci/build-artifact.mjs pack
       - id: build-upload

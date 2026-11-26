@@ -82,8 +82,8 @@ test('historical plugin-only and mixed PRs select the intended system scope', ()
   // #181 changed exactly these two files. #172 and #170 also changed shared inputs.
   const ppt = [office + 'OfficePptEditor.tsx', office + 'OfficePptEditor.test.tsx'];
   assert.equal(classifyPaths(ppt), 'plugins');
-  assert.equal(classifyPaths([...ppt]), 'plugins');
-  assert.equal(classifyPaths([]), 'system');
+  assert.equal(classifyPaths([...ppt, 'release-manifest.json']), 'system');
+  assert.equal(classifyPaths(['release-manifest.json']), 'system');
   for (const system of [
     'src/client/shared/api/types/office.ts',
     'src/client/shared/locales/interface-en-US.json',
@@ -153,6 +153,7 @@ test('impact selection narrows content and UI changes but shared and unknown cha
     'src/documentation/content/index.md'
   ]) {
     assert.equal(classifyPaths([doc]), 'docs', doc);
+    assert.equal(classifyPaths([doc, 'release-manifest.json']), 'system');
     assert.equal(classifyPaths([doc, plugin]), 'docs');
     assert.equal(classifyPaths([doc, page]), 'client-docs');
   }
@@ -257,8 +258,10 @@ test('scope CLI emits the complete job and matrix contract without installing de
     git('commit', '-m', expected);
     const event = join(directory, 'event.json');
     const output = join(directory, 'outputs');
+    const summary = join(directory, 'summary');
     writeJson(event, { before: base });
     writeFileSync(output, '');
+    writeFileSync(summary, '');
     execFileSync(process.execPath, [join(root, 'scripts/ci/system-scope.mjs')], {
       cwd: directory,
       env: {
@@ -266,7 +269,7 @@ test('scope CLI emits the complete job and matrix contract without installing de
         GITHUB_EVENT_NAME: 'push',
         GITHUB_EVENT_PATH: event,
         GITHUB_OUTPUT: output,
-        GITHUB_STEP_SUMMARY: join(directory, 'summary')
+        GITHUB_STEP_SUMMARY: summary
       },
       stdio: 'pipe'
     });
@@ -281,6 +284,12 @@ test('scope CLI emits the complete job and matrix contract without installing de
     assert.deepEqual(JSON.parse(outputs['build-targets']), buildTargets(expected));
     for (const [name, enabled] of Object.entries(scopePolicy(expected)))
       assert.equal(outputs[name], String(enabled));
+    const summaryText = readFileSync(summary, 'utf8');
+    assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
+    if (expected === 'plugins') {
+      assert.match(summaryText, /Required jobs: none \(scope gate only\)\./);
+      assert.doesNotMatch(summaryText, /source manifest/);
+    }
   }
 });
 
@@ -807,10 +816,21 @@ test('workflow matrices and final needs cover the registered suites', () => {
       "needs.scope.outputs.scope != 'docs'"
     );
   assert.equal(
-    jobs.scope.steps.some((step) => step.run === 'node scripts/release-manifest.mjs --verify-source'),
-    false,
-    'The receipt is generated inside the image build, never verified from the checkout'
+    jobs.prepare.steps.some(
+      (step) => step.run === 'node --test scripts/maintenance/documentation-host.test.mjs'
+    ),
+    true,
+    'prepare must run documentation-host CLI startup checks after build:test'
   );
+  for (const [name, job] of Object.entries(jobs)) {
+    assert.equal(
+      (job.steps ?? []).some(
+        (step) => typeof step.run === 'string' && step.run.includes('--verify-source')
+      ),
+      false,
+      `${name} must not verify a checkout receipt; the image build generates it`
+    );
+  }
   assert.equal(jobs.scope['timeout-minutes'], 10);
   assert.equal(jobs.scope['continue-on-error'], undefined);
   for (const step of jobs.verify.steps.filter(

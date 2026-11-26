@@ -195,6 +195,56 @@ it('applies a Word palette color to the preserved text range and retains it acro
   );
 });
 
+it('resets a selected run to the inherited color through 默认文字颜色 without adding none to recent colors', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: '重点结束',
+      editable: true,
+      textBaseFormat: { textColor: '#1450B8' },
+      format: { textColor: '#FF0000' },
+      runs: [
+        { text: '重点', format: { textColor: '#FF0000' } },
+        { text: '结束', format: { textColor: '#224466' } }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="重置颜色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const secondRun = editor.querySelectorAll('span')[1]!;
+  const range = document.createRange();
+  range.setStart(secondRun.firstChild!, 0);
+  range.setEnd(secondRun.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(editor);
+
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字颜色 更多选项' }));
+  fireEvent.click(await screen.findByRole('button', { name: '默认文字颜色' }));
+
+  expect(editor.querySelectorAll('span')[1]?.style.color).toBe('rgb(20, 80, 184)');
+
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const recent = await screen.findByRole('listbox', { name: '文字颜色最近使用' });
+  expect(within(recent).queryAllByRole('option')).toHaveLength(0);
+
+  const save = screen.getByRole('button', { name: '保存' });
+  if (!save.hasAttribute('disabled')) fireEvent.click(save);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, textColor: 'none' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('dismisses Word toolbar popups on Escape and tab changes without remounting the document', async () => {
   const workspace = (active: boolean) => (
     <OfficeViewActive.Provider value={active}>

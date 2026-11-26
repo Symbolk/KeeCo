@@ -11016,7 +11016,7 @@
   "默认 Host": "Default host",
   "默认 {{v0}} ·": "Default {{v0}} ·",
   "默认 {{v0}} · ": "Default {{v0}} · ",
-  "默认 · 默认颜色重置暂未接入": "Default · Color reset is not available yet",
+  "默认文字颜色 · 恢复继承的文字颜色": "Default text color · Restore the inherited text color",
   "默认使用 KeeCo 品牌": "KeeCo branding is used by default",
   "默认使用长连接（推荐）": "Long connection is the default (recommended)",
   "默认使用项目根目录；子项目可填写相对路径，如 apps/web。": "Defaults to the project root. For a subproject, enter a relative path such as apps/web.",

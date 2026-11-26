@@ -249,4 +249,43 @@ describe('native Word picture editing', () => {
       await host.dispose();
     }
   });
+
+  test('reads only the selected mc:AlternateContent branch and avoids duplicate nested drawings', () => {
+    const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+    const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+    const WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+    const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const VML = 'urn:schemas-microsoft-com:vml';
+    const withImage = engine.apply(source(), [insert], assets).document;
+    const existingId = picture(withImage).imageId;
+    const archive = new OoxmlPackage(withImage);
+    const patched = archive.replace(
+      'word/document.xml',
+      encode(
+        `<w:document xmlns:w="${WORD}" xmlns:mc="${MC}" xmlns:a="${DRAWING}" xmlns:wp="${WP}" xmlns:r="${REL}" xmlns:v="${VML}"><w:body>` +
+          `<w:p><w:r><w:t>前</w:t></w:r><mc:AlternateContent>` +
+          `<mc:Choice Requires="wps"><w:drawing><wp:inline><wp:extent cx="1143000" cy="762000"/><wp:docPr id="1" name="ChoiceImg"/><a:graphic><a:graphicData><a:blip r:embed="${existingId}"/><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t></w:r></w:p></w:txbxContent></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice>` +
+          `<mc:Fallback><w:pict><v:shape><v:imagedata r:id="${existingId}"/><v:textbox><w:txbxContent><w:p><w:r><w:t>文本框内容</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>` +
+          `</mc:AlternateContent><w:r><w:t>后</w:t></w:r></w:p>` +
+          `<w:p><mc:AlternateContent><mc:Fallback><w:r><w:t>仅回退</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>` +
+          `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1143000" cy="762000"/><wp:docPr id="2" name="Outer"/><a:graphic><a:graphicData><a:blip r:embed="${existingId}"/><w:pict><v:shape><v:imagedata r:id="${existingId}"/></v:shape></w:pict></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>` +
+          `</w:body></w:document>`
+      )
+    );
+    const blocks = engine.inspect(patched).metadata['blocks'] as Array<{
+      text: string;
+      images?: Array<{ imageId: string; imageIndex: number; alt: string }>;
+    }>;
+    expect(blocks[0]!.text).toBe('前文本框内容后');
+    expect(blocks[0]!.images).toHaveLength(1);
+    expect(blocks[0]!.images![0]).toMatchObject({
+      imageId: existingId,
+      imageIndex: 0,
+      alt: 'ChoiceImg'
+    });
+    expect(blocks[1]!.text).toBe('仅回退');
+    expect(blocks[2]!.images).toHaveLength(2);
+    expect(blocks[2]!.images!.every((img) => img.imageIndex === 0)).toBe(true);
+  });
 });

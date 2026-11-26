@@ -41,6 +41,7 @@ import {
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const MARKUP_COMPAT = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -117,6 +118,12 @@ function wordIssues(
 }
 
 function wordText(element: XmlElement): string {
+  if (element.ns === MARKUP_COMPAT && element.localName === 'AlternateContent') {
+    const selected =
+      directChildren(element, MARKUP_COMPAT, 'Choice')[0] ??
+      directChildren(element, MARKUP_COMPAT, 'Fallback')[0];
+    return selected ? wordText(selected) : '';
+  }
   if (element.ns === WORD) {
     if (element.localName === 't') return nodeText(element);
     if (element.localName === 'tab') return '\t';

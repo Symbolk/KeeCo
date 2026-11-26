@@ -17,6 +17,7 @@ const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationship
 const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const WORD_DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
 const VML = 'urn:schemas-microsoft-com:vml';
+const MARKUP_COMPAT = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 export interface WordImageView {
   imageId: string;
@@ -80,7 +81,41 @@ export class WordImageReader {
     const images: WordImageView[] = [];
     let offset = 0;
     let pictureIndex = 0;
+    const activeBranch = (node: XmlElement): XmlElement | undefined =>
+      directChildren(node, MARKUP_COMPAT, 'Choice')[0] ??
+      directChildren(node, MARKUP_COMPAT, 'Fallback')[0];
+    const walkActive = (root: XmlElement, callback: (item: XmlElement) => void) => {
+      if (root.ns === MARKUP_COMPAT && root.localName === 'AlternateContent') {
+        const selected = activeBranch(root);
+        if (selected) walkActive(selected, callback);
+        return;
+      }
+      callback(root);
+      for (const item of root.children) if (item.kind === 'element') walkActive(item, callback);
+    };
+    const countText = (root: XmlElement): number => {
+      if (root.ns === MARKUP_COMPAT && root.localName === 'AlternateContent') {
+        const selected = activeBranch(root);
+        return selected ? countText(selected) : 0;
+      }
+      if (root.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(root.localName)) {
+        if (root.localName !== 't') return 1;
+        let text = '';
+        walkElements(root, (item) => {
+          for (const part of item.children) if (part.kind === 'text') text += part.text;
+        });
+        return [...text].length;
+      }
+      let total = 0;
+      for (const item of root.children) if (item.kind === 'element') total += countText(item);
+      return total;
+    };
     const visit = (node: XmlElement) => {
+      if (node.ns === MARKUP_COMPAT && node.localName === 'AlternateContent') {
+        const selected = activeBranch(node);
+        if (selected) visit(selected);
+        return;
+      }
       if (node.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(node.localName)) {
         if (node.localName === 't') {
           let text = '';
@@ -98,7 +133,7 @@ export class WordImageReader {
           placement: 'inline' | 'floating' = 'inline';
         const embedded: string[] = [];
         let linked = false;
-        walkElements(node, (item) => {
+        walkActive(node, (item) => {
           if (item.ns === WORD_DRAWING && item.localName === 'extent') {
             widthPt = dimension(attr(item, 'cx'));
             heightPt = dimension(attr(item, 'cy'));
@@ -144,6 +179,8 @@ export class WordImageReader {
             ...(reason ? { reason } : {})
           });
         }
+        offset += countText(node);
+        return;
       }
       for (const item of node.children) if (item.kind === 'element') visit(item);
     };

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-28f8486a1dc0",
-  "sourceDigest": "28f8486a1dc0993347dc2acf90cc03aedf61179b7fdcca3172e2580f8b263359",
+  "release": "keeco-fd57dbd64a6a",
+  "sourceDigest": "fd57dbd64a6a2d8f9d7a93dfd394e73b0caf2bd04d398a74b681e6007a505cb2",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -584,7 +584,7 @@
     },
     {
       "file": "apps/api/src/host-key-provider.ts",
-      "sha256": "27e10b702b4eddf5701ff607486d87e2a8692f4a2e02d4beb7594327c2a71636"
+      "sha256": "448d705789aca681ab43adb75edb26c9ac9cc62247b70761f8061540238b2fc4"
     },
     {
       "file": "apps/api/src/host-management-authentication.ts",
@@ -2315,6 +2315,10 @@
       "sha256": "9d586cf0016f82a8872876ada9c26d83f4fc1e15954d00bc3c87344a86f8761d"
     },
     {
+      "file": "apps/desktop/src/desktop-lifecycle-policy.ts",
+      "sha256": "7ef5198a560e59527d14477324262640435ba298d8dee857440720d1963552be"
+    },
+    {
       "file": "apps/desktop/src/host-control.ts",
       "sha256": "c46a6871483e690f98eb3c0be92817ee67677aee60b3a02a5f100d448be0f0fd"
     },
@@ -2336,7 +2340,7 @@
     },
     {
       "file": "apps/desktop/src/main.ts",
-      "sha256": "d8296b2d2696c84614ceb963a4f20403d0afb53d17f41fbf803e897646eddb69"
+      "sha256": "4cca7ff7f65a03d3d13c7f75e6774bd21a22cf126a65ccc20aa4db1773891602"
     },
     {
       "file": "apps/desktop/src/manual-update.ts",

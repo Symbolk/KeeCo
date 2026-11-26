@@ -184,4 +184,55 @@ describe('LocalProjectChanges ignored directories', () => {
       await changes.dispose();
     }
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'ignores untracked or symlink-escaped files in Chokidar fallback and avoids spawning git on non-Git folders',
+    async () => {
+      const { execFileSync } = await import('node:child_process');
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-chokidar-safe-')));
+      const outside = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-outside-')));
+      roots.push(root, outside);
+      execFileSync('git', ['init', '-q', root]);
+      await mkdir(join(root, '.serverless'), { recursive: true });
+      await writeFile(join(root, '.serverless/tracked.js'), 'v1');
+      await writeFile(join(outside, 'secret.txt'), 'outside-v1');
+      await symlink(outside, join(root, '.serverless/linked-dir'));
+      execFileSync('git', ['-C', root, 'add', '.serverless/tracked.js']);
+
+      // Force Chokidar fallback path even on macOS by setting limits.entries.
+      const changes = new LocalProjectChanges(
+        { access: async () => ({ path: root, revision: 1, validate: async () => {} }) },
+        { entries: 1000 }
+      );
+      try {
+        await vi.waitFor(async () => {
+          expect((await changes.observe(actor, 'proj-1')).state).toBe('watching');
+        });
+        await new Promise((r) => setTimeout(r, 400));
+
+        // Modifying tracked file inside ignored dir updates revision.
+        const beforeTracked = await changes.observe(actor, 'proj-1');
+        await writeFile(join(root, '.serverless/tracked.js'), 'v2');
+        await vi.waitFor(
+          async () => {
+            expect((await changes.observe(actor, 'proj-1')).revision).not.toBe(
+              beforeTracked.revision
+            );
+          },
+          { timeout: 5000 }
+        );
+
+        // Untrack the file -> Chokidar unwatch + ignoredPath keeps subsequent edits ignored.
+        execFileSync('git', ['-C', root, 'rm', '--cached', '-f', '-q', '.serverless/tracked.js']);
+        await new Promise((r) => setTimeout(r, 500));
+        const afterUntrack = await changes.observe(actor, 'proj-1');
+        await writeFile(join(root, '.serverless/tracked.js'), 'v3');
+        await writeFile(join(outside, 'secret.txt'), 'outside-v2');
+        await new Promise((r) => setTimeout(r, 400));
+        expect((await changes.observe(actor, 'proj-1')).revision).toBe(afterUntrack.revision);
+      } finally {
+        await changes.dispose();
+      }
+    }
+  );
 });

@@ -928,4 +928,88 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     await expect(store.list(actor, 50, true)).rejects.toThrow();
     await expect(store.list(actor, 50, false)).rejects.toThrow();
   });
+
+  it('splits nonSqlRuns claim pages when 64 deep-JSON rows exceed the 16 MiB SQLite worker result limit', async () => {
+    const { db } = await tempDb();
+    const store = await SqliteAutomationStore.open(db, {
+      now: () => new Date('2026-10-17T10:00:00.000Z')
+    });
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const taskInput = {
+      name: 'Oversized page task',
+      prompt: 'run',
+      agentId: newEntityId(),
+      enabled: true,
+      schedule: { kind: 'change' as const, source: 'test', resource: 'document' }
+    };
+    const created = await store.write(actor, taskInput);
+    const deep = deepJson();
+    const bulkBlob = 'x'.repeat(300 * 1024);
+    for (let i = 0; i < 64; i++) {
+      const id = `01900000-0000-7000-8001-${String(i).padStart(12, '0')}`;
+      const scheduledAt = new Date(Date.parse('2026-10-17T08:00:00.000Z') + i * 1000).toISOString();
+      await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+        id,
+        created.id,
+        actor.tenantId,
+        actor.userId,
+        scheduledAt,
+        JSON.stringify({
+          run: {
+            id,
+            tenantId: actor.tenantId,
+            ownerUserId: actor.userId,
+            taskId: created.id,
+            status: 'succeeded',
+            scheduledAt,
+            startedAt: scheduledAt,
+            finishedAt: scheduledAt,
+            agentExecutionId: null,
+            reason: null,
+            createdAt: scheduledAt
+          },
+          input: taskInput,
+          deep,
+          bulkBlob,
+          prepared: null,
+          fence: 1,
+          attempts: 1,
+          leaseUntil: null,
+          availableAt: 0
+        })
+      ]);
+    }
+    const activeId = '01900000-0000-7000-8001-000000009999';
+    await db.query('INSERT INTO automation_runs VALUES(?,?,?,?,?,?)', [
+      activeId,
+      created.id,
+      actor.tenantId,
+      actor.userId,
+      '2026-10-17T09:59:00.000Z',
+      JSON.stringify({
+        run: {
+          id: activeId,
+          tenantId: actor.tenantId,
+          ownerUserId: actor.userId,
+          taskId: created.id,
+          status: 'pending',
+          scheduledAt: '2026-10-17T09:59:00.000Z',
+          startedAt: null,
+          finishedAt: null,
+          agentExecutionId: null,
+          reason: null,
+          createdAt: '2026-10-17T09:59:00.000Z'
+        },
+        input: taskInput,
+        deep,
+        prepared: null,
+        fence: 0,
+        attempts: 0,
+        leaseUntil: null,
+        availableAt: 0
+      })
+    ]);
+    const claimed = await store.claim();
+    expect(claimed?.run.id).toBe(activeId);
+  });
 });

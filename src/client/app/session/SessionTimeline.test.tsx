@@ -19,7 +19,7 @@ import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import SessionTimeline from './SessionTimeline';
 import { SessionAccessProvider, remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { externalAgentNames } from '@keeco/contracts';
@@ -3989,6 +3989,7 @@ it('rerenders a settled round without duplicating MemberJoinCard when a member a
 });
 
 it('rerenders a settled historical round when itemsLoaded delivers a newer item revision', () => {
+  const onSurfaceApplied = vi.fn();
   const settledInitial = stateWith([
     item('u-hist', 'user_message', {
       inputSeq: 1,
@@ -4008,7 +4009,7 @@ it('rerenders a settled historical round when itemsLoaded delivers a newer item 
     })
   ]);
   const view = render(
-    <SessionTimeline state={settledInitial} draft={false} onSurfaceApplied={vi.fn()} />
+    <SessionTimeline state={settledInitial} draft={false} onSurfaceApplied={onSurfaceApplied} />
   );
   expect(screen.getByText('旧版本答复')).toBeTruthy();
 
@@ -4026,7 +4027,9 @@ it('rerenders a settled historical round when itemsLoaded delivers a newer item 
       }
     ]
   });
-  view.rerender(<SessionTimeline state={durableEdited} draft={false} onSurfaceApplied={vi.fn()} />);
+  view.rerender(
+    <SessionTimeline state={durableEdited} draft={false} onSurfaceApplied={onSurfaceApplied} />
+  );
   expect(screen.getByText('修订后的答复')).toBeTruthy();
   expect(screen.queryByText('旧版本答复')).toBeNull();
 });
@@ -4048,16 +4051,21 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   };
   const settledTail = item('input:next', 'user_message', { inputSeq: 2, text: '下一轮' });
   const state = stateWith([source, answer, settledTail]);
+  const onSurfaceApplied = vi.fn();
   function NavHarness() {
     const location = useLocation();
+    const navigate = useNavigate();
     return (
       <>
         <span data-testid="loc">{location.search}</span>
-        <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
+        <button type="button" onClick={() => navigate('/session/s1?keep=yes')}>
+          切换路由参数
+        </button>
+        <SessionTimeline state={state} draft={false} onSurfaceApplied={onSurfaceApplied} />
       </>
     );
   }
-  const view = render(
+  render(
     <MemoryRouter initialEntries={['/session/s1?comparison=1&keep=yes']}>
       <Routes>
         <Route path="/session/s1" element={<NavHarness />} />
@@ -4068,19 +4076,10 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href1).toContain('comparison=1');
   expect(href1).toContain('highlightItem=input%3Areq');
-  view.unmount();
 
-  const view2 = render(
-    <MemoryRouter initialEntries={['/session/s1?keep=yes']}>
-      <Routes>
-        <Route path="/session/s1" element={<NavHarness />} />
-      </Routes>
-    </MemoryRouter>
-  );
-  fireEvent.click(screen.getByText('查看答复来源'));
+  fireEvent.click(screen.getByRole('button', { name: '切换路由参数' }));
   const href2 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href2).toContain('keep=yes');
   expect(href2).not.toContain('comparison=1');
   expect(href2).toContain('highlightItem=input%3Areq');
-  view2.unmount();
 });

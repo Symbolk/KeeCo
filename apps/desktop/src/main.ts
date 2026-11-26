@@ -344,6 +344,7 @@ class DesktopHost {
         if (!report?.clean) throw new Error('update_backend_drain_failed');
         this.quitting = true;
         this.clearReminderLease();
+        this.clearReminderLockExpiryTimer();
         this.clearCacheMaintenanceTimer();
       },
       recoverInstall: async () => {
@@ -555,7 +556,11 @@ class DesktopHost {
       systemCalendar,
       companionNotificationsAvailable: () => Notification.isSupported(),
       syncCompanionNotifications: async (batch) => companionNotifications.sync(batch),
-      syncAgendaReminders: async (batch) => agendaNotifications.sync(batch),
+      syncAgendaReminders: async (batch) => {
+        const receipt = agendaNotifications.sync(batch);
+        if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
+        return receipt;
+      },
       chooseProject: async () => {
         const options: OpenDialogOptions = {
           title: desktopText('选择本地项目文件夹', this.language),
@@ -1187,6 +1192,7 @@ class DesktopHost {
     this.reminderLockExpiryTimer = setTimeout(() => {
       this.reminderLockExpiryTimer = null;
       this.agendaNotifications?.expire();
+      if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
     }, delayMs + 50);
     this.reminderLockExpiryTimer.unref();
   }

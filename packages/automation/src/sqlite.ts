@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import { SqliteOwnerError, type SqliteDatabase, type SqliteStatement } from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import { newEntityId } from '@keeco/ids';
 import { nextOccurrence, normalizeSchedule } from './contracts/schedule.js';
@@ -227,23 +227,38 @@ export class SqliteAutomationStore implements AutomationStore {
     });
   }
   private async nonSqlRuns(taskId?: string, onlyActive = false): Promise<StoredRun[]> {
-    // Keyset-paginate the small partial index so historical deep runs cannot breach the 16 MiB worker limit.
+    // Keyset-paginate the small partial index and split pages on worker byte limits.
     const runs: StoredRun[] = [];
     let afterId = '';
+    let pageLimit = 64;
     for (;;) {
-      const { rows } = await this.db.query(
-        `SELECT id, facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
-         WHERE NOT json_valid(facts)${taskId === undefined ? '' : ' AND task_id=?'} AND id > ?
-         ORDER BY id LIMIT 64`,
-        taskId === undefined ? [afterId] : [taskId, afterId]
-      );
+      let rows: Record<string, unknown>[];
+      try {
+        ({ rows } = await this.db.query(
+          `SELECT id, facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
+           WHERE NOT json_valid(facts)${taskId === undefined ? '' : ' AND task_id=?'} AND id > ?
+           ORDER BY id LIMIT ?`,
+          taskId === undefined ? [afterId, pageLimit] : [taskId, afterId, pageLimit]
+        ));
+      } catch (error) {
+        if (
+          error instanceof SqliteOwnerError &&
+          error.code === 'sqlite_result_limit' &&
+          pageLimit > 1
+        ) {
+          pageLimit = Math.max(1, Math.floor(pageLimit / 2));
+          continue;
+        }
+        throw error;
+      }
       if (!rows.length) break;
       for (const { id, facts } of rows) {
         afterId = String(id);
         const row = parseNonSqlJson<StoredRun>(facts);
         if (row?.run && (!onlyActive || isActiveRun(row))) runs.push(row);
       }
-      if (rows.length < 64) break;
+      if (rows.length < pageLimit) break;
+      pageLimit = Math.min(64, pageLimit * 2);
     }
     return runs;
   }

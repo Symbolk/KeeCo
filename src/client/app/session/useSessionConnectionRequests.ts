@@ -18,6 +18,21 @@ const emptySnapshot = [] as const;
 const empty = () => emptySnapshot;
 const noSubscribe = () => () => {};
 const EMPTY_REQUESTS: ConnectionInteractionView[] = [];
+const DATA_CLOCK_ANCHORS = new WeakMap<object, { baseNowMs: number; perfAtMs: number }>();
+
+function effectiveNowMs(data: { serverNow?: string } | undefined): number {
+  if (!data) return Date.now();
+  const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  let anchor = DATA_CLOCK_ANCHORS.get(data);
+  if (!anchor) {
+    const parsedServerNow = typeof data.serverNow === 'string' ? Date.parse(data.serverNow) : NaN;
+    const baseNowMs = Number.isFinite(parsedServerNow) ? parsedServerNow : Date.now();
+    anchor = { baseNowMs, perfAtMs: perfNow };
+    DATA_CLOCK_ANCHORS.set(data, anchor);
+    return baseNowMs;
+  }
+  return anchor.baseNowMs + Math.max(0, perfNow - anchor.perfAtMs);
+}
 export function useSessionConnectionRequests({
   sessionId,
   scopeKey,
@@ -67,14 +82,14 @@ export function useSessionConnectionRequests({
   const requests = useMemo(() => {
     void expiryTick;
     if (!active || denied) return EMPTY_REQUESTS;
-    const now = Date.now();
+    const now = effectiveNowMs(query.data);
     const filtered = (query.data?.interactions ?? []).filter(
       (request) =>
         (request.status === 'pending' || request.status === 'selected') &&
         (!request.expiresAt || Date.parse(request.expiresAt) > now)
     );
     return filtered.length ? filtered : EMPTY_REQUESTS;
-  }, [active, denied, expiryTick, query.data?.interactions]);
+  }, [active, denied, expiryTick, query.data]);
   useEffect(() => {
     if (!active || requests.length === 0) return;
     let earliest = Infinity;
@@ -85,10 +100,13 @@ export function useSessionConnectionRequests({
     }
     if (!Number.isFinite(earliest)) return;
     const MAX_TIMEOUT_MS = 2_147_483_647;
-    const delayMs = Math.min(MAX_TIMEOUT_MS, Math.max(0, earliest - Date.now()) + 10);
+    const delayMs = Math.min(
+      MAX_TIMEOUT_MS,
+      Math.max(0, earliest - effectiveNowMs(query.data)) + 10
+    );
     const timer = setTimeout(() => setExpiryTick((n) => n + 1), delayMs);
     return () => clearTimeout(timer);
-  }, [active, requests, expiryTick]);
+  }, [active, requests, expiryTick, query.data]);
   const { refetch } = query;
   const refresh = useCallback(async () => {
     if (active && live.current.active && live.current.token === token) await refetch();
@@ -123,13 +141,16 @@ export function useSessionConnectionRequests({
     )
       throw new Error(interfaceCopy('连接答复无效，请刷新后重试'));
     if (!live.current.active || live.current.token !== token) return;
-    client.setQueryData<{ interactions: ConnectionInteractionView[] }>(
+    client.setQueryData<{ interactions: ConnectionInteractionView[]; serverNow?: string }>(
       key,
       (previous) =>
         previous && {
           interactions: previous.interactions.map((row) =>
             row.id === request.id ? result.interaction : row
-          )
+          ),
+          ...(previous.serverNow
+            ? { serverNow: new Date(effectiveNowMs(previous)).toISOString() }
+            : {})
         }
     );
     await client.invalidateQueries({ queryKey: key, exact: true });

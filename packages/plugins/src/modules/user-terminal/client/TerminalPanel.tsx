@@ -315,6 +315,8 @@ export default function TerminalPanel({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     const attach = async () => {
+      unavailableRef.current = false;
+      setUnavailable(false);
       setError('');
       try {
         await releasing.current;

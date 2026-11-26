@@ -559,9 +559,13 @@ describe('desktop power pause and window activity lifecycle', () => {
   });
 
   it('expires active agenda notifications once after screen lock without recurring interval, seeds locked startup, clamps backward clock jumps, and tracks macOS deferred hide/unhide', async () => {
-    const expiryDelay = vi.fn(() => 45_000);
+    let lockExpired = false;
+    const expiryDelay = vi.fn(() => (lockExpired ? null : 45_000));
     await withDesktopHost(
       async ({ app, powerMonitor, enforce, expire, activity, setAppHidden }) => {
+        expire.mockImplementation(() => {
+          lockExpired = true;
+        });
         // Seeded locked state at startup keeps both periodic timers paused until unlock-screen.
         vi.advanceTimersByTime(35 * 60_000);
         expect(enforce).toHaveBeenCalledTimes(1);
@@ -574,15 +578,22 @@ describe('desktop power pause and window activity lifecycle', () => {
         vi.advanceTimersByTime(30 * 60_000);
         expect(enforce).toHaveBeenCalledTimes(2);
 
-        // Lock screen schedules one-shot expiry at remaining deadline (~45s) without 10s interval ticks.
+        // Lock screen schedules one-shot expiry at remaining deadline (~45s); if a heartbeat pushes the
+        // deadline out once, the timer re-arms and still clears cleanly without a 10s interval.
+        lockExpired = false;
         const countBeforeLock = expire.mock.calls.length;
+        expire.mockImplementationOnce(() => {
+          lockExpired = false;
+        });
         powerMonitor.emit('lock-screen');
         vi.advanceTimersByTime(44_900);
         expect(expire).toHaveBeenCalledTimes(countBeforeLock);
         vi.advanceTimersByTime(200);
         expect(expire).toHaveBeenCalledTimes(countBeforeLock + 1);
+        vi.advanceTimersByTime(45_100);
+        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 2);
         vi.advanceTimersByTime(60_000);
-        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 1);
+        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 2);
 
         powerMonitor.emit('unlock-screen');
         if (process.platform === 'darwin') {

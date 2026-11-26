@@ -174,14 +174,15 @@ it('does not read or answer when the host connection UI owner is absent', async 
   expect(f.command).not.toHaveBeenCalled();
 });
 
-it('drops expired connection requests at deadline even during transient poll errors', async () => {
+it('drops expired connection requests at deadline even during transient poll errors and honors serverNow against skewed browser clock', async () => {
   vi.useFakeTimers();
   try {
     const baseTime = new Date('2026-11-26T10:00:00.000Z').getTime();
     vi.setSystemTime(baseTime);
     const f = await fixture();
     f.get.mockResolvedValue({
-      interactions: [{ ...request, expiresAt: new Date(baseTime + 500).toISOString() }]
+      interactions: [{ ...request, expiresAt: new Date(baseTime + 2500).toISOString() }],
+      serverNow: new Date(baseTime).toISOString()
     });
     const { result } = renderHook(
       () =>
@@ -198,12 +199,31 @@ it('drops expired connection requests at deadline even during transient poll err
     });
     expect(result.current.requests).toHaveLength(1);
 
-    // Subsequent poll errors while deadline arrives.
+    // Subsequent poll fails with 503 at t=2000ms while request is still valid until t=2500ms.
     f.get.mockRejectedValue(new ApiError(503, '读取失败'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2010);
+    });
+    expect(f.get).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBe('读取失败');
+    expect(result.current.requests).toHaveLength(1);
+
+    // Expiry deadline arrives at t=2500ms during continued poll errors.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(600);
     });
     expect(result.current.requests).toEqual([]);
+
+    // Skewed browser clock 10 minutes ahead of serverNow still preserves remaining server lifetime.
+    vi.setSystemTime(baseTime + 10 * 60_000);
+    f.get.mockResolvedValue({
+      interactions: [{ ...request, expiresAt: new Date(baseTime + 300_000).toISOString() }],
+      serverNow: new Date(baseTime).toISOString()
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2010);
+    });
+    expect(result.current.requests).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }

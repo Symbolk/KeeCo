@@ -332,7 +332,10 @@ export class LocalPeerSync implements PeerSyncPort {
     return { snapshot, materials: attachments.materials };
   }
   private readonly negotiated = new Map<string, number>();
-  private readonly useCredentials = new Map<string, z.infer<typeof PeerCredentialSchema>>();
+  private readonly useCredentials = new Map<
+    string,
+    { credential: z.infer<typeof PeerCredentialSchema>; deadlineMs: number }
+  >();
   private async remoteGrant(pair: PeerPair, grantId: string) {
     const now = Date.now();
     for (const [id, at] of this.negotiated) if (at + 60000 <= now) this.negotiated.delete(id);
@@ -373,26 +376,34 @@ export class LocalPeerSync implements PeerSyncPort {
     ) =>
       value.lifetimeMs !== undefined ? issuedAtMs + value.lifetimeMs : Date.parse(value.expiresAt);
     const credentialKey = `${pair.id}:${grant.id}:${grant.revision}`;
-    for (const [key, value] of this.useCredentials)
-      if (Date.parse(value.expiresAt) <= trustNowMs + 1000) this.useCredentials.delete(key);
-    let credential = this.useCredentials.get(credentialKey);
-    let issuedAtMs = trustNowMs;
-    if (!credential) {
+    for (const [key, entry] of this.useCredentials)
+      if (entry.deadlineMs <= trustNowMs + 1000) this.useCredentials.delete(key);
+    let cached = this.useCredentials.get(credentialKey);
+    let currentTrustTime = trustTime;
+    let currentTrustNowMs = trustNowMs;
+    if (!cached) {
       const requestTrustTime = await this.deps.peer.trust.time();
-      issuedAtMs = Date.parse(requestTrustTime);
-      credential = PeerCredentialSchema.parse(
+      const issuedAtMs = Date.parse(requestTrustTime);
+      const credential = PeerCredentialSchema.parse(
         await this.deps.peer.call(pair, '/v1/credentials', {
           version: 1,
           pairingId: pair.id,
           grantId
         })
       );
+      const deadlineMs = credentialDeadlineMs(credential, issuedAtMs);
+      currentTrustTime = await this.deps.peer.trust.time();
+      currentTrustNowMs = Date.parse(currentTrustTime);
+      cached = { credential, deadlineMs };
     }
-    const deadlineMs = credentialDeadlineMs(credential, issuedAtMs);
-    if (deadlineMs <= trustNowMs) {
+    const { credential, deadlineMs } = cached;
+    if (deadlineMs <= currentTrustNowMs) {
       this.useCredentials.delete(credentialKey);
-      if (credential.lifetimeMs === undefined && Date.parse(credential.expiresAt) <= trustNowMs) {
-        await this.deps.peer.trust.checkpointExpiries?.([credential.expiresAt], trustTime);
+      if (
+        credential.lifetimeMs === undefined &&
+        Date.parse(credential.expiresAt) <= currentTrustNowMs
+      ) {
+        await this.deps.peer.trust.checkpointExpiries?.([credential.expiresAt], currentTrustTime);
       }
       throw new PeerTrustError('peer_credential_invalid');
     }
@@ -404,7 +415,7 @@ export class LocalPeerSync implements PeerSyncPort {
       throw new PeerTrustError('peer_credential_invalid');
     if (!this.useCredentials.has(credentialKey) && this.useCredentials.size >= 200)
       this.useCredentials.delete(this.useCredentials.keys().next().value!);
-    this.useCredentials.set(credentialKey, credential);
+    this.useCredentials.set(credentialKey, { credential, deadlineMs });
     return { grant, scope: grant.sync, token: credential.token };
   }
   private async attachmentMaterials(

@@ -1,14 +1,41 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstatSync, watch as watchNative } from 'node:fs';
-import { lstat } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { lstat, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { watch } from 'chokidar';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 const execFileAsync = promisify(execFile);
+
+const GIT_SAFE_ARGS = [
+  '--literal-pathspecs',
+  '--no-optional-locks',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'submodule.recurse=false',
+  '-c',
+  'gc.auto=0',
+  '-c',
+  'maintenance.auto=false',
+  '-c',
+  'core.untrackedCache=false',
+  '-c',
+  `core.hooksPath=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`
+] as const;
+
+const gitSafeEnv = (): NodeJS.ProcessEnv => ({
+  PATH: process.env.PATH,
+  SystemRoot: process.env.SystemRoot,
+  HOME: homedir(),
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+  GIT_TERMINAL_PROMPT: '0'
+});
 
 type Observation = {
   root: string;
@@ -21,6 +48,11 @@ type Observation = {
   state: 'starting' | 'watching' | 'unavailable';
   trackedFiles?: Set<string>;
   trackedDirs?: Set<string>;
+  trackedIndexPath?: string | null;
+  refreshingTracked?: boolean;
+  pendingTrackedRefresh?: boolean;
+  queuedTrackedOnSync?:
+    ((delta: { added: string[]; removed: string[]; indexPath: string | null }) => void) | undefined;
 };
 const ignoredDirectories = new Set([
   'node_modules',
@@ -68,20 +100,76 @@ const ignoredPath = (
   );
 };
 
-async function readTrackedInIgnoredDirs(
-  root: string
-): Promise<{ files: Set<string>; dirs: Set<string> }> {
+type TrackedSnapshot = {
+  files: Set<string>;
+  dirs: Set<string>;
+  indexPath: string | null;
+};
+
+async function isInsideRealRootNoSymlinks(
+  root: string,
+  realRoot: string,
+  relUnixPath: string,
+  dirSafeCache: Map<string, boolean>
+): Promise<boolean> {
+  const parts = relUnixPath.split('/').filter(Boolean);
+  if (!parts.length) return false;
+  let current = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    current = join(current, parts[i]!);
+    const cached = dirSafeCache.get(current);
+    if (cached === false) return false;
+    if (cached === undefined) {
+      const info = await lstat(current).catch(() => null);
+      const ok = !!info && info.isDirectory() && !info.isSymbolicLink();
+      dirSafeCache.set(current, ok);
+      if (!ok) return false;
+    }
+  }
+  const fullPath = join(root, ...parts);
+  const resolved = await realpath(fullPath).catch(() => null);
+  return !!resolved && resolved.startsWith(realRoot + sep);
+}
+
+async function readTrackedInIgnoredDirs(root: string): Promise<TrackedSnapshot | null> {
+  // Skip non-Git folders so platforms with a git shim (e.g. macOS Xcode CLT stub) never spawn git unnecessarily.
+  const gitMarker = await lstat(join(root, '.git')).catch(() => null);
+  if (!gitMarker) return null;
   try {
-    const { stdout } = await execFileAsync('git', ['-C', root, 'ls-files', '-z'], {
+    const execOptions = {
       timeout: 3000,
-      maxBuffer: 8 * 1024 * 1024
-    });
+      maxBuffer: 8 * 1024 * 1024,
+      env: gitSafeEnv(),
+      windowsHide: true
+    };
+    const [{ stdout }, indexResult, realRoot] = await Promise.all([
+      execFileAsync('git', ['-C', root, ...GIT_SAFE_ARGS, 'ls-files', '-z'], execOptions),
+      execFileAsync(
+        'git',
+        ['-C', root, ...GIT_SAFE_ARGS, 'rev-parse', '--git-path', 'index'],
+        execOptions
+      ).catch(() => ({ stdout: '' })),
+      realpath(root)
+    ]);
+    const rawIndex = indexResult.stdout.trim();
+    const resolvedIndex = rawIndex
+      ? isAbsolute(rawIndex)
+        ? rawIndex
+        : resolve(root, rawIndex)
+      : null;
+    const indexStat = resolvedIndex ? await lstat(resolvedIndex).catch(() => null) : null;
+    const indexPath =
+      resolvedIndex && indexStat && indexStat.isFile() && !indexStat.isSymbolicLink()
+        ? resolvedIndex
+        : null;
     const files = new Set<string>();
     const dirs = new Set<string>();
+    const dirSafeCache = new Map<string, boolean>();
     for (const raw of stdout.split('\0')) {
       if (!raw) continue;
       const parts = raw.split('/');
       if (!parts.slice(0, -1).some((part) => ignoredDirectories.has(part))) continue;
+      if (!(await isInsideRealRootNoSymlinks(root, realRoot, raw, dirSafeCache))) continue;
       files.add(raw);
       let current = dirname(raw);
       while (current && current !== '.') {
@@ -89,9 +177,9 @@ async function readTrackedInIgnoredDirs(
         current = dirname(current);
       }
     }
-    return { files, dirs };
+    return { files, dirs, indexPath };
   } catch {
-    return { files: new Set(), dirs: new Set() };
+    return null;
   }
 }
 
@@ -130,18 +218,39 @@ export class LocalProjectChanges {
   private refreshTrackedIgnored(
     key: string,
     entry: Observation,
-    onAdded?: (addedFiles: string[]) => void
+    onSync?: (delta: { added: string[]; removed: string[]; indexPath: string | null }) => void
   ) {
-    void readTrackedInIgnoredDirs(entry.root).then(({ files, dirs }) => {
-      if (!this.active || this.observations.get(key) !== entry) return;
-      const prevFiles = entry.trackedFiles;
-      entry.trackedFiles = files;
-      entry.trackedDirs = dirs;
-      if (onAdded && files.size) {
-        const added = [...files].filter((file) => !prevFiles?.has(file));
-        if (added.length) onAdded(added);
-      }
-    });
+    if (entry.refreshingTracked) {
+      entry.pendingTrackedRefresh = true;
+      if (onSync) entry.queuedTrackedOnSync = onSync;
+      return;
+    }
+    entry.refreshingTracked = true;
+    entry.pendingTrackedRefresh = false;
+    void readTrackedInIgnoredDirs(entry.root)
+      .then((snapshot) => {
+        if (!snapshot || !this.active || this.observations.get(key) !== entry) return;
+        const prevFiles = entry.trackedFiles;
+        entry.trackedFiles = snapshot.files;
+        entry.trackedDirs = snapshot.dirs;
+        entry.trackedIndexPath = snapshot.indexPath;
+        if (onSync) {
+          const added = [...snapshot.files].filter((file) => !prevFiles?.has(file));
+          const removed = prevFiles
+            ? [...prevFiles].filter((file) => !snapshot.files.has(file))
+            : [];
+          onSync({ added, removed, indexPath: snapshot.indexPath });
+        }
+      })
+      .finally(() => {
+        entry.refreshingTracked = false;
+        if (entry.pendingTrackedRefresh && this.active && this.observations.get(key) === entry) {
+          const nextSync = entry.queuedTrackedOnSync ?? onSync;
+          entry.pendingTrackedRefresh = false;
+          entry.queuedTrackedOnSync = undefined;
+          this.refreshTrackedIgnored(key, entry, nextSync);
+        }
+      });
   }
   private startWatcher(key: string, entry: Observation) {
     const { root } = entry;
@@ -151,10 +260,15 @@ export class LocalProjectChanges {
       entry.retryAt = Date.now() + 60_000;
       this.closeWatcher(entry);
     };
+    const isGitIndexEvent = (nameOrRel: string, fullPath?: string) => {
+      if (nameOrRel === '.git/index' || nameOrRel === `.git${sep}index`) return true;
+      return !!entry.trackedIndexPath && fullPath === entry.trackedIndexPath;
+    };
     // macOS supplies recursive FSEvents for a directory with one watcher.
     if (process.platform === 'darwin' && this.limits.entries === undefined) {
       try {
-        this.refreshTrackedIgnored(key, entry);
+        let externalIndexWatcher: ReturnType<typeof watchNative> | undefined;
+        let watchedExternalIndexPath: string | null = null;
         const watchStats = (name: string) => ({
           isDirectory: () => {
             try {
@@ -164,18 +278,46 @@ export class LocalProjectChanges {
             }
           }
         });
+        const syncNativeTracked = () =>
+          this.refreshTrackedIgnored(key, entry, ({ indexPath }) => {
+            if (!indexPath || watchedExternalIndexPath === indexPath) return;
+            const relIndex = relative(root, indexPath);
+            if (!relIndex.startsWith('..') && !isAbsolute(relIndex)) return;
+            externalIndexWatcher?.close();
+            watchedExternalIndexPath = indexPath;
+            const indexName = basename(indexPath);
+            externalIndexWatcher = watchNative(
+              dirname(indexPath),
+              { persistent: false },
+              (_, filename) => {
+                if (filename === null || filename === indexName) {
+                  entry.revision += 1;
+                  syncNativeTracked();
+                }
+              }
+            );
+            externalIndexWatcher.on('error', () => {
+              externalIndexWatcher?.close();
+              externalIndexWatcher = undefined;
+              watchedExternalIndexPath = null;
+            });
+          });
+        syncNativeTracked();
         const watcher = watchNative(root, { recursive: true, persistent: false }, (_, name) => {
           if (name === null) {
             entry.revision += 1;
             return;
           }
-          if (name === '.git/index' || name === `.git${sep}index`) {
-            this.refreshTrackedIgnored(key, entry);
+          if (isGitIndexEvent(name, join(root, name))) {
+            syncNativeTracked();
           }
           if (!ignoredPath(name, watchStats(name), entry.trackedFiles, entry.trackedDirs))
             entry.revision += 1;
         });
-        entry.close = () => watcher.close();
+        entry.close = () => {
+          externalIndexWatcher?.close();
+          watcher.close();
+        };
         watcher.on('error', unavailable);
         entry.state = 'watching';
       } catch {
@@ -199,6 +341,7 @@ export class LocalProjectChanges {
       awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
       ignored: (path, stats) => {
         if (stopped) return true;
+        if (entry.trackedIndexPath && path === entry.trackedIndexPath) return false;
         const name = relative(root, path);
         if (ignoredPath(name, stats, entry.trackedFiles, entry.trackedDirs)) return true;
         if (!stats || !name || entries.has(name)) return false;
@@ -211,14 +354,41 @@ export class LocalProjectChanges {
         return true;
       }
     });
+    const chokidarTracked = new Set<string>();
+    let watchedExternalIndex: string | null = null;
     const syncTracked = () =>
-      this.refreshTrackedIgnored(key, entry, (added) => {
-        if (!stopped) watcher.add(added.map((file) => join(root, file)));
+      this.refreshTrackedIgnored(key, entry, ({ added, removed, indexPath }) => {
+        if (stopped) return;
+        if (removed.length) {
+          const toUnwatch: string[] = [];
+          for (const file of removed) {
+            chokidarTracked.delete(file);
+            toUnwatch.push(join(root, file));
+          }
+          void watcher.unwatch(toUnwatch);
+        }
+        if (added.length) {
+          const toWatch: string[] = [];
+          for (const file of added) {
+            chokidarTracked.add(file);
+            toWatch.push(join(root, file));
+          }
+          watcher.add(toWatch);
+        }
+        if (indexPath && watchedExternalIndex !== indexPath) {
+          const relIndex = relative(root, indexPath);
+          if (relIndex.startsWith('..') || isAbsolute(relIndex)) {
+            if (watchedExternalIndex) void watcher.unwatch(watchedExternalIndex);
+            watchedExternalIndex = indexPath;
+            watcher.add(indexPath);
+          }
+        }
       });
     syncTracked();
     entry.close = () => {
       stopped = true;
       entries.clear();
+      chokidarTracked.clear();
       const closing = watcher.close();
       // Chokidar removes listeners during close while discovery can still report errors.
       watcher.on('error', () => {});
@@ -226,8 +396,19 @@ export class LocalProjectChanges {
     };
     watcher.on('all', (event, path) => {
       const rel = relative(root, path);
-      if (rel === '.git/index' || rel === `.git${sep}index`) syncTracked();
+      if (isGitIndexEvent(rel, path)) {
+        syncTracked();
+        if (rel.startsWith('..') || isAbsolute(rel)) {
+          entry.revision += 1;
+          return;
+        }
+      }
       if (event === 'unlink' || event === 'unlinkDir') entries.delete(rel);
+      const isDirEvent = event === 'addDir' || event === 'unlinkDir';
+      if (
+        ignoredPath(rel, { isDirectory: () => isDirEvent }, entry.trackedFiles, entry.trackedDirs)
+      )
+        return;
       entry.revision += 1;
     });
     watcher.on('ready', () => {

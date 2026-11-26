@@ -22,6 +22,7 @@ import {
   apiRequest,
   apiResponse
 } from '@keeco/shared/api';
+import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
 
 import type {
   CreateSessionDraftResponse,
@@ -178,11 +179,24 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
 
   const BASE = '/api/v1';
 
-  function getSessionConnectionRequests(sessionId: string, signal?: AbortSignal) {
-    return apiGet<{ interactions: import('@keeco/contracts').ConnectionInteractionView[] }>(
-      `${BASE}/sessions/${encodeURIComponent(sessionId)}/connection-requests`,
-      { signal }
+  async function getSessionConnectionRequests(sessionId: string, signal?: AbortSignal) {
+    const path = `${BASE}/sessions/${encodeURIComponent(sessionId)}/connection-requests`;
+    if (apiGet !== localTransport.apiGet) {
+      return apiGet<{
+        interactions: import('@keeco/contracts').ConnectionInteractionView[];
+        serverNow?: string;
+      }>(path, { signal });
+    }
+    const res = await withRequestDeadline(signal, 30000, (deadlineSignal) =>
+      apiResponse(path, { method: 'GET', recoverRead: true, signal: deadlineSignal })
     );
+    if (!res.ok) throw await apiErrorFromResponse(res);
+    const body = (await res.json()) as {
+      interactions: import('@keeco/contracts').ConnectionInteractionView[];
+      serverNow?: string;
+    };
+    const serverNow = res.headers.get('x-keeco-server-now') ?? res.headers.get('date') ?? undefined;
+    return serverNow && body.serverNow === undefined ? { ...body, serverNow } : body;
   }
   function respondConnectionRequest(
     runId: string,

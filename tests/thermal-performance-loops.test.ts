@@ -2010,12 +2010,121 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     expect(callSpy.mock.calls.some(([, path]) => path === '/v1/credentials')).toBe(false);
   });
 
-  it('rejects millisecond-vs-Z WebRTC expiry ordering bugs when saving configureWebRtc consent', async () => {
+  it('rejects millisecond-vs-Z WebRTC, relay, and network-offer expiry ordering bugs when saving consent', async () => {
     const h = await openPeerTrustHarness('2026-10-17T10:00:00.500Z');
     const pair = await h.pairPeer();
     // DB clock ends in .500Z and deadline ends in :00Z; instant comparison rejects expired Z timestamps.
     await expect(
       h.trust.configureWebRtc(h.boot.token, pair.id, '2026-10-17T10:00:00Z')
     ).rejects.toThrow();
+    await expect(
+      h.trust.configureRelay(h.boot.token, pair.id, [
+        {
+          connectionId: newEntityId(),
+          instanceId: newEntityId(),
+          remoteDeviceId: pair.peerDeviceId,
+          expiresAt: '2026-10-17T10:00:00Z'
+        }
+      ])
+    ).rejects.toThrow();
+    await expect(
+      h.trust.configureNetworkOffer(h.boot.token, pair.id, {
+        connectionId: newEntityId(),
+        instanceId: newEntityId(),
+        deviceId: newEntityId(),
+        baseUrl: 'https://relay.example.test',
+        expiresAt: '2026-10-17T10:00:00Z'
+      })
+    ).rejects.toThrow();
+  });
+
+  it('keeps cached lifetimeMs credential deadline fixed across hits and independent of lagging remote expiresAt', async () => {
+    const h = await openPeerTrustHarness('2026-10-17T10:00:00.000Z');
+    const pair = await h.pairPeer();
+    const grantId = newEntityId();
+    let credentialCount = 0;
+    const sync = new LocalPeerSync({
+      peer: {
+        trust: h.trust,
+        async call(_pair, path) {
+          if (path === '/v1/hello') {
+            return {
+              version: 1,
+              deviceId: pair.peerDeviceId,
+              transport: 'TLSv1.3',
+              capabilities: ['resource.sync'],
+              limits: { requestBytes: 32768, responseBytes: 65536, concurrency: 4 }
+            };
+          }
+          if (path === '/v1/grants') {
+            return [
+              {
+                id: grantId,
+                pairingId: pair.id,
+                resourceId: pair.peerDeviceId,
+                action: 'resource.sync',
+                purpose: 'Sync sessions',
+                revision: 1,
+                revoked: false,
+                expiresAt: '2026-10-17T10:30:00.000Z',
+                sync: {
+                  resourceKind: 'session',
+                  resourceIds: [newEntityId()],
+                  includeContent: true,
+                  allowImport: false,
+                  retentionSeconds: 60
+                }
+              }
+            ];
+          }
+          if (path === '/v1/credentials') {
+            credentialCount++;
+            const fill = credentialCount === 1 ? 'A' : 'B';
+            return {
+              version: 1,
+              token: fill.repeat(43),
+              grantId,
+              resourceId: pair.peerDeviceId,
+              action: 'resource.sync',
+              // Remote wall clock appears 10s behind local clock, but lifetimeMs is 5000ms.
+              expiresAt: '2026-10-17T09:59:50.000Z',
+              lifetimeMs: 5000
+            };
+          }
+          throw new Error(`unexpected ${path}`);
+        }
+      } as never,
+      store: {} as never,
+      files: {} as never,
+      identity: async () => ({
+        ownerId: h.boot.owner.ownerId,
+        tenantId: newEntityId(),
+        userId: newEntityId()
+      }),
+      catalog: (() => {
+        throw new Error('unused');
+      }) as never,
+      reset: (async () => undefined) as never,
+      service: (() => {
+        throw new Error('unused');
+      }) as never
+    });
+
+    const remoteGrant = () =>
+      (
+        sync as unknown as { remoteGrant(p: unknown, id: string): Promise<{ token: string }> }
+      ).remoteGrant(pair, grantId);
+
+    // First call issues token 1 with deadline 10:00:05.000Z.
+    expect((await remoteGrant()).token).toBe('A'.repeat(43));
+    // At +3s (< 5s lifetimeMs), cache hit reuses token 1 even though remote expiresAt is 09:59:50Z.
+    h.setClock(Date.parse('2026-10-17T10:00:03.000Z'));
+    expect((await remoteGrant()).token).toBe('A'.repeat(43));
+    expect(credentialCount).toBe(1);
+
+    // At +6s (> 5s lifetimeMs), deadline has expired and must not slide forward; re-issues token 2.
+    h.setClock(Date.parse('2026-10-17T10:00:06.000Z'));
+    expect((await remoteGrant()).token).toBe('B'.repeat(43));
+    expect(credentialCount).toBe(2);
   });
 });

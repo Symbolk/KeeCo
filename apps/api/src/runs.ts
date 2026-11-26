@@ -500,7 +500,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     try {
       const interactions = await genuiInteractions.listSessionConnections({ sessionId, principal });
       return interactions
-        ? { interactions }
+        ? reply.header('x-keeco-server-now', new Date().toISOString()).send({ interactions })
         : reply
             .code(404)
             .send({ error: { code: 'SESSION_NOT_FOUND', message: '会话不存在或无权访问' } });
@@ -528,7 +528,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     try {
       const interactions = await genuiInteractions.listConnections({ runId, principal });
       return interactions
-        ? { interactions }
+        ? reply.header('x-keeco-server-now', new Date().toISOString()).send({ interactions })
         : reply
             .code(404)
             .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });

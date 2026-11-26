@@ -117,6 +117,8 @@ export function SessionActivityProvider({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      activeController?.abort();
+      activeController = undefined;
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled]);

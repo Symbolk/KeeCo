@@ -36,6 +36,11 @@ const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+/** Microsoft extension namespaces for extended validation formulas (x14) and
+ * sparkline formulas (`xm:f`). */
+const SHEET_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+const SHEET_XM = 'http://schemas.microsoft.com/office/excel/2006/main';
 const WORKSHEET_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
 const DC = 'http://purl.org/dc/elements/1.1/';
@@ -1920,12 +1925,13 @@ function workbookStructureSafety(
   const strings = sharedStrings(archive);
   const sheets = catalog.map((sheet) => sheetData(archive, sheet, strings));
   const protectedWorkbook = safety.protected || sheets.some((sheet) => sheet.protected);
-  // Formulas, defined names and the calculation chain no longer block structure
-  // edits: renameSheet rewrites every sheet reference it finds and deleteSheet
-  // turns single-sheet references into #REF! while 3D spans shrink toward the
-  // surviving neighbour, the same way Excel does. Charts, tables, pivot
-  // caches and external links embed sheet names in parts that are not scanned
-  // here, so those workbooks stay structure-locked.
+  // Formulas, defined names and the calculation chain no longer block a
+  // rename: renameSheet rewrites every sheet reference it finds, including
+  // the ones inside charts, tables and pivot caches, and deleteSheet turns
+  // single-sheet references into #REF! while 3D spans shrink toward the
+  // surviving neighbour, the same way Excel does. Deleting or duplicating a
+  // sheet still needs the chart/table/pivot objects' lifecycle, so
+  // `structureSafe` only governs delete and duplicate.
   return {
     protected: protectedWorkbook,
     structureSafe: !protectedWorkbook && !safety.packageConstraint
@@ -2074,13 +2080,15 @@ function rewriteFormulaSheetReferences(
       continue;
     }
     if (char === '[') {
-      // `[n]` at the start of a reference is an external workbook prefix: the
-      // sheet name behind it belongs to the linked workbook, so a same-named
-      // local sheet must never rewrite or invalidate it. Consume the prefix
-      // plus its (optionally quoted, optionally 3D) sheet reference verbatim.
-      // After a name character the bracket opens a structured reference such
-      // as `Table1[Column]` and is left to the normal copy path.
-      const bracket = /^\[\d{1,7}\]/.exec(formula.slice(index, index + 16));
+      // `[n]` (a cached link index) or `[Book2.xlsx]` (a workbook name) at the
+      // start of a reference is an external workbook prefix: the sheet name
+      // behind it belongs to the linked workbook, so a same-named local sheet
+      // must never rewrite or invalidate it. Consume the prefix plus its
+      // (optionally quoted, optionally 3D) sheet reference verbatim. After a
+      // name character the bracket opens a structured reference such as
+      // `Table1[Column]` and is left to the normal copy path. Workbook names
+      // cannot contain `[` or `]`, so the bracket itself ends the name.
+      const bracket = /^\[(\d{1,7}|[^[\]]{1,208})\]/.exec(formula.slice(index, index + 224));
       const previous = output[output.length - 1] ?? '';
       if (bracket && !/[A-Za-z0-9_.\u0080-\uFFFF]/.test(previous)) {
         let end = scanName(index + bracket[0].length);
@@ -2158,6 +2166,8 @@ function rewriteFormulaSheetReferences(
  * formulas. Shared-formula followers are empty and stay untouched. Internal
  * hyperlink targets live in the `location` attribute and are rewritten too. */
 const REFERENCE_FORMULA_ELEMENTS = new Set(['f', 'formula', 'formula1', 'formula2']);
+/** Extended conditional-formatting and validation formula elements (x14). */
+const EXTENSION_FORMULA_ELEMENTS = new Set(['f', 'formula', 'formula1', 'formula2', 'fx']);
 
 function rewriteWorksheetSheetReferences(
   source: Uint8Array,
@@ -2167,8 +2177,13 @@ function rewriteWorksheetSheetReferences(
   const encoder = new TextEncoder();
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   walkElements(root, (element) => {
-    if (element.ns !== SHEET) return;
-    if (element.localName === 'hyperlink') {
+    // Extended validation and conditional-formatting formulas live in the
+    // Microsoft x14 namespace; sparkline formulas are `xm:f` instead.
+    const extensionFormula =
+      (element.ns === SHEET_X14 && EXTENSION_FORMULA_ELEMENTS.has(element.localName)) ||
+      (element.ns === SHEET_XM && element.localName === 'f');
+    if (element.ns !== SHEET && !extensionFormula) return;
+    if (element.ns === SHEET && element.localName === 'hyperlink') {
       // Internal hyperlinks carry their jump target in `location`; a reference
       // to a renamed sheet follows the new name and a deleted sheet
       // invalidates it to #REF!, matching how cell formulas are rewritten.
@@ -2195,7 +2210,8 @@ function rewriteWorksheetSheetReferences(
         });
       return;
     }
-    if (!REFERENCE_FORMULA_ELEMENTS.has(element.localName)) return;
+    if (element.ns === SHEET && !REFERENCE_FORMULA_ELEMENTS.has(element.localName)) return;
+    if (!extensionFormula && element.ns !== SHEET) return;
     if (element.end === element.openEnd) return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
       throw new OfficeError('operationUnsupported', 'Worksheet formula has unsupported content.');
@@ -2212,6 +2228,130 @@ function rewriteWorksheetSheetReferences(
         end: element.closeStart,
         bytes: encoder.encode(escapeXmlText(rewritten))
       });
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Follow every package relationship to the parts that carry sheet names —
+ * charts (`<c:f>` formulas), tables (calculated-column and totals formulas) and
+ * pivot caches (`worksheetSource@sheet`). Discovering them through
+ * relationships, not by directory listing, is what lets a rename keep the
+ * objects themselves intact: only formula text and the source attribute
+ * change. External-link relationships describe another workbook's own sheets
+ * and are not collected. */
+function renameDependentParts(archive: OoxmlPackage): {
+  charts: string[];
+  tables: string[];
+  pivotCaches: string[];
+} {
+  const charts = new Set<string>();
+  const tables = new Set<string>();
+  const pivotCaches = new Set<string>();
+  for (const name of archive.names()) {
+    if (!name.includes('/_rels/') || !name.endsWith('.rels')) continue;
+    // `xl/drawings/_rels/drawing1.xml.rels` belongs to `xl/drawings/drawing1.xml`;
+    // relationship targets resolve relative to that owner part.
+    const marker = name.lastIndexOf('/_rels/');
+    const owner = name.slice(0, marker) + '/' + name.slice(marker + 7).replace(/\.rels$/, '');
+    const ownerDirectory = owner.slice(0, owner.lastIndexOf('/'));
+    const root = parseXml(archive.part(name));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const type = attr(relationship, 'Type');
+      const target = attr(relationship, 'Target');
+      if (!type || !target || attr(relationship, 'TargetMode') === 'External') continue;
+      const part = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(ownerDirectory, target));
+      if (!archive.has(part)) continue;
+      if (type.endsWith('/chart')) charts.add(part);
+      else if (type.endsWith('/table')) tables.add(part);
+      else if (type.endsWith('/pivotCacheDefinition')) pivotCaches.add(part);
+    }
+  }
+  return { charts: [...charts], tables: [...tables], pivotCaches: [...pivotCaches] };
+}
+
+/** Chart parts embed their series, category and title references as `<c:f>`
+ * formula text; cached values, layout and styling carry no sheet names. */
+function rewriteChartSheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    if (element.ns !== CHART || element.localName !== 'f') return;
+    if (element.end === element.openEnd) return;
+    if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
+      throw new OfficeError('operationUnsupported', 'Chart formula has unsupported content.');
+    const formula = text(element);
+    if (formula.length > 8192)
+      throw new OfficeError('operationUnsupported', 'Chart formula exceeds the safe edit limit.');
+    const rewritten = rewriteFormulaSheetReferences(formula, resolve);
+    if (rewritten !== formula)
+      patches.push({
+        start: element.openEnd,
+        end: element.closeStart,
+        bytes: encoder.encode(escapeXmlText(rewritten))
+      });
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Table formulas that address cells explicitly use the same reference syntax
+ * as worksheet formulas; `Table1[金额]` structured references carry no sheet
+ * name at all and pass through the scanner unchanged. */
+const TABLE_FORMULA_ELEMENTS = new Set(['calculatedColumnFormula', 'totalsRowFormula']);
+
+function rewriteTableSheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    if (element.ns !== SHEET || !TABLE_FORMULA_ELEMENTS.has(element.localName)) return;
+    if (element.end === element.openEnd) return;
+    if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
+      throw new OfficeError('operationUnsupported', 'Table formula has unsupported content.');
+    const formula = text(element);
+    if (formula.length > 8192)
+      throw new OfficeError('operationUnsupported', 'Table formula exceeds the safe edit limit.');
+    const rewritten = rewriteFormulaSheetReferences(formula, resolve);
+    if (rewritten !== formula)
+      patches.push({
+        start: element.openEnd,
+        end: element.closeStart,
+        bytes: encoder.encode(escapeXmlText(rewritten))
+      });
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** A pivot cache names its source worksheet in `worksheetSource@sheet`; a
+ * cache that sources through a defined name instead follows the rename in
+ * workbook.xml already. */
+function rewritePivotCacheSheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    if (element.ns !== SHEET || element.localName !== 'worksheetSource') return;
+    const sheetName = attr(element, 'sheet');
+    if (sheetName === undefined) return;
+    const replacement = resolve(sheetName, { names: [sheetName], index: 0 });
+    if (replacement === undefined || replacement === null) return;
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encoder.encode(openMarkup(element, { sheet: replacement }))
+    });
   });
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
@@ -4835,11 +4975,21 @@ export class XlsxFormatEngine {
     }
     // Reuse the scan above: do not parse all worksheets a second time just
     // to derive workbook-level editability. Formulas, defined names and the
-    // calculation chain are rewritable; charts, tables, pivots and external
-    // links keep the structure locked.
+    // calculation chain are rewritable; a rename now follows charts, tables,
+    // pivots and external links too, so only protection blocks it. Delete and
+    // duplicate still need those objects' lifecycle and stay locked.
     const structure = {
       structureSafe: !protectedWorkbook && !safety.packageConstraint
     };
+    // Rename capability is per sheet and independent from delete: protection
+    // (workbook-level or on any sheet) is the only blocker, reported on every
+    // tab so the menu can state the reason exactly where it applies.
+    const renameBlocked = protectedWorkbook || safety.protected;
+    if (renameBlocked)
+      for (const view of sheets) {
+        view['renameBlocked'] = true;
+        view['renameReason'] = '工作簿受保护，不能重命名工作表';
+      }
     return {
       document: content,
       metadata: {
@@ -4849,10 +4999,11 @@ export class XlsxFormatEngine {
         partial: true,
         editable: sheets.some((sheet) => sheet['editable'] === true),
         sheetStructureEditable: structure.structureSafe,
+        sheetRenameEditable: !renameBlocked,
         ...(!structure.structureSafe
           ? {
               sheetStructureReason:
-                '当前文件受保护或含图表、透视表、外部链接，不能安全重命名或删除工作表',
+                '当前文件受保护或含图表、透视表、外部链接，不能安全删除或复制工作表',
               sheetStructureConstraint: protectedWorkbook
                 ? 'protected_workbook'
                 : 'external_or_structured_references'
@@ -5099,7 +5250,11 @@ export class XlsxFormatEngine {
         const safety = workbookStructureSafety(archive, catalog);
         if (safety.protected)
           throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
-        if (command.type !== 'addSheet' && !safety.structureSafe)
+        // Charts, tables, pivots and external links no longer lock a rename:
+        // the rename rewrites their formulas and source attributes too. They
+        // still lock delete and duplicate, whose object lifecycle (#378) the
+        // engine does not model yet.
+        if (command.type !== 'addSheet' && command.type !== 'renameSheet' && !safety.structureSafe)
           throw new OfficeError(
             'operationUnsupported',
             'Workbook has charts, tables, pivot caches, or external links.'
@@ -5247,7 +5402,10 @@ export class XlsxFormatEngine {
           const previous = catalog[index]!.name;
           if (previous === command.name) continue;
           // Every formula and defined name that addresses the sheet follows the
-          // rename; cached values stay valid because no cell moves.
+          // rename; cached values stay valid because no cell moves. Charts,
+          // tables and pivot caches follow through their own formulas and
+          // source attributes, discovered by relationship so object identity,
+          // parts and relationships all stay put.
           const matchRenamed = (referenced: string): string | undefined =>
             referenced.toLocaleLowerCase('en-US') === previous.toLocaleLowerCase('en-US')
               ? command.name
@@ -5264,6 +5422,22 @@ export class XlsxFormatEngine {
             const source = archive.part(sheet.part);
             const rewrittenSheet = rewriteWorksheetSheetReferences(source, matchRenamed);
             if (rewrittenSheet !== source) replacements[sheet.part] = rewrittenSheet;
+          }
+          const dependent = renameDependentParts(archive);
+          for (const part of dependent.charts) {
+            const source = archive.part(part);
+            const rewritten = rewriteChartSheetReferences(source, matchRenamed);
+            if (rewritten !== source) replacements[part] = rewritten;
+          }
+          for (const part of dependent.tables) {
+            const source = archive.part(part);
+            const rewritten = rewriteTableSheetReferences(source, matchRenamed);
+            if (rewritten !== source) replacements[part] = rewritten;
+          }
+          for (const part of dependent.pivotCaches) {
+            const source = archive.part(part);
+            const rewritten = rewritePivotCacheSheetReferences(source, matchRenamed);
+            if (rewritten !== source) replacements[part] = rewritten;
           }
           updated = archive.replaceParts(replacements);
         }

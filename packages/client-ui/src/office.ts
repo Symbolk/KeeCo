@@ -197,6 +197,10 @@ export interface XlsxSheet {
   /** True when the tab has any tabColor, including theme or indexed colors
    * that expose no rgb value; use it to offer clearing such a color. */
   tabColored?: boolean;
+  /** True when this tab cannot be renamed (protection); the reason explains
+   * why, so the sheet menu can state it instead of failing silently. */
+  renameBlocked?: boolean;
+  renameReason?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   defaultRowHeight?: number;
@@ -279,6 +283,8 @@ export interface OfficeInspectResult {
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
   sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';
+  /** Whether any sheet can be renamed; per-sheet blockers live on each sheet. */
+  sheetRenameEditable?: boolean;
   annotationEditable?: boolean;
   pageRotationEditable?: boolean;
   pageStructureEditable?: boolean;

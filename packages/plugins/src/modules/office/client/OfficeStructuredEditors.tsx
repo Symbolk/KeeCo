@@ -3356,8 +3356,12 @@ export function OfficeSheetEditor({
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const cellStyles = inspect?.cellStyles ?? [];
-  const structureLocked =
-    !xlsxCommands?.includes('renameSheet') || inspect?.sheetStructureEditable === false;
+  // Rename follows charts, tables, pivots and external links, so it is blocked
+  // per sheet only by protection; delete and duplicate still need those
+  // objects' lifecycle and stay workbook-locked, each with its own reason.
+  const renameLocked = !xlsxCommands?.includes('renameSheet');
+  const deleteLocked =
+    !xlsxCommands?.includes('deleteSheet') || inspect?.sheetStructureEditable === false;
   // Tab order is independent of the reference checks that guard rename/delete,
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
@@ -3971,7 +3975,8 @@ export function OfficeSheetEditor({
               {
                 key: 'rename',
                 label: interfaceCopy('重命名工作表'),
-                disabled: locked || structureLocked,
+                disabled: locked || renameLocked || item.renameBlocked === true,
+                title: item.renameBlocked ? item.renameReason : undefined,
                 onClick: () => {
                   setRenameError('');
                   setRenamingSheet({ sheetId: item.sheetId, name: item.name });
@@ -4018,7 +4023,12 @@ export function OfficeSheetEditor({
               {
                 key: 'duplicate',
                 label: interfaceCopy('复制工作表'),
-                disabled: tabsLocked || duplicateLocked,
+                disabled:
+                  tabsLocked || duplicateLocked || inspect?.sheetStructureEditable === false,
+                title:
+                  inspect?.sheetStructureEditable === false
+                    ? inspect?.sheetStructureReason
+                    : undefined,
                 onClick: () => {
                   void session.run('transact', {
                     commands: [{ type: 'duplicateSheet', sheetId: item.sheetId }]
@@ -4129,11 +4139,13 @@ export function OfficeSheetEditor({
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
-                disabled: locked || structureLocked || visibleSheets.length <= 1,
+                disabled: locked || deleteLocked || visibleSheets.length <= 1,
                 title:
                   visibleSheets.length <= 1
                     ? interfaceCopy('删除工作表 · 至少保留一张工作表')
-                    : undefined,
+                    : deleteLocked
+                      ? inspect?.sheetStructureReason
+                      : undefined,
                 onClick: () => {
                   if (visibleSheets.length <= 1) return;
                   void session.run('transact', {

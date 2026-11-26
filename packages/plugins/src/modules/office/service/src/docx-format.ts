@@ -335,6 +335,10 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const level = Number(attribute(outline, 'val'));
     if (Number.isInteger(level) && level >= 0 && level <= 9) format['outlineLevel'] = level;
   }
+  const border = child(properties, 'pBdr');
+  const bottom = border ? child(border, 'bottom') : undefined;
+  if (bottom && ['single', 'thin', 'medium', 'thick'].includes(attribute(bottom, 'val')))
+    format['border'] = 'horizontal';
   return format;
 }
 
@@ -972,6 +976,8 @@ interface InsertParagraphCommand {
   afterBlockId?: string;
   style?: string;
   text: string;
+  /** Insert the paragraph as a horizontal line (a bottom border). */
+  border?: 'horizontal';
 }
 
 interface SplitParagraphCommand {
@@ -1048,6 +1054,9 @@ interface ParagraphStyleCommand extends RunStyleFields {
   firstLineChars?: number;
   /** Left indent in characters; 0 clears it. */
   leftChars?: number;
+  /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
+   *  clears it. */
+  border?: 'horizontal' | 'none';
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1123,7 +1132,7 @@ const RUN_STYLE_GUIDANCE =
   'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
-  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. For whole-heading character formatting use setRunStyle without start/count.';
+  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -1216,9 +1225,10 @@ function textCommands(raw: unknown): WordCommand[] {
       continue;
     }
     if (command['type'] === 'insertParagraph') {
+      const border = command['border'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'afterBlockId', 'style', 'text'].includes(key)
+          (key) => !['type', 'afterBlockId', 'style', 'text', 'border'].includes(key)
         ) ||
         (command['afterBlockId'] !== undefined &&
           command['afterBlockId'] !== '' &&
@@ -1229,7 +1239,11 @@ function textCommands(raw: unknown): WordCommand[] {
             [...command['style']].length > 120 ||
             !validWordText(command['style']))) ||
         typeof command['text'] !== 'string' ||
-        !validWordText(command['text'])
+        !validWordText(command['text']) ||
+        (border !== undefined &&
+          (border !== 'horizontal' ||
+            typeof command['text'] !== 'string' ||
+            command['text'].trim()))
       )
         throw new OfficeError('operationInvalid', 'Word paragraph insertion is invalid.');
       parsed.push(command as unknown as InsertParagraphCommand);
@@ -1430,7 +1444,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceBeforePt',
             'spaceAfterPt',
             'firstLineChars',
-            'leftChars'
+            'leftChars',
+            'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -1489,6 +1504,8 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
+          (command['border'] !== undefined &&
+            !['horizontal', 'none'].includes(command['border'] as string)) ||
           ![
             'style',
             'align',
@@ -1497,6 +1514,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
+            'border',
             'fontSizePt',
             'bold',
             'italic',
@@ -1726,14 +1744,25 @@ function xmlName(prefix: string, local: string): string {
   return prefix ? `${prefix}:${local}` : local;
 }
 
-function insertedParagraph(text: string, style: string, id: number, prefix: string): string {
+function insertedParagraph(
+  text: string,
+  style: string,
+  id: number,
+  prefix: string,
+  border?: 'horizontal'
+): string {
   const name = (local: string): string => xmlName(prefix, local);
   const styleValue = escapeXmlText(style).replaceAll('"', '&quot;');
-  const props = style
-    ? `<${name('pPr')}><${name('pStyle')} w:val="${styleValue}"/></${name('pPr')}>`
-    : '';
+  // pStyle precedes pBdr in the CT_PPr sequence.
+  const props = [
+    style ? `<${name('pStyle')} w:val="${styleValue}"/>` : '',
+    border === 'horizontal'
+      ? `<${name('pBdr')}><${name('bottom')} w:val="single" w:sz="6" w:space="1" w:color="auto"/></${name('pBdr')}>`
+      : ''
+  ].join('');
+  const pPr = props ? `<${name('pPr')}>${props}</${name('pPr')}>` : '';
   const content = text ? `<${name('r')}>${textParts(text, prefix)}</${name('r')}>` : '';
-  return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${props}${content}</${name('p')}>`;
+  return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${pPr}${content}</${name('p')}>`;
 }
 
 function parentOf(root: XmlElement, target: XmlElement): XmlElement | undefined {
@@ -2192,7 +2221,7 @@ function applyStructure(
       documentPart,
       body,
       anchor,
-      insertedParagraph(command.text, command.style ?? '', allocate(), prefix)
+      insertedParagraph(command.text, command.style ?? '', allocate(), prefix, command.border)
     );
   const geometry = pageLayout(body);
   const available =
@@ -2345,6 +2374,8 @@ interface WordProperty {
   values?: Record<string, string>;
   remove?: true;
   clearAttrs?: string[];
+  /** Nested child properties, such as a paragraph bottom border. */
+  children?: WordProperty[];
 }
 
 const PARAGRAPH_PROPERTY_ORDER = [
@@ -2353,6 +2384,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'keepLines',
   'pageBreakBefore',
   'numPr',
+  'pBdr',
   'spacing',
   'ind',
   'jc',
@@ -2452,6 +2484,10 @@ function wordPropertyMarkup(
   const values = Object.entries(property.values)
     .map(([key, value]) => ` ${attrBinding.prefix}:${key}="${escapedWordAttribute(value)}"`)
     .join('');
+  if (property.children?.length)
+    return `<${name}${xmlnsDecl}${values}>${property.children
+      .map((child) => wordPropertyMarkup(prefix, child, { prefix: attrBinding.prefix }))
+      .join('')}</${name}>`;
   return `<${name}${xmlnsDecl}${values}/>`;
 }
 
@@ -2484,6 +2520,18 @@ function wordPropertyPatches(
     if (property.remove) continue;
     const values = property.values ?? {};
     const existing = directChildren(container, property.ns ?? WORD, property.localName)[0];
+    if (existing && property.children) {
+      // Update only the requested children, preserving other borders and extensions.
+      patches.push(
+        ...wordPropertyPatches(
+          documentPart,
+          existing,
+          property.children,
+          ['top', 'left', 'bottom', 'right', 'between', 'bar'],
+          [...ancestors, existing]
+        )
+      );
+    }
     if (existing) {
       const existingBinding = resolveWordAttrPrefix(ancestors, existing);
       const hasClearedAttr =
@@ -2684,10 +2732,29 @@ function runStyleProperties(
   return properties;
 }
 
+/** A paragraph border element; `horizontal` draws the Word horizontal line as a
+ *  single bottom border, `none` clears it. */
+function paragraphBorderProperty(border: 'horizontal' | 'none'): WordProperty {
+  return {
+    localName: 'pBdr',
+    values: {},
+    children: [
+      {
+        localName: 'bottom',
+        values:
+          border === 'horizontal'
+            ? { val: 'single', sz: '6', space: '1', color: 'auto' }
+            : { val: 'none', sz: '0', space: '0', color: 'auto' }
+      }
+    ]
+  };
+}
+
 function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[] {
   const properties: WordProperty[] = [];
   if (command.style !== undefined)
     properties.push({ localName: 'pStyle', values: { val: command.style } });
+  if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
@@ -3801,6 +3868,12 @@ export class DocxFormatEngine {
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
             leftChars: { type: 'number', minimum: 0, maximum: 20 },
+            border: {
+              type: 'string',
+              enum: ['horizontal', 'none'],
+              description:
+                'Paragraph bottom border: horizontal draws a Word horizontal line, none clears it.'
+            },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             bold: { type: 'boolean' },
@@ -3863,7 +3936,11 @@ export class DocxFormatEngine {
             type: { const: 'insertParagraph' },
             text: { type: 'string' },
             style: { type: 'string', minLength: 1, maxLength: 120 },
-            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' }
+            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' },
+            border: {
+              const: 'horizontal',
+              description: 'Insert the paragraph as a horizontal line; text must be empty.'
+            }
           }
         },
         insertTable: {

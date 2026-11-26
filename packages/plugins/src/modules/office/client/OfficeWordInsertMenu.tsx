@@ -95,12 +95,14 @@ export function wordInsertItems({
   pictureTool,
   tableTool,
   linkTool,
-  pageBreakTool
+  pageBreakTool,
+  dividerTool
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
   linkTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  dividerTool?: ReactNode;
 }): WordMenuItem[] {
   return [
     {
@@ -116,7 +118,13 @@ export function wordInsertItems({
     { ...pending('bookmark', '书签'), icon: Bookmark },
     { ...pending('symbol', '符号'), icon: Omega },
     { ...pending('comment', '批注'), icon: MessageSquarePlus },
-    { ...pending('split-line', '分隔线'), icon: Minus, groupStart: true },
+    {
+      key: 'divider',
+      label: dividerTool ?? interfaceCopy('分隔线'),
+      icon: Minus,
+      disabled: !dividerTool,
+      groupStart: true
+    },
     {
       key: 'header-footer',
       label: interfaceCopy('页眉页脚'),

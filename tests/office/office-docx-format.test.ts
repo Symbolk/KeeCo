@@ -470,7 +470,11 @@ describe('Word format computation', () => {
     // The line is an empty paragraph carrying a single bottom border.
     expect(documentXml(divided.document)).toContain('<w:pBdr><w:bottom w:val="single"');
     expect(divided.metadata).toMatchObject({
-      blocks: [{ text: '上方' }, { text: '', format: { border: 'horizontal' } }]
+      blocks: [
+        { text: '上方' },
+        { text: '', format: { border: 'horizontal' } },
+        { text: '', format: {} }
+      ]
     });
 
     // setParagraphStyle adds and removes the border on an existing paragraph.
@@ -534,6 +538,51 @@ describe('Word format computation', () => {
       }
     }
   );
+
+  test('keeps one divider when splitting adjacent paragraphs and allows text after a terminal divider', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>正文</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const inserted = engine.apply(source, [
+      { type: 'insertParagraph', afterBlockId: 'p1', text: '', border: 'horizontal' }
+    ]);
+    const blocks = inserted.metadata['blocks'] as {
+      blockId: string;
+      text: string;
+      format: { border?: string };
+    }[];
+    expect(blocks).toHaveLength(3);
+    expect(blocks[1]!.format.border).toBe('horizontal');
+    expect(blocks[2]!.format.border).toBeUndefined();
+    const typed = engine.apply(inserted.document, [
+      { type: 'setTextBody', blockId: blocks[2]!.blockId, text: '线后正文' }
+    ]);
+    expect(typed.metadata).toMatchObject({
+      blocks: [{ text: '正文' }, { text: '' }, { text: '线后正文' }]
+    });
+    for (const index of [0, 1]) {
+      const split = engine.apply(inserted.document, [
+        {
+          type: 'splitParagraph',
+          blockId: blocks[index]!.blockId,
+          start: [...blocks[index]!.text].length,
+          count: 0,
+          expectedText: blocks[index]!.text
+        }
+      ]);
+      const splitBlocks = split.metadata['blocks'] as typeof blocks;
+      expect(splitBlocks.filter((block) => block.format.border === 'horizontal')).toHaveLength(1);
+      expect(splitBlocks[index + 1]!.format.border).toBeUndefined();
+    }
+    const middle = engine.apply(inserted.document, [
+      { type: 'insertParagraph', afterBlockId: 'p1', text: '', border: 'horizontal' }
+    ]);
+    expect(middle.metadata['blocks']).toHaveLength(4);
+  });
 
   test('places the paragraph border after pStyle when both apply', () => {
     const engine = new DocxFormatEngine();

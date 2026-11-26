@@ -511,7 +511,13 @@ export function OfficeTextEditor({
   const [imageTarget, setImageTarget] = useState<{ blockId: string; imageIndex: number }>();
   const [tableColumns, setTableColumns] = useState(3);
   const pendingParagraphFocus = useRef<
-    | { documentId: string; blockId: string; nextBlockId?: string; typingChange?: WordFormatChange }
+    | {
+        documentId: string;
+        blockId: string;
+        nextBlockId?: string;
+        skipDivider?: boolean;
+        typingChange?: WordFormatChange;
+      }
     | undefined
   >(undefined);
   const locked = Boolean(
@@ -544,7 +550,7 @@ export function OfficeTextEditor({
     }
     if (!pending || locked) return;
     const position = blocks.findIndex((block) => block.blockId === pending.blockId);
-    const inserted = blocks[position + 1];
+    const inserted = blocks[position + (pending.skipDivider ? 2 : 1)];
     if (
       position < 0 ||
       !inserted ||
@@ -905,14 +911,27 @@ export function OfficeTextEditor({
   // current paragraph so it reads as a horizontal line under that text.
   const insertDivider = () => {
     if (pageBreakUnavailable || !selectedBlock) return;
-    session.stage(`insert-divider:${selectedBlock.blockId}`, [
-      {
-        type: 'insertParagraph',
-        text: '',
-        afterBlockId: selectedBlock.blockId,
-        border: 'horizontal'
-      }
-    ]);
+    pendingParagraphFocus.current = {
+      documentId: session.document!.documentId,
+      blockId: selectedBlock.blockId,
+      skipDivider: true
+    };
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertParagraph',
+            text: '',
+            afterBlockId: selectedBlock.blockId,
+            border: 'horizontal'
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
   };
   const paintSelection = (target: EventTarget | null) => {
     const snapshot = painterRef.current;

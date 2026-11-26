@@ -195,8 +195,8 @@ async function browserApproval(url, site) {
     await page.getByText('已授权 KeeCo', { exact: true }).waitFor();
     if (site === 'primary' && authorizationOnly) {
       await page.evaluate(() => {
-        localStorage.clear();
-        sessionStorage.clear();
+        globalThis.localStorage.clear();
+        globalThis.sessionStorage.clear();
       });
       await page.context().clearCookies();
       await signIn(url.origin + '/admin/system/keeco-authorizations', 'admin');

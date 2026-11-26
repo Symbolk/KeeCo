@@ -56,12 +56,14 @@ describe('OfficeWordSymbolDialog', () => {
   it('inserts the clicked glyph at the caret through replaceTextRange', async () => {
     const run = vi.fn().mockResolvedValue(true);
     const onClose = vi.fn();
+    const onInsert = vi.fn();
     render(
       <OfficeWordSymbolDialog
         session={sessionOf(run)}
         selection={selection}
         locked={false}
         onClose={onClose}
+        onInsert={onInsert}
       />
     );
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -72,7 +74,18 @@ describe('OfficeWordSymbolDialog', () => {
         commands: [{ type: 'replaceTextRange', blockId: 'p1', start: 5, count: 0, text: '©' }]
       })
     );
-    await waitFor(() => expect(onClose).toHaveBeenCalledWith({ start: 5, count: 1 }));
+    await waitFor(() =>
+      expect(onInsert).toHaveBeenCalledWith(selection, {
+        blockId: 'p1',
+        start: 6,
+        count: 0,
+        paragraphText: 'Hello©'
+      })
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('refuses to insert when the paragraph changed since the dialog opened', async () => {
@@ -83,6 +96,7 @@ describe('OfficeWordSymbolDialog', () => {
         selection={{ ...selection, paragraphText: 'Changed' }}
         locked={false}
         onClose={vi.fn()}
+        onInsert={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: '插入符号 ©' }));

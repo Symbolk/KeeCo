@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useRef, useState } from 'react';
-import { Button, Modal } from '@keeco/components/basic';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@keeco/components/basic';
 import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
@@ -47,17 +47,23 @@ export function OfficeWordSymbolDialog({
   session,
   selection,
   locked,
+  onInsert,
   onClose
 }: {
   session: OfficeSession;
   selection: WordSymbolSelection;
   locked: boolean;
-  onClose: (range?: WordTextRange) => void;
+  onInsert: (target: WordSymbolSelection, next: WordSymbolSelection) => void;
+  onClose: () => void;
 }) {
   useInterfaceLanguage();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const firstSymbol = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    firstSymbol.current?.focus();
+  }, []);
   const save = async (value: string) => {
     if (locked || saving) return;
     if (!validSymbolGlyph(value)) {
@@ -75,7 +81,7 @@ export function OfficeWordSymbolDialog({
       baseline.truncated ||
       wordDraftBlock(baseline, draft.staged).text !== selection.paragraphText
     ) {
-      setError(interfaceCopy('这段文字已发生变化，请关闭窗口并重新选择插入位置。'));
+      setError(interfaceCopy('这段文字已发生变化，请在文档中重新选择插入位置。'));
       return;
     }
     setSaving(true);
@@ -91,23 +97,36 @@ export function OfficeWordSymbolDialog({
     ];
     const success = await session.run('transact', { commands });
     setSaving(false);
-    if (success) onClose({ start: selection.start, count: [...value].length });
-    else setError(interfaceCopy('符号未插入，请检查文档状态后重试。'));
+    if (success) {
+      const text = [...selection.paragraphText];
+      text.splice(selection.start, selection.count, value);
+      onInsert(selection, {
+        blockId: selection.blockId,
+        start: selection.start + [...value].length,
+        count: 0,
+        paragraphText: text.join('')
+      });
+    } else setError(interfaceCopy('符号未插入，请检查文档状态后重试。'));
   };
   return (
-    <Modal
-      open
-      title={interfaceCopy('插入符号')}
-      overlaySize="compact"
-      afterOpenChange={(open) => {
-        if (open) firstSymbol.current?.focus();
+    <section
+      role="dialog"
+      aria-modal={false}
+      aria-labelledby={titleId}
+      className="office-word-symbol-window"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!saving) onClose();
       }}
-      onCancel={() => onClose()}
-      footer={null}
-      closable={!saving}
-      keyboard={!saving}
-      mask={{ closable: !saving }}
     >
+      <div className="office-word-symbol-header">
+        <h3 id={titleId}>{interfaceCopy('插入符号')}</h3>
+        <Button type="text" disabled={saving} onClick={onClose}>
+          {interfaceCopy('关闭')}
+        </Button>
+      </div>
       <div className="office-word-symbol-fields">
         {SYMBOL_GROUPS.map((group) => (
           <fieldset key={group.label} className="office-word-symbol-group">
@@ -120,6 +139,7 @@ export function OfficeWordSymbolDialog({
                   aria-label={interfaceCopy('插入符号 {{v0}}', { v0: symbol })}
                   ref={group === SYMBOL_GROUPS[0] && index === 0 ? firstSymbol : undefined}
                   disabled={locked || saving}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     setError('');
                     void save(symbol);
@@ -139,6 +159,6 @@ export function OfficeWordSymbolDialog({
           </p>
         ) : null}
       </div>
-    </Modal>
+    </section>
   );
 }

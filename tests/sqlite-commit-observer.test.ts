@@ -62,6 +62,7 @@ describe('SQLite commit observers', () => {
     await database.query('EXPLAIN INSERT INTO judged(id) VALUES(10)');
     // Comments never supply the PRAGMA assignment operator.
     await database.query('PRAGMA user_version -- =');
+    await database.query('PRAGMA user_version /* = */');
     await database.query('PRAGMA journal_mode');
     // The parenthesized form of an inspecting pragma is a table argument.
     await database.query('PRAGMA table_info(judged)');

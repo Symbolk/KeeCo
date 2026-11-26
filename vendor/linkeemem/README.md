@@ -19,7 +19,7 @@ and both licenses with the generated module.
 
 ## Full upstream tool service
 
-The shipped Agent Plugin in `packages/plugins/src/modules/memory/agent-plugin` adapts the branding in `skills/linkeemem/SKILL.md` from upstream commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
+The shipped Agent Plugin in `packages/plugins/src/modules/memory` adapts the branding in `skills/linkeemem/SKILL.md` from upstream commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
 
 Starting the local service in the personal desktop host also launches the full
 upstream engine from commit `37c1197f6533ff207e7e9d58949466d34bb760fd`.

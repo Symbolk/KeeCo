@@ -78,6 +78,7 @@ export function OfficeWordTools({
   commentTool,
   pageBreakTool,
   dividerTool,
+  tocTool,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -100,6 +101,7 @@ export function OfficeWordTools({
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
   dividerTool?: ReactNode;
+  tocTool?: ReactNode;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -174,7 +176,8 @@ export function OfficeWordTools({
           bookmarkTool,
           commentTool,
           pageBreakTool,
-          dividerTool
+          dividerTool,
+          tocTool
         })
       },
       {

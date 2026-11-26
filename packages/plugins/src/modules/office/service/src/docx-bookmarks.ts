@@ -135,14 +135,19 @@ export function applyWordBookmark(
   // bookmarkStart/bookmarkEnd as direct paragraph children, and inspect reads
   // them from there. So a hyperlink is split into multiple <w:hyperlink>
   // wrappers whenever a marker falls inside it.
-  const markerAt = (at: number): string =>
-    at === command.start && at === end
-      ? startMarkup + endMarkup
-      : at === command.start
-        ? startMarkup
-        : at === end
-          ? endMarkup
-          : '';
+  let endPlaced = false;
+  const markerAt = (at: number): string => {
+    if (at === command.start && at === end) {
+      endPlaced = true;
+      return startMarkup + endMarkup;
+    }
+    if (at === command.start) return startMarkup;
+    if (at === end) {
+      endPlaced = true;
+      return endMarkup;
+    }
+    return '';
+  };
 
   // Walk the runs of one container, splitting at a boundary. Each returned
   // piece is either run markup (belongs inside the container's wrapper, if any)
@@ -226,7 +231,11 @@ export function applyWordBookmark(
   }
   if (offset !== chars.length)
     throw new OfficeError('operationInvalid', 'Word bookmark position exceeds its paragraph.');
+  // A range that ends at the paragraph's text end has no following run to carry
+  // the end marker, so append it after the last child. A caret at the very end
+  // (start === end === length) is handled here too, emitting one marker pair.
   if (command.start === chars.length && end === chars.length) inner.push(startMarkup + endMarkup);
+  else if (!endPlaced) inner.push(endMarkup);
   const markup = inner.join('');
   return applyBytePatches(bytes, [
     { start: paragraph.openEnd, end: paragraph.closeStart, bytes: encode(markup) }

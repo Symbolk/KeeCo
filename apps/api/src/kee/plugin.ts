@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 import type { Context } from '@keeco/cordis';
 import { isProviderHttpError } from '@keeco/model-adapters';
@@ -55,6 +56,12 @@ export function keeWorkspacePlugin(
   return {
     name: 'kee-workspace',
     async apply(ctx: Context) {
+      // Commit listeners run inside the writer's caller-owned scopes too (for
+      // example a plugin authority's commit scope), and those scopes expire
+      // when the admitting call returns. Capture the plugin's own context and
+      // start every drain from it so a later governed read does not inherit an
+      // already-revoked use.
+      const runDetached = AsyncLocalStorage.snapshot();
       await store.open();
       await store.recover();
       const stop = new AbortController();
@@ -70,6 +77,9 @@ export function keeWorkspacePlugin(
         while (!stop.signal.aborted) {
           rerun = false;
           const id = await store.next(actor);
+          // Disposal can start while next() is in flight. Do not claim an item
+          // that arrived after shutdown began; nothing has read it yet.
+          if (stop.signal.aborted) return;
           if (!id) {
             if (!rerun) return;
             continue;
@@ -228,7 +238,7 @@ export function keeWorkspacePlugin(
             } else scheduleFallback();
           });
       }
-      const unsubscribe = store.onInboxChange(wake);
+      const unsubscribe = store.onInboxChange(() => runDetached(wake));
       wake();
       ctx.effect(() => async () => {
         unsubscribe();

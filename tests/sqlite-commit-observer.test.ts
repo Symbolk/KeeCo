@@ -56,6 +56,19 @@ describe('SQLite commit observers', () => {
 
     await database.query("WITH t(x) AS (SELECT 'update') SELECT x FROM t");
     await database.query('PRAGMA user_version');
+    // A function name, an identifier suffix and EXPLAIN are not statement verbs.
+    await database.query("SELECT replace(value, 'a', 'b') FROM judged");
+    await database.query('SELECT 1 AS result$update');
+    await database.query('EXPLAIN INSERT INTO judged(id) VALUES(10)');
+    // Comments never supply the PRAGMA assignment operator.
+    await database.query('PRAGMA user_version -- =');
+    await database.query('PRAGMA journal_mode');
+    // The parenthesized form of an inspecting pragma is a table argument.
+    await database.query('PRAGMA table_info(judged)');
+    await database.query('PRAGMA foreign_key_list(judged)');
+    await database.query('PRAGMA integrity_check');
+    // The worker executes only the first statement of a non-script batch.
+    await database.query('SELECT 1; DELETE FROM judged');
     expect(batches).toEqual([]);
 
     await database.query('-- a leading comment\nUPDATE judged SET value=? WHERE id=?', ['x', 0]);
@@ -63,6 +76,18 @@ describe('SQLite commit observers', () => {
     expect(batches).toEqual([
       '-- a leading comment\nUPDATE judged SET value=? WHERE id=?',
       '/* stored */ PRAGMA user_version = 3'
+    ]);
+
+    // Schema-qualified and function-call pragma forms still write; ANALYZE is a write.
+    await database.query('PRAGMA main.user_version = 4');
+    await database.query('PRAGMA user_version(5)');
+    await database.query('ANALYZE');
+    expect(batches).toEqual([
+      '-- a leading comment\nUPDATE judged SET value=? WHERE id=?',
+      '/* stored */ PRAGMA user_version = 3',
+      'PRAGMA main.user_version = 4',
+      'PRAGMA user_version(5)',
+      'ANALYZE'
     ]);
     stop();
   });
@@ -138,6 +163,70 @@ describe('SQLite commit observers', () => {
       ])
     );
     await expect(observed).resolves.toBeUndefined();
+    stop();
+  });
+
+  it('runs observer reads outside the committing call commit guard', async () => {
+    const database = await open();
+    await database.query('CREATE TABLE guard_probe(n INTEGER)');
+    await database.query('INSERT INTO guard_probe(n) VALUES(0)');
+    let settle!: (error?: unknown) => void;
+    const observed = new Promise<unknown>((resolve) => {
+      settle = resolve;
+    });
+    const stop = database.onCommit(() => {
+      void (async () => {
+        try {
+          await database!.query('SELECT 1');
+          settle(undefined);
+        } catch (error) {
+          settle(error);
+        }
+      })();
+    });
+
+    // The predicate only holds before the write. An observer query that
+    // inherited this guard would fail once the writer has applied it.
+    await database.withCommitGuard(
+      [{ sql: 'SELECT 1 FROM guard_probe WHERE n=0', expectRows: 1 }],
+      async () => {
+        await database!.query('UPDATE guard_probe SET n=1');
+        await observed;
+      }
+    );
+    await expect(observed).resolves.toBeUndefined();
+    stop();
+  });
+
+  it('does not enlist observer guards in the committing call read-consumer scope', async () => {
+    const database = await open();
+    await database.query('CREATE TABLE consumer_count(n INTEGER)');
+    await database.query('INSERT INTO consumer_count(n) VALUES(0)');
+    let release!: () => void;
+    const observerDone = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stop = database.onCommit((statements) => {
+      if (!statements.some(({ sql }) => /UPDATE consumer_count/iu.test(sql))) return;
+      void (async () => {
+        try {
+          await database!.withCommitGuard(
+            [{ sql: 'UPDATE consumer_count SET n=n+1', expectRows: 1 }],
+            () => database!.query('SELECT 1')
+          );
+        } finally {
+          release();
+        }
+      })();
+    });
+
+    // The observer's guard belongs to the observer's own transaction. If it
+    // were enlisted here it would run a second time in the final fence.
+    await database.withReadConsumerGuard(async () => {
+      await database!.query('UPDATE consumer_count SET n=n+1');
+      await observerDone;
+    });
+    expect((await database.query('SELECT n FROM consumer_count')).rows[0]!.n).toBe(2);
     stop();
   });
 });

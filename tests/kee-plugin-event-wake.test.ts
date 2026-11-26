@@ -14,11 +14,13 @@ function harness() {
   let subscribed = false;
   let trigger = () => {};
   const next = vi.fn(async (): Promise<string | undefined> => undefined);
+  const claim = vi.fn(async () => false);
   const warn = vi.fn();
   const store = {
     open: vi.fn(async () => {}),
     recover: vi.fn(async () => {}),
     next,
+    claim,
     onInboxChange: vi.fn((wake: () => void) => {
       subscribed = true;
       trigger = () => {
@@ -48,6 +50,7 @@ function harness() {
     ).apply(ctx);
   return {
     next,
+    claim,
     warn,
     flush,
     start,
@@ -91,17 +94,18 @@ describe('Kee workspace event wake', () => {
     await flush();
     expect(next).toHaveBeenCalledTimes(1);
 
+    // The wake at t = 20 s must replace the t = 30 s deadline with t = 50 s.
     await vi.advanceTimersByTimeAsync(20_000);
     trigger();
     await flush();
     expect(next).toHaveBeenCalledTimes(2);
 
-    // 29 s after start, 9 s after the wake: the original timer would have fired
-    // 10 s ago. It must have been replaced, not merely left armed.
-    await vi.advanceTimersByTimeAsync(9_000);
+    // Exactly at the original deadline: only an unreplaced timer could fire.
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(next).toHaveBeenCalledTimes(2);
 
-    await vi.advanceTimersByTimeAsync(22_000);
+    // Exactly at the re-armed deadline: the wake's own timer fires.
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(next).toHaveBeenCalledTimes(3);
   });
 
@@ -134,8 +138,10 @@ describe('Kee workspace event wake', () => {
     await flush();
     expect(next).toHaveBeenCalledTimes(1);
 
-    const disposal = dispose();
+    // The commit lands while next() is pending, then disposal aborts. The
+    // drain must stop instead of scheduling the remembered rerun.
     trigger();
+    const disposal = dispose();
     pending.resolve(undefined);
     await disposal;
     await flush();
@@ -143,5 +149,24 @@ describe('Kee workspace event wake', () => {
 
     expect(next).toHaveBeenCalledTimes(1);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('does not claim an item that next() returns after disposal started', async () => {
+    vi.useFakeTimers();
+    const { next, claim, flush, start, dispose } = harness();
+    const pending = deferred<string | undefined>();
+    next.mockImplementationOnce(() => pending.promise);
+
+    await start();
+    await flush();
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const disposal = dispose();
+    // next() hands over an item after shutdown began: it stays unclaimed.
+    pending.resolve('event-1');
+    await disposal;
+    await flush();
+
+    expect(claim).not.toHaveBeenCalled();
   });
 });

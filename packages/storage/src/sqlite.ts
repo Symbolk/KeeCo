@@ -47,7 +47,8 @@ const WRITE_VERBS = new Set([
   'ALTER',
   'DROP',
   'VACUUM',
-  'REINDEX'
+  'REINDEX',
+  'ANALYZE'
 ]);
 const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
 
@@ -115,6 +116,9 @@ function topLevelWords(sql: string): string[] {
       index = end < 0 ? sql.length : end + 1;
       continue;
     }
+    // The worker prepares one statement per entry; text after the first
+    // top-level terminator is never executed with it.
+    if (char === ';' && depth === 0) break;
     if (char === '(') depth += 1;
     else if (char === ')') depth = Math.max(0, depth - 1);
     else {
@@ -131,12 +135,51 @@ function topLevelWords(sql: string): string[] {
   return words;
 }
 
-/** True when a statement can change the database. Read-only statements, PRAGMA
- * reads and read-only CTEs whose literals mention a write keyword stay false. */
+// These pragmas take a table name in the parenthesized form and only inspect
+// schema or health; unlike `user_version(5)` the argument is not an assignment.
+const READ_ONLY_PRAGMAS = new Set([
+  'table_info',
+  'table_xinfo',
+  'table_list',
+  'index_info',
+  'index_xinfo',
+  'index_list',
+  'foreign_key_list',
+  'foreign_key_check',
+  'integrity_check',
+  'quick_check',
+  'collation_list',
+  'database_list',
+  'function_list',
+  'module_list',
+  'pragma_list',
+  'compile_options'
+]);
+
+/** An assignment after the pragma name writes; a bare read does not.
+ * Trailing comments never supply the assignment operator. */
+function pragmaWrites(statement: string): boolean {
+  const name = /^PRAGMA\s+(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)/iu.exec(
+    statement
+  );
+  if (!name) return true;
+  const rest = statement.slice(name[0].length).trimStart();
+  if (rest.startsWith('--') || rest.startsWith('/*')) return false;
+  if (rest.startsWith('=')) return true;
+  return rest.startsWith('(') && !READ_ONLY_PRAGMAS.has(name[1]!.toLowerCase());
+}
+
+/** True when a statement can change the database. Only the leading command
+ * counts, except that a CTE prefixes its verb; EXPLAIN and PRAGMA reads stay
+ * false so literals and identifiers cannot read as statement verbs. */
 function isMutatingSql(sql: string): boolean {
   const statement = statementStart(sql);
-  if (/^PRAGMA\s+(?:user_version|journal_mode)\b/iu.test(statement)) return statement.includes('=');
-  return topLevelWords(statement).some((word) => WRITE_VERBS.has(word));
+  const words = topLevelWords(statement);
+  const verb = words[0];
+  if (!verb || verb === 'EXPLAIN') return false;
+  if (verb === 'PRAGMA') return pragmaWrites(statement);
+  if (verb === 'WITH') return words.slice(1).some((word) => WRITE_VERBS.has(word));
+  return WRITE_VERBS.has(verb);
 }
 
 const mutatesDatabase = (statement: SqliteStatement) =>

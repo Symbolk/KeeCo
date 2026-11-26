@@ -396,6 +396,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     return {
       db,
       accounts,
+      sealer,
       boot,
       credentials,
       links,
@@ -1908,6 +1909,39 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     expect(await h.floor()).toBe(pair.expiresAt);
   });
 
+  it('checkpoints expired outbound credentials when outboundCredentialOf rejects at deadline', async () => {
+    const h = await openPeerTrustHarness('2026-10-17T10:00:00.000Z');
+    const credentials = await SqliteDeviceTrustStore.open(h.db, {
+      outboundSealer: h.sealer,
+      now: () => new Date(h.getClock())
+    });
+    const deadline = '2026-10-17T10:05:00.000Z';
+    const targetScope = 'scope:outbound-expiry';
+    await credentials.recordOutboundCredential({
+      targetScope,
+      deviceKey: randomBytes(32).toString('base64'),
+      generation: 1,
+      expiresAt: deadline,
+      baseUrl: 'https://peer.example.test',
+      targetTenantId: 'tenant-peer'
+    });
+    h.setClock(Date.parse(deadline));
+    expect(await credentials.outboundCredentialOf(targetScope)).toMatchObject({
+      kind: 'unavailable'
+    });
+    expect(await h.floor()).toBe(deadline);
+
+    // Roll back the wall clock and reopen with a fresh trust-clock handle: persisted floor still rejects.
+    const reopenedClock = Date.parse('2026-10-17T10:01:00.000Z');
+    const reopened = await SqliteDeviceTrustStore.open(h.db, {
+      outboundSealer: h.sealer,
+      now: () => new Date(reopenedClock)
+    });
+    expect(await reopened.outboundCredentialOf(targetScope)).toMatchObject({
+      kind: 'unavailable'
+    });
+  });
+
   it('checkpoints expired remote grants before remoteGrant reuses or issues credentials', async () => {
     const h = await openPeerTrustHarness();
     const pair = await h.pairPeer();
@@ -1957,7 +1991,13 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
         tenantId: newEntityId(),
         userId: newEntityId()
       }),
-      attachments: {} as never
+      catalog: (() => {
+        throw new Error('unused');
+      }) as never,
+      reset: (async () => undefined) as never,
+      service: (() => {
+        throw new Error('unused');
+      }) as never
     });
     h.setClock(Date.parse(expiredAt));
     await expect(

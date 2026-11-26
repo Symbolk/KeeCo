@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { OoxmlPackage } from '../service/src/ooxml-package';
 import { XlsxFormatEngine } from '../service/src/xlsx-format';
 import { sheetFormatPatch, sheetNumberFormat } from '../client/officeSheetEditing';
 
@@ -58,6 +59,46 @@ describe('number formats in a real workbook', () => {
     // Paint the copied format onto C1, which was General.
     apply([{ type: 'setCellStyle', sheetId, cell: 'C1', ...(patch as { numberFormat: string }) }]);
     expect(cell('C1').format).toMatchObject({ numberFormatId: 49 });
+  });
+
+  it.each([
+    [41, '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)'],
+    [42, '_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)'],
+    [43, '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)'],
+    [44, '_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)']
+  ])('copies built-in accounting format %i without a numFmt declaration', (id, code) => {
+    const engine = new XlsxFormatEngine();
+    let document = (engine.create('会计格式') as { document: Uint8Array }).document;
+    const inspect = () =>
+      (engine.inspect(document).metadata as unknown as { sheets: SheetView[] }).sheets[0]!;
+    const sheetId = inspect().sheetId;
+    document = engine.apply(document, [
+      { type: 'setTableCell', sheetId, cell: 'A1', value: '-1234.5' },
+      { type: 'setCellStyle', sheetId, cell: 'A1', numberFormat: '@' },
+      { type: 'setTableCell', sheetId, cell: 'B1', value: '42' }
+    ] as never).document;
+    // Replace the built-in text id with an accounting id, without adding numFmts.
+    const archive = new OoxmlPackage(document);
+    const styles = new TextDecoder().decode(archive.part('xl/styles.xml'));
+    expect(styles).not.toMatch(/<(?:\w+:)?numFmt[ >]/);
+    expect(styles).toContain('numFmtId="49"');
+    document = archive.replace(
+      'xl/styles.xml',
+      new TextEncoder().encode(styles.replaceAll('numFmtId="49"', `numFmtId="${id}"`))
+    );
+    const source = inspect().cells.find((cell) => cell.cell === 'A1')!;
+    expect(source.format).toMatchObject({ numberFormatId: id });
+    expect(source.format?.numberFormat).toBeUndefined();
+    expect(sheetNumberFormat(source.format!.numberFormatId!)).toBe(code);
+    const patch = sheetFormatPatch(source.format!);
+    expect(patch.numberFormat).toBe(code);
+    document = engine.apply(document, [
+      { type: 'setCellStyle', sheetId, cell: 'B1', ...patch }
+    ] as never).document;
+    expect(inspect().cells.find((cell) => cell.cell === 'B1')?.format?.numberFormat).toBe(code);
+    expect(sheetFormatPatch({ numberFormatId: id, numberFormat: 'custom' })).toEqual({
+      numberFormat: 'custom'
+    });
   });
 
   it('keeps the formats the client already resolved unchanged', () => {

@@ -131,9 +131,9 @@ type SortableCell = {
  * Excel stores built-in number formats as an id and only redeclares the code in
  * `numFmts` when the workbook overrides it, so an untouched date, scientific or
  * text cell carries nothing but `numberFormatId`. Resolving the id here is what
- * lets the toolbar name the format and the painter copy it. The currency ids
- * (5–8, 41–44) are locale-specific and stay unresolved rather than guessed;
- * a workbook that uses them redeclares their codes.
+ * lets the toolbar name the format and the painter copy it. Accounting ids
+ * 41–44 use the standard built-in codes; explicit workbook codes take precedence.
+ * Currency ids 5–8 remain unresolved because their codes depend on the locale.
  */
 const SHEET_NUMBER_FORMATS: Record<number, string> = {
   1: '0',
@@ -159,6 +159,10 @@ const SHEET_NUMBER_FORMATS: Record<number, string> = {
   38: '#,##0 ;[Red](#,##0)',
   39: '#,##0.00;(#,##0.00)',
   40: '#,##0.00;[Red](#,##0.00)',
+  41: '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)',
+  42: '_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)',
+  44: '_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)',
   45: 'mm:ss',
   46: '[h]:mm:ss',
   47: 'mmss.0',

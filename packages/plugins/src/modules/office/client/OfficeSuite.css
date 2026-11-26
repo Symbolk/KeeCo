@@ -1129,14 +1129,15 @@
   white-space: nowrap;
 }
 
-/* The tab strip draws a single straight bar under the label as its indicator,
+/* Tabs are portaled into the document status bar, outside .office-grid-editor.
+   The tab strip draws a single straight bar under the label as its indicator,
    instead of the shared switch's text underline. That underline would double up
    with the color bar, and an inset shadow would curl at the rounded corners. */
-.office-grid-editor .office-sheet-tabs > button[role='tab'] {
+.office-sheet-tabs > button[role='tab'] {
   position: relative;
   text-decoration: none;
 }
-.office-grid-editor .office-sheet-tabs > button[role='tab']::after {
+.office-sheet-tabs > button[role='tab']::after {
   content: '';
   position: absolute;
   right: 4px;
@@ -1149,10 +1150,10 @@
 }
 /* A colored tab shows its color; the active tab keeps the same bar so a colored
    active tab shows one indicator rather than two stacked lines. */
-.office-grid-editor .office-sheet-tabs > button[role='tab'].office-sheet-tab-colored::after {
+.office-sheet-tabs > button[role='tab'].office-sheet-tab-colored::after {
   background: var(--office-sheet-tab-color);
 }
-.office-grid-editor .office-sheet-tabs > button[role='tab'][aria-selected='true']::after {
+.office-sheet-tabs > button[role='tab'][aria-selected='true']::after {
   background: var(--office-sheet-tab-color, var(--keeco-color-primary));
 }
 

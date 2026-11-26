@@ -112,6 +112,7 @@ export function PersonalModelSettings({
   const filteredServices = services.filter((service) =>
     [
       service.name,
+      service.alias,
       addressLabel(service.baseUrl),
       ...(models.data ?? [])
         .filter((model) => model.providerId === service.id)
@@ -552,8 +553,11 @@ export function PersonalModelSettings({
                           >
                             <ProviderMark name={service.name} address={service.baseUrl} />
                             <span className="personal-model-row-copy">
-                              <strong>{service.name}</strong>
+                              <strong>{service.alias || service.name}</strong>
                               <span>
+                                {service.alias && service.alias !== service.name
+                                  ? `${service.name} · `
+                                  : null}
                                 {addressLabel(service.baseUrl)}
                                 {models.isSuccess &&
                                   ' · ' +
@@ -897,7 +901,12 @@ function EditService({
         form={form}
         layout="vertical"
         requiredMark={false}
-        initialValues={{ name: service.name, baseUrl: service.baseUrl, status: service.status }}
+        initialValues={{
+          name: service.name,
+          alias: service.alias ?? service.name,
+          baseUrl: service.baseUrl,
+          status: service.status
+        }}
         disabled={update.isPending}
         onFinish={async (values) => {
           if (working.current) return;
@@ -908,6 +917,7 @@ function EditService({
               id: service.id,
               body: {
                 name: values.name.trim(),
+                alias: values.alias?.trim() || values.name.trim(),
                 baseUrl: values.baseUrl.trim(),
                 status: values.status,
                 ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
@@ -929,6 +939,9 @@ function EditService({
           rules={[{ required: true, whitespace: true }]}
         >
           <Input maxLength={128} />
+        </Form.Item>
+        <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
+          <Input maxLength={256} />
         </Form.Item>
         <Form.Item
           name="baseUrl"

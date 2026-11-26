@@ -31,7 +31,10 @@ import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { omniRouteProviderModelIds } from '@keeco/contracts/omniroute/model-declarations';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
-import { recommendedModelFields, recommendedModelConfig } from '@keeco/shared/selfModelRecommendation';
+import {
+  recommendedModelFields,
+  recommendedModelConfig
+} from '@keeco/shared/selfModelRecommendation';
 import {
   selfMaasProvidersApi,
   type SelfMaasCatalogView,
@@ -100,6 +103,7 @@ export function ModelSetupWizard({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [form] = Form.useForm<ModelSetupValues>();
+  const aliasEdited = useRef(Boolean(existingProvider?.alias));
   const protocol = Form.useWatch('protocol', form);
   const [selectedProvider, setSelectedProvider] = useState<string>();
   const [providerChoice, setProviderChoice] = useState<string | undefined>(fixedChoice);
@@ -425,7 +429,13 @@ export function ModelSetupWizard({
       requiredMark={false}
       onFinish={submit}
       disabled={working || !canConfigure}
-      onValuesChange={(changed) => {
+      onValuesChange={(changed, values) => {
+        if ('alias' in changed) aliasEdited.current = true;
+        if (manage && !aliasEdited.current && ('name' in changed || 'baseUrl' in changed)) {
+          const baseUrl = values.baseUrl?.trim();
+          const host = baseUrl && URL.canParse(baseUrl) ? new URL(baseUrl).hostname : '';
+          form.setFieldValue('alias', values.name?.trim() || host);
+        }
         if ('baseUrl' in changed || 'apiKey' in changed) {
           if (
             'baseUrl' in changed &&
@@ -439,6 +449,7 @@ export function ModelSetupWizard({
       }}
       initialValues={{
         name: existingProvider?.name ?? preset?.label ?? '',
+        alias: existingProvider?.alias ?? existingProvider?.name ?? preset?.label ?? '',
         baseUrl: existingProvider?.baseUrl ?? preset?.baseUrl ?? '',
         apiKey: '',
         protocol: existingProvider
@@ -467,7 +478,7 @@ export function ModelSetupWizard({
               { value: 'new', label: interfaceCopy('添加新连接') },
               ...providers
                 .data!.data.filter((p) => p.status === 'active')
-                .map((p) => ({ value: p.id, label: p.name }))
+                .map((p) => ({ value: p.id, label: p.alias || p.name }))
             ]}
             onChange={(id) => {
               const provider = providers.data?.data.find((p) => p.id === id);
@@ -477,8 +488,10 @@ export function ModelSetupWizard({
               progress.savedProvider = provider;
               progress.providerId = provider?.id;
               clearDiscovery();
+              aliasEdited.current = Boolean(provider?.alias);
               form.setFieldsValue({
                 name: provider?.name ?? '',
+                alias: provider?.alias ?? provider?.name ?? '',
                 baseUrl: provider?.baseUrl ?? '',
                 protocol: matchSetupProvider(provider?.baseUrl)?.protocol ?? 'openai.chat',
                 apiKey: '',
@@ -515,8 +528,10 @@ export function ModelSetupWizard({
             progress.modelId = undefined;
             progress.providerKey = `setup-${createClientCorrelationToken().slice('client:'.length)}`;
             clearDiscovery();
+            aliasEdited.current = false;
             form.setFieldsValue({
               name: next?.label ?? '',
+              alias: next?.label ?? '',
               baseUrl: next?.baseUrl ?? '',
               protocol: next?.protocol ?? 'openai.chat',
               apiKey: '',
@@ -564,6 +579,11 @@ export function ModelSetupWizard({
           {panel && (
             <Form.Item name="name" hidden>
               <Input />
+            </Form.Item>
+          )}
+          {manage && (
+            <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
+              <Input maxLength={256} />
             </Form.Item>
           )}
           <Form.Item

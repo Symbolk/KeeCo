@@ -859,7 +859,7 @@ const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
  * shared paging lane crosses verbatim instead of freezing a first page);
  * `model.settings.save` takes `{ defaultModelId }` (string, required) with an
  * optional `defaultModelName` string; `model.provider.save` takes
- * `{ providerKey, name, baseUrl }` to create or `{ providerId, ...patch }` to
+ * `{ providerKey, name, alias?, baseUrl }` to create or `{ providerId, ...patch }` to
  * update, with an OPTIONAL WRITE-ONLY `apiKey` (sealed in the native OS
  * keystore, never read back); `model.model.save` takes
  * `{ providerId, modelId, displayName?, contextLength?, maxOutputTokens? }`.
@@ -1491,12 +1491,12 @@ export function validateMobileNativeOperationPayload(
       );
     }
     const keys = Object.keys(payload);
-    const allowed = ['providerId', 'providerKey', 'name', 'baseUrl', 'apiKey', 'status'];
+    const allowed = ['providerId', 'providerKey', 'name', 'alias', 'baseUrl', 'apiKey', 'status'];
     if (keys.some((key) => !allowed.includes(key))) {
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status'
+          'model.provider.save accepts only providerId/providerKey/name/alias/baseUrl/apiKey/status'
         )
       );
     }
@@ -1521,6 +1521,15 @@ export function validateMobileNativeOperationPayload(
           )
         );
       }
+    }
+    const alias = payload['alias'];
+    if (typeof alias === 'string' && (!alias.trim() || alias.trim().length > 256)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.provider.save alias must be 1..256 characters'
+        )
+      );
     }
     const creating = !has('providerId');
     if (creating) {

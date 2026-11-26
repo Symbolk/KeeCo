@@ -3918,3 +3918,72 @@ it('coalesces pinnedQuestion scroll updates into requestAnimationFrame and cance
   expect(cAF).toHaveBeenCalled();
   expect(scheduled.size).toBe(0);
 });
+
+it('rerenders a settled round without duplicating MemberJoinCard when a member arrival moves to a later turn', () => {
+  const collaboration = {
+    members: [
+      {
+        name: '协作者',
+        item: item('delegation:move', 'call', {
+          createdAt: '2026-11-20T10:00:02Z',
+          answeringInputSeq: 1,
+          participation: { kind: 'delegated', runId: 'run-early', depth: 1 }
+        }),
+        parentRunId: 'run-early',
+        task: '核对附件',
+        state: 'settled'
+      }
+    ],
+    onOpen: vi.fn()
+  };
+  const initial = stateWith([
+    item('u1', 'user_message', {
+      inputSeq: 1,
+      text: '先查第一轮',
+      timelineAt: '2026-11-20T10:00:00Z'
+    }),
+    item('u2', 'user_message', {
+      inputSeq: 2,
+      text: '再追问第二轮',
+      timelineAt: '2026-11-20T10:01:00Z'
+    })
+  ]);
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      collaboration={collaboration}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(screen.getAllByRole('button', { name: '查看协作者的会话' })).toHaveLength(1);
+
+  const moved = sessionViewReducer(
+    { ...initial, liveRun: { runId: 'run-early', status: 'running' } },
+    {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'run-early',
+          itemId: 'm-early',
+          attemptId: 'att-early',
+          streamEpoch: 'ep-early',
+          chunkIndex: 0,
+          contentKind: 'text',
+          delta: '延迟回合出现'
+        }
+      }
+    }
+  );
+  view.rerender(
+    <SessionTimeline
+      state={moved}
+      draft={false}
+      collaboration={collaboration}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(screen.getAllByRole('button', { name: '查看协作者的会话' })).toHaveLength(1);
+});

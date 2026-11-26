@@ -1508,13 +1508,83 @@ function sameConnectionRequests(
   return true;
 }
 
+function sameTimelineEntry(a: TimelineEntry, b: TimelineEntry): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'preview' && b.kind === 'preview')
+    return a.itemId === b.itemId && a.runId === b.runId;
+  if (a.kind === 'item' && b.kind === 'item') {
+    if (a.retainedStep !== b.retainedStep || a.memberArrival !== b.memberArrival) return false;
+    if (a.item === b.item) return true;
+    // withMemberArrivals builds a fresh synthetic notice item on each pass.
+    if (a.memberArrival)
+      return (
+        a.item.itemId === b.item.itemId &&
+        a.item.revision === b.item.revision &&
+        a.item.kind === b.item.kind &&
+        record(a.item.payload)?.timelineAt === record(b.item.payload)?.timelineAt
+      );
+    return false;
+  }
+  return false;
+}
+
+function sameTimelineEntryArray(a: readonly TimelineEntry[], b: readonly TimelineEntry[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!sameTimelineEntry(a[i]!, b[i]!)) return false;
+  return true;
+}
+
+function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  if (a.kind !== 'turn') return b.kind !== 'turn' && sameTimelineEntry(a, b);
+  if (b.kind !== 'turn') return false;
+  return (
+    a.key === b.key &&
+    a.background === b.background &&
+    a.foregroundContinuation === b.foregroundContinuation &&
+    a.running === b.running &&
+    a.startedAt === b.startedAt &&
+    a.inputSeq === b.inputSeq &&
+    a.throughInputSeq === b.throughInputSeq &&
+    sameStringArray(a.runIds ?? [], b.runIds ?? []) &&
+    (a.answer === b.answer ||
+      (!!a.answer && !!b.answer && sameTimelineEntry(a.answer, b.answer))) &&
+    (a.plan === b.plan || (!!a.plan && !!b.plan && sameTimelineEntry(a.plan, b.plan))) &&
+    sameTimelineEntryArray(a.inline, b.inline) &&
+    sameTimelineEntryArray(a.surfaces, b.surfaces) &&
+    sameTimelineEntryArray(a.files, b.files) &&
+    sameTimelineEntryArray(a.notices, b.notices) &&
+    a.incomplete === b.incomplete &&
+    a.process?.key === b.process?.key &&
+    a.process?.settled === b.process?.settled &&
+    a.process?.running === b.process?.running &&
+    a.process?.attention === b.process?.attention &&
+    a.process?.outcome === b.process?.outcome &&
+    a.process?.observation === b.process?.observation &&
+    a.process?.duration === b.process?.duration &&
+    a.process?.currentRunId === b.process?.currentRunId &&
+    sameTimelineEntryArray(a.process?.entries ?? [], b.process?.entries ?? [])
+  );
+}
+
+function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean {
+  if (a === b) return true;
+  if (a.key !== b.key || a.head !== b.head || a.entries.length !== b.entries.length) return false;
+  for (let i = 0; i < a.entries.length; i++)
+    if (!samePresentationEntry(a.entries[i]!, b.entries[i]!)) return false;
+  return true;
+}
+
 function areSessionRoundPropsEqual(
   prev: SessionRoundRowProps,
   next: SessionRoundRowProps
 ): boolean {
   if (prev.isLive || next.isLive) return false;
   return (
-    prev.round.key === next.round.key &&
+    sameTimelineRound(prev.round, next.round) &&
     prev.sessionKey === next.sessionKey &&
     prev.showPin === next.showPin &&
     prev.awaitingTurn === next.awaitingTurn &&

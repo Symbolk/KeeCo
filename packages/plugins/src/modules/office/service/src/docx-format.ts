@@ -986,6 +986,10 @@ interface PageLayoutCommand {
   type: 'setPageLayout';
   pageLayout: {
     pageSize?: 'A4' | 'Letter';
+    /** Explicit page width in points; requires heightPt and excludes pageSize. */
+    widthPt?: number;
+    /** Explicit page height in points; requires widthPt and excludes pageSize. */
+    heightPt?: number;
     orientation?: 'portrait' | 'landscape';
     marginTopPt?: number;
     marginBottomPt?: number;
@@ -1349,6 +1353,8 @@ function textCommands(raw: unknown): WordCommand[] {
           (key) =>
             ![
               'pageSize',
+              'widthPt',
+              'heightPt',
               'orientation',
               'marginTopPt',
               'marginBottomPt',
@@ -1360,6 +1366,18 @@ function textCommands(raw: unknown): WordCommand[] {
         (fields['pageSize'] !== undefined &&
           fields['pageSize'] !== 'A4' &&
           fields['pageSize'] !== 'Letter') ||
+        (fields['widthPt'] !== undefined) !== (fields['heightPt'] !== undefined) ||
+        (fields['pageSize'] !== undefined &&
+          (fields['widthPt'] !== undefined || fields['heightPt'] !== undefined)) ||
+        ['widthPt', 'heightPt'].some(
+          (key) =>
+            fields[key] !== undefined &&
+            (typeof fields[key] !== 'number' ||
+              !Number.isFinite(fields[key]) ||
+              // Word accepts pages between 0.1 and 22 inches.
+              (fields[key] as number) < 7.2 ||
+              (fields[key] as number) > 1584)
+        ) ||
         (fields['orientation'] !== undefined &&
           fields['orientation'] !== 'portrait' &&
           fields['orientation'] !== 'landscape') ||
@@ -2208,13 +2226,13 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       ? 595.3
       : layout.pageSize === 'Letter'
         ? 612
-        : (original['widthPt'] as number);
+        : (layout.widthPt ?? (original['widthPt'] as number));
   let height =
     layout.pageSize === 'A4'
       ? 841.9
       : layout.pageSize === 'Letter'
         ? 792
-        : (original['heightPt'] as number);
+        : (layout.heightPt ?? (original['heightPt'] as number));
   const orientation = layout.orientation ?? (original['orientation'] as string);
   if (
     (orientation === 'landscape' && width < height) ||

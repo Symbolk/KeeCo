@@ -138,6 +138,9 @@
   .resources-center {
     flex-direction: column;
   }
+  .materials-mobile-head .catalog-view-links a {
+    gap: var(--keeco-space-1);
+  }
   .resources-center-content:has(
       .material-preview-layout[data-open='true'],
       .files-workbench-browser[hidden]

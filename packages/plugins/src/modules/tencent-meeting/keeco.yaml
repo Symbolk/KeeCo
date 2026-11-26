@@ -4,17 +4,17 @@ metadata:
   name: tencent-meeting
   version: 1.0.0
   icon: icon.png
-  displayName: 腾讯会议
+  title: 腾讯会议
   references:
     - label: Tencent Meeting CLI · GitHub
       url: https://github.com/TencentCloud/tencentmeeting-cli
-  summary: 读取已授权的会议日程，支持网页授权或日历同步账号。
+  description: 读取已授权的会议日程，支持网页授权或日历同步账号。
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Tencent Meeting
-      summary: Read authorized meetings using browser authorization or a calendar sync account.
+      title: Tencent Meeting
+      description: Read authorized meetings using browser authorization or a calendar sync account.
   tags:
     zh-CN:
       - 会议
@@ -23,6 +23,10 @@ metadata:
       - Meetings
       - Calendar sync
 spec:
+  patches:
+    insert:
+      - id: keeco-connector-tencent-meeting
+        name: '@keeco/plugins/tencent-meeting'
   connections:
     tencent-meeting:
       title: 腾讯会议
@@ -116,23 +120,23 @@ spec:
     meetings:
       order: 1
       title: 会议日程
-      summary: 使用网页授权的腾讯会议账号，每次最多查看 31 天的会议。
+      description: 使用网页授权的腾讯会议账号，每次最多查看 31 天的会议。
       metadata:
         i18n:
           en:
             title: Meeting schedule
-            summary: Read up to 31 days of meetings with a browser-authorized account.
+            description: Read up to 31 days of meetings with a browser-authorized account.
       operations:
         - tencent-meeting-cli.read-events
     caldav:
       order: 2
       title: 日历同步
-      summary: 使用日历同步账号选择日历，每次最多读取 31 天的日程。
+      description: 使用日历同步账号选择日历，每次最多读取 31 天的日程。
       metadata:
         i18n:
           en:
             title: Calendar sync
-            summary: Choose a calendar and read up to 31 days of events with a calendar sync account.
+            description: Choose a calendar and read up to 31 days of events with a calendar sync account.
       operations:
         - tencent-meeting-calendar.list-calendars
         - tencent-meeting-calendar.read-events

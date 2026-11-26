@@ -28,6 +28,15 @@ export const externalAgentProviderSchema = z.enum([
   'hermes-agent'
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
+export const externalAgentDirectoryProviderSchema = externalAgentProviderSchema.extract([
+  'codex',
+  'zcode',
+  'workbuddy',
+  'deepseek-harness',
+  'hermes-agent',
+  'cursor',
+  'openclaw'
+]);
 export const externalAgentSelectionSchema = z.union([
   externalAgentProviderSchema,
   z.templateLiteral(['registered:', z.uuidv7()])

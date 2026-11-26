@@ -125,6 +125,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.plugin-shortcuts .plugin-catalog-status {
+  margin-inline-start: auto;
+}
 .capability-mark.github-mark {
   color: var(--keeco-color-text-heading);
 }
@@ -282,6 +285,38 @@
 .plugin-catalog-status[data-state='active'] {
   background: var(--keeco-color-success-soft);
   color: var(--keeco-color-success-on-soft);
+}
+.plugin-catalog-status[data-state='update-available'] {
+  min-height: var(--keeco-space-6);
+  border: 1px solid var(--keeco-color-warning-border);
+  background: var(--keeco-color-warning-soft);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-label);
+  white-space: nowrap;
+}
+.plugin-catalog-status[data-state='update-available']::before {
+  content: none;
+}
+.plugin-library-page
+  .capability-list[data-layout='grid']:has(.plugin-catalog-status[data-state='update-available']) {
+  --card-tags: max(var(--keeco-leading-body), var(--keeco-space-6));
+}
+.plugin-library-page
+  .capability-list[data-layout='grid']
+  > .capability-list-item:has(> .capability-item-main [data-state='update-available']) {
+  border-color: var(--keeco-color-warning);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-warning-soft) 60%,
+    var(--keeco-color-bg-container)
+  );
+}
+.plugin-library-page
+  .capability-list[data-layout='grid']
+  > .capability-list-item:has(> .capability-item-main [data-state='update-available']):hover {
+  background: var(--keeco-color-warning-soft);
 }
 .plugin-catalog-status:is([data-state='failed'], [data-state='partially_active']) {
   background: var(--keeco-color-warning-soft);

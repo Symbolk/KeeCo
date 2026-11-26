@@ -4,11 +4,11 @@ metadata:
   namespace: keeco
   name: zcode
   version: 0.1.0
-  displayName: ZCode
+  title: ZCode
   references:
     - label: ZCode · GitHub
       url: https://github.com/zai-org/ZCode
-  summary: 辅助编码、项目开发与问题排查
+  description: 辅助编码、项目开发与问题排查
   icon: icon.png
   source: https://zcode.z.ai/
   section: builtin
@@ -18,9 +18,13 @@ metadata:
     keeco.dev/connection-protocol: ZCode App Server
   i18n:
     en:
-      displayName: ZCode
-      summary: Develop projects, write code and troubleshoot issues.
+      title: ZCode
+      description: Develop projects, write code and troubleshoot issues.
 spec:
+  patches:
+    insert:
+      - id: keeco-zcode-connection
+        name: '@keeco/plugins/zcode'
   platforms: [macos]
   operations:
     external.zcode.run:

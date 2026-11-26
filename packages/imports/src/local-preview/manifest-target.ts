@@ -85,8 +85,8 @@ function catalogManifest(
     const translations = display.i18n?.translations ?? {};
     // The authored fallback can differ from an explicit translation in the package's source locale.
     for (const locale of new Set(['und', sourceLocale])) {
-      add(locale, 'name', metadata.displayName);
-      add(locale, 'description', metadata.summary);
+      add(locale, 'name', metadata.title);
+      add(locale, 'description', metadata.description);
       for (const [field, value] of Object.entries(translations.und ?? {}))
         add(locale, field, value);
     }
@@ -155,7 +155,7 @@ export function manifestPackageSupply(
       catalogManifest(
         {
           name: root.metadata.name,
-          description: root.metadata.summary ?? root.metadata.name
+          description: root.metadata.description ?? root.metadata.name
         },
         assembly
       )
@@ -278,7 +278,7 @@ export function manifestPackageSupply(
         : {
             $schema: PLUGIN_SCHEMA,
             name: root.metadata.name,
-            description: root.metadata.summary ?? root.metadata.name,
+            description: root.metadata.description ?? root.metadata.name,
             ...(metadata?.version ? { version: metadata.version } : {})
           };
     if (!isObject(manifest)) throw Error('Invalid plugin.json');
@@ -309,9 +309,9 @@ export function manifestPackageSupply(
         )
       )
         localized = catalogManifest(
-          docs[0]?.metadata.summary === root.metadata.summary
+          docs[0]?.metadata.description === root.metadata.description
             ? manifest
-            : { ...manifest, description: root.metadata.summary ?? '' },
+            : { ...manifest, description: root.metadata.description ?? '' },
           assembly
         );
       if (
@@ -426,7 +426,7 @@ export function manifestPackageSupply(
     if (asset.kind === 'Mcp' && asset.path !== 'mcp.json')
       throw Error('Bundle 1.1 MCP 需要根目录的 mcp.json。');
   }
-  const external = metadata.runtime?.bundle?.patch ?? [];
+  const external = (metadata.runtime?.bundle?.patch ?? []).filter((path) => path !== targetPatch);
   const catalog = catalogManifest(npm, assembly);
   if (assembly.externalDeclaration) {
     // The immutable native contract remains authoritative. Both sources must agree before publication.
@@ -462,8 +462,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   return canonicalPluginContract(a) === canonicalPluginContract(b);
 }
 
-export function importManifestPackage(files: ManifestFile[], directories: string[] = []) {
-  const assembly: ManifestAssembly = assembleManifestPackage(files, { directories });
+export function importManifestPackage(
+  files: ManifestFile[],
+  directories: string[] = [],
+  options: { generateBundlePatch?: boolean } = {}
+) {
+  const assembly: ManifestAssembly = assembleManifestPackage(files, { ...options, directories });
   const supply = manifestPackageSupply(files, assembly, directories);
   return {
     rootKind: assembly.resource.kind,

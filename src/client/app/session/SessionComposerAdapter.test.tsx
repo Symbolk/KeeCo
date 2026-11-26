@@ -1094,6 +1094,27 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
   return client;
 }
 
+it('selects Codex in the composer without loading projects or sessions', () => {
+  externalCatalog.agents = [
+    {
+      provider: 'codex',
+      name: 'Codex',
+      aliases: ['codex'],
+      installed: true,
+      available: true,
+      state: 'available',
+      message: '',
+      installationUrl: 'https://developers.openai.com/codex/cli/',
+      authentication: 'signed-in'
+    }
+  ];
+  const onAgentChange = vi.fn();
+  renderWithProps(hookWith(okSubmit()), { onAgentChange });
+  fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
+  expect(onAgentChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'external:codex' }));
+  expect(command).not.toHaveBeenCalled();
+});
+
 it('sends an external provider separately from published agent IDs and keeps unavailable drafts', async () => {
   externalCatalog.agents = [
     {
@@ -1128,10 +1149,17 @@ it('sends an external provider separately from published agent IDs and keeps una
   };
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留这个任务' } });
   fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(screen.getAllByText('未检测到安装').length).toBeGreaterThan(0));
+  await screen.findByRole('link', { name: '打开智能体设置' });
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(submit).toHaveBeenCalledOnce();
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这个任务');
-  void rendered;
+  rendered.rerenderWith({});
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '@codex 保留这个任务' } });
+  fireEvent.click(screen.getByText('send'));
+  expect(submit).toHaveBeenCalledOnce();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+    '@codex 保留这个任务'
+  );
 });
 
 /** Props-exposing render for prefill / agentId transitions. */
@@ -1155,6 +1183,7 @@ function renderWithProps(
     agentName?: string;
     agentInstallationId?: string;
     agentInstallationRevisionId?: string;
+    onAgentChange?: React.ComponentProps<typeof SessionComposerAdapter>['onAgentChange'];
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
     prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
     queueEditRequest?: import('react').ComponentProps<
@@ -1183,6 +1212,7 @@ function renderWithProps(
             agentName={props.agentName}
             agentInstallationId={props.agentInstallationId}
             agentInstallationRevisionId={props.agentInstallationRevisionId}
+            onAgentChange={props.onAgentChange}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
             {...(props.prefill ? { prefill: props.prefill } : {})}
@@ -1214,6 +1244,7 @@ function renderWithProps(
                 agentName={next.agentName}
                 agentInstallationId={next.agentInstallationId}
                 agentInstallationRevisionId={next.agentInstallationRevisionId}
+                onAgentChange={next.onAgentChange}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
@@ -2324,7 +2355,7 @@ describe('unified session composer', () => {
       expect(submit.mock.calls[0]![0]).toMatchObject({
         text: `${command} 梳理登录流程`,
         kind: 'advance',
-        executionOptions: { taskMode: mode, approvalMode: 'on_demand' }
+        executionOptions: { taskMode: mode, approvalMode: 'on_risk' }
       });
       expect(screen.getByTestId('task-mode').textContent).toBe(mode);
     }
@@ -2354,11 +2385,17 @@ describe('unified session composer', () => {
     const submit = okSubmit();
     renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
     act(() => setMessageAppendMode('immediate', 'user'));
-    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '补充当前任务…');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
     fireEvent.change(screen.getByLabelText('message'), {
       target: { value: '/plan 改为先梳理依赖' }
     });
-    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '输入消息或任务…');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以排队后续修改'
+    );
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0]).toMatchObject({
@@ -2604,10 +2641,16 @@ describe('unified session composer', () => {
     const submit = okSubmit();
     renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
     act(() => setMessageAppendMode('immediate', 'user'));
-    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '补充当前任务…');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
     fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
     expect(await screen.findByText(switchNotice)).toBeTruthy();
-    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '输入消息或任务…');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以排队后续修改'
+    );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '顺带梳理依赖' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
@@ -2628,7 +2671,10 @@ describe('unified session composer', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.queryByText(switchNotice)).toBeNull();
     expect(screen.getByTestId('task-mode').textContent).toBe('execute');
-    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '补充当前任务…');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '先看第二步' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
@@ -2645,7 +2691,10 @@ describe('unified session composer', () => {
     expect(await screen.findByText(switchNotice)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'execute-task' }));
     expect(screen.queryByText(switchNotice)).toBeNull();
-    expect(screen.getByLabelText('message')).toHaveProperty('placeholder', '补充当前任务…');
+    expect(screen.getByLabelText('message')).toHaveProperty(
+      'placeholder',
+      '继续输入以追加到当前任务'
+    );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '先看第二步' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
@@ -3532,7 +3581,7 @@ it('home actions edit the shared draft and use the same submission path', async 
   expect(loadSessionDraft('user', 'new')).toBe('');
 });
 
-it('opens combined consent for a native conversation instead of showing a directory error or sending the draft', async () => {
+it('keeps the draft and links to agent management when a native session has no active grant', async () => {
   externalCatalog.agents = [
     {
       provider: 'codex',
@@ -3546,7 +3595,7 @@ it('opens combined consent for a native conversation instead of showing a direct
       authentication: 'signed-in'
     }
   ];
-  command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'pending' } });
+  get.mockResolvedValue({ grant: null });
   const submit = vi.fn();
   renderWithProps(
     hookWith(submit, {
@@ -3567,76 +3616,16 @@ it('opens combined consent for a native conversation instead of showing a direct
   );
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '@Codex 继续处理' } });
   fireEvent.click(screen.getByText('send'));
-  await screen.findByRole('dialog', { name: 'Codex 设置' });
-  await screen.findByText('/test/work');
-  expect(screen.queryByText('请使用原智能体，并先授权访问原项目目录。')).toBeNull();
+  const settings = await screen.findByRole('link', { name: '打开智能体设置' });
+  expect(settings.getAttribute('href')).toBe(
+    '/settings/capabilities/agents?external=codex&directorySession=native-session'
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(submit).not.toHaveBeenCalled();
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('@Codex 继续处理');
-  expect(command).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/choose', {
-    sessionId: 'native-session'
+  expect(get).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/active', {
+    query: { sessionId: 'native-session' }
   });
-});
-
-it('continues the pending send once consent succeeds, without a second send click', async () => {
-  externalCatalog.agents = [
-    {
-      provider: 'codex',
-      name: 'Codex',
-      aliases: [],
-      installed: true,
-      available: true,
-      state: 'available',
-      message: '',
-      installationUrl: '',
-      authentication: 'signed-in'
-    }
-  ];
-  command.mockImplementation(async (path: string) => ({
-    grant: {
-      id: 'grant',
-      path: '/test/work',
-      state: path.endsWith('/approve') ? 'active' : 'pending'
-    }
-  }));
-  const submit = vi.fn().mockResolvedValue({});
-  renderWithProps(
-    hookWith(submit, {
-      session: {
-        id: 'native-session',
-        title: '原生会话',
-        projectId: 'native-project',
-        lifecycle: 'active',
-        externalAgent: {
-          provider: 'codex',
-          resumeSupported: true,
-          projectPath: '/test/work',
-          sessionRef: 'native-reference'
-        }
-      }
-    }),
-    { scope: 'session:native-session', agentId: 'external:codex' }
-  );
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续处理' } });
-  fireEvent.click(screen.getByText('send'));
-  const dialog = await screen.findByRole('dialog');
-  const allow = await within(dialog).findByRole('button', { name: '授权并继续' });
-  await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
-  expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(allow);
-  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit).toHaveBeenCalledWith(
-    expect.objectContaining({
-      text: '继续处理',
-      externalAgent: 'codex',
-      externalProjectGrantId: 'grant'
-    })
-  );
-  expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.change(screen.getByLabelText('message'), { target: { value: '再继续' } });
-  fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(command.mock.calls.filter(([path]) => path.endsWith('/approve'))).toHaveLength(1);
 });
 
 it.each([undefined, '/different/folder'])(
@@ -3657,7 +3646,6 @@ it.each([undefined, '/different/folder'])(
         authentication: 'signed-in'
       }
     ];
-    command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'active' } });
     const submit = vi.fn();
     renderWithProps(
       hookWith(submit, {
@@ -3701,7 +3689,7 @@ it('restores the original directory grant on reopen and sends directly', async (
       authentication: 'signed-in'
     }
   ];
-  command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'active' } });
+  get.mockResolvedValue({ grant: { id: 'grant' } });
   const submit = vi.fn().mockResolvedValue({});
   renderWithProps(
     hookWith(submit, {
@@ -3904,7 +3892,7 @@ it.each(['ask', 'plan'] as const)(
   }
 );
 
-it('shows management for an authorized WorkBuddy without requiring an optional directory to send', async () => {
+it('offers only ready external agents and sends directly without a directory', async () => {
   externalCatalog.agents = [
     {
       provider: 'workbuddy',
@@ -3918,12 +3906,21 @@ it('shows management for an authorized WorkBuddy without requiring an optional d
       authentication: 'configured'
     }
   ];
+  externalCatalog.agents.push({
+    ...externalCatalog.agents[0]!,
+    provider: 'cursor',
+    name: 'Cursor',
+    available: false,
+    state: 'authorization-required'
+  });
   const submit = okSubmit();
   renderWithProps(hookWith(submit), {
     agentId: 'external:workbuddy',
     projectContext: { projectId: null, onChange: vi.fn(), onRestore: vi.fn() }
   });
-  expect(screen.getByRole('button', { name: '管理授权' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'WorkBuddy' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Cursor' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '管理授权' })).toBeNull();
   expect(screen.queryByRole('button', { name: '授权并继续' })).toBeNull();
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '@WorkBuddy 你好' } });
   fireEvent.click(screen.getByText('send'));
@@ -3933,7 +3930,7 @@ it('shows management for an authorized WorkBuddy without requiring an optional d
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('requires external directory consent for the current saved project binding before sending', async () => {
+it('silently reuses the authorized directory in the current project', async () => {
   projectFolder.path = '/current/folder';
   try {
     externalCatalog.agents = [
@@ -3949,13 +3946,7 @@ it('requires external directory consent for the current saved project binding be
         authentication: 'signed-in'
       }
     ];
-    command.mockImplementation(async (path: string) => ({
-      grant: {
-        id: 'grant',
-        path: '/current/folder',
-        state: path.endsWith('/approve') ? 'active' : 'pending'
-      }
-    }));
+    get.mockResolvedValue({ grant: { id: 'grant' } });
     const submit = vi.fn().mockResolvedValue({});
     renderWithProps(
       hookWith(submit, {
@@ -3970,15 +3961,12 @@ it('requires external directory consent for the current saved project binding be
     );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '检查项目文件' } });
     fireEvent.click(screen.getByText('send'));
-    const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByText('/current/folder');
-    expect(submit).not.toHaveBeenCalled();
-    expect(command).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/choose', {
-      projectId: 'target-project'
-    });
-    const allow = within(dialog).getByRole('button', { name: '授权并继续' });
-    await waitFor(() => expect((allow as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(allow);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/active', {
+        query: { sessionId: 'existing' }
+      })
+    );
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({ externalProjectGrantId: 'grant' })

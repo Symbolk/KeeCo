@@ -227,20 +227,20 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
       )
         return '所选技能已停用或无权使用，请从技能目录重新选择。';
       if (refusalCode(error) === 'external_agent_authorization_required')
-        return '所选本地智能体的执行授权未生效或已变更，请打开“管理授权”重新检查。任务内容已保留。';
+        return '所选本地智能体的执行授权未生效或已变更，请在智能体管理中检查。任务内容已保留。';
       if (refusalCode(error) === 'external_agent_login_required')
         return '所选本地智能体需要登录，请在智能体 → 本地智能体中检查连接并完成登录。任务内容已保留。';
       if (refusalCode(error) === 'native_project_directory_required')
-        return '此项目需要单独授权访问本地文件夹，请打开“管理授权”确认目录。任务内容已保留。';
+        return '此项目需要单独授权访问本地文件夹，请在智能体管理中确认目录。任务内容已保留。';
       if (refusalCode(error) === 'native_session_resume_unavailable')
-        return '无法继续这段原生会话，请检查原智能体是否支持续聊，并在 KeeCo 中授权访问原项目目录。任务内容已保留。';
+        return '无法继续这段原生会话，请在智能体管理中检查原智能体和原项目目录授权。任务内容已保留。';
       if (
         refusalCode(error) ===
         '当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
       )
         return '所选本地智能体暂不支持问答或计划模式，请将任务模式改为“执行”后重试。任务内容已保留。';
       if (refusalCode(error) === 'external_agent_not_ready')
-        return '所选本地智能体当前不可用，请到智能体 → 本地智能体重新扫描，并检查连接；操作授权在设置 → 能力与授权中管理。任务内容已保留。';
+        return '所选本地智能体当前不可用，请在智能体管理中检查连接。任务内容已保留。';
       if (refusalCode(error) === 'external_agent_selection_unavailable')
         return '当前入口不支持这次外部智能体选择。请在桌面端单独发送文本任务，任务内容已保留。';
       if (refusalCode(error) === 'document_selection_stale')

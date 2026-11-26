@@ -14,7 +14,7 @@ export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
   links: Pick<
     NativeAgentCatalogLinks,
-    'sources' | 'sync' | 'history' | 'freezeHistory' | 'linkObservedSession'
+    'sources' | 'history' | 'freezeHistory' | 'linkObservedSession'
   >;
 }
 declare module '@keeco/cordis' {
@@ -118,7 +118,6 @@ export function createNativeAgentCatalogPlugin(input: {
         links: {
           linkObservedSession: (...args) => own(() => links.linkObservedSession(...args)),
           sources: (...args) => own(() => links.sources(...args)),
-          sync: (...args) => own(() => links.sync(...args)),
           freezeHistory: (...args) => own(() => links.freezeHistory(...args)),
           history: (...args) => own(() => links.history(...args))
         }

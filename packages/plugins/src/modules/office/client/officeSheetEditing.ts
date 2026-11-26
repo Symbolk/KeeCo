@@ -9,8 +9,10 @@ export function officeSheetTabs(sheets: XlsxSheet[]): {
   hidden: XlsxSheet[];
 } {
   return {
-    visible: sheets.filter((sheet) => !sheet.hidden),
-    hidden: sheets.filter((sheet) => sheet.hidden)
+    visible: sheets.filter((sheet) => !sheet.visibility && !sheet.hidden),
+    hidden: sheets.filter(
+      (sheet) => sheet.visibility === 'hidden' || (!sheet.visibility && sheet.hidden)
+    )
   };
 }
 
@@ -122,18 +124,56 @@ type SortableCell = {
   formula?: string;
   truncated?: boolean;
   calculation?: string;
-  format?: Pick<XlsxCellFormat, 'fontSizePt' | 'wrapText'>;
+  format?: XlsxCellFormat;
 };
 
-/** Built-in number formats arrive as ids; the format painter writes the code back. */
+/**
+ * Excel stores built-in number formats as an id and only redeclares the code in
+ * `numFmts` when the workbook overrides it, so an untouched date, scientific or
+ * text cell carries nothing but `numberFormatId`. Resolving the id here is what
+ * lets the toolbar name the format and the painter copy it. Accounting ids
+ * 41–44 use the standard built-in codes; explicit workbook codes take precedence.
+ * Currency ids 5–8 remain unresolved because their codes depend on the locale.
+ */
 const SHEET_NUMBER_FORMATS: Record<number, string> = {
   1: '0',
   2: '0.00',
   3: '#,##0',
   4: '#,##0.00',
   9: '0%',
-  10: '0.00%'
+  10: '0.00%',
+  11: '0.00E+00',
+  12: '# ?/?',
+  13: '# ??/??',
+  // Matches the service's built-in table, which also names id 14 for agents.
+  14: 'm/d/yyyy',
+  15: 'd-mmm-yy',
+  16: 'd-mmm',
+  17: 'mmm-yy',
+  18: 'h:mm AM/PM',
+  19: 'h:mm:ss AM/PM',
+  20: 'h:mm',
+  21: 'h:mm:ss',
+  22: 'm/d/yy h:mm',
+  37: '#,##0 ;(#,##0)',
+  38: '#,##0 ;[Red](#,##0)',
+  39: '#,##0.00;(#,##0.00)',
+  40: '#,##0.00;[Red](#,##0.00)',
+  41: '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)',
+  42: '_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)',
+  44: '_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)',
+  45: 'mm:ss',
+  46: '[h]:mm:ss',
+  47: 'mmss.0',
+  48: '##0.0E+0',
+  49: '@'
 };
+
+/** Format code a built-in number-format id stands for; empty when the workbook has to name it. */
+export function sheetNumberFormat(id: number): string {
+  return SHEET_NUMBER_FORMATS[id] ?? '';
+}
 const SHEET_FORMAT_FIELDS = [
   'bold',
   'italic',
@@ -165,7 +205,7 @@ export function sheetFormatPatch(
   const numberFormat =
     typeof source.numberFormat === 'string'
       ? source.numberFormat
-      : (SHEET_NUMBER_FORMATS[Number(source.numberFormatId ?? 0)] ?? '');
+      : sheetNumberFormat(Number(source.numberFormatId ?? 0));
   if (numberFormat) patch.numberFormat = numberFormat;
   return patch;
 }
@@ -216,55 +256,36 @@ export function sheetAutoColumnWidths(
   return widths;
 }
 
-/**
- * Fit each selected row to the text already loaded in the window. The estimate
- * mirrors sheetAutoColumnWidths: wrapped cells use their column's current width, so
- * the row needs as many lines as the widest cell spills over. Explicit line
- * breaks count too. Each cell's font size scales both its estimated glyph
- * width and line height; the tallest cell determines the row height.
- */
-const SHEET_DEFAULT_ROW_HEIGHT = 15;
-const SHEET_MAX_ROW_HEIGHT = 409;
 export function sheetAutoRowHeights(
-  cells: Map<string, SortableCell>,
+  cells: ReadonlyMap<string, SortableCell>,
   range: { left: number; right: number; top: number; bottom: number },
-  columnWidths: Record<string, number> = {}
+  columnWidths: Readonly<Record<string, number>> = {},
+  defaultHeight = 15
 ): Array<{ row: number; height: number }> {
   const heights: Array<{ row: number; height: number }> = [];
   for (let row = range.top; row <= range.bottom; row += 1) {
-    let height = 0;
-    let loaded = false;
+    let height = defaultHeight;
     for (let column = range.left; column <= range.right; column += 1) {
-      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      const name = sheetColumnName(column);
+      const cell = cells.get(`${name}${row}`);
       if (!cell) continue;
-      loaded = true;
       const text =
         cell.calculation === 'deferred'
           ? '待重算'
           : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
       if (!text) continue;
-      const fontSize = cell.format?.fontSizePt;
-      const fontScale =
-        fontSize !== undefined && Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
-      const available = Math.max(1, columnWidths[sheetColumnName(column)] ?? 8.43);
-      // Explicit line breaks always count; only wrapText cells wrap at the column width.
-      const needed = text
-        .split('\n')
-        .reduce(
-          (total, line) =>
-            total +
-            (cell.format?.wrapText
-              ? Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / available))
-              : 1),
-          0
-        );
-      height = Math.max(height, needed * SHEET_DEFAULT_ROW_HEIGHT * fontScale);
+      const fontSize = cell.format?.fontSizePt ?? 11;
+      const fontScale = Number.isFinite(fontSize) && fontSize > 0 ? fontSize / 11 : 1;
+      const width = Math.max(1, columnWidths[name] ?? 8.43);
+      let lines = 0;
+      for (const line of text.split(/\r\n?|\n/)) {
+        lines += cell.format?.wrapText
+          ? Math.max(1, Math.ceil((sheetTextWidth(line) * fontScale) / width))
+          : 1;
+      }
+      height = Math.max(height, lines * defaultHeight * fontScale);
     }
-    if (!loaded || height <= SHEET_DEFAULT_ROW_HEIGHT) continue;
-    heights.push({
-      row,
-      height: Math.min(SHEET_MAX_ROW_HEIGHT, Math.ceil(height))
-    });
+    heights.push({ row, height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height) });
   }
   return heights;
 }

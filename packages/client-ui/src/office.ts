@@ -156,6 +156,7 @@ export interface XlsxSheet {
 
   sheetId: string;
   name: string;
+  visibility?: 'hidden' | 'veryHidden';
   rowCount: number;
   columnCount?: number;
   cells: {
@@ -177,8 +178,15 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
+  /** Tab color as #RRGGBB; absent when the tab is uncolored, or when it is
+   * colored through a theme or indexed color that carries no rgb value. */
+  tabColor?: string;
+  /** True when the tab has any tabColor, including theme or indexed colors
+   * that expose no rgb value; use it to offer clearing such a color. */
+  tabColored?: boolean;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
+  defaultRowHeight?: number;
   hiddenColumns?: string[];
   /** One-based row numbers the workbook marks hidden, within the loaded window. */
   hiddenRows?: number[];
@@ -257,6 +265,7 @@ export interface OfficeInspectResult {
   readOnlyCode?: string;
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
+  sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';
   annotationEditable?: boolean;
   pageRotationEditable?: boolean;
   pageStructureEditable?: boolean;

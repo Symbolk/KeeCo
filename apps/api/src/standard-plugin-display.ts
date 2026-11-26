@@ -6,7 +6,7 @@ import {
   releasePluginReferences
 } from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
-import { archivedLinkeeMemReferences } from '@keeco/plugins/memory/host/offer';
+import { archivedLinkeeMemCatalogSupply } from '@keeco/plugins/memory/host/offer';
 import { projectPluginDisplay } from './plugin-display.js';
 import { sha256Hex } from './plugin-http.js';
 import { shippedSessionCommand } from './session-command-plugins.js';
@@ -73,7 +73,8 @@ export function standardPluginDisplay(revision: StandardRevision): {
   if (resourceIcon && !/^https?:/i.test(resourceIcon)) {
     display['product'] = { ...(display['product'] as object), icon: resourceIcon };
   }
-  const archivedReferences = !references && archivedLinkeeMemReferences(revision);
+  const archivedMemory = !references && archivedLinkeeMemCatalogSupply(revision);
+  const archivedReferences = archivedMemory && releasePluginReferences(archivedMemory).root;
   if (archivedReferences) {
     display['product'] = { ...(display['product'] as object), references: archivedReferences };
   }

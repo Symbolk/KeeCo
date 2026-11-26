@@ -1,16 +1,28 @@
 import { expect, it } from 'vitest';
 import {
   sheetFormatPatch,
+  sheetNumberFormat,
   sheetSplitValues,
   sheetFindCell,
   sheetFindMatches,
   sheetAutoColumnWidths,
+  sheetAutoRowHeights,
   sheetSortValues,
   sheetNumberFormatOptions,
   sheetReplaceValues,
-  sheetAutoRowHeights,
   officeSheetTabs
 } from './officeSheetEditing';
+
+it('fits wrapped rows and emits the sheet default again after the text shrinks', () => {
+  const range = { top: 1, bottom: 2, left: 1, right: 1 };
+  const data = new Map([['A1', { value: 'first\nsecond', format: { wrapText: true } }]]);
+  expect(sheetAutoRowHeights(data, range, { A: 12 }, 16.8)).toEqual([
+    { row: 1, height: 34 },
+    { row: 2, height: 16.8 }
+  ]);
+  data.set('A1', { value: 'short', format: { wrapText: true } });
+  expect(sheetAutoRowHeights(data, range, { A: 12 }, 16.8)[0]).toEqual({ row: 1, height: 16.8 });
+});
 
 function cells(values: Record<string, string>) {
   return new Map(
@@ -241,6 +253,27 @@ it('translates a built-in number-format id back into its format code', () => {
   expect(sheetFormatPatch({ numberFormatId: 0 })).toEqual({});
 });
 
+it('resolves the built-in ids an untouched workbook leaves without a format code', () => {
+  // Text, date and scientific cells reach the client as ids only, because
+  // Excel does not redeclare built-in formats in numFmts.
+  expect(sheetNumberFormat(49)).toBe('@');
+  expect(sheetNumberFormat(14)).toBe('m/d/yyyy');
+  expect(sheetNumberFormat(11)).toBe('0.00E+00');
+  expect(sheetNumberFormat(21)).toBe('h:mm:ss');
+  expect(sheetNumberFormat(40)).toBe('#,##0.00;[Red](#,##0.00)');
+  expect(sheetNumberFormat(0)).toBe('');
+  expect(sheetFormatPatch({ numberFormatId: 49 })).toEqual({ numberFormat: '@' });
+  expect(sheetFormatPatch({ numberFormatId: 14 })).toEqual({ numberFormat: 'm/d/yyyy' });
+  // The toolbar select must show that code rather than falling back to 常规.
+  expect(sheetNumberFormatOptions(sheetNumberFormat(49)).some(({ value }) => value === '@')).toBe(
+    true
+  );
+  expect(sheetNumberFormatOptions(sheetNumberFormat(14)).at(-1)).toEqual({
+    value: 'm/d/yyyy',
+    label: 'm/d/yyyy'
+  });
+});
+
 it('finds the next matching cell in row-major order and wraps to the top', () => {
   const sheet = cells({ A1: '苹果', B1: '香蕉', A2: '苹果汁', B2: '橙子' });
   expect(sheetFindCell(sheet, '苹果')).toBe('A1');
@@ -466,18 +499,12 @@ it('fits rows to the text they wrap into at the current column width', () => {
   });
   source.get('A2')!.format = { wrapText: true };
   const heights = sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 3 }, { A: 10 });
-  // A single short value needs no change; wrapped and multi-line rows grow.
+  // Single-line rows use the baseline and multi-line rows grow.
   expect(heights).toEqual([
+    { row: 1, height: 15 },
     { row: 2, height: 45 },
     { row: 3, height: 45 }
   ]);
-});
-
-it('leaves rows alone when they are not loaded or fit on one line', () => {
-  expect(sheetAutoRowHeights(cells({}), { left: 1, right: 1, top: 1, bottom: 2 })).toEqual([]);
-  expect(
-    sheetAutoRowHeights(cells({ A1: 'abc' }), { left: 1, right: 1, top: 1, bottom: 1 }, { A: 20 })
-  ).toEqual([]);
 });
 
 it('falls back to the default column width when the sheet does not report one', () => {
@@ -527,6 +554,8 @@ it('wraps long text only when wrapText is enabled and always counts explicit bre
     ['A4', { value: 'long first line\nlong second line', format: { wrapText: false } }]
   ]);
   expect(sheetAutoRowHeights(source, { left: 1, right: 1, top: 1, bottom: 4 }, { A: 8 })).toEqual([
+    { row: 1, height: 15 },
+    { row: 2, height: 15 },
     { row: 3, height: 45 },
     { row: 4, height: 30 }
   ]);

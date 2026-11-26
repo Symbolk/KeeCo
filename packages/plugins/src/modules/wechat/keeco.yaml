@@ -4,18 +4,22 @@ metadata:
   name: wechat
   version: 1.0.0
   icon: icon.svg
-  displayName: 微信
-  summary: 管理微信应用配置，接收已验证的消息并通过已授权会话回复。
+  title: 微信
+  description: 管理微信应用配置，接收已验证的消息并通过已授权会话回复。
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Wechat
-      summary: Configure the application, receive verified messages and reply through authorized sessions.
+      title: Wechat
+      description: Configure the application, receive verified messages and reply through authorized sessions.
   tags:
     zh-CN: [消息, 协作]
     en: [Messaging, Collaboration]
 spec:
+  patches:
+    insert:
+      - id: keeco-channel-wechat
+        name: '@keeco/plugins/wechat'
   platforms: [web]
   publicActions:
     messages.sendWechatMessage:
@@ -28,7 +32,7 @@ spec:
     messages:
       order: 1
       title: 会话消息
-      summary: 通过应用连接已授权会话
+      description: 通过应用连接已授权会话
       operations:
         - messages.sendWechatMessage
         - message-ingress.decodeWechatEvent

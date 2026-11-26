@@ -106,7 +106,7 @@ test('preserves ordered reference labels and accepts only navigable web URLs', (
 });
 
 test('LinkeeMem dependencies select the actual version and its two named members', () => {
-  const dir = new URL('../../packages/plugins/src/modules/memory/agent-plugin/', import.meta.url);
+  const dir = new URL('../../packages/plugins/src/modules/memory/', import.meta.url);
   const published = JSON.parse(readFileSync(new URL('plugin.json', dir), 'utf8'));
   const servers = JSON.parse(readFileSync(new URL('mcp.json', dir), 'utf8')).mcpServers;
   const resources = readSample();
@@ -317,59 +317,67 @@ test('all five kinds keep display metadata in metadata and reject former spec pl
   const docs = readSample();
   for (const resource of docs)
     Object.assign(resource.metadata, {
-      displayName: '示例',
-      summary: '展示此资源。',
+      title: '示例',
+      description: '展示此资源。',
       icon: 'assets/' + resource.metadata.name + '.svg',
       purpose: 'content',
       section: 'apps',
-      i18n: { en: { displayName: 'Example' } },
+      i18n: { en: { title: 'Example' } },
       tags: { en: ['Example'] }
     });
   assert.equal(checkManifest(encode(docs)).resources, 7);
-  docs[0].spec.translations = { en: { displayName: 'Example' } };
+  docs[0].spec.translations = { en: { title: 'Example' } };
   assert.throws(() => checkManifest(encode(docs)), /translations/);
   delete docs[0].spec.translations;
   docs[0].spec.tags = { example: { en: 'Example' } };
   assert.throws(() => checkManifest(encode(docs)), /tags/);
 });
 
-test('reads legacy metadata per field and preserves other annotations and labels', () => {
+test('reads title and description with their translations and rejects former presentation keys', () => {
   const metadata = {
     name: 'brief',
-    annotations: {
-      'keeco.dev/display-name': '会前简报',
-      'keeco.dev/summary': '准备参会材料。',
-      source: 'calendar'
-    },
+    title: '会前简报',
+    description: '准备参会材料。',
+    i18n: { en: { title: 'Meeting brief', description: 'Prepare meeting materials.' } },
+    annotations: { source: 'calendar' },
     labels: { 'keeco.dev/purpose': 'content', 'keeco.dev/section': 'apps', owner: 'events' }
   };
-  const read = (overrides) =>
+  const read = (overrides = {}) =>
     parseManifest(encode([{ ...skill, metadata: { ...metadata, ...overrides } }])).resources.get(
       'Skill/brief'
     ).metadata;
-  const legacy = {
+  assert.deepEqual(read(), { ...metadata, purpose: 'content', section: 'apps' });
+  assert.deepEqual(read({ purpose: 'tasks', section: 'other' }), {
     ...metadata,
-    displayName: '会前简报',
-    summary: '准备参会材料。',
-    purpose: 'content',
-    section: 'apps'
-  };
-  assert.deepEqual(read({}), legacy);
-  const current = {
-    displayName: '会议准备',
-    summary: '汇总会议议题。',
     purpose: 'tasks',
     section: 'other'
-  };
-  assert.deepEqual(read(current), { ...legacy, ...current });
-  assert.deepEqual(read({ summary: current.summary }), { ...legacy, summary: current.summary });
+  });
   for (const [field, value] of Object.entries({
-    displayName: ' ',
-    summary: 42,
+    title: ' ',
+    description: 42,
     purpose: 'app',
-    section: 'content'
+    section: 'content',
+    displayName: 'Meeting brief',
+    summary: 'Prepare meeting materials.'
   }))
     assert.throws(() => read({ [field]: value }), new RegExp(field));
+  for (const key of ['displayName', 'summary'])
+    assert.throws(() => read({ i18n: { en: { [key]: 'Old text' } } }), /i18n/);
+  for (const key of ['keeco.dev/display-name', 'keeco.dev/summary'])
+    assert.throws(() => read({ annotations: { [key]: 'Old text' } }), /annotations/);
+});
+
+test('operation groups use description for both default and localized text', () => {
+  const docs = readSample();
+  const group = docs.find((doc) => doc.kind === 'Plugin' && doc.spec.operationGroups).spec
+    .operationGroups.calendar;
+  assert.equal(checkManifest(encode(docs)).resources, 7);
+  group.summary = group.description;
+  assert.throws(() => checkManifest(encode(docs)), /summary/);
+  delete group.summary;
+  const translation = group.metadata.i18n.en;
+  translation.summary = translation.description;
+  assert.throws(() => checkManifest(encode(docs)), /operationGroups/);
 });
 
 test('checks whole tag lists per language and keeps named legacy tags readable', () => {

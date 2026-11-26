@@ -6,6 +6,7 @@ import {
   assertProcessReplay
 } from './process-event-integrity.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
+import { listedSessionSql } from './catalog-listing-sqlite.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 /**
  * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
@@ -595,6 +596,9 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'
       }
     ]);
+    await this.database.migrate('session-external-history', 1, [
+      { sql: 'ALTER TABLE sessions ADD COLUMN external_history INTEGER NOT NULL DEFAULT 0' }
+    ]);
   }
 
   private lockKey(tenantId: string, sessionId: string): string {
@@ -823,8 +827,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
         const statements: SessionSqlStatement[] = [
           {
-            sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at)
-            VALUES (?,?,?,?,?,'open',?,?,?)
+            sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_type,owner_id,lifecycle,title,created_at,updated_at,external_history)
+            VALUES (?,?,?,?,?,'open',?,?,?,?)
             ON CONFLICT(id) DO NOTHING`,
             params: [
               input.sessionId,
@@ -834,7 +838,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
               input.ownerId,
               input.title,
               input.now.getTime(),
-              input.now.getTime()
+              input.now.getTime(),
+              input.management?.externalHistory ? 1 : 0
             ]
           }
         ];
@@ -1103,7 +1108,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
     params.push(limit + 1);
     const result = await this.database.query(
       `SELECT s.* FROM sessions s
-       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned'
+       WHERE s.workspace_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
          AND EXISTS (SELECT 1 FROM session_memberships m
            WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human'
              AND m.status='active' AND (${subjectClause}))

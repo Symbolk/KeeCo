@@ -238,5 +238,5 @@ it('does not permit a review to waive mandatory confirmation or survive a mode c
         return { choice: 'allow', reason: 'ok' };
       }
     })
-  ).toMatchObject({ kind: 'ask', approvalReason: 'operation-confirmation' });
+  ).toMatchObject({ kind: 'deny' });
 });

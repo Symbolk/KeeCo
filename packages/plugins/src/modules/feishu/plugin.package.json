@@ -27,7 +27,6 @@
     "dsh",
     "icon.svg",
     "schemas/inputs.json",
-    "cordis.patch.yml",
     "dist/plugin.mjs",
     "src/client",
     "src/authorization-url.ts",
@@ -38,7 +37,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop", "web"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./feishu"
       }
     }

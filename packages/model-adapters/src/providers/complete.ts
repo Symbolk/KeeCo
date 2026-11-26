@@ -14,9 +14,9 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { asRecord, mergeUsage, usageFromUnknown, truncatedTurn } from './parse.js';
-import { resolveOutputAllowance } from './output-budget.js';
+import { applyOutputAllowance, resolveOutputAllowance } from './output-budget.js';
 import { compileProviderRequest } from './request-input.js';
-import { ModelCallBudgetError, validateModelCallBudget } from '@keeco/agent-protocol';
+import { validateModelCallBudget } from '@keeco/agent-protocol';
 import { applyProviderRequestCompatibility } from './compatibility.js';
 
 export async function completeProviderTurn(input: {
@@ -42,23 +42,13 @@ export async function completeProviderTurn(input: {
     input.options.requestedOutputTokens,
     input.options.generationParameters?.maxOutputTokens
   );
-  // Messages metadata is resolved by its adapter or, for routed calls, by the selected egress.
-  wire.body = { ...wire.body };
-  if (limit !== undefined) {
-    if (
-      input.protocol === 'openai.chat' ||
-      input.protocol === 'ark.chat' ||
-      input.protocol === 'anthropic.messages'
-    )
-      wire.body.max_tokens = limit;
-    else if (input.protocol === 'openai.responses') wire.body.max_output_tokens = limit;
-    else if (input.protocol === 'gemini.generate_content')
-      wire.body.generationConfig = {
-        ...(wire.body.generationConfig as Record<string, unknown> | undefined),
-        maxOutputTokens: limit
-      };
-    else throw new ModelCallBudgetError('model_call_budget_protocol_unsupported');
-  }
+  // Routed calls apply the default after egress selection and protocol translation.
+  if (limit !== undefined || !input.options.dispatch)
+    wire.body = applyOutputAllowance(input.protocol, wire.body, {
+      explicit: limit,
+      capacity: input.options.modelOutputCapacity,
+      baseUrl: input.options.baseUrl
+    });
   wire.body = applyProviderRequestCompatibility(
     { ...input.options, protocol: input.protocol },
     wire.body

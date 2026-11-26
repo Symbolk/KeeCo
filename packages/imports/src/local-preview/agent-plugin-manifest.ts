@@ -33,8 +33,8 @@ function metadata(
   const text = localizedAsset(display, display.i18n?.defaultLocale ?? 'und');
   const i18n = Object.entries(display.i18n?.translations ?? {}).flatMap(([locale, fields]) => {
     const labels = {
-      ...(fields.name ? { displayName: fields.name } : {}),
-      ...(fields.description ? { summary: fields.description } : {})
+      ...(fields.name ? { title: fields.name } : {}),
+      ...(fields.description ? { description: fields.description } : {})
     };
     return Object.keys(labels).length ? [[locale, labels]] : [];
   });
@@ -47,9 +47,9 @@ function metadata(
   });
   return {
     name: id,
-    ...(text.name && text.name !== id && text.name.length <= 256 ? { displayName: text.name } : {}),
+    ...(text.name && text.name !== id && text.name.length <= 256 ? { title: text.name } : {}),
     ...(text.description.trim() && text.description.length <= 4096
-      ? { summary: text.description }
+      ? { description: text.description }
       : {}),
     ...(i18n.length ? { i18n: Object.fromEntries(i18n) } : {}),
     ...(tags.length ? { tags: Object.fromEntries(tags) } : {}),

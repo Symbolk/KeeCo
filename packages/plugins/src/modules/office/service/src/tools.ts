@@ -108,12 +108,12 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     'Stop one personal template revision from being used for new documents. Field: revisionId. Shipped templates cannot be revoked. Documents already created from it stay. This is a person action.',
   listbrands:
     'List brand kits the current user can apply. Enterprise kits appear only after they are confirmed.',
-  revokebrand:
-    'Stop one personal brand kit from being used for new documents. Field: brandId. Documents already created with it stay unchanged. This is a person action.',
-  confirmbrand:
-    'Publish one enterprise brand kit to the tenant so members can see and apply it. Field: brandId. Previously saved enterprise kits stay invisible until this confirmation. This is an administrator action.',
   savebrand:
     'Save a personal brand kit. Fields: key, name, and at least one of colors, fonts, attachmentId. colors use #rrggbb slots ink, accent, paper, soft, muted, accent3–accent6. fonts use majorLatin, majorEa, minorLatin, minorEa. attachmentId is an owner-authorized logo.',
+  confirmbrand:
+    'Confirm one pending enterprise brand kit for this tenant with brandId. An authorized administrator must confirm it before it appears in listbrands and can be applied. Documents already created stay unchanged.',
+  revokebrand:
+    'Withdraw one saved brand kit with brandId so it is no longer listed or applied to new documents. Documents already using the kit stay unchanged. This is a person action.',
   applybrand:
     'Overlay a saved brand kit onto the current presentation, Word document or workbook. Requires documentId, baseVersion, baseDigest and brandId. Colors and fonts are copied into this document; later changes to the kit do not rewrite it. A PNG or JPEG logo is named BrandMark: every slide master, the odd and even Word headers, or the first Excel sheet. Applying again replaces that mark. Other formats are refused. An empty kit, a missing logo file, a color other than #rrggbb, or an invalid font name is refused.',
   getdefaults:

@@ -588,7 +588,7 @@ export * from './desktop-companion.js';
 export type * from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './agent-card-link.js';
-export type { LingjiCommunityStatus, LingjiCommunityAuthorization } from './lingji-community.js';
+export type { LinkeeCommunityStatus, LinkeeCommunityAuthorization } from './linkee-community.js';
 export * from './peer-connection-reference.js';
 export * from './node-pairing-qr.js';
 

@@ -62,6 +62,7 @@ import {
 
 export function PluginLibraryRecord({
   pkg,
+  updateAvailable = false,
   installations,
   management,
   category,
@@ -75,6 +76,7 @@ export function PluginLibraryRecord({
   busy
 }: {
   pkg: PluginPackage;
+  updateAvailable?: boolean;
   installations: CatalogInstall[];
   management: boolean;
   category: CatalogCategory;
@@ -267,10 +269,12 @@ export function PluginLibraryRecord({
     (statusState === 'active' || statusState === 'installed_disabled') ? null : (
       <PluginCatalogStatus state={statusState} />
     );
+  const updateStatus = updateAvailable && <PluginCatalogStatus state="update-available" />;
   const installControls = !detail.ownsLifecycle && installations.length > 0 && (
     <StandardPluginManagement
       packageKey={pkg.packageKey}
       packageId={pkg.packageId}
+      updateAvailable={updateAvailable}
       {...(pkg.hostRequirement ? { unavailableDigest: pkg.digest } : {})}
       headerActions={headerActions}
       enablePrompt={enablePrompt}
@@ -549,12 +553,15 @@ export function PluginLibraryRecord({
         <PluginDetailLayout
           name={name}
           titleTags={
-            !accountPage && (
-              <>
-                <ProductTags tags={packageProductTags(pkg, category)} />
-                {status}
-              </>
-            )
+            <>
+              {!accountPage && (
+                <>
+                  <ProductTags tags={packageProductTags(pkg, category)} />
+                  {status}
+                </>
+              )}
+              {updateStatus}
+            </>
           }
           icon={mark}
           publisher={accountPage ? undefined : pkg.publisher}
@@ -627,7 +634,12 @@ export function PluginLibraryRecord({
         onBack={onBack}
         backLabel={copy(category === 'plugins' ? '返回插件详情' : labels.settings)}
         backInlineLabel={category === 'plugins' ? name : copy(labels.settings)}
-        titleTags={!accountPage && status}
+        titleTags={
+          <>
+            {!accountPage && status}
+            {updateStatus}
+          </>
+        }
         facts={accountPage ? facts : []}
         references={accountPage ? pkg.references : undefined}
         factsRef={factsRef}

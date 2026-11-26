@@ -1,5 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button, Modal, PickerPopover } from '@keeco/components/basic';
+import { Button, Modal, PickerPopover, Tooltip } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ArrowUpRight, Check, ChevronRight, X } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
@@ -18,6 +18,15 @@ export interface SessionPluginReferenceInfo {
 export type DraftPluginReference = SessionPluginReferenceInfo & { id: string; onRemove(): void };
 
 const inlinePluginLimit = 2;
+
+export function SessionPluginListTitle({ label, count }: { label: string; count: number }) {
+  return (
+    <span className="session-plugin-list-title">
+      {label}
+      <span aria-hidden="true">{copy('{{v0}} 个', { v0: count })}</span>
+    </span>
+  );
+}
 
 export function SessionPluginReferenceStrip({
   references,
@@ -52,21 +61,28 @@ export function SessionPluginReferenceStrip({
         />
       ))}
       {remaining > 0 && (
-        <button
-          type="button"
-          className="session-plugin-reference session-plugin-reference__overflow"
-          aria-label={showAll}
-          title={showAll}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          onClick={() => onOpenChange(true)}
+        <Tooltip
+          title={open ? null : showAll}
+          mouseEnterDelay={0.2}
+          placement="top"
+          trigger={['hover', 'focus']}
+          arrow={false}
         >
-          +{remaining}
-        </button>
+          <button
+            type="button"
+            className="session-plugin-reference session-plugin-reference__overflow"
+            aria-label={showAll}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => onOpenChange(true)}
+          >
+            +{remaining}
+          </button>
+        </Tooltip>
       )}
       <Modal
         open={open}
-        title={copy('已选插件')}
+        title={<SessionPluginListTitle label={copy('已选插件')} count={references.length} />}
         footer={null}
         destroyOnHidden
         onCancel={() => onOpenChange(false)}
@@ -89,7 +105,10 @@ export function SessionPluginReferenceStrip({
                       ?.querySelector('button')
                       ?.focus();
                     ref.onRemove();
-                    if (references.length === 1) focusInput();
+                    if (references.length === 1) {
+                      onOpenChange(false);
+                      focusInput();
+                    }
                   }}
                 />
               )}
@@ -105,15 +124,19 @@ export function SessionPluginReferenceStrip({
 export function SessionPluginReference({
   info,
   history = false,
+  grouped = false,
   listItem = false,
   label = info.name,
-  onRemove
+  onRemove,
+  onOpenDetails
 }: {
   info: SessionPluginReferenceInfo;
   history?: boolean;
+  grouped?: boolean;
   listItem?: boolean;
   label?: string;
   onRemove?: () => void;
+  onOpenDetails?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -121,21 +144,6 @@ export function SessionPluginReference({
   const trigger = useRef<HTMLButtonElement>(null);
   const detailAction = useRef<HTMLButtonElement>(null);
   const keyboard = useRef(false);
-  const meta = [info.publisher, info.version && copy('版本 {{v0}}', { v0: info.version })]
-    .filter(Boolean)
-    .join(' · ');
-  const heading = history ? copy('本轮所选能力') : copy('能力列表');
-  const identity = (
-    <div className="session-plugin-reference__identity">
-      <span className="session-plugin-reference__mark">
-        {info.mark ?? <CapabilityCatalogMark category="plugins" size={20} />}
-      </span>
-      <div>
-        <strong>{info.name}</strong>
-        {meta && <small>{meta}</small>}
-      </div>
-    </div>
-  );
   const chip = (
     <>
       <span className="session-plugin-reference__mini" aria-hidden>
@@ -152,7 +160,7 @@ export function SessionPluginReference({
           ref={trigger}
           className="session-plugin-reference session-plugin-reference__row"
           aria-haspopup="dialog"
-          onClick={() => setDetails(true)}
+          onClick={onOpenDetails ?? (() => setDetails(true))}
         >
           {chip}
           <ChevronRight size={14} aria-hidden />
@@ -161,6 +169,7 @@ export function SessionPluginReference({
         <PickerPopover
           open={open && !details}
           onOpenChange={setOpen}
+          rootClassName="session-plugin-preview-popover"
           placement={history ? 'bottomRight' : 'topLeft'}
           trigger={['hover', 'click']}
           mouseEnterDelay={0.15}
@@ -187,7 +196,7 @@ export function SessionPluginReference({
                 }
               }}
             >
-              {identity}
+              <PluginIdentity info={info} />
               {info.summary && <p>{info.summary}</p>}
               <div className="session-plugin-reference__actions">
                 <Button
@@ -214,6 +223,7 @@ export function SessionPluginReference({
             ref={trigger}
             className="session-plugin-reference"
             data-history={history || undefined}
+            data-grouped={grouped || undefined}
             aria-label={copy('插件：{{v0}}', { v0: info.name })}
             aria-haspopup="dialog"
             aria-expanded={open && !details}
@@ -233,42 +243,72 @@ export function SessionPluginReference({
         </PickerPopover>
       )}
       {details && (
-        <Modal
-          open
-          title={copy('插件详情')}
-          overlaySize="standard"
-          footer={null}
-          onCancel={() => {
+        <SessionPluginReferenceDetails
+          info={info}
+          history={history}
+          onClose={() => {
             setDetails(false);
             requestAnimationFrame(() => trigger.current?.focus());
           }}
-        >
-          <div className="session-plugin-reference__detail">
-            {identity}
-            {info.summary && <p>{info.summary}</p>}
-            <h3>{heading}</h3>
-            {info.capabilities.length ? (
-              <ul aria-label={heading}>
-                {info.capabilities.map((ability) => (
-                  <li key={ability.id}>
-                    <span>{ability.name}</span>
-                    {ability.selected && (
-                      <small>
-                        <Check size={14} aria-hidden />
-                        {copy('已选')}
-                      </small>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <StatusNotice as="p" tone={history ? 'info' : 'neutral'}>
-                {copy(history ? '发送时未记录具体能力。' : '暂无可展示的能力。')}
-              </StatusNotice>
-            )}
-          </div>
-        </Modal>
+        />
       )}
     </>
+  );
+}
+
+function PluginIdentity({ info }: { info: SessionPluginReferenceInfo }) {
+  const meta = [info.publisher, info.version && copy('版本 {{v0}}', { v0: info.version })]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="session-plugin-reference__identity">
+      <span className="session-plugin-reference__mark">
+        {info.mark ?? <CapabilityCatalogMark category="plugins" size={20} />}
+      </span>
+      <div>
+        <strong>{info.name}</strong>
+        {meta && <small>{meta}</small>}
+      </div>
+    </div>
+  );
+}
+
+export function SessionPluginReferenceDetails({
+  info,
+  history,
+  onClose
+}: {
+  info: SessionPluginReferenceInfo;
+  history: boolean;
+  onClose: () => void;
+}) {
+  const heading = history ? copy('本轮所选能力') : copy('能力列表');
+  return (
+    <Modal open title={copy('插件详情')} overlaySize="standard" footer={null} onCancel={onClose}>
+      <div className="session-plugin-reference__detail">
+        <PluginIdentity info={info} />
+        {info.summary && <p>{info.summary}</p>}
+        <h3>{heading}</h3>
+        {info.capabilities.length ? (
+          <ul aria-label={heading}>
+            {info.capabilities.map((ability) => (
+              <li key={ability.id}>
+                <span>{ability.name}</span>
+                {ability.selected && (
+                  <small>
+                    <Check size={14} aria-hidden />
+                    {copy('已选')}
+                  </small>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <StatusNotice as="p" tone={history ? 'info' : 'neutral'}>
+            {copy(history ? '发送时未记录具体能力。' : '暂无可展示的能力。')}
+          </StatusNotice>
+        )}
+      </div>
+    </Modal>
   );
 }

@@ -7,7 +7,7 @@ import {
   productTagLabel
 } from '@keeco/components/basic/ProductTags';
 import type { CatalogCategory } from '../workspace/capabilitySections';
-import { lingjiHostProduct, pluginProductTags } from '../plugins/catalog/pluginProductTags';
+import { linkeeHostProduct, pluginProductTags } from '../plugins/catalog/pluginProductTags';
 import type { CatalogInstall } from './capabilityInventory';
 import { pluginScenarios } from '../plugins/catalog/pluginScenarios';
 
@@ -170,7 +170,7 @@ export const groups = {
   commands: '会话指令',
   other: '其他插件'
 } as const;
-export const catalogGroups = { lingji: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
+export const catalogGroups = { linkee: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
 
 export function suppliesCategory(
   pkg: Pick<PluginPackage, 'components' | 'contents' | 'sharesMcpTools' | 'clientMembers'>,
@@ -201,14 +201,14 @@ export function packageProductTags(
 ): ProductTagKind[] {
   const host = pkg.hostKey ?? pkg.builtin;
   if (category === 'plugins') {
-    if (pkg.section === 'lingji' || bundledCatalogDisplay(host)?.section === 'lingji')
-      return ['lingji'];
+    if (pkg.section === 'linkee' || bundledCatalogDisplay(host)?.section === 'linkee')
+      return ['linkee'];
     if (host || pkg.command) return ['builtin'];
     return pkg.generatedBy === 'Klein' ? ['klein-generated'] : [];
   }
   return pluginProductTags(
     !!(host || pkg.command),
-    pkg.section === 'lingji' || bundledCatalogDisplay(host)?.section === 'lingji'
+    pkg.section === 'linkee' || bundledCatalogDisplay(host)?.section === 'linkee'
   );
 }
 
@@ -228,7 +228,7 @@ function legacyKeywords(pkg: PluginPackage, category: CatalogCategory) {
 
 function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
   const host = pkg.hostKey ?? pkg.builtin;
-  if (pkg.section === 'lingji' || lingjiHostProduct(host)) return 'lingji';
+  if (pkg.section === 'linkee' || linkeeHostProduct(host)) return 'linkee';
   if (host || pkg.command) return 'builtin';
   return pluginGroup(pkg);
 }
@@ -311,7 +311,7 @@ export function pluginGroup(pkg: PluginPackage): keyof typeof groups {
       'device-link',
       'github',
       'gitee',
-      'lingji-community',
+      'linkee-community',
       'http-request',
       'tencent-meeting',
       'sms'
@@ -348,7 +348,7 @@ export function localText(value: Localized | undefined, language: string) {
         '');
 }
 export function pluginName(pkg: PluginPackage, language: string) {
-  const showcase = lingjiHostProduct(pkg.hostKey ?? pkg.builtin);
+  const showcase = linkeeHostProduct(pkg.hostKey ?? pkg.builtin);
   if (showcase) return copy(showcase.name, {}, language);
   const fallback = bundledCatalogDisplay(pkg.builtin)?.fallbackName;
   return (

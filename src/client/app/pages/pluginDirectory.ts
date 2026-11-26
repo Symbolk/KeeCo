@@ -24,12 +24,12 @@ export const pluginPurposes = {
 export type PluginPurpose = keyof typeof pluginPurposes;
 
 export const pluginSections = {
-  lingji: '灵玑OS',
+  linkee: '灵玑OS',
   builtin: '内置',
   apps: '应用',
   other: '其他'
 } as const satisfies Record<PluginCatalogSection, string>;
-const catalogOrder = ['lingji', 'builtin', 'apps', 'commands', 'klein', 'other'] as const;
+const catalogOrder = ['linkee', 'builtin', 'apps', 'commands', 'klein', 'other'] as const;
 export type PluginCatalogFilter = (typeof catalogOrder)[number];
 export const pluginCatalogLabels = {
   ...pluginSections,
@@ -49,7 +49,7 @@ const applicationHosts = new Set([
 
 export function pluginCatalogPlacement(pkg: PluginPackage): PluginCatalogFilter {
   if (pkg.command) return 'commands';
-  if ((pkg.hostKey ?? pkg.builtin) === 'klein') return 'lingji';
+  if ((pkg.hostKey ?? pkg.builtin) === 'klein') return 'linkee';
   if (pkg.generatedBy === 'Klein') return 'klein';
   return packageSection(pkg);
 }

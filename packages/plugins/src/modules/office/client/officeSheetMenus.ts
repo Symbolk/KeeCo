@@ -285,23 +285,19 @@ export function sheetResizeDisabled(
   locked: boolean,
   commands: readonly string[]
 ): boolean {
-  return (
-    locked || !selected || !commands.includes(kind === 'row' ? 'setRowHeight' : 'setColumnWidth')
-  );
+  if (locked || !selected) return true;
+  if (kind === 'row' || kind === 'autoHeight') return !commands.includes('setRowHeight');
+  if (kind === 'autoBoth')
+    return !commands.includes('setRowHeight') || !commands.includes('setColumnWidth');
+  return !commands.includes('setColumnWidth');
 }
 
-/** Row heights and column widths are real write commands; the automatic fits still need layout measurement. */
 export function officeSheetSizeItems(
   resize?: (kind: SheetResizeKind) => void,
   disabled: SheetResizeDisabled = false
 ): Items {
   const isDisabled = (kind: SheetResizeKind) =>
     typeof disabled === 'function' ? disabled(kind) : disabled;
-  // Auto height reads column widths, auto width never needs row heights, and
-  // 自动调整 needs both commands.
-  const autoDisabled = (kind: 'autoHeight' | 'autoBoth') =>
-    isDisabled('row') || (kind === 'autoBoth' && isDisabled('column'));
-  const pendingAuto = (key: string, label: string) => pending(key, label);
   const real = (key: string, label: string, kind: SheetResizeKind) =>
     resize
       ? {
@@ -312,43 +308,13 @@ export function officeSheetSizeItems(
           onClick: () => resize(kind)
         }
       : pending(key, label);
-  // Auto width is measured from the loaded cell text, so it is a real command
-  // whenever the sheet accepts column widths.
-  const autoColumn = resize
-    ? {
-        key: 'view-size:auto-column',
-        label: interfaceCopy('自动设置列宽'),
-        disabled: isDisabled('defaultWidth'),
-        title: interfaceCopy('自动设置列宽'),
-        onClick: () => resize('autoWidth')
-      }
-    : pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽'));
-  // Auto height wraps at each column's current width, so it needs the same
-  // measurement path as auto width and the engine's row-height command.
-  const autoRow = resize
-    ? {
-        key: 'view-size:auto-row',
-        label: interfaceCopy('自动设置行高'),
-        disabled: autoDisabled('autoHeight'),
-        title: interfaceCopy('自动设置行高'),
-        onClick: () => resize('autoHeight')
-      }
-    : pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高'));
   return [
     real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
-    autoRow,
+    real('view-size:auto-row', interfaceCopy('自动设置行高'), 'autoHeight'),
     real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
     real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
-    autoColumn,
-    resize
-      ? {
-          key: 'view-size:auto-both',
-          label: interfaceCopy('自动调整行高与列宽'),
-          disabled: autoDisabled('autoBoth'),
-          title: interfaceCopy('自动调整行高与列宽'),
-          onClick: () => resize('autoBoth')
-        }
-      : pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
+    real('view-size:auto-column', interfaceCopy('自动设置列宽'), 'autoWidth'),
+    real('view-size:auto-both', interfaceCopy('自动调整行高与列宽'), 'autoBoth')
   ];
 }
 

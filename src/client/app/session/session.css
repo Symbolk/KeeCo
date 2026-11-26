@@ -1,6 +1,37 @@
 @import '../../components/advanced/styles/compatibility/session.css';
 /* Session workspace: neutral surface, 14px controls, 12px supporting text.
    The composer owns its own appearance; this sheet never styles its internals. */
+.sess-frame {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.sess-frame > .sess-root {
+  flex: 1;
+  height: auto;
+}
+.sess-frame > .load-failure-notice {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + env(safe-area-inset-top));
+  inset-inline-end: var(--keeco-space-3);
+  align-items: center;
+  inline-size: min(var(--keeco-width-side), calc(100% - 2 * var(--keeco-space-3)));
+  margin: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
+}
+.sess-frame:has(.sess-tabs:not([hidden]) .sess-tab-panel:not([hidden]) .ix-surface-browser)
+  > .load-failure-notice {
+  inset-block-start: calc(2 * var(--keeco-space-12) + var(--keeco-space-4));
+}
+.sess-frame > .load-failure-notice > .status-notice-actions {
+  margin-inline-start: 0;
+}
 .sess-root {
   --sess-text: var(--keeco-color-text-body, #22252b);
   --sess-muted: var(--keeco-color-text-secondary, #737981);
@@ -684,6 +715,13 @@
 /* The shared DSH bubble owns its reading metrics inside the right-aligned stack. */
 .sess-user-stack .sess-message-bubble {
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+}
+.sess-message[data-role='user']:not([data-peer='true']) .sess-user-stack .sess-message-bubble {
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) var(--keeco-radius-sm)
+    var(--keeco-radius-lg);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
 }
 .sess-message[data-peer='true'],
 .sess-message[data-peer='true'] .sess-user-stack {

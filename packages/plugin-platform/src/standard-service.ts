@@ -72,14 +72,22 @@ function assertCurrentPackageName(name: string) {
       'invalid_package',
       'The /permission command is now provided by the Permission control plugin.'
     );
+  const current = storedBuiltinPackageName(name);
+  if (name === 'appweave-mcp')
+    fail(
+      'invalid_package',
+      'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
+    );
+  if (current === '@keeco/plugins/http-request')
+    fail(
+      'invalid_package',
+      'The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service.'
+    );
   if (isWithdrawnBuiltinPackage(name))
     fail(
       'invalid_package',
-      name === 'appweave-mcp'
-        ? 'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
-        : 'The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service.'
+      'This community plugin was retired. Install Linkee Community and authorize it again.'
     );
-  const current = storedBuiltinPackageName(name);
   if (name !== current)
     fail('invalid_package', 'This builtin package was retired. Import ' + current);
 }

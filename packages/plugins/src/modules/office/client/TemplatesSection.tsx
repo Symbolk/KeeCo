@@ -642,6 +642,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const brandsOpen = !project && params.get('panel') === 'brands';
   const [brandLoadAttempt, setBrandLoadAttempt] = useState(0);
   const [brandFormOpen, setBrandFormOpen] = useState(false);
+  const [brandToRevoke, setBrandToRevoke] = useState<BrandRow | null>(null);
   const [brandError, setBrandError] = useState('');
   const [brands, setBrands] = useState<BrandRow[] | null>(null);
   const [defaultBrandId, setDefaultBrandId] = useState<string | null>(null);
@@ -915,43 +916,6 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
-  async function saveDefaultBrand(row: BrandRow, clear: boolean) {
-    setBusy(true);
-    setNotice('');
-    try {
-      const saved = await invokeOffice(
-        'setdefaults',
-        { brandId: clear ? '' : row.brandId },
-        createClientCorrelationToken()
-      );
-      const next = readDefaultBrand(saved);
-      if (next !== (clear ? null : row.brandId))
-        throw new Error(interfaceCopy('未能确认默认品牌，请重新读取品牌'));
-      setDefaultBrandId(next);
-    } catch (reason) {
-      setNotice(failureText(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function revokeBrandKit(row: BrandRow) {
-    setBusy(true);
-    setNotice('');
-    try {
-      await invokeOffice('revokebrand', { brandId: row.brandId }, createClientCorrelationToken());
-      setBrands((current) =>
-        current ? current.filter((item) => item.brandId !== row.brandId) : current
-      );
-      if (defaultBrandId === row.brandId) setDefaultBrandId(null);
-      setNotice(interfaceCopy('已停用该品牌'));
-    } catch (reason) {
-      setNotice(failureText(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function confirmBrandKit(row: BrandRow) {
     setBusy(true);
     setNotice('');
@@ -968,6 +932,44 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         (current) => current?.map((item) => (item.brandId === row.brandId ? next : item)) ?? current
       );
       setNotice(interfaceCopy('已确认品牌，租户成员现在可以使用。'));
+    } catch (reason) {
+      setNotice(failureText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeBrandKit(row: BrandRow) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const remaining = readBrands(
+        await invokeOffice('revokebrand', { brandId: row.brandId }, createClientCorrelationToken())
+      );
+      setBrands(remaining);
+      if (defaultBrandId === row.brandId) setDefaultBrandId(null);
+      setBrandToRevoke(null);
+      setNotice(interfaceCopy('已撤销品牌，不能再用于新文档。已建文档不受影响。'));
+    } catch (reason) {
+      setNotice(failureText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDefaultBrand(row: BrandRow, clear: boolean) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const saved = await invokeOffice(
+        'setdefaults',
+        { brandId: clear ? '' : row.brandId },
+        createClientCorrelationToken()
+      );
+      const next = readDefaultBrand(saved);
+      if (next !== (clear ? null : row.brandId))
+        throw new Error(interfaceCopy('未能确认默认品牌，请重新读取品牌'));
+      setDefaultBrandId(next);
     } catch (reason) {
       setNotice(failureText(reason));
     } finally {
@@ -1329,8 +1331,8 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                   </Button>
                 ) : null}
                 {row.origin === 'personal' ? (
-                  <Button type="text" disabled={busy} onClick={() => void revokeBrandKit(row)}>
-                    {interfaceCopy('停用')}
+                  <Button type="text" disabled={busy} onClick={() => setBrandToRevoke(row)}>
+                    {interfaceCopy('撤销品牌')}
                   </Button>
                 ) : null}
                 {defaultBrandId === row.brandId ? (
@@ -1359,6 +1361,21 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             ))}
           </ul>
         ) : null}
+        <Modal
+          open={brandToRevoke !== null}
+          overlaySize="compact"
+          title={interfaceCopy('撤销品牌')}
+          okText={interfaceCopy('撤销')}
+          cancelText={interfaceCopy('取消')}
+          okButtonProps={{ danger: true }}
+          confirmLoading={busy}
+          onCancel={() => {
+            if (!busy) setBrandToRevoke(null);
+          }}
+          onOk={() => (brandToRevoke ? void revokeBrandKit(brandToRevoke) : undefined)}
+        >
+          <p>{interfaceCopy('撤销后不能再用于新文档，已建文档不受影响。')}</p>
+        </Modal>
         {notice ? (
           <StatusNotice as="p" tone="info" role="status">
             {notice}

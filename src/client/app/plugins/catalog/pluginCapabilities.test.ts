@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
-import { isLingjiDataPlugin } from './pluginProductTags';
+import { isLinkeeDataPlugin } from './pluginProductTags';
 
-it('recognizes the registered Lingji data product by namespace and package key', () => {
+it('recognizes the registered Linkee data product by namespace and package key', () => {
   const registered = { sourceNamespace: 'keeco-data', packageKey: 'keeco-data' };
-  expect(isLingjiDataPlugin({ product: registered })).toBe(true);
-  expect(isLingjiDataPlugin({ product: { ...registered, sourceNamespace: 'community' } })).toBe(
+  expect(isLinkeeDataPlugin({ product: registered })).toBe(true);
+  expect(isLinkeeDataPlugin({ product: { ...registered, sourceNamespace: 'community' } })).toBe(
     false
   );
-  expect(isLingjiDataPlugin({ product: { ...registered, packageKey: 'other' } })).toBe(false);
+  expect(isLinkeeDataPlugin({ product: { ...registered, packageKey: 'other' } })).toBe(false);
 });

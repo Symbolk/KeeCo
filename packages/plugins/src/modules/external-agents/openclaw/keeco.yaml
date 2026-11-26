@@ -4,11 +4,11 @@ metadata:
   namespace: keeco
   name: openclaw
   version: 0.1.0
-  displayName: OpenClaw
+  title: OpenClaw
   references:
     - label: OpenClaw · GitHub
       url: https://github.com/openclaw/openclaw
-  summary: 处理日常任务与自动化工作
+  description: 处理日常任务与自动化工作
   icon: icon.svg
   source: https://docs.openclaw.ai/install
   section: builtin
@@ -18,9 +18,13 @@ metadata:
     keeco.dev/connection-protocol: ACP
   i18n:
     en:
-      displayName: OpenClaw
-      summary: Handle everyday tasks and automate work.
+      title: OpenClaw
+      description: Handle everyday tasks and automate work.
 spec:
+  patches:
+    insert:
+      - id: keeco-openclaw-connection
+        name: '@keeco/plugins/openclaw'
   platforms: [macos]
   operations:
     external.openclaw.run:

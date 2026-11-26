@@ -95,8 +95,8 @@ export async function readPlanForReview(
     return null;
   const turn = await turnRootOf(deps, scope, input, position.historyFromInputSeq);
   if (!turn || !contentVisible(position, 'members', turn.inputSeq)) return null;
-  // A held queue still lets the person review the plan of the message they sent now.
-  if (session.dispatchPaused && !sentNowPosition(turn)) return null;
+  // A held queue still allows plan review for a message explicitly sent now.
+  if (session.dispatchPaused && !sentNowPosition(input) && !sentNowPosition(turn)) return null;
   const ceiling = turn.authorityCeiling as {
     executionOptions?: { taskMode?: string };
     planningProjectId?: unknown;

@@ -103,9 +103,9 @@ it('exposes the same slots on inspect and manifest and commits seven editable da
     store,
     templates,
     compute: async (job) => {
-      const out = await runOfficeCompute(job);
-      if (!out.document) throw new Error('Expected editable document bytes');
-      return { document: out.document, metadata: out.metadata };
+      const { document, metadata } = await runOfficeCompute(job);
+      if (!document) throw new Error('Expected Office compute to return document bytes');
+      return { document, metadata };
     },
     installationAuthorizer: { authorize: async () => true },
     attachments: {

@@ -4,25 +4,31 @@ metadata:
   name: klein
   version: 2.0.0
   icon: icon.svg
-  displayName: Klein
+  title: Klein
   references:
     - label: MCPWorkflow · GitHub
       url: https://github.com/TongmingLAIC/MCPWorkflow
-  summary: 根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。
+  description: 根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。
   purpose: integrations
-  section: lingji
+  section: linkee
   i18n:
     en:
-      displayName: Klein
-      summary: Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.
+      title: Klein
+      description: Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.
   tags:
     zh-CN:
+      - 灵玑
       - 网页自动化
       - 任务编排
     en:
+      - LinkeeOS
       - Web automation
       - Task orchestration
 spec:
+  patches:
+    insert:
+      - id: keeco-klein
+        name: '@keeco/plugins/klein'
   contains:
     skills:
       - klein-discover
@@ -101,8 +107,8 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: klein-discover
-  displayName: 收集网站证据
-  summary: 收集 MCPWorkflow 任务图所需的源码证据、页面结构与回读契约。
+  title: 收集网站证据
+  description: 收集 MCPWorkflow 任务图所需的源码证据、页面结构与回读契约。
 spec:
   path: skills/klein-discover/SKILL.md
 ---
@@ -110,8 +116,8 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: klein-compile
-  displayName: 编译网站任务图
-  summary: 用 MCPWorkflow 将已授权的网站项目和用户任务编译为可在会话标签运行、人工接管与交还的插件。
+  title: 编译网站任务图
+  description: 用 MCPWorkflow 将已授权的网站项目和用户任务编译为可在会话标签运行、人工接管与交还的插件。
 spec:
   path: skills/klein-compile/SKILL.md
 ---
@@ -119,8 +125,8 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: klein-author
-  displayName: 编写网站任务图
-  summary: 编写、校验和编译 MCPWorkflow 任务图，包括协议速查和项目文件示例。
+  title: 编写网站任务图
+  description: 编写、校验和编译 MCPWorkflow 任务图，包括协议速查和项目文件示例。
 spec:
   path: skills/klein-author/SKILL.md
 ---
@@ -128,8 +134,8 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: klein-run
-  displayName: 运行网站任务
-  summary: 在已授权的同站点标签运行已安装的 MCPWorkflow 任务图。
+  title: 运行网站任务
+  description: 在已授权的同站点标签运行已安装的 MCPWorkflow 任务图。
 spec:
   path: skills/klein-run/SKILL.md
 ---
@@ -137,7 +143,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: klein-repair
-  displayName: 修复网站任务图
-  summary: 根据 MCPWorkflow 的证据校验和运行回读修复工作流。
+  title: 修复网站任务图
+  description: 根据 MCPWorkflow 的证据校验和运行回读修复工作流。
 spec:
   path: skills/klein-repair/SKILL.md

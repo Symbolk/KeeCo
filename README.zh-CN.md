@@ -123,7 +123,7 @@ flowchart TB
 
 一个发行包在包根目录用一份 `keeco.yaml` 声明一个可复用的能力。文件采用 YAML 1.2，每个文档定义一个资源，多个文档用 `---` 分隔，整包恰好有一个根资源。智能体沿用同一套清单格式，根资源写 `kind: Agent`。组合出来的智能体也可以被另一个智能体包含，或被其他发行包作为依赖引用。
 
-每个资源文档必填 `apiVersion: keeco.dev/v1alpha1`、区分大小写的 `kind`（`Agent`、`Plugin`、`Skill`、`Mcp` 或 `Workflow`）以及 `metadata.name`。包内资源由类型、`metadata.namespace` 和名称共同标识，例如 `Agent/editorial/reviewer`。每份文档独立声明命名空间，省略时取 `default`，沿用原有的 `Kind/name` 资源键。展示名、简介和图标可在 `metadata` 中填写。`spec` 的结构由资源类型决定，例如 Skill 指向自己的 `SKILL.md`，宿主原生 Agent 声明对外提供的操作。[清单标准](docs/standards/keeco-manifest/v1alpha1/README.md) · [JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)
+每个资源文档必填 `apiVersion: keeco.dev/v1alpha1`、区分大小写的 `kind`（`Agent`、`Plugin`、`Skill`、`Mcp` 或 `Workflow`）以及 `metadata.name`。包内资源由类型、`metadata.namespace` 和名称共同标识，例如 `Agent/editorial/reviewer`。每份文档独立声明命名空间，省略时取 `default`，沿用原有的 `Kind/name` 资源键。可用 `metadata.title`、`metadata.description` 和 `metadata.icon` 填写展示标题、简介和图标。`spec` 的结构由资源类型决定，例如 Skill 指向自己的 `SKILL.md`，宿主原生 Agent 声明对外提供的操作。[清单标准](docs/standards/keeco-manifest/v1alpha1/README.md) · [JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)
 
 | 字段                | 契约                                                                                                                                                                       |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

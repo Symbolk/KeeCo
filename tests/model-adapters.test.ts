@@ -429,9 +429,7 @@ it.each([
         : protocol === 'openai.responses'
           ? 'max_output_tokens'
           : 'max_tokens';
-    if (protocol === 'anthropic.messages')
-      expect(mock.requests[1]?.body).toHaveProperty(field, 256000);
-    else expect(mock.requests[1]?.body).not.toHaveProperty(field);
+    expect(mock.requests[1]?.body).toHaveProperty(field, 25_600);
   }
 );
 
@@ -442,11 +440,11 @@ it('uses catalog-advertised Anthropic capacity without requiring a models endpoi
     baseUrl: mock.baseUrl,
     model: 'catalog-model',
     apiKey: 'fixture-key',
-    modelOutputCapacity: 64000
+    modelOutputCapacity: 16_000
   });
   await adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
   expect(mock.modelRequests).toHaveLength(0);
-  expect(mock.requests[0]?.body?.['max_tokens']).toBe(64000);
+  expect(mock.requests[0]?.body?.['max_tokens']).toBe(16_000);
   await adapter.generate({
     transcript: [{ role: 'user', content: 'hello' }],
     tools: [],
@@ -557,7 +555,7 @@ describe('openai chat adapter', () => {
     expect(request.url).toBe('/v1/chat/completions');
     expect(request.headers['authorization']).toBe('Bearer sk-test-key');
     expect(request.body).toMatchObject({ model: 'test-model', stream: false });
-    expect(request.body).not.toHaveProperty('max_tokens');
+    expect(request.body).toHaveProperty('max_tokens', 25_600);
     expect(request.body?.['messages']).toEqual([{ role: 'user', content: 'hello' }]);
     expect(result).toMatchObject({
       content: 'hi there',
@@ -577,7 +575,7 @@ describe('openai chat adapter', () => {
     });
     await adapter.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [] });
     expect(mock.requests[0]!.url).toBe('/v3/chat/completions');
-    expect(mock.requests[0]!.body).not.toHaveProperty('max_tokens');
+    expect(mock.requests[0]!.body).toHaveProperty('max_tokens', 25_600);
   });
 
   it('rebuilds v1 assistant tool_calls with empty arguments from the flat transcript', async () => {
@@ -781,18 +779,24 @@ describe('anthropic messages adapter', () => {
     }
   );
 
-  it('can generate when the provider returns model metadata without an output capacity', async () => {
-    const mock = await mockServer((_request, response) => respondJson(response, ANTHROPIC_BODY), {
-      id: 'claude-test'
-    });
+  it.each([
+    [{ max_tokens: 8192 }, 8192],
+    [{ max_tokens: 200_000 }, 25_600],
+    [{ id: 'claude-test' }, 25_600]
+  ])('bounds and caches the default using model metadata %j', async (metadata, limit) => {
+    const mock = await mockServer(
+      (_request, response) => respondJson(response, ANTHROPIC_BODY),
+      metadata
+    );
     const adapter = new AnthropicMessagesModelAdapter({
       baseUrl: mock.baseUrl,
       model: 'claude-test',
       apiKey: 'key'
     });
     await adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
-    expect(mock.requests).toHaveLength(1);
-    expect(mock.requests[0]?.body?.max_tokens).toBe(8192);
+    await adapter.generate({ transcript: [{ role: 'user', content: 'again' }], tools: [] });
+    expect(mock.modelRequests.map((request) => request.url)).toEqual(['/v1/models/claude-test']);
+    expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual([limit, limit]);
   });
 
   it('posts to {base}/v1/messages with x-api-key and version headers', async () => {
@@ -812,9 +816,7 @@ describe('anthropic messages adapter', () => {
     expect(request.headers['x-api-key']).toBe('ant-key');
     expect(request.headers['anthropic-version']).toBe('2023-06-01');
     expect(request.headers['authorization']).toBeUndefined();
-    expect(request.body).toMatchObject({ model: 'claude-test', max_tokens: 200_000 });
-    expect(mock.modelRequests).toHaveLength(1);
-    expect(mock.modelRequests[0]?.headers['x-api-key']).toBe('ant-key');
+    expect(request.body).toMatchObject({ model: 'claude-test', max_tokens: 25_600 });
     expect(result).toMatchObject({
       content: 'answer text',
       toolCalls: [{ id: 'tu_1', name: 'test.echo', arguments: '{"text":"x"}' }],

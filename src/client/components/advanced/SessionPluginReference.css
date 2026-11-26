@@ -26,6 +26,13 @@
 .session-plugin-reference[aria-expanded='true'] {
   color: var(--keeco-color-primary);
 }
+.session-plugin-reference-strip
+  .session-plugin-reference:not(.session-plugin-reference__overflow):is(
+    :hover,
+    [aria-expanded='true']
+  ) {
+  background: var(--keeco-color-bg-fill);
+}
 .session-plugin-reference:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: -2px;
@@ -48,13 +55,13 @@
   vertical-align: middle;
   max-width: min(100%, 16em);
   padding: 0 var(--keeco-space-2);
-  color: var(--keeco-color-text-body);
-  background: var(--keeco-color-primary-soft);
+  color: color-mix(in srgb, var(--keeco-color-text-body) 70%, var(--keeco-color-success));
+  background: color-mix(in srgb, var(--keeco-color-bg-container) 86%, var(--keeco-color-success));
   font: inherit;
   font-weight: var(--keeco-weight-medium);
 }
 .session-plugin-reference[data-history]:is(:hover, :focus-visible, [aria-expanded='true']) {
-  background: var(--keeco-color-bg-elevated);
+  background: color-mix(in srgb, var(--keeco-color-bg-container) 78%, var(--keeco-color-success));
 }
 .session-plugin-reference[data-history]:focus-visible {
   outline-color: currentColor;
@@ -67,6 +74,11 @@
 }
 .session-plugin-reference__preview {
   padding: var(--keeco-space-3);
+}
+.session-plugin-preview-popover .keeco-picker-popover {
+  width: min(17rem, calc(100vw - var(--keeco-space-6)));
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
 }
 .session-plugin-reference__preview,
 .session-plugin-reference__detail {
@@ -138,6 +150,7 @@
 .session-plugin-reference-strip {
   display: flex;
   align-items: center;
+  gap: var(--keeco-space-1);
   min-width: 0;
 }
 .session-plugin-reference-strip > button {
@@ -150,7 +163,21 @@
 }
 .session-plugin-reference__overflow:hover,
 .session-plugin-reference__overflow[aria-expanded='true'] {
-  background: var(--keeco-color-primary-soft);
+  background: color-mix(in srgb, var(--keeco-color-bg-container) 86%, var(--keeco-color-success));
+  color: color-mix(in srgb, var(--keeco-color-text-body) 70%, var(--keeco-color-success));
+}
+.session-plugin-list-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
+}
+.session-plugin-list-title > span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+  font-variant-numeric: tabular-nums;
 }
 .session-plugin-reference-list {
   margin: 0;
@@ -169,7 +196,7 @@
   flex: 1;
   max-width: none;
   gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-3);
+  padding-block: var(--keeco-space-2);
   color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-body);
   text-align: start;

@@ -4,11 +4,11 @@ metadata:
   namespace: keeco
   name: claude-code
   version: 0.1.0
-  displayName: Claude Code
+  title: Claude Code
   references:
     - label: Claude Code · GitHub
       url: https://github.com/anthropics/claude-code
-  summary: 理解代码库、开发功能与排查问题
+  description: 理解代码库、开发功能与排查问题
   icon: icon.svg
   source: https://code.claude.com/docs/en/setup
   section: builtin
@@ -18,9 +18,13 @@ metadata:
     keeco.dev/connection-protocol: Claude Code structured print
   i18n:
     en:
-      displayName: Claude Code
-      summary: Explore codebases, develop features and diagnose problems.
+      title: Claude Code
+      description: Explore codebases, develop features and diagnose problems.
 spec:
+  patches:
+    insert:
+      - id: keeco-claude-code-connection
+        name: '@keeco/plugins/claude-code'
   platforms: [macos, linux]
   operations:
     external.claude-code.run:

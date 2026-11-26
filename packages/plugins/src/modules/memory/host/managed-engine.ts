@@ -8,10 +8,7 @@ import { promisify } from 'node:util';
 import { x as untar } from 'tar';
 
 const run = promisify(execFile);
-const hostFiles = new URL(
-  '../host/',
-  import.meta.resolve('@keeco/plugins/memory/agent-plugin/keeco.yaml')
-);
+const hostFiles = new URL('host/', import.meta.resolve('@keeco/plugins/memory/keeco.yaml'));
 const archive = fileURLToPath(new URL('linkeemem-37c1197.tar.gz', hostFiles));
 const archiveDigest = 'c9f1c63a8631a724393109562afe0b98e1eed054d170b40ef4d7f2e99e670fc1';
 

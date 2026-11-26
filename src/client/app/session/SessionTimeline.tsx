@@ -273,10 +273,11 @@ function compactFailureKind(
   )
     return undefined;
   const provider = providerFailure(payload);
-  // These failures have their own content-policy or device-access guidance.
+  // Keep the specific guidance for failures with a distinct outcome.
   if (provider) {
     if (
       provider.code.startsWith('model_dlp_') ||
+      provider.code === 'provider_truncated' ||
       provider.code === 'device_access_revoked' ||
       provider.code === 'connected_model_not_authorized'
     )

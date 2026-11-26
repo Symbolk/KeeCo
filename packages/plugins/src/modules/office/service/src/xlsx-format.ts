@@ -49,8 +49,7 @@ interface SheetEntry {
   id: string;
   name: string;
   part: string;
-  /** Workbook tab visibility; `hidden` tabs stay in the file but are not shown. */
-  state: SheetVisibility;
+  visibility: SheetVisibility;
 }
 
 interface SheetCell {
@@ -76,6 +75,11 @@ interface ParsedSheet {
   frozenRows: number;
   frozenColumns: number;
   autoFilter?: string;
+  /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
+  tabColor?: string;
+  /** True when the tab carries any tabColor, including theme or indexed colors
+   * that expose no rgb value, so the UI can offer to clear it. */
+  tabColored?: boolean;
 }
 
 export interface XlsxInspectTarget {
@@ -98,6 +102,7 @@ type CellEdit =
   | { type: 'deleteSheet'; sheetId: string }
   | { type: 'duplicateSheet'; sheetId: string; name?: string }
   | { type: 'setSheetVisibility'; sheetId: string; visibility: 'visible' | 'hidden' }
+  | { type: 'setSheetTabColor'; sheetId: string; color?: string }
   | { type: 'setTableCell'; sheetId: string; cell: string; value?: string; number?: number }
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
@@ -174,7 +179,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'deleteSheet',
         'moveSheet',
         'duplicateSheet',
-        'setSheetVisibility'
+        'setSheetVisibility',
+        'setSheetTabColor'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -233,8 +239,35 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setSheetTabColor') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'color'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet tab color is invalid.');
+      return command as CellEdit;
+    }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
       throw new OfficeError('operationInvalid', 'Spreadsheet sheet target is invalid.');
+    if (command['type'] === 'duplicateSheet') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'name'].includes(key)) ||
+        (command['name'] !== undefined && !validSheetName(command['name']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet name is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetVisibility') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'visibility'].includes(key)) ||
+        (command['visibility'] !== 'visible' && command['visibility'] !== 'hidden')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setCellStyle' || command['type'] === 'setRangeStyle') {
       const { type, sheetId, cell, range, style, ...properties } = command;
       if (type === 'setCellStyle') {
@@ -641,6 +674,12 @@ function parseTarget(raw: unknown): XlsxInspectTarget | null {
   return target as unknown as XlsxInspectTarget;
 }
 
+function sheetVisibility(sheet: XmlElement): SheetVisibility {
+  const state = attr(sheet, 'state') ?? 'visible';
+  if (state === 'visible' || state === 'hidden' || state === 'veryHidden') return state;
+  throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
+}
+
 function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
   const workbook = parseXml(archive.part('xl/workbook.xml'));
   const relations = parseXml(archive.part('xl/_rels/workbook.xml.rels'));
@@ -677,13 +716,10 @@ function workbookSheets(archive: OoxmlPackage): SheetEntry[] {
     const name = attr(sheet, 'name');
     const relation = attr(sheet, 'id', REL);
     const part = relation ? rels.get(relation) : undefined;
-    const state = attr(sheet, 'state') ?? 'visible';
     if (!numeric || !/^[1-9][0-9]*$/.test(numeric) || !name || !part || used.has(numeric))
       throw new OfficeError('unsupportedFeature', 'Workbook contains an unsupported worksheet.');
-    if (!['visible', 'hidden', 'veryHidden'].includes(state))
-      throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
     used.add(numeric);
-    return { id: `s${numeric}`, name, part, state: state as SheetVisibility };
+    return { id: `s${numeric}`, name, part, visibility: sheetVisibility(sheet) };
   });
 }
 
@@ -976,6 +1012,16 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     : [];
   const autoFilterRef = child(root, 'autoFilter');
   const autoFilter = autoFilterRef ? attr(autoFilterRef, 'ref') : undefined;
+  const sheetPr = child(root, 'sheetPr');
+  const tabColorNode = sheetPr ? child(sheetPr, 'tabColor') : undefined;
+  const tabRgb = tabColorNode ? attr(tabColorNode, 'rgb') : undefined;
+  const tabColor =
+    tabRgb && /^(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{6})$/.test(tabRgb)
+      ? `#${tabRgb.slice(-6).toUpperCase()}`
+      : undefined;
+  // A tab can also be colored through theme or indexed colors, which carry no
+  // rgb value. Report that the tab is colored so the UI can still clear it.
+  const tabColored = tabColorNode !== undefined;
   const view = child(root, 'sheetViews')?.children.find(
     (item): item is XmlElement =>
       item.kind === 'element' && item.ns === SHEET && item.localName === 'sheetView'
@@ -993,7 +1039,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     mergedCells,
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
-    ...(autoFilter ? { autoFilter } : {})
+    ...(autoFilter ? { autoFilter } : {}),
+    ...(tabColor ? { tabColor } : {}),
+    ...(tabColored ? { tabColored } : {})
   };
 }
 
@@ -1161,6 +1209,7 @@ function dimensionView(
 ): {
   columnWidths: Record<string, number>;
   rowHeights: Record<number, number>;
+  defaultRowHeight: number;
   hiddenColumns?: string[];
   hiddenRows?: number[];
 } {
@@ -1209,6 +1258,7 @@ function dimensionView(
   return {
     columnWidths,
     rowHeights,
+    defaultRowHeight: defaultRow,
     ...(hiddenColumns.length ? { hiddenColumns } : {}),
     ...(hiddenRows.length ? { hiddenRows } : {})
   };
@@ -1497,6 +1547,51 @@ const WORKSHEET_CHILD_ORDER = [
   'tableParts',
   'extLst'
 ];
+
+/** Set or clear `<sheetPr><tabColor rgb="FFRRGGBB"/></sheetPr>` on a sheet.
+ * Excel reads the tab color from there, not from the workbook sheet list. */
+function patchSheetTabColor(source: Uint8Array, color: string | undefined): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const props = directChildren(root, SHEET, 'sheetPr');
+  if (props.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple sheet properties.');
+  const existing = props[0];
+  const tabColors = existing ? directChildren(existing, SHEET, 'tabColor') : [];
+  if (tabColors.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple tab colors.');
+  const tabColor = tabColors[0];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (color === undefined) {
+    if (!tabColor) return source;
+    return applyBytePatches(source, [
+      { start: tabColor.start, end: tabColor.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const rgb = `FF${color.slice(1).toUpperCase()}`;
+  const markup = childMarkup(existing?.prefix ?? root.prefix, 'tabColor', { rgb });
+  if (tabColor)
+    return applyBytePatches(source, [
+      { start: tabColor.start, end: tabColor.end, bytes: encode(markup) }
+    ]);
+  if (existing) {
+    // tabColor is the first child of sheetPr in the OOXML sequence.
+    if (existing.end === existing.openEnd)
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: encode(`${openMarkup(existing, {}).slice(0, -2)}>${markup}</${existing.rawName}>`)
+        }
+      ]);
+    return applyBytePatches(source, [
+      { start: existing.openEnd, end: existing.openEnd, bytes: encode(markup) }
+    ]);
+  }
+  const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
+  return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
+}
 
 function insertWorksheetChild(
   source: Uint8Array,
@@ -2027,22 +2122,22 @@ function nextWorksheetIdentity(
   throw new OfficeError('operationUnsupported', 'Workbook worksheet parts exceed the safe range.');
 }
 
-/** Excel-style copy name: `汇总 (2)`, then `汇总 (3)`, skipping taken names. */
 function nextCopyName(source: string, catalog: SheetEntry[]): string {
   const used = new Set(catalog.map((sheet) => sheet.name.toLocaleLowerCase('en-US')));
-  const base = source.length > 27 ? source.slice(0, 27) : source;
   for (let index = 2; index <= 10_000; index += 1) {
     const suffix = ` (${index})`;
-    const trimmed = base.slice(0, 31 - suffix.length);
-    const candidate = `${trimmed}${suffix}`;
+    let base = '';
+    for (const character of source) {
+      if (base.length + character.length + suffix.length > 31) break;
+      base += character;
+    }
+    const candidate = base + suffix;
     if (!used.has(candidate.toLocaleLowerCase('en-US')) && validSheetName(candidate))
       return candidate;
   }
   throw new OfficeError('operationUnsupported', 'Worksheet copy names are exhausted.');
 }
 
-/** Insert a new `<sheet>` right after the entry at `after`, so a copy lands
- * beside its source instead of at the end of the workbook. */
 function workbookViewPatches(
   root: XmlElement,
   count: number,
@@ -2246,12 +2341,6 @@ function appendWorksheetContentType(source: Uint8Array, part: string): Uint8Arra
   return applyBytePatches(source, [
     { start: root.closeStart, end: root.closeStart, bytes: bytes.encode(markup) }
   ]);
-}
-
-function sheetVisibility(sheet: XmlElement): SheetVisibility {
-  const state = attr(sheet, 'state') ?? 'visible';
-  if (state === 'visible' || state === 'hidden' || state === 'veryHidden') return state;
-  throw new OfficeError('operationUnsupported', 'Workbook sheet visibility is unsupported.');
 }
 
 function openMarkupWithout(
@@ -4316,6 +4405,28 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       hidden: { type: 'boolean' }
     }
   },
+  duplicateSheet: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description: 'Copy the worksheet and its sheet-local names beside the original.',
+    properties: {
+      type: { const: 'duplicateSheet' },
+      sheetId: { type: 'string' },
+      name: { type: 'string' }
+    }
+  },
+  setSheetVisibility: {
+    type: 'object',
+    required: ['type', 'sheetId', 'visibility'],
+    additionalProperties: false,
+    description: 'Hide or restore a worksheet while keeping at least one visible worksheet.',
+    properties: {
+      type: { const: 'setSheetVisibility' },
+      sheetId: { type: 'string' },
+      visibility: { type: 'string', enum: ['visible', 'hidden'] }
+    }
+  },
   setTable: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -4382,28 +4493,16 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       styleName: { type: 'string' }
     }
   },
-  duplicateSheet: {
+  setSheetTabColor: {
     type: 'object',
     required: ['type', 'sheetId'],
     additionalProperties: false,
     description:
-      'Copy a worksheet, cells and styles included, into a new tab right after the source. name defaults to "Sheet (2)", "Sheet (3)"… following Excel. Errors: Worksheet name already exists. Worksheet has related parts that cannot be copied safely.',
+      'Color a worksheet tab, or clear it by omitting color. The fill is written to sheetPr/tabColor, where Excel reads it. Errors: Spreadsheet tab color is invalid.',
     properties: {
-      type: { const: 'duplicateSheet' },
+      type: { const: 'setSheetTabColor' },
       sheetId: { type: 'string' },
-      name: { type: 'string' }
-    }
-  },
-  setSheetVisibility: {
-    type: 'object',
-    required: ['type', 'sheetId', 'visibility'],
-    additionalProperties: false,
-    description:
-      'Show or hide one worksheet tab. A hidden tab keeps its cells, formulas and references; visibility="visible" restores it. The workbook must keep at least one visible tab. Errors: At least one visible worksheet must remain.',
-    properties: {
-      type: { const: 'setSheetVisibility' },
-      sheetId: { type: 'string' },
-      visibility: { type: 'string', enum: ['visible', 'hidden'] }
+      color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
     }
   },
   insertChart: {
@@ -4465,7 +4564,8 @@ export class XlsxFormatEngine {
         'deleteSheet',
         'moveSheet',
         'duplicateSheet',
-        'setSheetVisibility'
+        'setSheetVisibility',
+        'setSheetTabColor'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -4501,7 +4601,7 @@ export class XlsxFormatEngine {
         columnCount: parsed.columnCount,
         cells: [],
         truncated: true,
-        ...(entry.state !== 'visible' ? { hidden: true } : {})
+        ...(entry.visibility === 'visible' ? {} : { visibility: entry.visibility, hidden: true })
       };
       const blocksCells =
         safety.protected ||
@@ -4607,6 +4707,8 @@ export class XlsxFormatEngine {
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
+          if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
+          if (parsed.tabColored) view['tabColored'] = true;
           view['truncated'] =
             target !== null &&
             (window.rowStart > 1 ||
@@ -4845,6 +4947,9 @@ export class XlsxFormatEngine {
         const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
         if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
         const selected = catalog[index]!;
+        if (selected.visibility === command.visibility) continue;
+        if (selected.visibility === 'veryHidden')
+          throw new OfficeError('operationUnsupported', 'This worksheet is marked very hidden.');
         const workbook = setWorkbookSheetVisibility(
           archive.part('xl/workbook.xml'),
           index,
@@ -4856,6 +4961,19 @@ export class XlsxFormatEngine {
             ? { [selected.part]: deselectWorksheet(archive.part(selected.part)) }
             : {})
         });
+        continue;
+      }
+      if (command.type === 'setSheetTabColor') {
+        // A tab color is a worksheet-local decoration; it does not touch
+        // formulas, parts or references, so only a protected workbook blocks it.
+        if (workbookSafety(archive).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const entry = catalog.find((sheet) => sheet.id === command.sheetId);
+        if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
+        updated = archive.replace(
+          entry.part,
+          patchSheetTabColor(archive.part(entry.part), command.color)
+        );
         continue;
       }
       if (
@@ -4872,16 +4990,6 @@ export class XlsxFormatEngine {
             'operationUnsupported',
             'Workbook has charts, tables, pivot caches, or external links.'
           );
-        // A copy is self-contained: its cells, tables and charts keep their
-        // own references, so formulas and structured parts do not block it.
-        // Only the sheet-name and tab bookkeeping needs the workbook stable.
-        if (command.type === 'renameSheet' || command.type === 'deleteSheet') {
-          if (!safety.structureSafe)
-            throw new OfficeError(
-              'operationUnsupported',
-              'Workbook has formulas, named, or structured references.'
-            );
-        }
         if (command.type === 'deleteSheet') {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
           if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');

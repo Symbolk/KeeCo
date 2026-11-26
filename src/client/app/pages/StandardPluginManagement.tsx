@@ -87,6 +87,7 @@ export function useManagedInstallation(
 export function StandardPluginManagement({
   packageKey,
   packageId,
+  updateAvailable = false,
   installationId,
   componentId,
   digest,
@@ -102,6 +103,7 @@ export function StandardPluginManagement({
 }: {
   packageKey: string;
   packageId?: string | undefined;
+  updateAvailable?: boolean;
   installationId?: string;
   componentId?: string;
   digest?: string;
@@ -406,7 +408,7 @@ export function StandardPluginManagement({
                       disabled={busy || state.isError || active || transitioning}
                       onClick={() => void action(row, 'upgrade')}
                     >
-                      {interfaceCopy('切换到此版本')}
+                      {interfaceCopy(updateAvailable ? '更新' : '切换到此版本')}
                     </Button>
                   </>
                 )}

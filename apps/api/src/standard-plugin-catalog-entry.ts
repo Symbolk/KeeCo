@@ -14,7 +14,7 @@ import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plu
 import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
 import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import {
-  archivedLinkeeMemReferences,
+  archivedLinkeeMemCatalogSupply,
   previousLinkeeMemDigest
 } from '@keeco/plugins/memory/host/offer';
 import { z } from 'zod';
@@ -150,7 +150,9 @@ export function standardPluginCatalogEntry(
     : undefined;
   const icons = pluginReleaseIcons(revision, files);
   const references = releasePluginReferences(revision);
-  const rootReferences = references.root ?? archivedLinkeeMemReferences(revision);
+  const archivedMemory = archivedLinkeeMemCatalogSupply(revision);
+  const rootReferences =
+    references.root ?? (archivedMemory && releasePluginReferences(archivedMemory).root);
   const icon = icons.root ?? command?.icon;
   const contents =
     files &&
@@ -168,6 +170,9 @@ export function standardPluginCatalogEntry(
           : undefined)
     );
   const localized = documentAssetLocalization(manifest);
+  const catalogTags = pluginCatalogTags(
+    archivedMemory ? documentAssetLocalization(archivedMemory.originalManifest) : localized
+  );
   // Keep pinned package contents and component identifiers intact when presenting older receipts.
   const displayText = (text: string) =>
     revision.digest === previousLinkeeMemDigest ? text.replace(/Lin[kK]eeMem/g, 'LinkeeMem') : text;
@@ -242,7 +247,7 @@ export function standardPluginCatalogEntry(
     ...(icon ? { icon } : {}),
     ...(rootReferences ? { references: rootReferences } : {}),
     ...(tags.length ? { tags } : {}),
-    ...pluginCatalogTags(localized),
+    ...catalogTags,
     ...(generatedBy ? { generatedBy } : {}),
     ...(contents ? { contents } : {}),
     ...(hostKey === 'feishu' ? { documentationFiles: bundledPluginDocumentation('feishu') } : {}),

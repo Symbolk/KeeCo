@@ -452,7 +452,9 @@
   .sess-history .session-device-trigger > svg:last-of-type {
     opacity: 0;
   }
-  .sess-history .session-device-trigger:is(:hover, :focus, :focus-visible, [aria-expanded='true']) > svg:last-of-type {
+  .sess-history
+    .session-device-trigger:is(:hover, :focus, :focus-visible, [aria-expanded='true'])
+    > svg:last-of-type {
     opacity: 1;
   }
 }

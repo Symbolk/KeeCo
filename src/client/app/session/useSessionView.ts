@@ -903,6 +903,8 @@ export function useSessionView(
               }
             : {})
         });
+        if (sessionId && state.session?.externalAgent && actor === entryActor.current)
+          window.dispatchEvent(new Event('keeco-projects-changed'));
         if (!sessionId) {
           if (embeddedRef.current) {
             embeddedRef.current.onCreated(result.sessionId);
@@ -1187,6 +1189,11 @@ export function useSessionView(
     await archiveSession(sessionId, state.session.revision);
   }, [sessionId, state.session]);
 
+  const reconnect = useCallback(async () => {
+    setStreamRetry((value) => value + 1);
+    await loadDetail();
+  }, [loadDetail]);
+
   return useMemo(
     () => ({
       state,
@@ -1210,10 +1217,7 @@ export function useSessionView(
       inheritedMessages:
         state.connection === 'revoked' || state.needsResync ? [] : inheritedMessages,
       showForkOrigin,
-      reconnect: async () => {
-        setStreamRetry((value) => value + 1);
-        await loadDetail();
-      },
+      reconnect,
       refresh: loadDetail
     }),
     [
@@ -1232,6 +1236,7 @@ export function useSessionView(
       reorderQueued,
       rename,
       archive,
+      reconnect,
       loadDetail,
       loadOlder,
       hasOlder,

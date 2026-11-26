@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-zcode-connection
-      name: '@keeco/plugins/zcode'

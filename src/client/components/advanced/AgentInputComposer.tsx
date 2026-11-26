@@ -47,6 +47,7 @@ import {
   Plus,
   Presentation,
   RotateCcw,
+  Settings2,
   ShieldAlert,
   Sparkles,
   Square,
@@ -79,6 +80,7 @@ import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collabo
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
+import { composerModelMarks } from '../../shared/composerModelCapabilities';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
 import './AgentInputComposer.css';
@@ -106,6 +108,7 @@ import {
 } from './composerTags';
 
 type ModelMenuView = 'root' | 'providers' | 'parameter';
+type ModelProviderPlacement = 'left' | 'right' | 'inline';
 
 export type AgentInputComposerPermissionMode =
   'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
@@ -233,6 +236,7 @@ export interface AgentInputComposerProviderSource {
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   id: string;
   name: string;
+  alias?: string;
   providerKey?: string;
   personal?: boolean;
   modelsLoaded?: boolean;
@@ -788,12 +792,24 @@ export function AgentInputComposer({
   }, [foreground]);
   const [modelMenuView, setModelMenuView] = useState<ModelMenuView>('root');
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const modelProviderTriggerRef = useRef<HTMLButtonElement>(null);
+  const modelProviderPanelRef = useRef<HTMLElement>(null);
   const modelTriggerRef = useRef<HTMLButtonElement>(null);
+  const focusProviderPanel = useRef(false);
+  const keepModelMenuFocus = useRef(false);
+  const [providerPlacement, setProviderPlacement] = useState<ModelProviderPlacement>('left');
   useEffect(() => {
     if (!modelMenuOpen) return;
-    const frame = requestAnimationFrame(() =>
-      modelMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
-    );
+    if (keepModelMenuFocus.current) {
+      keepModelMenuFocus.current = false;
+      return;
+    }
+    if (modelMenuView === 'providers' && !focusProviderPanel.current) return;
+    focusProviderPanel.current = false;
+    const frame = requestAnimationFrame(() => {
+      const container = modelMenuView === 'providers' ? modelProviderPanelRef : modelMenuRef;
+      container.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
+    });
     return () => cancelAnimationFrame(frame);
   }, [modelMenuOpen, modelMenuView]);
   const [activeParameterId, setActiveParameterId] = useState<string>();
@@ -850,6 +866,7 @@ export function AgentInputComposer({
           personalDirect: model.personalDirect,
           enterpriseProvided: model.enterpriseProvided,
           modelOrigin: model.modelOrigin,
+          marks: composerModelMarks(model),
           logoCandidates,
           searchText: [label, model.modelId, model.upstreamModelId, providerName]
             .filter(Boolean)
@@ -879,12 +896,16 @@ export function AgentInputComposer({
       grouped.set(option.providerKey, {
         key: option.providerKey,
         name: option.providerName,
+        modelOrigin: option.modelOrigin,
+        personal: option.personalDirect,
+        modelsLoaded: true,
         logoCandidates: option.logoCandidates,
         models: [option]
       });
     });
-    return [...grouped.values()].sort((left, right) =>
-      left.name.localeCompare(right.name, interfaceLocale())
+    return [...grouped.values()].sort(
+      (left, right) =>
+        left.name.localeCompare(right.name, interfaceLocale()) || left.key.localeCompare(right.key)
     );
   }, [modelOptions, suppliedModelProviders, interfaceLanguage]);
   const selectedModelOption = modelOptions.find((option) => option.value === modelId);
@@ -974,15 +995,30 @@ export function AgentInputComposer({
     selectedModelSource?.nativeProtocols
   );
   const parameterControls = parameterProfile?.controls ?? [];
+  const reasoningControl = parameterControls.find(
+    (control) =>
+      control.id === 'reasoning.effort' &&
+      control.widget === 'select' &&
+      Boolean(control.options?.length)
+  );
   const activeParameter = parameterControls.find((control) => control.id === activeParameterId);
 
   function parameterValue(control: ModelParameterControl): ModelParameterValue | undefined {
+    const supported = (value: ModelParameterValue | undefined) =>
+      value !== undefined &&
+      (control.widget !== 'select' || control.options?.some((option) => option.value === value));
     const configured = modelParameters[control.id];
-    if (configured !== undefined) return configured;
-    if (control.default !== undefined) return control.default;
-    if (control.id === 'reasoning.effort') return thinking === 'standard' ? 'medium' : thinking;
-    if (control.id === 'execution.speed') return speed;
-    return undefined;
+    if (supported(configured)) return configured;
+    if (supported(control.default)) return control.default;
+    const fallback =
+      control.id === 'reasoning.effort'
+        ? thinking === 'standard' && supported('medium')
+          ? 'medium'
+          : thinking
+        : control.id === 'execution.speed'
+          ? speed
+          : undefined;
+    return supported(fallback) ? fallback : undefined;
   }
 
   function selectParameter(control: ModelParameterControl, value: ModelParameterValue) {
@@ -1014,11 +1050,70 @@ export function AgentInputComposer({
     modelProviders.find((provider) => provider.key === effectiveModelOption?.providerKey) ??
     modelProviders[0];
   const normalizedModelSearch = modelSearch.trim().toLocaleLowerCase();
-  const filteredProviderModels = normalizedModelSearch
-    ? modelOptions.filter(
-        (option) => !option.system && option.searchText.includes(normalizedModelSearch)
-      )
-    : (activeModelProvider?.models ?? []);
+  const { providerGroups, providerDetails } = useMemo(() => {
+    const providerGroups = new Map<string, AgentInputComposerModelProvider[]>();
+    const configurations = new Map<string, string[]>();
+    const providerDetails = new Map<
+      string,
+      { scope: string; label?: string; configuration?: string }
+    >();
+    for (const provider of modelProviders) {
+      const scope =
+        provider.modelOrigin === 'cloud-enterprise'
+          ? interfaceCopy('企业')
+          : provider.personal ||
+              provider.modelOrigin === 'local-personal' ||
+              provider.modelOrigin === 'cloud-personal'
+            ? interfaceCopy('个人')
+            : '';
+      const label = provider.alias?.trim();
+      const configurationKey = JSON.stringify([provider.name, scope, label || provider.name]);
+      const siblings = configurations.get(configurationKey) ?? [];
+      siblings.push(provider.key);
+      configurations.set(configurationKey, siblings);
+      const providers = providerGroups.get(provider.name) ?? [];
+      providers.push(provider);
+      providerGroups.set(provider.name, providers);
+      providerDetails.set(provider.key, { scope, label });
+    }
+    for (const siblings of configurations.values()) {
+      if (siblings.length < 2) continue;
+      siblings.sort();
+      siblings.forEach((key, index) => {
+        const details = providerDetails.get(key);
+        if (!details) return;
+        details.configuration = interfaceCopy('供应商配置 {{v0}}', { v0: index + 1 });
+        details.label = [details.label, details.configuration].filter(Boolean).join(' · ');
+      });
+    }
+    return { providerGroups, providerDetails };
+  }, [modelProviders, interfaceLanguage]);
+  const providerDetail = (key: string) => {
+    const details = providerDetails.get(key);
+    return [details?.scope, details?.label].filter(Boolean).join(' · ');
+  };
+  const providerDisplayName = (provider: AgentInputComposerModelProvider) =>
+    provider.alias?.trim() || provider.name;
+  const searchGroups = normalizedModelSearch
+    ? modelProviders.flatMap((provider) => {
+        const aliasMatches = provider.alias
+          ?.trim()
+          .toLocaleLowerCase()
+          .includes(normalizedModelSearch);
+        const matches = aliasMatches
+          ? provider.models
+          : provider.models.filter((option) => option.searchText.includes(normalizedModelSearch));
+        const needsLoad = Boolean(aliasMatches && provider.personal && !provider.modelsLoaded);
+        return matches.length || needsLoad ? [{ provider, matches, needsLoad }] : [];
+      })
+    : [];
+  const providerModels = activeModelProvider?.models ?? [];
+  const currentProviderModel = providerModels.find(
+    (option) => option.value === effectiveModelOption?.value
+  );
+  const orderedProviderModels = currentProviderModel
+    ? [currentProviderModel, ...providerModels.filter((option) => option !== currentProviderModel)]
+    : providerModels;
 
   const detectedComposerTrigger =
     enabled.extensions && !plusMenuOpen
@@ -1830,6 +1925,7 @@ export function AgentInputComposer({
   }
 
   function openModelMenu() {
+    keepModelMenuFocus.current = false;
     const selectedOption = modelOptions.find((option) => option.value === effectiveModelId);
     const providerKey = selectedOption?.providerKey ?? personalProviderId ?? modelProviders[0]?.key;
     setModelProviderKey(providerKey);
@@ -1839,12 +1935,96 @@ export function AgentInputComposer({
     setModelMenuView('root');
   }
 
+  function closeModelMenu(restoreFocus = false) {
+    focusProviderPanel.current = false;
+    keepModelMenuFocus.current = false;
+    setModelMenuOpen(false);
+    setModelMenuView('root');
+    setModelSearch('');
+    if (restoreFocus) modelTriggerRef.current?.focus();
+  }
+
   function selectModelOption(option: AgentInputComposerModelOption) {
     if (option.unavailableReason) return;
     onModelChange(option.value);
-    setModelProviderKey(option.providerKey);
+    closeModelMenu(true);
+  }
+
+  function openModelProviders(hover = false) {
+    const menu = modelMenuRef.current;
+    if (!menu || (hover && (mobile || modelMenuView !== 'root'))) return;
+    const { left, right } = menu.getBoundingClientRect();
+    const width =
+      Number.parseFloat(
+        getComputedStyle(menu).getPropertyValue('--composer-provider-flyout-width')
+      ) || 232;
+    const room = width + 24;
+    const placement =
+      mobile || (left < room && window.innerWidth - right < room)
+        ? 'inline'
+        : left >= room
+          ? 'left'
+          : 'right';
+    if (hover && placement === 'inline') return;
+    focusProviderPanel.current = !hover;
+    setProviderPlacement(placement);
+    setModelMenuView('providers');
+    if (!hover && modelMenuView === 'providers') {
+      modelProviderPanelRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+      focusProviderPanel.current = false;
+    }
+  }
+
+  function closeModelProviders(preserveFocus = false) {
+    if (modelProviderPanelRef.current?.contains(document.activeElement)) {
+      modelProviderTriggerRef.current?.focus();
+    }
+    keepModelMenuFocus.current = preserveFocus;
     setModelMenuView('root');
-    setModelSearch('');
+  }
+
+  function renderModelOption(option: AgentInputComposerModelOption) {
+    const details = option.providerKey ? providerDetails.get(option.providerKey) : undefined;
+    return (
+      <button
+        key={option.value}
+        type="button"
+        className="agent-home-model-choice"
+        role="menuitemradio"
+        aria-label={interfaceCopy('{{v0}}，供应商：{{v1}}', {
+          v0: option.label,
+          v1: [option.providerName, details?.label].filter(Boolean).join(' · ')
+        })}
+        aria-checked={option.value === effectiveModelOption?.value}
+        disabled={Boolean(option.unavailableReason)}
+        aria-description={[option.capabilities, ...(option.marks ?? [])]
+          .filter(Boolean)
+          .join(' · ')}
+        title={[
+          option.unavailableReason,
+          option.providerName,
+          option.personalDirect ? interfaceCopy('个人供应商 · 直接使用') : undefined,
+          option.capabilities,
+          ...(option.marks ?? [])
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        onClick={() => selectModelOption(option)}
+      >
+        <span className="agent-home-model-option-copy">
+          <span className="agent-home-model-option-title">
+            <b>{option.label}</b>
+            {option.marks?.map((mark) => (
+              <span key={mark} className="agent-home-model-badge">
+                {mark}
+              </span>
+            ))}
+          </span>
+          {option.unavailableReason ? <small>{option.unavailableReason}</small> : null}
+        </span>
+        {option.value === effectiveModelOption?.value ? <Check size={16} aria-hidden /> : null}
+      </button>
+    );
   }
 
   const hasComposerContent = Boolean(
@@ -2082,6 +2262,114 @@ export function AgentInputComposer({
       ) : null}
     </>
   );
+  const inlineProviders =
+    modelMenuView === 'providers' && (mobile || providerPlacement === 'inline');
+  const modelProviderPanel =
+    modelMenuView === 'providers' ? (
+      <section
+        ref={modelProviderPanelRef}
+        id={slotScope + '-model-providers'}
+        className="agent-home-model-provider-panel"
+        data-placement={inlineProviders ? 'inline' : providerPlacement}
+      >
+        {inlineProviders ? (
+          <header className="agent-home-model-submenu-header">
+            <button
+              type="button"
+              aria-label={interfaceCopy('返回选择模型')}
+              onClick={() => closeModelProviders()}
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+            <h3>{interfaceCopy('模型供应商')}</h3>
+          </header>
+        ) : null}
+        <nav className="agent-home-model-provider-list" aria-label={interfaceCopy('模型供应商')}>
+          {[...providerGroups].map(([name, providers]) => (
+            <div key={name} className="agent-home-model-provider-group">
+              {providers.length > 1 ? (
+                <div className="agent-home-model-group-title" title={name}>
+                  {name}
+                </div>
+              ) : null}
+              {providers.map((provider) => {
+                const details = providerDetails.get(provider.key);
+                const selected = provider.key === activeModelProvider?.key;
+                const state = provider.loading
+                  ? interfaceCopy('加载中…')
+                  : provider.personal && !provider.modelsLoaded
+                    ? interfaceCopy('加载')
+                    : undefined;
+                const label = providerDisplayName(provider);
+                const detail = [details?.scope, details?.configuration].filter(Boolean).join(' · ');
+                return (
+                  <button
+                    key={provider.key}
+                    type="button"
+                    className="agent-home-model-provider-option"
+                    aria-label={[
+                      provider.name,
+                      provider.personal
+                        ? interfaceCopy('个人供应商')
+                        : interfaceCopy('{{v0}} 个模型', { v0: provider.models.length }),
+                      details?.label
+                    ]
+                      .filter(Boolean)
+                      .join('，')}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setModelProviderKey(provider.key);
+                      setModelSearch('');
+                      onModelProviderSelect?.(provider.key);
+                      closeModelProviders();
+                    }}
+                  >
+                    {providers.length === 1 ? (
+                      <ModelBrandMark
+                        label={provider.name}
+                        logoCandidates={provider.logoCandidates}
+                      />
+                    ) : null}
+                    <span className="agent-home-model-option-copy">
+                      <b title={label}>{label}</b>
+                      {detail ? <small>{detail}</small> : null}
+                    </span>
+                    {state ? (
+                      <span className="agent-home-model-provider-status">{state}</span>
+                    ) : null}
+                    {selected ? <Check size={16} aria-hidden /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          {modelProvidersError ? (
+            <StatusNotice as="div" tone="error" role="alert" className="agent-home-model-recovery">
+              <p>{modelProvidersError}</p>
+              {onModelProvidersReload ? (
+                <button type="button" onClick={onModelProvidersReload}>
+                  {interfaceCopy('重试加载供应商')}
+                </button>
+              ) : null}
+            </StatusNotice>
+          ) : null}
+        </nav>
+        {onModelsConfigure ? (
+          <button
+            className="agent-home-model-manage"
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeModelMenu();
+              onModelsConfigure();
+            }}
+          >
+            <Settings2 size={16} aria-hidden />
+            {interfaceCopy('管理模型')}
+          </button>
+        ) : null}
+      </section>
+    ) : null;
   const composerSettingsControls = (
     <>
       {usageMeter}
@@ -2139,141 +2427,108 @@ export function AgentInputComposer({
               onModelsConfigure();
               return;
             }
-            setModelMenuOpen(open);
-            if (open) openModelMenu();
-            if (!open) {
-              setModelMenuView('root');
-              setModelSearch('');
+            if (open) {
+              setModelMenuOpen(true);
+              openModelMenu();
+            } else {
+              closeModelMenu();
             }
           }}
           trigger="click"
-          placement="topLeft"
+          placement="topRight"
           arrow={false}
           classNames={{ root: 'agent-home-model-popover-shell' }}
           content={
             <div
               className="agent-home-model-menu"
               ref={modelMenuRef}
+              onPointerLeave={(event) => {
+                if (
+                  event.pointerType === 'mouse' &&
+                  modelMenuView === 'providers' &&
+                  !inlineProviders
+                )
+                  closeModelProviders(true);
+              }}
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key === 'Escape') {
                   event.preventDefault();
-                  if (modelMenuView !== 'root') setModelMenuView('root');
-                  else {
-                    setModelMenuOpen(false);
-                    setModelSearch('');
-                    modelTriggerRef.current?.focus();
-                  }
+                  if (modelMenuView === 'providers') closeModelProviders();
+                  else if (modelMenuView === 'parameter') setModelMenuView('root');
+                  else closeModelMenu(true);
                   return;
                 }
                 if (event.target instanceof HTMLInputElement) return;
-                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                const target = event.target;
+                if (!(target instanceof HTMLElement)) return;
+                const reasoning = target.closest('.agent-home-model-reasoning-options');
+                const directionKeys = reasoning
+                  ? ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp']
+                  : ['ArrowDown', 'ArrowUp'];
+                if (!directionKeys.includes(event.key) && !['Home', 'End'].includes(event.key))
+                  return;
                 event.preventDefault();
+                const scope =
+                  reasoning ??
+                  target.closest('.agent-home-model-provider-panel') ??
+                  event.currentTarget;
                 const controls = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLElement>(
+                  scope.querySelectorAll<HTMLElement>(
                     ':is(button, input):not(:disabled):not(.ant-input-clear-icon)'
                   )
                 );
+                if (!controls.length) return;
                 const index = controls.indexOf(document.activeElement as HTMLElement);
                 const next =
                   event.key === 'Home'
                     ? 0
                     : event.key === 'End'
                       ? controls.length - 1
-                      : (index + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) %
+                      : (index +
+                          (['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1) +
+                          controls.length) %
                         controls.length;
                 controls[next]?.focus();
               }}
               role="menu"
               aria-label={interfaceCopy('任务偏好')}
             >
-              {modelMenuView === 'providers' ? (
-                <section className="agent-home-model-submenu">
-                  <header>
+              {modelProviderPanel}
+              {!inlineProviders && modelMenuView !== 'parameter' ? (
+                <div className="agent-home-model-main">
+                  {!normalizedModelSearch ? (
                     <button
+                      className="agent-home-model-provider-trigger"
+                      ref={modelProviderTriggerRef}
                       type="button"
-                      aria-label={interfaceCopy('返回选择模型')}
-                      onClick={() => setModelMenuView('root')}
+                      role="menuitem"
+                      aria-label={interfaceCopy('模型供应商')}
+                      aria-expanded={modelMenuView === 'providers'}
+                      aria-controls={
+                        modelMenuView === 'providers' ? slotScope + '-model-providers' : undefined
+                      }
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === 'mouse') openModelProviders(true);
+                      }}
+                      onClick={() => openModelProviders()}
                     >
-                      <ChevronLeft size={16} aria-hidden />
-                    </button>
-                    <h3>{interfaceCopy('模型供应商')}</h3>
-                  </header>
-                  <nav
-                    className="agent-home-model-provider-list"
-                    aria-label={interfaceCopy('模型供应商')}
-                  >
-                    {modelProviders.map((provider) => (
-                      <button
-                        key={provider.key}
-                        type="button"
-                        className="agent-home-model-provider-option"
-                        aria-label={`${provider.name}，${provider.personal ? interfaceCopy('个人供应商') : interfaceCopy('{{v0}} 个模型', { v0: provider.models.length })}`}
-                        aria-pressed={activeModelProvider?.key === provider.key}
-                        onClick={() => {
-                          setModelProviderKey(provider.key);
-                          setModelSearch('');
-                          onModelProviderSelect?.(provider.key);
-                          setModelMenuView('root');
-                        }}
-                      >
-                        <ModelBrandMark
-                          label={provider.name}
-                          logoCandidates={provider.logoCandidates}
-                        />
-                        <span className="agent-home-model-option-copy">
-                          <b>{provider.name}</b>
-                          <small>
-                            {provider.personal ? interfaceCopy('个人 · ') : ''}
-                            {provider.loading
-                              ? interfaceCopy('加载中…')
-                              : provider.personal && !provider.modelsLoaded
-                                ? interfaceCopy('点击加载模型')
-                                : interfaceCopy('{{v0}} 个模型', {
-                                    v0: provider.models.length
-                                  })}
-                          </small>
-                        </span>
-                        {activeModelProvider?.key === provider.key ? (
-                          <Check size={16} aria-hidden />
-                        ) : null}
-                      </button>
-                    ))}
-                    {modelProvidersError ? (
-                      <StatusNotice as="div" tone="error" role="alert">
-                        <p>{modelProvidersError}</p>
-                        <button type="button" onClick={onModelProvidersReload}>
-                          {interfaceCopy('重试加载供应商')}
-                        </button>
-                      </StatusNotice>
-                    ) : null}
-                  </nav>
-                </section>
-              ) : modelMenuView === 'root' ? (
-                <>
-                  <button
-                    className="agent-home-model-provider-trigger"
-                    type="button"
-                    role="menuitem"
-                    aria-label={interfaceCopy('模型供应商')}
-                    onClick={() => setModelMenuView('providers')}
-                  >
-                    <ModelBrandMark
-                      label={activeModelProvider?.name ?? interfaceCopy('系统')}
-                      logoCandidates={activeModelProvider?.logoCandidates ?? []}
-                      system={!activeModelProvider}
-                    />
-                    <span className="agent-home-model-provider-name">
-                      {activeModelProvider?.name ?? interfaceCopy('模型供应商')}
-                    </span>
-                    {activeModelProvider?.personal ? (
-                      <span className="agent-home-model-provider-badge">
-                        {interfaceCopy('个人')}
+                      <ModelBrandMark
+                        label={activeModelProvider?.name ?? interfaceCopy('系统')}
+                        logoCandidates={activeModelProvider?.logoCandidates ?? []}
+                        system={!activeModelProvider}
+                      />
+                      <span className="agent-home-model-option-copy">
+                        <b className="agent-home-model-provider-name">
+                          {activeModelProvider
+                            ? providerDisplayName(activeModelProvider)
+                            : interfaceCopy('模型供应商')}
+                        </b>
                       </span>
-                    ) : null}
-                    <ChevronDown size={16} aria-hidden />
-                  </button>
-                  {modelProvidersError ? (
+                      <ChevronRight size={16} aria-hidden />
+                    </button>
+                  ) : null}
+                  {modelProvidersError && !normalizedModelSearch && modelMenuView === 'root' ? (
                     <StatusNotice
                       as="div"
                       tone="error"
@@ -2290,13 +2545,15 @@ export function AgentInputComposer({
                   ) : null}
                   <div className="agent-home-model-picker">
                     <div className="agent-home-model-search">
-                      <span>{interfaceCopy('模型')}</span>
                       <UnifiedSearchInput
                         type="search"
                         aria-label={interfaceCopy('搜索模型')}
-                        placeholder={interfaceCopy('搜索模型名称')}
+                        placeholder={interfaceCopy('搜索模型')}
                         value={modelSearch}
-                        onChange={(value) => setModelSearch(value)}
+                        onChange={(value) => {
+                          if (modelMenuView === 'providers') closeModelProviders(true);
+                          setModelSearch(value);
+                        }}
                       />
                     </div>
                     <div
@@ -2332,7 +2589,7 @@ export function AgentInputComposer({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setModelMenuOpen(false);
+                                  closeModelMenu();
                                   onModelsConfigure();
                                 }}
                               >
@@ -2376,53 +2633,45 @@ export function AgentInputComposer({
                             {interfaceCopy('重试加载模型')}
                           </button>
                         </StatusNotice>
-                      ) : filteredProviderModels.length > 0 ? (
-                        filteredProviderModels.map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            className="agent-home-model-choice"
-                            role="menuitemradio"
-                            aria-label={interfaceCopy('{{v0}}，供应商：{{v1}}', {
-                              v0: option.label,
-                              v1: option.providerName
-                            })}
-                            aria-checked={option.value === effectiveModelOption?.value}
-                            disabled={Boolean(option.unavailableReason)}
-                            aria-description={[option.capabilities, ...(option.marks ?? [])]
-                              .filter(Boolean)
-                              .join(' · ')}
-                            title={[
-                              option.unavailableReason,
-                              option.providerName,
-                              option.personalDirect
-                                ? interfaceCopy('个人供应商 · 直接使用')
-                                : undefined,
-                              option.capabilities,
-                              ...(option.marks ?? [])
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                            onClick={() => void selectModelOption(option)}
-                          >
-                            <span className="agent-home-model-option-copy">
-                              <span className="agent-home-model-option-title">
-                                <b>{option.label}</b>
-                                {option.marks?.map((mark) => (
-                                  <span key={mark} className="agent-home-model-badge">
-                                    {mark}
-                                  </span>
-                                ))}
-                              </span>
-                              {option.unavailableReason || normalizedModelSearch ? (
-                                <small>{option.unavailableReason ?? option.providerName}</small>
+                      ) : normalizedModelSearch && searchGroups.length ? (
+                        searchGroups.map(({ provider, matches, needsLoad }) => {
+                          const source = [provider.name, providerDetail(provider.key)]
+                            .filter(Boolean)
+                            .join(' · ');
+                          return (
+                            <div key={provider.key} role="group" aria-label={source}>
+                              <div className="agent-home-model-group-title" title={source}>
+                                {source}
+                              </div>
+                              {matches.map(renderModelOption)}
+                              {needsLoad ? (
+                                <StatusNotice
+                                  as="div"
+                                  tone={provider.error ? 'error' : 'info'}
+                                  className="agent-home-model-recovery"
+                                  role={provider.error ? 'alert' : undefined}
+                                >
+                                  {provider.error ? <p>{provider.error}</p> : null}
+                                  <button
+                                    type="button"
+                                    disabled={provider.loading}
+                                    onClick={() => onModelProviderSelect?.(provider.key)}
+                                  >
+                                    {interfaceCopy(
+                                      provider.loading
+                                        ? '加载中…'
+                                        : provider.error
+                                          ? '重试加载模型'
+                                          : '加载模型'
+                                    )}
+                                  </button>
+                                </StatusNotice>
                               ) : null}
-                            </span>
-                            {option.value === effectiveModelOption?.value ? (
-                              <Check size={16} aria-hidden />
-                            ) : null}
-                          </button>
-                        ))
+                            </div>
+                          );
+                        })
+                      ) : !normalizedModelSearch && orderedProviderModels.length ? (
+                        orderedProviderModels.map(renderModelOption)
                       ) : (
                         <StatusNotice
                           as="p"
@@ -2468,50 +2717,63 @@ export function AgentInputComposer({
                       ) : null}
                     </div>
                   </div>
-                  {parameterControls.length ? (
+                  {!normalizedModelSearch && parameterControls.length ? (
                     <div className="agent-home-model-parameters">
-                      {parameterControls.map((control) => {
-                        const current = parameterValue(control);
-                        const option = control.options?.find(
-                          (candidate) => candidate.value === String(current)
-                        );
-                        return (
-                          <button
-                            key={control.id}
-                            type="button"
-                            role="menuitem"
-                            title={control.description}
-                            onClick={() => {
-                              setActiveParameterId(control.id);
-                              setModelMenuView('parameter');
-                            }}
-                          >
-                            <b>{control.label}</b>
-                            <span>{option?.label ?? String(current ?? interfaceCopy('默认'))}</span>
-                            <ChevronRight size={16} aria-hidden />
-                          </button>
-                        );
-                      })}
+                      {reasoningControl ? (
+                        <div
+                          className="agent-home-model-reasoning"
+                          role="group"
+                          aria-label={reasoningControl.label}
+                        >
+                          <span>{reasoningControl.label}</span>
+                          <div className="agent-home-model-reasoning-options">
+                            {reasoningControl.options?.map((option) => (
+                              <button
+                                key={option.value}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={parameterValue(reasoningControl) === option.value}
+                                title={option.description}
+                                onClick={() => selectParameter(reasoningControl, option.value)}
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      {parameterControls
+                        .filter((control) => control !== reasoningControl)
+                        .map((control) => {
+                          const current = parameterValue(control);
+                          const option = control.options?.find(
+                            (candidate) => candidate.value === String(current)
+                          );
+                          return (
+                            <button
+                              key={control.id}
+                              type="button"
+                              role="menuitem"
+                              title={control.description}
+                              onClick={() => {
+                                setActiveParameterId(control.id);
+                                setModelMenuView('parameter');
+                              }}
+                            >
+                              <b>{control.label}</b>
+                              <span>
+                                {option?.label ?? String(current ?? interfaceCopy('默认'))}
+                              </span>
+                              <ChevronRight size={16} aria-hidden />
+                            </button>
+                          );
+                        })}
                     </div>
                   ) : null}
-                  {onModelsConfigure ? (
-                    <button
-                      className="agent-home-model-manage"
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setModelMenuOpen(false);
-                        onModelsConfigure();
-                      }}
-                    >
-                      {interfaceCopy('管理模型')}
-                      <ChevronRight size={16} aria-hidden />
-                    </button>
-                  ) : null}
-                </>
-              ) : activeParameter ? (
+                </div>
+              ) : modelMenuView === 'parameter' && activeParameter ? (
                 <section className="agent-home-model-submenu">
-                  <header>
+                  <header className="agent-home-model-submenu-header">
                     <button
                       type="button"
                       aria-label={interfaceCopy('返回任务偏好')}

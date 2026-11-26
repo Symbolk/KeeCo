@@ -2054,6 +2054,7 @@ export function useSelfExecutionModels(
         return {
           id: provider.id,
           name: provider.name,
+          alias: provider.alias,
           providerKey: provider.providerKey,
           personal: true,
           modelOrigin: provider.modelOrigin,

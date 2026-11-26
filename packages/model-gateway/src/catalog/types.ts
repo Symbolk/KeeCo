@@ -19,6 +19,7 @@ export interface ProviderRecord {
   readonly tenantId: string;
   readonly providerKey: string;
   readonly name: string;
+  readonly alias?: string;
   readonly baseUrl: string;
   /** Write-only credential envelope. Older rows may contain a legacy unbound envelope. */
   readonly credentialRef: string;

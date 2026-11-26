@@ -51,7 +51,8 @@ function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot
   const tables = new Set<string>();
   const layout = inspect.pageLayout;
   const readImage = useCallback(
-    (target: { blockId: string; imageId: string }) => read('render', { target }),
+    (target: { blockId: string; imageId: string }, signal?: AbortSignal) =>
+      read('render', { target }, signal),
     [read]
   );
   const paragraph = (block: DocxBlock) => (

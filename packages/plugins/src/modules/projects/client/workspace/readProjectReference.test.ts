@@ -102,3 +102,39 @@ it('cancels the authorized snapshot request when its reference view closes', asy
   ).rejects.toMatchObject({ name: 'AbortError' });
   expect(listProjectMaterials).toHaveBeenCalledWith('project', controller.signal);
 });
+
+it('rejects a resolved snapshot when aborted while invokeOffice is in flight', async () => {
+  const controller = new AbortController();
+  vi.mocked(listProjectMaterials).mockResolvedValue({ materials: [material] });
+  vi.mocked(invokeOffice).mockImplementation(async () => {
+    controller.abort();
+    return {
+      documentId: 'document',
+      version: 2,
+      digest: 'a'.repeat(64)
+    };
+  });
+  await expect(
+    readProjectReference('project', 'reference', 'render', undefined, controller.signal)
+  ).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('aborts immediately without calling listProjectMaterials for a pre-aborted signal', async () => {
+  await expect(
+    readProjectReference('project', 'reference', 'inspect', undefined, AbortSignal.abort())
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(listProjectMaterials).not.toHaveBeenCalled();
+  expect(invokeOffice).not.toHaveBeenCalled();
+});
+
+it('stops before invokeOffice when aborted while listing project materials', async () => {
+  const controller = new AbortController();
+  vi.mocked(listProjectMaterials).mockImplementation(async () => {
+    controller.abort();
+    return { materials: [material] };
+  });
+  await expect(
+    readProjectReference('project', 'reference', 'inspect', undefined, controller.signal)
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(invokeOffice).not.toHaveBeenCalled();
+});

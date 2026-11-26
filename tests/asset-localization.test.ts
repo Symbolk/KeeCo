@@ -196,6 +196,54 @@ describe('asset localization', () => {
         translations: { 'zh-yue': { name: 42 }, yue: { name: ' ' } }
       })
     ).toThrow();
+    expect(() =>
+      normalizeAssetI18n({
+        defaultLocale: 'zh-CN',
+        translations: { 'zh-yue': { name: 42 }, yue: { name: 'Cantonese' } }
+      })
+    ).toThrow();
+    expect(() =>
+      normalizeAssetI18n({
+        defaultLocale: 'zh-CN',
+        translations: { yue: { name: 'Cantonese' }, 'zh-yue': { name: 42 } }
+      })
+    ).toThrow();
+    expect(() =>
+      normalizeAssetI18n({
+        defaultLocale: 'en-US',
+        translations: { 'en-us': {}, 'en-US': { constructor: ' ' } }
+      })
+    ).toThrow();
+    expect(() =>
+      normalizeAssetI18n({
+        defaultLocale: 'en-US',
+        translations: { 'en-US': { constructor: ' ' }, 'en-us': {} }
+      })
+    ).toThrow();
+    expect(() =>
+      normalizeAssetI18n(
+        JSON.parse('{"defaultLocale":"en-US","translations":{"__proto__":{"name":"x"}}}')
+      )
+    ).toThrow();
+    expect(() =>
+      normalizeAssetI18n(
+        JSON.parse(
+          '{"defaultLocale":"en-US","translations":{"en-us":{},"en-US":{"__proto__":" "}}}'
+        )
+      )
+    ).toThrow();
+    expect(
+      normalizeAssetI18n({
+        defaultLocale: 'en-US',
+        translations: { 'en-us': {}, 'en-US': { toString: ' ' } }
+      }).translations['en-US']
+    ).toEqual({ toString: ' ' });
+    expect(
+      normalizeAssetI18n({
+        defaultLocale: 'en-US',
+        translations: { 'en-us': {}, 'en-US': { toString: 'Label' } }
+      }).translations['en-US']
+    ).toEqual({ toString: 'Label' });
 
     const blankExactWithRegional = assetLocalization({
       name: { 'zh-CN': '中文', en: '', 'en-GB': 'British' },

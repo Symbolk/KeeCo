@@ -78,56 +78,43 @@ const localeSchema = z
   .min(2)
   .max(64)
   .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/);
+const assetI18nMessageKeySchema = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine((key) => !['__proto__', 'constructor', 'prototype'].includes(key));
+const assetI18nMessagesSchema = z.record(assetI18nMessageKeySchema, z.string().max(128 * 1024));
 /** Public schemas must also be usable as tool JSON Schema (no transforms). */
 export const assetI18nSchema = z.strictObject({
   defaultLocale: localeSchema,
-  translations: z.record(
-    localeSchema,
-    z.record(
-      z
-        .string()
-        .min(1)
-        .max(500)
-        .refine((key) => !['__proto__', 'constructor', 'prototype'].includes(key)),
-      z.string().max(128 * 1024)
-    )
-  )
+  translations: z.record(localeSchema, assetI18nMessagesSchema)
 });
 export type AssetI18n = z.infer<typeof assetI18nSchema>;
 export function normalizeAssetI18n(value: unknown): AssetI18n {
   const input = record(value);
   const locales = record(input?.translations);
   if (!input || !locales) return assetI18nSchema.parse(value);
-  const translations: Record<string, unknown> = {};
+  const translations = new Map<string, Map<string, string>>();
   for (const [locale, messages] of Object.entries(locales)) {
-    const canonical = assetLocale(locale);
-    const filtered = record(messages)
-      ? Object.fromEntries(
-          Object.entries(messages as Record<string, unknown>).filter(
-            ([, text]) => text !== undefined
-          )
-        )
-      : messages;
-    const existing = record(translations[canonical]);
-    const merged = record(filtered);
-    if (!Object.hasOwn(translations, canonical)) {
-      translations[canonical] = filtered;
-    } else if (existing && merged) {
-      const next: Record<string, unknown> = { ...existing };
-      for (const [field, text] of Object.entries(merged)) {
-        if (
-          next[field] !== undefined &&
-          (typeof next[field] !== 'string' || (next[field] as string).trim() !== '') &&
-          typeof text === 'string' &&
-          text.trim() === ''
-        )
-          continue;
-        next[field] = text;
-      }
-      translations[canonical] = next;
-    } else if (!merged) {
-      translations[canonical] = filtered;
+    const rawMessages = record(messages);
+    const filteredEntries = rawMessages
+      ? Object.entries(rawMessages).filter(([, text]) => text !== undefined)
+      : undefined;
+    if (filteredEntries) {
+      for (const [field] of filteredEntries) assetI18nMessageKeySchema.parse(field);
     }
+    const validMessages = assetI18nMessagesSchema.parse(
+      filteredEntries ? Object.fromEntries(filteredEntries) : messages
+    );
+    const canonical = assetLocale(locale);
+    localeSchema.parse(canonical);
+    const next = translations.get(canonical) ?? new Map<string, string>();
+    for (const [field, text] of Object.entries(validMessages)) {
+      const existing = next.get(field);
+      if (existing !== undefined && existing.trim() !== '' && text.trim() === '') continue;
+      next.set(field, text);
+    }
+    translations.set(canonical, next);
   }
   return assetI18nSchema.parse({
     ...input,
@@ -135,7 +122,9 @@ export function normalizeAssetI18n(value: unknown): AssetI18n {
       typeof input.defaultLocale === 'string'
         ? assetLocale(input.defaultLocale)
         : input.defaultLocale,
-    translations
+    translations: Object.fromEntries(
+      [...translations.entries()].map(([locale, fields]) => [locale, Object.fromEntries(fields)])
+    )
   });
 }
 function optionalAssetI18n(value: unknown): AssetI18n | undefined {

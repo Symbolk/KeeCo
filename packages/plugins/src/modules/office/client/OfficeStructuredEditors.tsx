@@ -54,6 +54,7 @@ import {
   Italic,
   Link2,
   Plus,
+  Minus,
   Sparkles,
   Table2,
   Grid2X2,
@@ -2350,6 +2351,7 @@ export function OfficeTextEditor({
       onMouseDown={(event) => event.preventDefault()}
       onClick={insertDivider}
     >
+      <Minus size={15} aria-hidden />
       {interfaceCopy('分隔线')}
     </TextButton>
   );

@@ -230,7 +230,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
-          "description": "读取范围，例如 Sheet1!A1:B2"
+          "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
         }
       },
       "required": ["spreadsheetToken", "range"],
@@ -250,7 +250,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
-          "description": "读取范围，例如 Sheet1!A1:B2"
+          "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
         },
         "include": {
           "description": "要读取的内容，省略时同时读取值和公式",

@@ -433,7 +433,7 @@ spec:
         i18n:
           en:
             title: Read a spreadsheet range
-            description: Read cell values from a Feishu spreadsheet range such as Sheet1!A1:B2.
+            description: Read cell values from a Feishu spreadsheet range such as 74670c!A1:B2, where the sheet part is the sheet_id from list-sheets.
             requirements: Connect a Feishu user account and grant spreadsheet read access.
     feishu-sheets.cells-get:
       order: 19
@@ -442,7 +442,7 @@ spec:
         i18n:
           en:
             title: Read spreadsheet cells
-            description: Read cell values and formulas from one or more Feishu spreadsheet ranges.
+            description: Read cell values and formulas from a Feishu spreadsheet range; the sheet part must be the sheet_id from list-sheets.
             requirements: Connect a Feishu user account and grant spreadsheet read access.
     feishu-sheets.list-sheets:
       order: 20
@@ -1041,7 +1041,7 @@ spec:
       entry: keeco-feishu
       version: 1.0.0
       title: 读取飞书电子表格范围
-      description: 读取电子表格中指定范围的单元格值，例如 Sheet1!A1:B2。
+      description: 读取电子表格中指定范围的单元格值；range 的工作表部分必须是 sheet_id，例如 74670c!A1:B2。
       connector: feishu-sheets
       operation: read-sheet-range
       effect: none
@@ -1069,7 +1069,7 @@ spec:
       entry: keeco-feishu
       version: 1.0.0
       title: 读取飞书电子表格单元格
-      description: 读取指定范围的单元格值和公式，例如 Sheet1!A1:B2。
+      description: 读取指定范围的单元格值和公式；range 的工作表部分必须是 sheet_id，例如 74670c!A1:B2。
       connector: feishu-sheets
       operation: cells-get
       effect: none

@@ -16,17 +16,20 @@ const spreadsheetReference = z
   .max(4096)
   .describe('飞书电子表格 token 或 /sheets/ 链接');
 
+const rangeDescription =
+  '读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取';
+
 const rangeInput = z
   .object({
     spreadsheetToken: spreadsheetReference,
-    range: z.string().min(1).max(100).describe('读取范围，例如 Sheet1!A1:B2')
+    range: z.string().min(1).max(100).describe(rangeDescription)
   })
   .strict();
 
 const cellsInput = z
   .object({
     spreadsheetToken: spreadsheetReference,
-    range: z.string().min(1).max(100).describe('读取范围，例如 Sheet1!A1:B2'),
+    range: z.string().min(1).max(100).describe(rangeDescription),
     include: z
       .array(z.enum(['values', 'formulas']))
       .optional()
@@ -219,6 +222,14 @@ export function createFeishuSheetsConnector(): ConnectorDefinition {
         } catch (error) {
           exec.signal.throwIfAborted();
           if (
+            error instanceof ConnectorInvokeError &&
+            error.code === 'feishu_folder_not_found'
+          )
+            throw new ConnectorInvokeError(
+              'feishu_sheet_not_found',
+              '飞书工作表或范围不存在，请确认 range 的工作表部分是 sheet_id（从 list-sheets 获取）而不是标题。'
+            );
+          if (
             error instanceof ConnectionInvokeError ||
             error instanceof EgressError ||
             error instanceof ConnectorInvokeError
@@ -247,6 +258,14 @@ export function createFeishuSheetsConnector(): ConnectorDefinition {
         );
       } catch (error) {
         exec.signal.throwIfAborted();
+        if (
+          error instanceof ConnectorInvokeError &&
+          error.code === 'feishu_folder_not_found'
+        )
+          throw new ConnectorInvokeError(
+            'feishu_sheet_not_found',
+            '飞书工作表或范围不存在，请确认 range 的工作表部分是 sheet_id（从 list-sheets 获取）而不是标题。'
+          );
         if (
           error instanceof ConnectionInvokeError ||
           error instanceof EgressError ||

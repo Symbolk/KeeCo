@@ -88,10 +88,14 @@ describe('Feishu spreadsheet range reading through the user connection', () => {
     });
   });
 
-  it('maps a not-found business code', async () => {
+  it('maps a not-found business code to a sheet-specific error', async () => {
     const f = fixture(() => Response.json({ code: 981003, msg: 'not found' }));
     await expect(f.invoke('read-sheet-range', { spreadsheetToken, range })).rejects.toMatchObject({
-      code: 'feishu_folder_not_found'
+      code: 'feishu_sheet_not_found',
+      message: expect.stringContaining('sheet_id')
+    });
+    await expect(f.invoke('cells-get', { spreadsheetToken, range })).rejects.toMatchObject({
+      code: 'feishu_sheet_not_found'
     });
   });
 
@@ -167,7 +171,8 @@ describe('Feishu spreadsheet range reading through the user connection', () => {
     const operation = connector.operations.find((entry) => entry.id === 'read-sheet-range');
     expect(operation?.inputSchema).toMatchObject({
       type: 'object',
-      required: ['spreadsheetToken', 'range']
+      required: ['spreadsheetToken', 'range'],
+      properties: { range: { description: expect.stringContaining('sheet_id') } }
     });
     expect(operation?.requiredScopes).toEqual([]);
     expect(operation?.requiredScopeAlternatives).toEqual([

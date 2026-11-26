@@ -167,25 +167,27 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   ).toBeUndefined();
 });
 
-it('shows the Skills shipped in a matching host bundle', async () => {
+it('shows the same upstream workflow skill in Klein contents and documentation', async () => {
   const bundle = await readHostBundle('klein');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
-  const file = bundle.supply.files.find((f) => f.path === 'skills/klein-compile/SKILL.md')!;
-  const skill = parseAgentSkill(file.content, 'klein-compile');
-  const author = bundle.supply.files.find((f) => f.path === 'skills/klein-author/SKILL.md')!;
-  expect(entry.contents?.skills).toContainEqual(
+  const path = 'skills/web-app-workflow/SKILL.md';
+  const file = bundle.supply.files.find((f) => f.path === path)!;
+  const skill = parseAgentSkill(file.content, 'web-app-workflow');
+  expect(entry.contents?.skills).toEqual([
     expect.objectContaining({
-      key: 'skill:klein-author',
-      instruction: parseAgentSkill(author.content, 'klein-author').body
-    })
-  );
-  expect(entry.contents?.skills).toContainEqual(
-    expect.objectContaining({
-      key: 'skill:klein-compile',
-      summary: expect.objectContaining({ 'zh-CN': skill.metadata['description'] }),
+      key: 'skill:web-app-workflow',
       instruction: skill.body
     })
-  );
+  ]);
+  expect(entry.documentationFiles).toEqual([
+    expect.objectContaining({
+      path,
+      content: new TextDecoder().decode(file.content),
+      digest: file.digest
+    })
+  ]);
+  expect(skill.body).toContain('klein.draft');
+  expect(skill.body).toContain('## 上游流程');
   expect(
     standardPluginCatalogEntry({ ...bundle.supply, digest: 'other' }, [bundle]).contents
   ).toBeUndefined();
@@ -222,7 +224,7 @@ it('publishes the installed MCPWorkflow task and its operation', async () => {
   ]);
 });
 
-it('isolates cached catalog entries across tenant-scoped packageId, assets and host metadata', async () => {
+it('isolates cached catalog entries across tenant-scoped assets, origin and host metadata', async () => {
   const skillComponent = {
     id: 'skill:check',
     kind: 'agent-skill' as const,
@@ -265,6 +267,10 @@ it('isolates cached catalog entries across tenant-scoped packageId, assets and h
   expect(second.icon).toBe('/api/v1/standard-plugins/packages/pkg-tenant-b/icons/art-icon-b');
   expect(first.components[0]).toMatchObject({ documentArtifactId: 'art-doc-a' });
   expect(second.components[0]).toMatchObject({ documentArtifactId: 'art-doc-b' });
+  expect(standardPluginCatalogEntry(shared, []).origin).toBe('user');
+  expect(
+    standardPluginCatalogEntry({ ...shared, acquisition: { channel: 'market' } }, []).origin
+  ).toBe('community');
 
   const bundle = await readHostBundle('feishu');
   const hostA = standardPluginCatalogEntry(bundle.supply, [bundle]);

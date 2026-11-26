@@ -21,13 +21,19 @@ it.skipIf(!workflowRoot)(
     const source = join(root, 'records');
     const records = [{ title: 'Existing record' }];
     let nextIdentity: (() => Promise<void>) | undefined;
-    const html = `<title>Records</title><form id="record"><label>Title<input name="title"></label><button>Save</button></form>
-    <button onclick="document.querySelector('input').value='Human record'; document.querySelector('form').requestSubmit()">Save example</button>
-    <script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();await fetch('/records',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:e.target.elements.namedItem('title').value})});};</script>`;
+    const html = `<title>Records</title>
+    <button id="show-tools" onclick="document.querySelector('#open-record').hidden=false">Show tools</button>
+    <button id="open-record" hidden onclick="document.querySelector('#record').hidden=false">Open record</button>
+    <form id="record"><label>Title<input name="title"></label><button type="button" id="save-record">Save</button></form>
+    <button onclick="document.querySelector('input').value='Human record'; document.querySelector('#save-record').click()">Save example</button>
+    <script>document.querySelector('#save-record').onclick=async()=>{await fetch('/records',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:document.querySelector('input').value})});};</script>`;
+    let hideRecordForm = false;
     const site = createServer(async (req, res) => {
       if (req.url === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end(html);
+        res.end(
+          hideRecordForm ? html.replace('<form id="record">', '<form id="record" hidden>') : html
+        );
         return;
       }
       res.setHeader('content-type', 'application/json');
@@ -55,9 +61,15 @@ it.skipIf(!workflowRoot)(
     try {
       await mkdir(source);
       await writeFile(join(source, 'index.html'), html);
+      await mkdir(join(source, 'api'));
       await writeFile(
-        join(source, 'api.ts'),
-        "export const me = () => fetch('/me').then(r => r.json());"
+        join(source, 'api/requests.ts'),
+        [
+          "import { client } from 'site-sdk';",
+          "export const me = () => fetch('/me').then(r => r.json());",
+          'export const get = (id: number) => client.get(`/records/${id}`);',
+          'export const create = (data: { title: string }) => client.post("/records", data);'
+        ].join('\n')
       );
       await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
       const port = (site.address() as { port: number }).port,
@@ -143,7 +155,7 @@ it.skipIf(!workflowRoot)(
         );
 
       const extracted = (await invoke('klein.inspect', { discover: true })) as {
-        tools: { name: string; runtime: unknown }[];
+        tools: { name: string; runtime: { entry: { request: { path: string } } } }[];
       };
       expect(extracted).toMatchObject({
         coverage: expect.any(Object),
@@ -152,12 +164,74 @@ it.skipIf(!workflowRoot)(
         ])
       });
       // The compiler's tool reaches the author with the entry the runtime accepts.
-      expect(extracted.tools[0]!.runtime).toEqual({
-        entry: { name: extracted.tools[0]!.name, request: { method: 'GET', path: '/me' } },
+      const identity = extracted.tools.find(({ runtime }) => runtime.entry.request.path === '/me')!;
+      expect(identity.runtime).toEqual({
+        entry: { name: identity.name, request: { method: 'GET', path: '/me' } },
         reads: true,
         blocking: [],
         compatible: true
       });
+      const draftTask = {
+        id: 'records.create',
+        description: 'Create a record',
+        identity: { method: 'GET', path: '/me' },
+        steps: [
+          {
+            id: 'record',
+            type: 'form',
+            operation: { method: 'POST', path: '/records' },
+            fields: { title: { schema: { type: 'string' }, intent: 'confirm' } },
+            verify: {
+              operation: { method: 'GET', path: '/records/{id}' },
+              arguments: { id: { from: 'receipt', path: '/id' } },
+              pointer: '',
+              equals: { title: '/title' }
+            }
+          }
+        ]
+      };
+      const draft = (await invoke('klein.draft', { sourceRoots: ['api'], task: draftTask })) as {
+        workflow: { nodes: { tool: string; verify: { tool: string } }[] };
+        catalog: { tools: { name: string; request: object }[] };
+        evidence: { items: { id: string }[]; schema: string };
+        evidenceRefs: Record<string, string[]>;
+        identityTool: string;
+      };
+      expect(draft).toMatchObject({
+        status: 'awaiting_evidence',
+        validation: { status: 'awaiting_proposal', errors: [] },
+        workflow: {
+          nodes: [
+            { arguments: { body: { object: { title: { from: 'fields', path: '/title' } } } } }
+          ]
+        },
+        missing: expect.arrayContaining([
+          expect.objectContaining({
+            node: 'record',
+            kind: 'request',
+            reason: 'request_contract_unconfirmed',
+            locations: [expect.objectContaining({ path: 'api/requests.ts', start: 4 })]
+          }),
+          expect.objectContaining({ node: 'record', kind: 'page' }),
+          expect.objectContaining({ node: 'record', kind: 'network', path: '/records/{id}' })
+        ])
+      });
+      expect(draft.evidenceRefs.record?.length).toBeGreaterThan(0);
+      const unresolved = structuredClone(draftTask);
+      unresolved.steps[0]!.operation.path = '/unknown';
+      expect(await invoke('klein.draft', { sourceRoots: ['api'], task: unresolved })).toMatchObject(
+        {
+          status: 'incomplete_draft',
+          validation: { status: 'invalid' },
+          missing: expect.arrayContaining([
+            expect.objectContaining({
+              node: 'record',
+              kind: 'request',
+              reason: 'request_unresolved'
+            })
+          ])
+        }
+      );
       const { resourceId } = await api('/api/v1/interactions/resources', {
         kind: 'browser',
         sessionId,
@@ -175,11 +249,58 @@ it.skipIf(!workflowRoot)(
       const observed = (await invoke('klein.observe', {
         nodeId: 'record',
         resourceId,
+        entrances: ['#show-tools', '#open-record'],
+        triggers: ['#save-record'],
         reads: [
           { tool: 'me', request: { method: 'GET', path: '/me' } },
           { tool: 'read', request: { method: 'GET', path: '/records/{id}' }, arguments: { id: 0 } }
         ]
       })) as { page: unknown; network: unknown[] };
+      const reader = draft.workflow.nodes[0]!.verify.tool;
+      const draftObserved = (await invoke('klein.observe', {
+        nodeId: 'record',
+        reads: draft.catalog.tools
+          .filter(({ name }) => name === draft.identityTool || name === reader)
+          .map(({ name, request }) => ({
+            tool: name,
+            request,
+            ...(name === reader && { arguments: { id: 0 } })
+          }))
+      })) as { page: { id: string }; network: { id: string }[] };
+      const draftInputs = {
+        workflow: draft.workflow,
+        catalog: draft.catalog,
+        evidence: {
+          ...draft.evidence,
+          items: [...draft.evidence.items, draftObserved.page, ...draftObserved.network]
+        },
+        proposal: {
+          bindings: {
+            schema: 'mcp.bindings/2',
+            identity: { tool: draft.identityTool, pointers: ['/id'] },
+            nodes: {
+              record: {
+                page: { path: '/' },
+                driver: 'native-form',
+                form: '#record',
+                fields: { title: { selector: 'input[name="title"]', codec: 'string' } }
+              }
+            }
+          },
+          evidence_refs: {
+            identity: ['network-' + draft.identityTool],
+            record: [...draft.evidenceRefs.record!, draftObserved.page.id, 'network-' + reader]
+          }
+        }
+      };
+      expect(await invoke('klein.validate', draftInputs)).toMatchObject({ status: 'valid' });
+      expect(
+        await invoke('klein.compile', { ...draftInputs, packageKey: 'records-draft' })
+      ).toMatchObject({
+        compiledPluginId: expect.any(String),
+        tools: ['run_workflow'],
+        validation: 'requires_live_acceptance'
+      });
       const workflow = {
         schema: 'mcp.workflow/2',
         id: 'records.create',
@@ -231,9 +352,10 @@ it.skipIf(!workflowRoot)(
           identity: { tool: 'me', pointers: ['/id'] },
           nodes: {
             record: {
-              page: { path: '/' },
-              driver: 'native-form',
+              page: { path: '/', open: ['#show-tools', '#open-record'] },
+              driver: 'ajax-button',
               form: '#record',
+              submitter: '#save-record',
               fields: { title: { selector: 'input[name="title"]', codec: 'string' } }
             }
           }
@@ -248,7 +370,8 @@ it.skipIf(!workflowRoot)(
       await mkdir(join(directory, 'evidence'), { recursive: true });
       const save = (name: string, value: unknown) =>
         writeFile(join(directory, name), JSON.stringify(value, null, 2));
-      const validate = () => invoke('klein.validate', { workflowDirectory: 'klein/records' });
+      const validate = () =>
+        invoke('klein.validate', { workflowDirectory: 'klein/records', reuseProposal: true });
 
       const unverified = JSON.parse(JSON.stringify(workflow)) as {
         nodes: Record<string, unknown>[];
@@ -267,19 +390,27 @@ it.skipIf(!workflowRoot)(
       await save('workflow.json', workflow);
       expect(await validate()).toMatchObject({ status: 'awaiting_proposal' });
       const unobserved = JSON.parse(JSON.stringify(proposal)) as typeof proposal;
-      unobserved.bindings.nodes.record.fields.title.selector = 'input[name="missing"]';
+      unobserved.bindings.nodes.record.submitter = '#unknown-trigger';
+      unobserved.bindings.nodes.record.page.open.push('#unknown-entrance');
       await save('evidence/proposal.json', unobserved);
       expect(await validate()).toMatchObject({
         status: 'invalid',
         errors: expect.arrayContaining([
-          expect.objectContaining({ stage: 'evidence', code: 'FIELD_EVIDENCE_MISSING' })
-        ])
+          expect.objectContaining({ stage: 'evidence', code: 'ENTRANCE_EVIDENCE_REQUIRED' })
+        ]),
+        missing: [
+          { node: 'record', kind: 'entrance', path: '/', selector: '#unknown-entrance' },
+          { node: 'record', kind: 'trigger', path: '/', selector: '#unknown-trigger' }
+        ]
       });
       await save('evidence/proposal.json', proposal);
       expect(await validate()).toMatchObject({ status: 'valid', errors: [], missing: [] });
 
       const compile = () =>
-        invoke('klein.compile', { workflowDirectory: 'klein/records' }) as Promise<{
+        invoke('klein.compile', {
+          workflowDirectory: 'klein/records',
+          reuseProposal: true
+        }) as Promise<{
           compiledPluginId: string;
           artifactDigest: string;
           proposal: unknown;
@@ -313,6 +444,7 @@ it.skipIf(!workflowRoot)(
         commandKey: 'consumer-session',
         title: 'Run graph'
       });
+      hideRecordForm = true;
       const tab = await api('/api/v1/interactions/resources', {
         kind: 'browser',
         sessionId: consumer.sessionId,
@@ -340,11 +472,38 @@ it.skipIf(!workflowRoot)(
       const graph = {
         nodes: [{ id: 'record', type: 'form', tool: 'create', depends_on: [], verify: 'read' }]
       };
-      expect(await run({ action: 'start', input: {} })).toMatchObject({
+      const waiting = (await run({ action: 'start', input: {} })) as { handoff: { id: string } };
+      expect(waiting).toMatchObject({
         graph,
         status: 'waiting_user',
         handoff: { missing: ['title'] }
       });
+      const replacement = await api('/api/v1/interactions/resources', {
+        kind: 'browser',
+        sessionId: consumer.sessionId,
+        url
+      });
+      await api('/api/v1/interactions/' + replacement.resourceId + '/resume', {});
+      expect(
+        await run({ action: 'start', input: {}, resourceId: replacement.resourceId })
+      ).toMatchObject({
+        status: 'needs_review',
+        previous: { status: 'waiting_user' }
+      });
+      expect(records).toHaveLength(1);
+      await api('/api/v1/interactions/' + replacement.resourceId + '/stop', {
+        reason: 'acceptance_complete'
+      });
+      const locateBody = {
+        sessionId: consumer.sessionId,
+        nodeId: 'record',
+        handoffId: waiting.handoff.id
+      };
+      expect(await api(target + '/workflow-form', locateBody)).toEqual({ located: true });
+      expect(await api(target + '/workflow-form', { ...locateBody, nodeId: 'other' })).toEqual({
+        located: false
+      });
+      expect(records).toHaveLength(1);
       expect(await run({ action: 'resume' })).toMatchObject({ status: 'waiting_user' });
       await api(target + '/takeover', {});
       const { controllerToken } = await api(target + '/controller-token', {});
@@ -366,6 +525,24 @@ it.skipIf(!workflowRoot)(
       expect(await api(target + '/resume?workflow=true', {})).toMatchObject({
         continuation: { installationId: selection.installationId, sessionId: consumer.sessionId }
       });
+      await vi.waitFor(
+        async () => {
+          const rows = await runtime.runtime.context.sqliteDatabase.query(
+            'SELECT status FROM klein_mcp_workflows WHERE session_id=?',
+            [consumer.sessionId]
+          );
+          expect(rows.rows[0]?.status).toBe('completed');
+        },
+        { timeout: 15000 }
+      );
+      expect(records).toHaveLength(2);
+      const returns = await runtime.runtime.context.sqliteDatabase.query(
+        'SELECT status,receipt FROM klein_workflow_returns'
+      );
+      expect(returns.rows).toHaveLength(1);
+      expect(returns.rows[0]?.status).toBe('settled');
+      expect(JSON.parse(String(returns.rows[0]?.receipt))).toMatchObject({ status: 'completed' });
+      expect(await api(target + '/workflow-form', locateBody)).toEqual({ located: false });
       expect(await run({ action: 'resume' })).toMatchObject({
         status: 'completed',
         outputs: { record: { title: 'Human record' } }
@@ -437,7 +614,7 @@ it.skipIf(!workflowRoot)(
           status: 'waiting_user',
           handoff: { reason: 'requested' }
         });
-        expect((await runtime.app.inject({ url: progressUrl, headers })).statusCode).toBe(404);
+        expect((await runtime.app.inject({ url: progressUrl, headers })).statusCode).toBe(200);
         expect(records).toHaveLength(3);
         await api(target + '/resume', {});
         expect(await run({ action: 'resume' })).toMatchObject({

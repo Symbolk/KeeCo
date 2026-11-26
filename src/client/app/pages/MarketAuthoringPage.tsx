@@ -8,6 +8,7 @@ import {
 } from '@keeco/plugins/authoring/client/agentWorkflow';
 import { useAuth } from '@keeco/shared/auth';
 import {
+  marketAgentBack,
   marketAgentEditorHref,
   marketAgentsPath,
   marketModelsPath,
@@ -19,7 +20,8 @@ import {
 } from '../../shared/menu/marketRoutes';
 
 export function marketplaceAuthoringNavigation(
-  workflowReturnHref = marketWorkflowsPath
+  workflowReturnHref = marketWorkflowsPath,
+  agentBack?: { href: string; label: string }
 ): AgentWorkflowAuthoringNavigation {
   return {
     agentEditorHref: (agentId, options) => {
@@ -30,6 +32,7 @@ export function marketplaceAuthoringNavigation(
     workflowEditorHref: marketWorkflowEditorHref,
     workflowCreateHref: marketWorkflowCreateHref(),
     agentLibraryHref: marketAgentsPath,
+    ...(agentBack ? { agentBack } : {}),
     workflowLibraryHref: workflowReturnHref,
     resourceLibraryHrefs: {
       models: marketModelsPath,
@@ -56,9 +59,10 @@ export default function MarketAuthoringPage({ kind }: { kind: WorkbenchKind }) {
           ? returnTo.search
           : '')
       : marketWorkflowsPath;
+  const agentBack = marketAgentBack(returnTo);
   const navigation = useMemo(
-    () => marketplaceAuthoringNavigation(workflowReturnHref),
-    [workflowReturnHref]
+    () => marketplaceAuthoringNavigation(workflowReturnHref, agentBack),
+    [workflowReturnHref, agentBack]
   );
 
   return (

@@ -1,20 +1,53 @@
 import { Context } from '@keeco/cordis';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HomeWelcome } from '../desktop/HomeWelcome';
+import { i18n } from '../../shared/i18n';
 import { UISurfaceProvider, UISurfaceRegistry } from '../../shared/pluginUI/index';
 import { readHomeFavorites } from '../../shared/systemAppearance/homeFavorites';
+import { homeRecentScope, recordHomeUsage } from '../../shared/systemAppearance/homeRecentUsage';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 
-vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { kind: 'local-owner', ownerId: 'owner', id: 'local-user' } })
+const apiGet = vi.hoisted(() => vi.fn());
+const owner = {
+  kind: 'local-owner' as const,
+  ownerId: 'owner',
+  id: 'local-user',
+  name: '',
+  email: '',
+  roles: []
+};
+const recentScope = homeRecentScope(owner);
+vi.mock('@keeco/shared/api/client', async (original) => ({
+  ...(await original<object>()),
+  apiGet
 }));
-afterEach(() => {
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({
+    status: 'authenticated',
+    user: owner
+  })
+}));
+beforeEach(() => {
+  apiGet.mockResolvedValue({ packages: [] });
+});
+afterEach(async () => {
   cleanup();
+  await i18n.changeLanguage('zh-CN');
   localStorage.clear();
   vi.restoreAllMocks();
 });
+
+function renderHome(content: ReactNode) {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>{content}</MemoryRouter>
+    </QueryClientProvider>
+  );
+}
 
 function setup(registry?: UISurfaceRegistry) {
   const content = (
@@ -33,16 +66,14 @@ function setup(registry?: UISurfaceRegistry) {
       <HomeWelcome />
     </>
   );
-  return render(
-    <MemoryRouter>
-      {registry ? <UISurfaceProvider value={registry}>{content}</UISurfaceProvider> : content}
-    </MemoryRouter>
+  return renderHome(
+    registry ? <UISurfaceProvider value={registry}>{content}</UISurfaceProvider> : content
   );
 }
 
-it('pins a plugin onto the home and removes it from the same card control', () => {
+it('keeps plugin favorites independent of recent use', () => {
   setup();
-  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
+  expect(screen.getByRole('region', { name: '推荐应用' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
   expect(readHomeFavorites('owner')).toEqual([
     {
@@ -53,27 +84,67 @@ it('pins a plugin onto the home and removes it from the same card control', () =
       installationIds: ['install-1']
     }
   ]);
-  const link = within(screen.getByRole('navigation', { name: '首页应用' })).getByRole('link', {
-    name: '示例插件'
-  });
-  expect(link.getAttribute('href')).toBe('/market/plugins?plugin=%40keeco%2Fplugins%2Fexample');
+  expect(screen.getByRole('region', { name: '推荐应用' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '最近常用' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '示例插件' })).toBeNull();
   expect(
     screen.getByRole('button', { name: '取消收藏示例插件' }).getAttribute('aria-pressed')
   ).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '取消收藏示例插件' }));
   expect(readHomeFavorites('owner')).toEqual([]);
-  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
+  expect(screen.getByRole('region', { name: '推荐应用' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
 });
 
-it('opens a favorited host application at its own page', () => {
+it('opens a recently used host application at its own page', () => {
+  recordHomeUsage(recentScope, [{ kind: 'application', id: 'whiteboard' }]);
   setup();
-  fireEvent.click(screen.getByRole('button', { name: '收藏白板' }));
   expect(
-    within(screen.getByRole('navigation', { name: '首页应用' }))
+    within(screen.getByRole('navigation', { name: '首页快捷入口' }))
       .getByRole('link', { name: '白板' })
       .getAttribute('href')
   ).toBe('/whiteboards');
+});
+
+it('uses current catalog names for recent plugins across interface languages', async () => {
+  apiGet.mockResolvedValue({
+    packages: [{ packageKey: 'user/ruoyi', name: { 'zh-CN': '若依', en: 'Ruoyi' }, components: [] }]
+  });
+  const packages = [
+    {
+      kind: 'plugin' as const,
+      packageKey: '@keeco/plugins/linkee-community',
+      name: 'Linkee Community'
+    },
+    { kind: 'plugin' as const, packageKey: 'user/ruoyi', name: 'Ruoyi' }
+  ];
+  recordHomeUsage(recentScope, packages);
+  renderHome(
+    <>
+      <PluginHomeFavoriteButton
+        packageKey="user/localized"
+        name="示例插件"
+        nameZh="示例插件"
+        nameEn="Example plugin"
+      />
+      <HomeWelcome />
+    </>
+  );
+  const nav = screen.getByRole('navigation', { name: '首页快捷入口' });
+  expect(within(nav).getByRole('link', { name: '灵玑社区' }).getAttribute('href')).toBe(
+    '/market/plugins?plugin=%40keeco%2Fplugins%2Flinkee-community'
+  );
+  expect((await within(nav).findByRole('link', { name: '若依' })).getAttribute('href')).toBe(
+    '/market/plugins?plugin=user%2Fruoyi'
+  );
+  expect(apiGet).toHaveBeenCalledWith('/api/v1/standard-plugins/packages', expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
+  const saved = readHomeFavorites('owner');
+  await act(() => i18n.changeLanguage('en-US'));
+  expect(within(nav).getByRole('link', { name: 'Linkee Community' })).toBeTruthy();
+  expect(within(nav).queryByRole('link', { name: 'Example plugin' })).toBeNull();
+  expect(within(nav).getByRole('link', { name: 'Ruoyi' })).toBeTruthy();
+  expect(readHomeFavorites('owner')).toEqual(saved);
 });
 
 it('keeps the previous favorite when saving fails', () => {
@@ -90,7 +161,7 @@ it('keeps the previous favorite when saving fails', () => {
   expect(screen.queryByRole('link', { name: '白板' })).toBeNull();
 });
 
-it('shows the favorited plugin panel instead of a second shortcut', async () => {
+it('keeps favorited plugin panels outside the shortcut list', async () => {
   const root = new Context();
   const registry = new UISurfaceRegistry(root);
   const fiber = registry
@@ -114,6 +185,7 @@ it('shows the favorited plugin panel instead of a second shortcut', async () => 
     fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
     expect(screen.queryByRole('link', { name: '示例插件' })).toBeNull();
     const panel = await screen.findByRole('region', { name: '示例任务' });
+    expect(screen.getByRole('region', { name: '推荐应用' }).contains(panel)).toBe(false);
     expect(panel.querySelector('h2')?.textContent).toBe('示例任务');
     expect(await within(panel).findByText('示例任务内容')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '取消收藏示例插件' }));

@@ -22,6 +22,10 @@
       "import": "./dist/modules/index.js"
     },
     "./agents": "./dist/modules/agents/index.js",
+    "./appweave/icon.svg": {
+      "browser": "./src/modules/appweave/icon.svg",
+      "import": "./src/modules/appweave/icon.svg"
+    },
     "./authoring": "./dist/modules/authoring/index.js",
     "./browser": "./dist/modules/browser/index.js",
     "./coding": "./dist/modules/coding/index.js",
@@ -41,11 +45,23 @@
     "./connections/github": "./dist/modules/github/legacy.js",
     "./connections": "./dist/modules/connections/index.js",
     "./credentials": "./dist/modules/credentials/index.js",
+    "./data/icon.svg": {
+      "browser": "./src/modules/data/icon.svg",
+      "import": "./src/modules/data/icon.svg"
+    },
     "./enterprise-link/flow": "./dist/modules/enterprise-link/flow/index.js",
     "./external-agents": "./dist/modules/external-agents/index.js",
     "./interactions": "./dist/modules/interactions/index.js",
     "./knowledge": "./dist/modules/knowledge/index.js",
+    "./linkee-community/icon.svg": {
+      "browser": "./src/modules/linkee-community/icon.svg",
+      "import": "./src/modules/linkee-community/icon.svg"
+    },
     "./memory": "./dist/modules/memory/index.js",
+    "./memory/icon.svg": {
+      "browser": "./src/modules/memory/icon.svg",
+      "import": "./src/modules/memory/icon.svg"
+    },
     "./memory/plugin.json": "./src/modules/memory/plugin.json",
     "./memory/keeco.yaml": "./src/modules/memory/keeco.yaml",
     "./memory/materials": "./dist/modules/memory/materials/index.js",
@@ -3020,12 +3036,15 @@
   "files": [
     "dist",
     "documentation",
+    "src/modules/appweave/icon.svg",
     "src/modules/command-ask/icon.svg",
     "src/modules/command-compact/icon.svg",
     "src/modules/command-execute/icon.svg",
     "src/modules/command-goal/icon.svg",
     "src/modules/permission-control/command.svg",
     "src/modules/command-plan/icon.svg",
+    "src/modules/data/icon.svg",
+    "src/modules/linkee-community/icon.svg",
     "src/modules/tencent-meeting/client",
     "src/modules/meeting/client",
     "src/modules/meeting-agenda/client",

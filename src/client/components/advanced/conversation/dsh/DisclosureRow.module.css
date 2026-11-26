@@ -102,8 +102,39 @@ button.leading {
   color: inherit;
 }
 
+/* Group rows have no leading glyph to turn into a chevron, so theirs follows the content. */
+.trailing {
+  flex: none;
+  display: inline-flex;
+  margin-left: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0;
+  transition:
+    opacity 100ms ease,
+    transform 100ms ease;
+}
+
+.trailing svg {
+  width: calc(14px + var(--dsh-content-font-delta, 0px));
+  height: calc(14px + var(--dsh-content-font-delta, 0px));
+}
+
+.row:hover .trailing,
+.row[data-expandable]:focus-visible .trailing {
+  opacity: 1;
+}
+
+.trailingOpen {
+  opacity: 1;
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .row {
+    transition: none;
+  }
+
+  .trailing {
     transition: none;
   }
 }

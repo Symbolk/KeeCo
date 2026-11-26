@@ -268,7 +268,35 @@ export function hostBundleRestoreFilter(bundles: readonly HostBundle[]) {
   };
 }
 
-/** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust withdrawal. */
+type Installation = Awaited<ReturnType<StandardPluginService['enable']>>;
+
+/** The system's cleanup of an interrupted activation is not an actor's stop. Provisioning
+ * restores such an installation while it carries the Bundle's own bytes, and keeps the durable
+ * stop otherwise. Another imported package keeps its manual lifecycle. */
+async function recoverSystemStop(
+  service: StandardPluginService,
+  actor: StandardActor,
+  bundle: HostBundle,
+  installation: Installation,
+  options: { enabled?: boolean; recoverSystemCleanup?: boolean }
+): Promise<Installation> {
+  // The first-time selection may also depend on configuration. The explicit
+  // recoverSystemCleanup names availability alone.
+  if ((options.recoverSystemCleanup ?? options.enabled) === false) return installation;
+  if (installation.observedState !== 'installed_disabled') return installation;
+  const { installation: current, revision } = await service.inspect(actor, installation.id);
+  // Only the host's own bytes return by themselves.
+  if (revision.digest !== bundle.supply.digest) return current;
+  try {
+    return (await service.restoreSystemStop(actor, current.id, revision.digest)) ?? current;
+  } catch {
+    // The fenced activation returns to the same durable stop in the regular cleanup.
+    return (await service.inspect(actor, current.id).catch(() => null))?.installation ?? current;
+  }
+}
+
+/** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust
+ * withdrawal; it restores a stop that the system's own cleanup made. */
 export async function initializeHostBundle(
   service: StandardPluginService,
   actor: StandardActor,
@@ -277,6 +305,8 @@ export async function initializeHostBundle(
     enabled?: boolean;
     scopeKind?: 'tenant' | 'user';
     syncShippedRevision?: boolean;
+    /** Whether the Bundle can be acquired now. Defaults to the first-time selection. */
+    recoverSystemCleanup?: boolean;
     reinstallKey?: string;
   } = {}
 ) {
@@ -303,7 +333,14 @@ export async function initializeHostBundle(
       hasManifest
     ) {
       if (!installed.revision.manifestIndex)
-        await service.importPackage(actor, bundle.supply, 'host-index:' + bundle.supply.digest);
+        await service.importPackage(
+          actor,
+          bundle.supply,
+          'host-index:' + bundle.supply.digest,
+          null,
+          undefined,
+          { channel: 'builtin' }
+        );
       if (
         !installed.control.manifestBindings?.some(
           (b) => b.packageId === installed.revision.packageId
@@ -333,7 +370,9 @@ export async function initializeHostBundle(
               actor,
               bundle.supply,
               `host-update:${versions[0]?.digest ?? null}:${bundle.supply.digest}`,
-              versions[0]?.digest ?? null
+              versions[0]?.digest ?? null,
+              undefined,
+              { channel: 'builtin' }
             );
       if (
         isHostBundleInstallation(
@@ -343,20 +382,24 @@ export async function initializeHostBundle(
         ) &&
         installed.control.phase === 'idle'
       ) {
-        return service.synchronizeHostRevision(
+        const current = await service.synchronizeHostRevision(
           actor,
           installed.installation.id,
           installed.installation.controlVersion,
           shipped
         );
+        return recoverSystemStop(service, actor, bundle, current, options);
       }
     }
-    return installed.installation;
+    return recoverSystemStop(service, actor, bundle, installed.installation, options);
   }
   const revision = await service.importPackage(
     actor,
     bundle.supply,
-    `host:${bundle.supply.digest}`
+    `host:${bundle.supply.digest}`,
+    null,
+    undefined,
+    { channel: 'builtin' }
   );
   const idempotencyKey = installed
     ? `${hostInstallKey}:reinstall:${options.reinstallKey}`

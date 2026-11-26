@@ -547,7 +547,7 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
+    // The lone read is its own row: opening the turn already shows it.
     assertProcess();
     expect(Object.keys(settled.items)).toEqual(
       expect.arrayContaining(traces.map((row) => row.itemId))
@@ -740,11 +740,8 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    const toggle = screen.getByRole('button', { name: /操作组/ });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(toggle);
-    view.rerender(<SessionTimeline {...props} state={finished} />);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // The lone read has no group header of its own once the turn is open.
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     expect(screen.getByText('已完成核对。')).toBeTruthy();
     expect(view.container.querySelector('[data-process-item-id="read"]')).toBe(toolNode);
     view.unmount();
@@ -753,9 +750,6 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    expect(screen.getByRole('button', { name: /操作组/ }).getAttribute('aria-expanded')).toBe(
-      'true'
-    );
     expect(screen.getByText('已完成核对。')).toBeTruthy();
     expect(document.querySelector('[data-process-item-id="read"]')?.hasAttribute('hidden')).toBe(
       false
@@ -1586,12 +1580,14 @@ describe('SessionTimeline', () => {
         />
       );
       const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-      const progress = within(turn).getByRole('button', { name: /已查看可用能力/ });
+      // The completed step under the failed parent is its own row, above all that followed.
+      const progress = within(turn).getByRole('button', { name: /^查看可用能力/ });
       expect(progress.getAttribute('aria-expanded')).toBe('false');
       fireEvent.click(progress);
       expect(turn.querySelectorAll('[data-process-item-id="child"]')).toHaveLength(1);
       expect(turn.querySelector('[data-process-item-id="parent"]')).toBeNull();
-      const plugin = within(turn).getByText('载入插件 知识订阅');
+      // The plugin's row is its tag: the mark and the plugin's name, without the verb of its title.
+      const plugin = within(turn).getByText('知识订阅');
       const message = within(turn).getByText('已整理目录。');
       const file = await within(turn).findByRole('button', { name: /目录\.txt/ });
       const failure = within(turn).getByRole('status');
@@ -1798,9 +1794,8 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    expect(screen.getByRole('button', { name: /操作组/ }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    // The lone running search is its own row, not a collapsed group.
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('1/2');
     items.push(
@@ -1926,9 +1921,8 @@ describe('SessionTimeline', () => {
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     const process = within(turn).getByRole('region', { name: '处理过程' });
-    const groups = within(turn).getAllByRole('button', { name: /操作组/ });
-    expect(groups).toHaveLength(2);
-    expect(groups.every((group) => group.getAttribute('aria-expanded') === 'false')).toBe(true);
+    // One call on each side of the plan: each is its own row, with no group header.
+    expect(within(turn).queryByRole('button', { name: /操作组/ })).toBeNull();
     const plan = within(turn).getByRole('region', { name: '计划' });
     expect(process.contains(plan)).toBe(true);
     expect(plan.getAttribute('data-live')).toBe('true');
@@ -2030,9 +2024,8 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    const group = screen.getByRole('button', { name: /操作组/ });
-    expect(group.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(group);
+    // The streaming file is the group's only member, so it shows on its own.
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     const card = screen.getByRole('region', { name: /正在准备写入/ });
     expect(card.textContent).not.toContain('<h1>上海三日游');
     expect(card.textContent).toMatch(/\d+ B · 3 行/);
@@ -2120,9 +2113,10 @@ describe('SessionTimeline', () => {
       })
     ]);
     const restored = render(<SessionTimeline {...props} state={finished} />);
-    const summary = restored.getByRole('button', { name: '思考过程' });
+    const summary = restored.getByRole('button', { name: '思考' });
     expect(summary.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(screen.getByText('思考过程'));
+    expect(summary.textContent).toBe('思考核对条件。');
+    fireEvent.click(summary);
     expect(summary.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('核对条件。')).toBeTruthy();
   });
@@ -2132,7 +2126,7 @@ describe('SessionTimeline', () => {
     ]);
     render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(await screen.findAllByText('答复')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: '思考过程' }));
+    fireEvent.click(screen.getByRole('button', { name: /^思考/ }));
     expect(screen.getAllByText('答复')).toHaveLength(2);
   });
   it('excludes provider-private reasoning during streaming, settlement and reopen', async () => {
@@ -2199,9 +2193,9 @@ describe('SessionTimeline', () => {
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
-    expect(screen.getByText('加载资料插件').closest('[hidden]')).not.toBeNull();
+    expect(screen.getByText('资料插件').closest('[hidden]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '工作过程' }));
-    expect(screen.getByText('加载资料插件').closest('[hidden]')).toBeNull();
+    expect(screen.getByText('资料插件').closest('[hidden]')).toBeNull();
     expect(screen.queryByRole('button', { name: /已使用工具/ })).toBeNull();
     expect(reload.container.querySelector('.sess-reasoning')).toBeNull();
     expect(screen.getByText('你好！')).toBeTruthy();
@@ -2215,7 +2209,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('我将搜索网页并创建报告。')).toBeTruthy();
-    expect(screen.queryByText('思考过程')).toBeNull();
+    expect(screen.queryByText('思考')).toBeNull();
     expect(screen.queryByRole('region', { name: '处理过程' })).toBeNull();
     expect(screen.queryByRole('region', { name: '产物版本' })).toBeNull();
   });
@@ -2243,7 +2237,7 @@ describe('SessionTimeline', () => {
         onSurfaceApplied={vi.fn()}
       />
     );
-    expect(screen.getByText('思考过程')).toBeTruthy();
+    expect(screen.getByText('思考')).toBeTruthy();
     expect(screen.getByText('读取').tagName).toBe('STRONG');
     expect(screen.queryByText('生成回复')).toBeNull();
     expect(screen.queryByRole('region', { name: '结果' })).toBeNull();
@@ -2284,12 +2278,15 @@ describe('SessionTimeline', () => {
     );
     expect(screen.getAllByRole('region', { name: '处理过程' })).toHaveLength(2);
     expect(screen.getByText('第一轮完成')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /规范化文本/ })).toBeNull();
+    // Each turn holds one call: it is its own row, closed until opened in place.
+    expect(screen.getByRole('button', { name: /规范化文本/ }).getAttribute('aria-expanded')).toBe(
+      'false'
+    );
     for (const turn of document.querySelectorAll<HTMLButtonElement>(
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getAllByRole('button', { name: /操作组/ })[1]!);
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     expect(screen.getByRole('button', { name: /规范化文本/ }).getAttribute('aria-expanded')).toBe(
       'false'
     );
@@ -2327,13 +2324,12 @@ describe('SessionTimeline', () => {
     );
     expect(screen.getByText('整理这份资料')).toBeTruthy();
     expect(screen.getByText('已完成整理，共 3 个文件。')).toBeTruthy();
-    expect(screen.getByText('查找文件').closest('[hidden]')).not.toBeNull();
+    expect(screen.getByText('已搜索').closest('[hidden]')).not.toBeNull();
     for (const turn of document.querySelectorAll<HTMLButtonElement>(
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
-    expect(screen.getByText('查找文件')).toBeTruthy();
+    expect(screen.getByText('已搜索')).toBeTruthy();
     // One timeline, not a second message list.
     expect(screen.getAllByLabelText('会话时间线')).toHaveLength(1);
   });
@@ -2457,14 +2453,13 @@ describe('SessionTimeline', () => {
           '[data-turn-process][aria-expanded="false"]'
         ))
           fireEvent.click(turn);
-        fireEvent.click(screen.getByRole('button', { name: /操作组/ }));
         expect(container.querySelector('.sess-question-results')).toBe(groups[0]);
         expect(
-          groups[0]!.compareDocumentPosition(screen.getByText('查找文件')) &
+          groups[0]!.compareDocumentPosition(screen.getByText('已搜索')) &
             Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
         expect(
-          screen.getByText('查找文件').compareDocumentPosition(groups[1]!) &
+          screen.getByText('已搜索').compareDocumentPosition(groups[1]!) &
             Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
       }

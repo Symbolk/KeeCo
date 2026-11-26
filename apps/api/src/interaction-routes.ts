@@ -134,9 +134,20 @@ export interface InteractionRouteOptions {
     tenantId: string,
     userId: string,
     resourceId: string,
+    fence: number,
+    execute: boolean
+  ): Promise<{ sessionId: string; installationId: string; controlVersion: number } | undefined>;
+  prepareWorkflowReturn?(
+    tenantId: string,
+    userId: string,
+    resourceId: string,
     fence: number
-  ): { sessionId: string; installationId: string; controlVersion: number } | undefined;
+  ): Promise<void>;
   beforeTakeover?(tenantId: string, userId: string, resourceId: string): Promise<void>;
+  locateWorkflowForm?(
+    principal: NonNullable<FastifyRequest['localActor']>,
+    input: { sessionId: string; resourceId: string; nodeId: string; handoffId: string }
+  ): Promise<boolean>;
   apps?(): Promise<Array<{ appRef: string; name: string }>>;
   portFor(accountId: string): ClientPortService | null;
   /** Local protocol version the hello gate compares against. */
@@ -330,6 +341,34 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       port(request).stateFacts(resourceIdOf(request))
     );
 
+    routes.post('/api/v1/interactions/:resourceId/workflow-form', async (request) => {
+      if (!request.localActor || !options.locateWorkflowForm)
+        throw new ClientPortError('resource_use_forbidden', '无法定位此工作流表单。');
+      const resourceId = resourceIdOf(request);
+      const { sessionId, nodeId, handoffId } = z
+        .strictObject({
+          sessionId: z.uuid(),
+          nodeId: z.string().min(1).max(128),
+          handoffId: z.uuid()
+        })
+        .parse(request.body);
+      const service = port(request);
+      const resources = await service.listResources('browser', sessionId);
+      if (!resources.some((resource) => resource.resourceId === resourceId))
+        throw new ClientPortError('resource_use_forbidden', '无法访问此会话网页。');
+      const state = await service.stateFacts(resourceId);
+      return {
+        located:
+          !state.agentHasControl &&
+          (await options.locateWorkflowForm(request.localActor, {
+            sessionId,
+            resourceId,
+            nodeId,
+            handoffId
+          }))
+      };
+    });
+
     // Live observation for the owner's target surface (§12.3); read-only, so
     // it stays available during human control (A07).
     routes.get('/api/v1/interactions/:resourceId/observe', async (request) => {
@@ -388,10 +427,16 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
     routes.post('/api/v1/interactions/:resourceId/resume', async (request) => {
       const id = resourceIdOf(request);
       const { expectedFence } = resumeBodySchema.parse(request.body ?? {});
-      const result = await port(request).resume(id, expectedFence);
       const actor = request.localActor;
+      const execute = (request.query as { workflow?: string }).workflow === 'true';
+      if (actor && execute && options.prepareWorkflowReturn) {
+        const facts = await port(request).stateFacts(id);
+        if (facts.controlMode === 'human')
+          await options.prepareWorkflowReturn(actor.tenantId, actor.userId, id, facts.fence);
+      }
+      const result = await port(request).resume(id, expectedFence);
       const continuation = actor
-        ? options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence)
+        ? await options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence, execute)
         : undefined;
       return continuation && (request.query as { workflow?: string }).workflow === 'true'
         ? { ...result, continuation }

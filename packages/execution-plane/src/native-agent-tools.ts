@@ -498,6 +498,7 @@ export class NativeAgentTools implements ExecutionTarget {
       const capability: ToolCapability = {
         id,
         ...(display ? { display } : {}),
+        ...(tool.activity ? { activity: tool.activity } : {}),
         version: '1.0.0',
         sideEffect: tool.sideEffect ?? 'none',
         description: tool.description,

@@ -118,6 +118,8 @@ export interface ConversationalConfigPanelProps {
   saveLabel?: string;
   statusLine?: string;
   onBack?: () => void;
+  /** Where the back arrow leads. The studio names it in its own back row. */
+  backLabel?: string;
   debugActive?: boolean;
   onToggleDebug?: () => void;
   optimize?: ReactNode;
@@ -214,6 +216,7 @@ export function ConversationalConfigPanel({
   saveLabel,
   statusLine,
   onBack,
+  backLabel,
   debugActive = false,
   onToggleDebug,
   optimize,
@@ -441,6 +444,14 @@ export function ConversationalConfigPanel({
 
   return (
     <section className="agent-conversation-config" aria-label={interfaceCopy('配置智能体')}>
+      {/* The studio has no header of its own: this row is its way back, level with the debug pane's. */}
+      {!consoleMode && onBack ? (
+        <div className="agent-studio-config-bar">
+          <Button type="text" htmlType="button" icon={<ArrowLeft size={16} />} onClick={onBack}>
+            {interfaceCopy(backLabel ?? '返回智能体列表')}
+          </Button>
+        </div>
+      ) : null}
       <Form
         key={syncKey}
         form={form}
@@ -477,7 +488,7 @@ export function ConversationalConfigPanel({
           {consoleMode ? (
             <header className="agent-console-header">
               <Button type="text" htmlType="button" icon={<ArrowLeft size={16} />} onClick={onBack}>
-                返回智能体列表
+                {interfaceCopy(backLabel ?? '返回智能体列表')}
               </Button>
               <div className="agent-console-heading">
                 <strong>{agentName}</strong>

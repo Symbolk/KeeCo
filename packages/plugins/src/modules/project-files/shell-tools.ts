@@ -90,6 +90,7 @@ const definitions = [
   {
     id: 'project.shell.run',
     sideEffect: 'external-unknown',
+    activity: 'command',
     description:
       '在当前绑定的本机项目目录执行命令或脚本，改动直接保存。Execute a POSIX shell script (terminal, bash, git clone, build, test) in the real project. Every call requires folderRevision and exactly one root identity: projectId from keeco.project-context.v1 for a project, or fileRootId from keeco.session-folder.v1 for a session folder. Do not omit both or send both. Omit cwd for project root. For a requested public HTTPS clone, pass the exact repository hostname in httpsHosts. Use POSIX shell commands and pipelines. macOS tools requiring posix_spawn, including npm lifecycle subprocesses, need the isolated project.process.run environment. Root .git is protected; use project.git tools for its metadata. Output is bounded. If running, use project.shell.wait with executionId until a terminal status and inspect exitCode. Do not launch a second copy.',
     schema: shellRunSchema

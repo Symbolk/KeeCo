@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import type { StandardResourceOwner } from '@keeco/plugin-platform';
 import {
   InMemoryInstalledMcpStore,
@@ -797,4 +798,64 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await h.owner.release(ctx);
     expect(snapshotOf(h).bindings[0]!.state).toBe('released');
   });
+});
+
+it('returns an installation the system cleanup stopped, with the approval it already had', async () => {
+  const peer = await loopbackPeer();
+  const h = harness({ limits: { timeoutMs: 2_000 } });
+  try {
+    const { revision, row } = await activate(h, peer);
+    const stopped = await h.service.disable(actor, row.id, row.controlVersion);
+    // The process exits while a later activation is in flight.
+    const operationId = newEntityId();
+    await h.platformStore.transactStandard(actor.tenantId, (state) => {
+      const current = state.installations.find((item) => item.id === stopped.id)!;
+      const control = state.controls.find((item) => item.installationId === current.id)!;
+      current.controlVersion++;
+      current.desiredState = 'enabled';
+      current.observedState = 'activating';
+      control.phase = 'activating';
+      control.operation = 'enable';
+      control.operationId = operationId;
+      control.acquisitions = [
+        {
+          key: `${current.id}:${current.controlVersion}:${COMPONENT_ID}`,
+          componentId: COMPONENT_ID,
+          packageId: current.packageId,
+          controlVersion: current.controlVersion,
+          resourceId: null,
+          released: false
+        }
+      ];
+      state.audits.push({
+        id: newEntityId(),
+        tenantId: actor.tenantId,
+        actorId: actor.subjectId,
+        actorKind: actor.subjectKind,
+        installationId: current.id,
+        packageId: current.packageId,
+        at: new Date().toISOString(),
+        action: 'enable_requested',
+        detail: { controlVersion: current.controlVersion, operationId }
+      });
+    });
+    expect(await h.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
+    const returned = await h.service.inspect(actor, stopped.id);
+    expect(returned.installation).toMatchObject({
+      desiredState: 'enabled',
+      observedState: 'active'
+    });
+    expect(h.owner.readyComponents().map((ready) => ready.installationId)).toEqual([stopped.id]);
+    const outcome = await h.owner.call(
+      invocationFor(returned.installation, revision),
+      COMPONENT_ID,
+      'echo',
+      { value: 'again' }
+    );
+    expect(outcome.record.state).toBe('succeeded');
+    expect(text(outcome.record.result)).toContain('again');
+  } finally {
+    await h.owner.close().catch(() => undefined);
+    await peer.close();
+  }
 });

@@ -124,7 +124,8 @@ function fixture() {
       kind: 'skill',
       name: 'Market pack',
       publisherName: 'Publisher',
-      summary: ''
+      summary: '',
+      owner: owner.owner
     },
     version: { label: 'v3' }
   };
@@ -202,6 +203,15 @@ describe('installed skill catalog', () => {
         'published',
         'standard',
         'standard'
+      ]);
+      // The host names the origin from its records: hub and public imports are the
+      // community, while a package installed here and my own publication are the user's.
+      expect(catalog.data.map((s) => s.source.kind + ':' + s.origin).sort()).toEqual([
+        'community:community',
+        'imported:community',
+        'published:user',
+        'standard:user',
+        'standard:user'
       ]);
       expect(catalog.data.find((s) => s.state === 'installed_disabled')?.versions).toEqual([]);
       expect(

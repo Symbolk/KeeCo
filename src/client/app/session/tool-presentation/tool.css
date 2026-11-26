@@ -156,6 +156,9 @@ a.sess-tool-provider:focus-visible {
 /* File actions retain their own keyboard focus outside the disclosure target. */
 .sess-tool-file-link {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -169,6 +172,35 @@ a.sess-tool-provider:focus-visible {
   transition:
     color 150ms ease,
     text-decoration-color 150ms ease;
+}
+.sess-tool-file-link > svg {
+  flex: none;
+}
+/* What an action acted on follows its verb at the gap ZCode keeps between fields. */
+.sess-tool-subject {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+.sess-tool-subject > .sess-tool-file-link {
+  color: inherit;
+}
+/* Lines a change added and removed: fixed-width digits so streaming updates never shift the row. */
+.sess-tool-diff {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  margin-left: 4px;
+  font-family: var(--keeco-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.sess-tool-diff-added {
+  color: var(--keeco-color-success);
+}
+.sess-tool-diff-removed {
+  color: var(--keeco-color-error);
 }
 .sess-tool-file-link:hover {
   color: var(--sess-text, #303238);

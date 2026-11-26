@@ -24,7 +24,10 @@ export default function HostToolRow({
   failed,
   stopped,
   providerLink,
-  fileLink
+  subject,
+  fileLink,
+  diffCount,
+  grouped
 }: {
   label: string;
   title?: string;
@@ -41,7 +44,15 @@ export default function HostToolRow({
   failed?: boolean;
   stopped?: boolean;
   providerLink?: ReactNode;
+  /** What the action acted on, right after its verb and before any separator: the file it
+   * touched, or else the command it ran. It replaces the summary's first part. */
+  subject?: ReactNode;
+  /** A delivered report, document or resource kept beside the summary. */
   fileLink?: ReactNode;
+  /** Lines a change added and removed, shown right after the subject. */
+  diffCount?: ReactNode;
+  /** True inside a process group: no leading glyph, a trailing chevron instead. */
+  grouped?: boolean;
 }) {
   const Icon = toolIcon(category);
   const failureLine = failed ? errorSummary?.split(/\r?\n/, 1)[0] : undefined;
@@ -49,6 +60,39 @@ export default function HostToolRow({
   const tone = clsx(
     (failed || resultTone === 'error') && css.errorSummary,
     (stopped || resultTone === 'warning') && css.stoppedSummary
+  );
+  const separator = <span className={css.sep} aria-hidden data-shimmer-decoration />;
+  const statusSuffix =
+    status && summaryText !== status && !failed && !stopped ? (
+      <TextShimmer className={clsx(css.summarySuffix, tone)}>{status}</TextShimmer>
+    ) : null;
+  // After the subject: what the action found, or how it ended. A plain success adds nothing.
+  const detail = failureLine ?? summary ?? status;
+  const collapsedContent = subject ? (
+    <>
+      <span className="sess-tool-subject">{subject}</span>
+      {diffCount}
+      {detail ? (
+        <>
+          {separator}
+          <TextShimmer className={clsx(css.summary, tone)}>{detail}</TextShimmer>
+        </>
+      ) : null}
+      {statusSuffix}
+    </>
+  ) : (
+    (summaryText || diffCount) && (
+      <>
+        {summaryText ? (
+          <>
+            {separator}
+            <TextShimmer className={clsx(css.summary, tone)}>{summaryText}</TextShimmer>
+          </>
+        ) : null}
+        {diffCount}
+        {statusSuffix}
+      </>
+    )
   );
   return (
     <DisclosureRow
@@ -67,19 +111,9 @@ export default function HostToolRow({
       running={running}
       expandOnRowClick
       keepContentWhenOpen
-      collapsedContent={
-        summaryText && (
-          <>
-            <span className={css.sep} aria-hidden data-shimmer-decoration />
-            <span className={clsx(css.summary, tone)}>
-              <TextShimmer>{summaryText}</TextShimmer>
-            </span>
-            {status && summaryText !== status && !failed && !stopped && (
-              <TextShimmer className={clsx(css.summarySuffix, tone)}>{status}</TextShimmer>
-            )}
-          </>
-        )
-      }
+      showLeading={!grouped}
+      trailingChevron={grouped}
+      collapsedContent={collapsedContent}
       headerAccessory={
         fileLink || providerLink || enterpriseProvided ? (
           <span className="sess-dsh-tool-accessory">

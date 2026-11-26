@@ -32,6 +32,10 @@ import {
   type BridgeToolPreparation,
   type SessionPreviewPort
 } from './runs.js';
+import type {
+  PluginLifecycleObserver,
+  SessionPluginLifecycleSource
+} from './session-plugin-lifecycle.js';
 import type { RunLedgerPort } from '@keeco/harness';
 import { isRunInputAccepted, isRunInputProcessed, waitingHumanDecision } from '@keeco/harness';
 
@@ -57,9 +61,12 @@ export interface RunOrchestratorOptions {
 
   readonly executionSlots?: ExecutionCapacity;
   readonly sessionPlugins?: (
-    binding: import('@keeco/agent-runtime').ExecutionBinding
+    binding: import('@keeco/agent-runtime').ExecutionBinding,
+    lifecycle?: PluginLifecycleObserver
   ) =>
     readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>;
+  /** Where a run publishes the standing of its plugins in its session. Absent, nothing is recorded. */
+  readonly pluginLifecycle?: SessionPluginLifecycleSource;
   readonly bootstrap: Pick<HarnessBootstrap, 'activeGeneration'>;
   readonly ledger: RunLedgerPort;
   /**
@@ -639,7 +646,8 @@ export class AgentRunOrchestrator {
         this.options.sessionPlugins,
         this.options.decisionSetup,
         this.options.preparation,
-        this.options.committedModel
+        this.options.committedModel,
+        this.options.pluginLifecycle
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

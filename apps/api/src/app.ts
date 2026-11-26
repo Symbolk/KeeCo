@@ -234,7 +234,12 @@ import {
   startTodoReminderPump
 } from '@keeco/plugins/todos';
 import { createPgRateWindows } from '@keeco/quota';
-import { PgSessionHandoff, readingPositionOf } from '@keeco/session';
+import {
+  PgSessionHandoff,
+  PluginLifecycleWriter,
+  readingPositionOf,
+  type PluginLifecycleInstallation
+} from '@keeco/session';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
 import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
@@ -2047,6 +2052,9 @@ async function buildAppCore(
     principalOf: async (runId) =>
       (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
   });
+  // Where a run's plugins record how they stand in their session. A checkpoint that fails
+  // to be written is logged and never fails the run.
+  const pluginLifecycle = pool ? new PluginLifecycleWriter(new PgSessionStore(pool)) : undefined;
   const apiRunOrchestrator =
     installationLifecycle && apiRunLedger
       ? new AgentRunOrchestrator({
@@ -2069,6 +2077,27 @@ async function buildAppCore(
             if (run) await recordSessionDecisions(new PgSessionStore(pool!), run, agent);
           },
           sessionPlugins: loadSessionComposition,
+          pluginLifecycle: ({ runId, sessionId, tenantId }) =>
+            sessionId
+              ? (update) => {
+                  const { title, installationId, controlVersion } = update;
+                  void pluginLifecycle!
+                    .write(
+                      { tenantId },
+                      sessionId,
+                      runId,
+                      { installationId, controlVersion, title },
+                      update,
+                      new Date()
+                    )
+                    .catch((err: unknown) =>
+                      app.log.warn(
+                        { err, runId, sessionId },
+                        'session plugin lifecycle not recorded'
+                      )
+                    );
+                }
+              : undefined,
           // P11/V94: the bridge mounts the approval service on the generation
           // (ask decisions persist as agent_run_tool_approvals rows and replay
           // across holder restarts); settlement/cancel converge pending asks.
@@ -8079,6 +8108,7 @@ async function buildAppCore(
           })
         : undefined;
       if (sessionTitleGeneration) app.addHook('onClose', () => sessionTitleGeneration.close());
+      const sessionPluginLifecycle = new PluginLifecycleWriter(unifiedSessionStore);
       const sessionAdvance = new SessionAdvance({
         service: unifiedSessions,
         admission: unifiedSessionAdmission,
@@ -8087,6 +8117,24 @@ async function buildAppCore(
         runs: runFactsPort,
         artifacts: sessionArtifacts,
         delegations: unifiedSessionStore,
+        pluginLifecycle: {
+          releaseInterrupted: ({
+            tenantId,
+            sessionId,
+            runId,
+            installations
+          }: {
+            tenantId: string;
+            sessionId: string;
+            runId: string;
+            installations: readonly PluginLifecycleInstallation[];
+          }) =>
+            sessionPluginLifecycle.releaseInterrupted({ tenantId }, sessionId, {
+              runId,
+              installations,
+              at: new Date()
+            })
+        },
         ...(steerPort ? { steer: steerPort } : {}),
         // WP09 §10.3 step 4: owner-scoped attachment reads so a steer's 附图
         // is prepared under the submitting human's own actor, exactly like

@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type SessionComposerAdapter from '../session/SessionComposerAdapter';
 import type { SessionLayoutContext } from '../session/SessionLayout';
+import type { SessionPluginMention } from '../plugins/catalog/useSessionPlugins';
 import DesktopHome from './DesktopHome';
-import { setHomeFavorites } from '../../shared/systemAppearance/homeFavorites';
+import { homeRecentScope, recordHomeUsage } from '../../shared/systemAppearance/homeRecentUsage';
 
 // The shell delegates all editing and submission to the real session adapter.
 // Its upload, capability, approval and send contracts are exercised in
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   value: '',
   ready: true,
   attachmentNames: [] as string[],
+  pluginMentions: [] as SessionPluginMention[],
   recent: vi.fn(),
   login: vi.fn(),
   searchClose: false,
@@ -52,6 +54,7 @@ vi.mock('../session/SessionComposerAdapter', () => ({
     mocks.adapter(props);
     return props.renderSurface!({
       composer: <div aria-label="共享会话输入区" />,
+      pluginMentions: { options: mocks.pluginMentions, loading: false },
       value: mocks.value,
       ready: mocks.ready,
       attachmentNames: mocks.attachmentNames,
@@ -113,7 +116,10 @@ vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({ open: vi.fn() }),
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children
 }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => mocks.recent(options) }));
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: (options: { queryKey: readonly unknown[] }) =>
+    options.queryKey.includes('home-packages') ? {} : mocks.recent(options)
+}));
 vi.mock('./SystemOverview', () => ({ SystemOverview: () => null }));
 vi.mock('./WorkspaceSearch', () => ({
   WorkspaceSearch: (props: { open: boolean; onClose: () => void }) =>
@@ -166,6 +172,7 @@ beforeEach(() => {
   mocks.value = '';
   mocks.ready = true;
   mocks.attachmentNames = [];
+  mocks.pluginMentions = [];
   mocks.compact = false;
   mocks.searchClose = false;
   mocks.sessionLayout = undefined;
@@ -191,32 +198,72 @@ it.each([false, true])(
     expect(adapterProps().projectContext?.projectId).toBeNull();
   }
 );
-it.each([false, true])('defaults to a welcome without app content (compact: %s)', (compact) => {
+it.each([false, true])('shows recommended app links on an empty home (compact: %s)', (compact) => {
   mocks.compact = compact;
   const { container } = setup();
   expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
-  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
+  const recommended = screen.getByRole('region', { name: '推荐应用' });
+  expect(within(recommended).getAllByRole('link')).toHaveLength(4);
   expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
   expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
   expect(mocks.overview).not.toHaveBeenCalled();
   expect(mocks.recent).not.toHaveBeenCalled();
   expect(container.querySelector('.os-topbar')).toBeNull();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+  fireEvent.click(within(recommended).getByRole('link', { name: '记忆' }));
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/memory/personal');
+  expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
-it.each([false, true])('opens selected applications from home (compact: %s)', (compact) => {
+const recentScope = homeRecentScope({
+  id: 'user',
+  accountId: 'account',
+  name: '',
+  email: '',
+  roles: []
+});
+
+it.each([false, true])('opens recently used capabilities from home (compact: %s)', (compact) => {
   mocks.compact = compact;
-  setHomeFavorites(
-    [
-      { packageKey: 'files', name: '资料', href: '/files', applicationId: 'files' },
-      { packageKey: 'knowledge', name: '知识库', href: '/knowledge', applicationId: 'knowledge' }
-    ],
-    'account'
-  );
+  recordHomeUsage(recentScope, [{ kind: 'agent', id: 'agent', name: '助手' }]);
+  recordHomeUsage(recentScope, [{ kind: 'template', id: 'report', name: '报告模板' }]);
+  recordHomeUsage(recentScope, [{ kind: 'application', id: 'knowledge' }]);
   setup();
-  const shortcuts = screen.getByRole('navigation', { name: '首页应用' });
-  expect(within(shortcuts).getAllByRole('link')).toHaveLength(2);
+  const shortcuts = screen.getByRole('navigation', { name: '首页快捷入口' });
+  expect(screen.getByRole('region', { name: '最近常用' }).contains(shortcuts)).toBe(true);
+  expect(screen.queryByRole('region', { name: '推荐应用' })).toBeNull();
+  expect(
+    within(shortcuts)
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+  ).toEqual(['知识库', '报告模板', '助手']);
+  expect(within(shortcuts).getByRole('link', { name: '报告模板' }).getAttribute('href')).toBe(
+    '/files?id=report&section=templates'
+  );
   fireEvent.click(within(shortcuts).getByRole('link', { name: '知识库' }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/knowledge');
+});
+
+it('uses the shared mention action from a matching app card without changing the draft or route', () => {
+  const select = vi.fn();
+  const unrelated = vi.fn();
+  mocks.value = '原有草稿';
+  mocks.pluginMentions = [
+    {
+      id: 'real',
+      packageKey: '@keeco/plugins/data',
+      name: 'DataMind',
+      description: '',
+      onSelect: select
+    },
+    { id: 'other', packageKey: 'different', name: 'DataMind', description: '', onSelect: unrelated }
+  ];
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: 'DataMind' }));
+  expect(select).toHaveBeenCalledOnce();
+  expect(unrelated).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
+  expect(screen.queryByLabelText('目标地址')).toBeNull();
+  expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
 
 it('shows KeeCo with navigation and global search above the existing composer', () => {
@@ -331,16 +378,15 @@ it.each([false, true])('retains the personal-center entry (dock=%s)', (dock) => 
   fireEvent.click(screen.getByRole('button', { name: '个人中心' }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/profile');
 });
-it('shows the same saved shortcuts on the standalone desktop surface', () => {
-  setHomeFavorites(
-    [{ packageKey: 'files', name: '资料', href: '/files', applicationId: 'files' }],
-    'account'
-  );
+it('shows the same recent shortcuts on the standalone desktop surface', () => {
+  recordHomeUsage(recentScope, [{ kind: 'application', id: 'whiteboard' }]);
   setup(false);
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '首页应用' })).getByRole('link', { name: '资料' })
+    within(screen.getByRole('navigation', { name: '首页快捷入口' })).getByRole('link', {
+      name: '白板'
+    })
   );
-  expect(screen.getByLabelText('目标地址').textContent).toBe('/files');
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/whiteboards');
 });
 
 it('opens a drawing dialog on home and returns an attachment without navigating or sending', async () => {

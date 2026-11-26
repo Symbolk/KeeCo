@@ -287,48 +287,49 @@ it('aborts the old occurrence and resets component state when the host changes p
   await fiber.dispose();
 });
 
-it('passes a call receipt only to its installation before invoking match predicates', async () => {
-  const root = new Context();
-  const registry = new UISurfaceRegistry(root);
-  const matches = vi.fn(() => true);
-  const fiber = registry
-    .scope(root, {
-      installationId: 'one',
-      moduleId: 'example',
-      version: '1.0.0',
-      generation: 'first'
-    })
-    .plugin({
-      apply(ctx) {
-        ctx.slots.register({ name: 'session.call', id: 'call', matches }, async () => () => (
-          <span>详情</span>
-        ));
-      }
-    });
-  const row = (installationId: string) => (
-    <UISurfaceProvider value={registry}>
-      <SlotOutlet
-        name="session.call"
-        owner={{
-          sessionId: 'session',
-          itemId: 'call',
-          installationId,
-          tool: 'plugin.native-one',
-          identity: 'read',
-          status: 'succeeded',
-          result: { title: 'receipt' }
-        }}
-      />
-    </UISurfaceProvider>
-  );
-  try {
-    await fiber;
-    const view = render(row('other'));
-    expect(matches).not.toHaveBeenCalled();
-    view.rerender(row('one'));
-    await screen.findByText('详情');
-    expect(matches).toHaveBeenCalled();
-  } finally {
-    await act(() => fiber.dispose());
+it.each(['session.call', 'session.call.status'] as const)(
+  'passes a %s receipt only to its installation before invoking match predicates',
+  async (name) => {
+    const root = new Context();
+    const registry = new UISurfaceRegistry(root);
+    const matches = vi.fn(() => true);
+    const fiber = registry
+      .scope(root, {
+        installationId: 'one',
+        moduleId: 'example',
+        version: '1.0.0',
+        generation: 'first'
+      })
+      .plugin({
+        apply(ctx) {
+          ctx.slots.register({ name, id: 'call', matches }, async () => () => <span>详情</span>);
+        }
+      });
+    const row = (installationId: string) => (
+      <UISurfaceProvider value={registry}>
+        <SlotOutlet
+          name={name}
+          owner={{
+            sessionId: 'session',
+            itemId: 'call',
+            installationId,
+            tool: 'plugin.native-one',
+            identity: 'read',
+            status: 'succeeded',
+            result: { title: 'receipt' }
+          }}
+        />
+      </UISurfaceProvider>
+    );
+    try {
+      await fiber;
+      const view = render(row('other'));
+      expect(matches).not.toHaveBeenCalled();
+      view.rerender(row('one'));
+      await screen.findByText('详情');
+      expect(matches).toHaveBeenCalled();
+    } finally {
+      await act(() => fiber.dispose());
+    }
   }
-});
+);

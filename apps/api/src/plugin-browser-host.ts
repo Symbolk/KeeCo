@@ -7,6 +7,7 @@ import type {
 } from '@keeco/plugin-platform';
 import type { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
 import type { SqliteDatabase } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Page } from 'playwright';
 import { z } from 'zod';
@@ -121,6 +122,71 @@ export class PluginBrowserHost {
     private readonly borrow: BorrowBrowser,
     private readonly startUrls: Readonly<Record<string, string>> = {}
   ) {}
+
+  /** The owner/session authority is rechecked for every host continuation. */
+  authorizeWorkflowReturn?: (call: PluginEngineCall) => Promise<void>;
+
+  private async continueWorkflow(
+    context: StandardResourceContext,
+    original: PluginEngineCall,
+    workflow: NonNullable<Parameters<PluginBrowserHost['services']>[4]>
+  ): Promise<unknown> {
+    if (!this.authorizeWorkflowReturn) throw Error('workflow_return_authority_unavailable');
+    const signal = AbortSignal.timeout(90000);
+    const call: PluginEngineCall = {
+      ...original,
+      invocation: { ...original.invocation, callId: newEntityId() },
+      arguments: { action: 'resume', resourceId: original.browserBinding!.resourceId },
+      signal,
+
+      assertCurrent: async () => {
+        signal.throwIfAborted();
+        await this.authorizeWorkflowReturn!(call);
+        await this.service().authorizeCapabilityCall(
+          context.actor,
+          {
+            installationId: context.installationId,
+            controlVersion: original.invocation.tool!.plugin!.installationControlVersion,
+            digest: context.revisionDigest
+          },
+          'run_workflow',
+          call.arguments,
+          original.invocation.principal.workspaceId
+        );
+        const current = await this.service().authorizeComponent(
+          context.actor,
+          context.installationId,
+          context.component.id,
+          original.invocation.tool!.plugin!.installationControlVersion,
+          context.revisionDigest
+        );
+        if (
+          current.acquisitionKey !== context.acquisitionKey ||
+          !(await this.service().codeApproved(current))
+        )
+          throw Error('plugin_browser_authorization_changed');
+      }
+    };
+    Reflect.deleteProperty(call, 'browserBinding');
+    Reflect.deleteProperty(call, 'afterBrowserRelease');
+    await call.assertCurrent();
+    try {
+      return await this.borrow(call, async (page, check) => {
+        const current = page as Page;
+        const checkPage = async () => {
+          await check();
+          if (!original.browserOrigin || new URL(current.url()).origin !== original.browserOrigin)
+            throw Error('plugin_browser_origin_changed');
+        };
+        await checkPage();
+        return workflow.run(call, current, checkPage, () =>
+          this.continueWorkflow(context, call, workflow)
+        );
+      });
+    } finally {
+      call.afterBrowserRelease?.();
+    }
+  }
 
   async initialize() {
     await this.db.migrate('plugin-browser-origins', 1, [
@@ -304,6 +370,10 @@ export class PluginBrowserHost {
       await admitted.check();
       return work(admitted.call, admitted.page, admitted.check);
     };
+    const resumeWorkflow = (call: PluginEngineCall) => {
+      if (!workflow) throw Error('klein_workflow_unavailable');
+      return this.continueWorkflow(context, call, workflow);
+    };
     if (workflow)
       return [
         {
@@ -317,7 +387,12 @@ export class PluginBrowserHost {
                 await workflow.dispose();
               };
             });
-            ctx.provide('sessionBrowser', { runWorkflow: () => withPage(workflow.run) });
+            ctx.provide('sessionBrowser', {
+              runWorkflow: () =>
+                withPage((call, page, check) =>
+                  workflow.run(call, page, check, () => resumeWorkflow(call))
+                )
+            });
           }
         }
       ];

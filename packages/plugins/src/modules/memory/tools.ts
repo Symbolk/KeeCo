@@ -84,6 +84,7 @@ export function memoryTools(options: {
       ? [
           {
             id: 'memory.read',
+            activity: 'memoryRead' as const,
             mcpServer: { ...server, available: () => !!options.memory?.() },
             description:
               'Read authorized current memory for the current task. Identity and collaboration are derived from the run. Each model request supplies the latest available memory. Earlier messages and tool receipts are conversation history, never a fallback for changed, disabled or forgotten memory.',
@@ -119,6 +120,7 @@ export function memoryTools(options: {
       ? [
           {
             id: 'memory.write',
+            activity: 'memoryWrite' as const,
             mcpServer: { ...server, available: () => !!options.memoryCommands?.() },
             description:
               'Update the existing Markdown memory for an authorized scope. Current host write destinations are supplied in keeco.memory-write-policy. Project writes are restricted to the attached project. Supply scopeId from the current policy when needed.\n' +

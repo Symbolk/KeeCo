@@ -126,14 +126,15 @@ function HomeSession(props: DesktopHomeProps) {
   const [agent, setAgent] = useState<AgentInputComposerAgent | undefined>(() =>
     loadSessionDraftAgent(user?.id, 'new')
   );
+  const params = new URLSearchParams(location.search);
+  const homeActive = !props.background && !props.composerHidden && !params.has('homeDevice');
   return (
     <>
       {contributions.surface}
       <SessionComposerAdapter
-        promptForModelSetup={
-          !props.background &&
-          !props.composerHidden &&
-          !new URLSearchParams(location.search).has('homeDevice')
+        promptForModelSetup={homeActive}
+        loadPluginMentions={
+          homeActive && params.get('homeView') !== 'todos' && params.get('homeTab') !== 'todos'
         }
         contributions={contributions.composer}
         key={generation}
@@ -150,6 +151,8 @@ function HomeSession(props: DesktopHomeProps) {
         }
         session={session}
         agentId={agent?.id}
+        agentInstallationId={agent?.installationId}
+        agentInstallationRevisionId={agent?.installationRevisionId}
         agentName={agent?.name}
         onAgentChange={(next) => {
           setAgent(next);
@@ -238,6 +241,7 @@ function DesktopHomeShell({
   const searchButton = useRef<HTMLButtonElement>(null);
   const composerDock = useRef<HTMLDivElement>(null);
   const centered = !background && minimizedApplicationIds.length === 0;
+  const inlineComposer = centered && !mobile && !composerHidden && !pendingText;
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -278,7 +282,7 @@ function DesktopHomeShell({
       window.removeEventListener('resize', updateReservedSpace);
       workspace.style.removeProperty('--desktop-composer-reserved');
     };
-  }, [mobile, composerHidden, centered]);
+  }, [mobile, inlineComposer, composerHidden, centered]);
   useEffect(() => {
     if (unified) return;
     const shortcut = (event: KeyboardEvent) => {
@@ -364,16 +368,23 @@ function DesktopHomeShell({
   );
 
   // The phone overview stays mounted behind a selected device; its home panels wait until it is in view.
-  const welcome = (active = true) =>
+  const welcome = (active = true, composer?: ReactNode) =>
     pendingText ? (
       <PendingFirstMessage text={pendingText} />
     ) : (
-      <HomeWelcome active={active} />
+      <HomeWelcome
+        active={active}
+        composer={composer}
+        pluginMentions={active ? surface.pluginMentions : undefined}
+      />
     );
   const sessionComposeCard = (
     <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
       {surface.composer}
     </section>
+  );
+  const welcomeComposer = (
+    <div className="workspace-home-composer home-welcome-composer">{sessionComposeCard}</div>
   );
 
   const searchPanel = !unified && (
@@ -454,11 +465,26 @@ function DesktopHomeShell({
           <HomeOverview composer={sessionComposeCard} active={!background} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
-            <div className="workspace-home-content" data-session-home={!todoPage || undefined}>
-              {todoPage ? <TodoHomeSection active={!background} /> : welcome(!background)}
-              <div className="workspace-home-composer" hidden={todoPage}>
-                {sessionComposeCard}
-              </div>
+            <div
+              className="workspace-home-content"
+              data-session-home={!todoPage || undefined}
+              data-home-welcome={(!todoPage && !pendingText) || undefined}
+            >
+              {todoPage ? (
+                <>
+                  <TodoHomeSection active={!background} />
+                  <div className="workspace-home-composer" hidden>
+                    {sessionComposeCard}
+                  </div>
+                </>
+              ) : pendingText ? (
+                <>
+                  <PendingFirstMessage text={pendingText} />
+                  <div className="workspace-home-composer">{sessionComposeCard}</div>
+                </>
+              ) : (
+                welcome(!background, welcomeComposer)
+              )}
             </div>
           </section>
         )}
@@ -489,16 +515,18 @@ function DesktopHomeShell({
         {dockHost ? createPortal(dockActions, dockHost) : (mobile || !docked) && desktopActions}
         {dockAccountHost && createPortal(dockAccount, dockAccountHost)}
       </header>
-      <div className="os-desktop-content">
-        {!background && welcome()}
-        {signedIn && (
+      <div className="os-desktop-content" data-home-welcome={inlineComposer || undefined}>
+        {!background && welcome(true, inlineComposer ? welcomeComposer : undefined)}
+        {signedIn && (!inlineComposer || windowCards) && (
           <div className="os-desktop-grid" inert={background} aria-hidden={background}>
             {!mobile && windowCards}
           </div>
         )}
-        <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
-          {sessionComposeCard}
-        </div>
+        {!inlineComposer && (
+          <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
+            {sessionComposeCard}
+          </div>
+        )}
       </div>
       {dockOverlayHost ? createPortal(searchPanel, dockOverlayHost) : searchPanel}
       {mobile && <MobileNavigation />}

@@ -8,7 +8,9 @@ import {
   projectGitOperationActionSchema,
   projectGitBranchChangeSchema,
   projectGitCommitSchema,
-  projectGitIndexUpdateSchema
+  projectGitIndexUpdateSchema,
+  type ProjectFileChange,
+  type ProjectFileView
 } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { groupLocalProjectNavigation } from './project-navigation.js';
@@ -160,6 +162,8 @@ export function registerProjectRoutes(
     if (!files) throw new ProjectError('project_unavailable', '本地项目文件服务尚未启用。');
     return files;
   };
+  // The lines a mutation reports belong to the conversation receipt; the file API returns the view.
+  const fileView = ({ changes: _changes, ...file }: ProjectFileChange): ProjectFileView => file;
   const use =
     (
       required: readonly ProjectApplicationPermission[],
@@ -751,26 +755,31 @@ export function registerProjectRoutes(
   app.post(
     '/api/v1/projects/:projectId/files/write',
     use(['projects.files.read', 'projects.files.write'], async (actor, request) => ({
-      file: await requireFiles().write(
-        actor,
-        idOf(request),
-        projectFileWriteSchema.parse(request.body)
+      file: fileView(
+        await requireFiles().write(actor, idOf(request), projectFileWriteSchema.parse(request.body))
       )
     }))
   );
   app.post(
     '/api/v1/projects/:projectId/files/edit',
-    use(['projects.files.read', 'projects.files.write'], async (actor, request) =>
-      requireFiles().edit(actor, idOf(request), projectFileEditSchema.parse(request.body))
-    )
+    use(['projects.files.read', 'projects.files.write'], async (actor, request) => {
+      const edited = await requireFiles().edit(
+        actor,
+        idOf(request),
+        projectFileEditSchema.parse(request.body)
+      );
+      return { ...edited, file: fileView(edited.file) };
+    })
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove',
     use(['projects.files.read', 'projects.files.write'], async (actor, request) => ({
-      file: await requireFiles().remove(
-        actor,
-        idOf(request),
-        projectFileRemoveSchema.parse(request.body)
+      file: fileView(
+        await requireFiles().remove(
+          actor,
+          idOf(request),
+          projectFileRemoveSchema.parse(request.body)
+        )
       )
     }))
   );

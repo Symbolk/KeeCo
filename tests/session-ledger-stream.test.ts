@@ -132,6 +132,98 @@ it.each(['approved', 'rejected'] as const)(
   }
 );
 
+it('records the activity a tool declared for itself on its native call and its approval', async () => {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const scope = { tenantId: newEntityId() },
+    sessionId = newEntityId(),
+    runId = newEntityId();
+  await store.createSession({
+    ...scope,
+    sessionId,
+    workspaceId: newEntityId(),
+    ownerType: 'human',
+    ownerId: newEntityId(),
+    title: '',
+    now: new Date()
+  });
+  await store.setMainRun(scope, sessionId, runId);
+  const settled = (callId: string, tool: string, path: string) => ({
+    runId,
+    callId,
+    attemptId: 'attempt',
+    providerOrTool: tool,
+    kind: 'tool' as const,
+    dispatchState: 'completed' as const,
+    intentRecordedAt: '2026-10-13T01:00:02.000Z',
+    receiptRecordedAt: '2026-10-13T01:00:03.000Z',
+    intent: { arguments: { path }, schemaDigest: 'schema', sideEffect: 'idempotent' as const },
+    receipt: { outcome: 'succeeded' as const, result: {} }
+  });
+  const facts: RunFacts = {
+    runId,
+    status: 'running',
+    executionKind: 'harness',
+    runRole: 'root',
+    output: null,
+    failure: null,
+    tools: [
+      {
+        capability: 'files.write',
+        capabilityVersion: '1',
+        plugin: null,
+        operations: [],
+        activity: 'fileWrite'
+      },
+      { capability: 'files.read', capabilityVersion: '1', plugin: null, operations: [] }
+    ],
+    nativeCalls: [
+      settled('tool:runtime-call', 'files.write', 'notes.md'),
+      settled('tool:runtime-read', 'files.read', 'a.md')
+    ],
+    nativeApprovals: [
+      {
+        callId: 'approval-only-call',
+        toolName: 'files.write',
+        argumentsJson: '{"path":"notes.md"}',
+        argumentsDigest: 'a'.repeat(64),
+        status: 'pending',
+        requestedAt: '2026-10-13T01:00:00.000Z',
+        decidedAt: null,
+        decidedBy: null
+      }
+    ]
+  };
+  const service = new SessionService({
+    store,
+    admission,
+    execution: {
+      preflight: async () => ({ ok: true }),
+      submitRun: async () => ({ outcome: 'refused', reason: 'unused' }),
+      cancelRun: async () => true
+    }
+  });
+  const advance = new SessionAdvance({
+    store,
+    admission,
+    service,
+    runs: { getRun: async () => facts }
+  });
+  await advance.refreshActivity(scope, sessionId);
+  await new SessionItemProjection({ store }).advance(scope, sessionId);
+  const payloads = (await store.listItems(scope, sessionId))
+    .filter((item) => item.itemId.startsWith('native-call:'))
+    .map((item) => item.payload as Record<string, unknown>);
+  expect(payloads).toHaveLength(3);
+  for (const payload of payloads.filter((payload) => payload['tool'] === 'files.write'))
+    expect(payload['toolActivity']).toBe('fileWrite');
+  // A tool that declared none leaves nothing behind for the host to guess.
+  expect(payloads.find((payload) => payload['tool'] === 'files.read')).not.toHaveProperty(
+    'toolActivity'
+  );
+});
+
 it('projects bridged tool approval status onto native call items', async () => {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);

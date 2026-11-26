@@ -1,3 +1,4 @@
+import { assetI18nSchema, type AssetI18n } from '@keeco/contracts';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { applicationCatalog, type ApplicationId } from '../applications/catalog';
 
@@ -5,6 +6,7 @@ import { applicationCatalog, type ApplicationId } from '../applications/catalog'
 export interface HomeFavorite {
   packageKey: string;
   name: string;
+  i18n?: AssetI18n;
   href: string;
   hostKey?: string;
   icon?: string;
@@ -45,9 +47,11 @@ export function homeFavoriteRecord(value: Partial<HomeFavorite> | null): HomeFav
         ? (hostKey as ApplicationId)
         : undefined;
   const installationIds = keysOf(value?.installationIds);
+  const i18n = assetI18nSchema.safeParse(value?.i18n);
   return {
     packageKey,
     name,
+    ...(i18n.success ? { i18n: i18n.data } : {}),
     href,
     ...(hostKey ? { hostKey } : {}),
     ...(iconOf(value?.icon) ? { icon: iconOf(value?.icon) } : {}),

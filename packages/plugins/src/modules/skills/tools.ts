@@ -240,6 +240,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
           {
             id: 'skill.read',
             sideEffect: 'none' as const,
+            activity: 'skillRead' as const,
             taskReadScope: 'pinned-instructions' as const,
             description:
               'Read an available skill by name in this conversation. Use revisionId and an optional reference path for explicitly selected skills. Omit both to list selected revisions.',

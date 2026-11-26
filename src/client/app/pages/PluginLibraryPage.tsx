@@ -16,15 +16,22 @@ import {
   GlobalTagList,
   IconButton,
   Popover,
-  ProductTags,
+  PrimaryActionButton,
   Select
 } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import type { CordisInventoryEntry, DiscoveredMcpService } from '@keeco/contracts';
-import { externalAgentProviderSchema, isLocalSkillPackage } from '@keeco/contracts';
+import type {
+  CapabilityOrigin,
+  CordisInventoryEntry,
+  DiscoveredMcpService
+} from '@keeco/contracts';
+import {
+  canAccessCommunityMarkets,
+  externalAgentProviderSchema,
+  isLocalSkillPackage
+} from '@keeco/contracts';
 import {
   CommunityPluginDirectory,
-  hubNames,
   useCommunityConnection
 } from '../plugins/catalog/communityContributions';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -36,7 +43,6 @@ import {
 } from '@keeco/shared/api/installedSkillCatalog';
 import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
-import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { useAuth } from '@keeco/shared/auth';
@@ -82,7 +88,6 @@ import {
   type InventoryRow
 } from './capabilityInventory';
 import { CapabilityMemberSection, StandaloneSkillRecord } from './CapabilityMemberRecord';
-import { CapabilitySourceTag } from './CapabilitySourceTag';
 import { CordisCatalogRecord, CordisPackageModules } from './CordisCatalog';
 import { FrameworkSkillDisclosure, useSkillFrameworkTargets } from './FrameworkSkills';
 import { MarketplaceTagFilter } from './MarketplaceTagFilter';
@@ -92,9 +97,10 @@ import { McpRegistry, useMcpRegistry } from './McpRegistry';
 import { PluginCatalogStatus, catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
 import {
   belongsToPackage,
+  catalogSections,
   cordisRowKey,
-  pluginCatalogLabels,
-  pluginDirectorySections
+  isPluginPurpose,
+  pluginPurposes
 } from './pluginDirectory';
 import {
   describeInstall,
@@ -104,22 +110,23 @@ import {
 } from './pluginEnablement';
 import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
+import { homePanelScope, useHomePanels } from '@keeco/shared/pluginUI/homePanels';
+import { favoriteOwnsPanel } from '@keeco/shared/systemAppearance/homeFavorites';
 import { installPersonalPlugin } from './pluginInstallationActions';
 import { PluginMark } from './PluginLibraryMark';
 import './PluginLibraryPage.css';
+import { loadAuthoredAgents } from './authoredAgents';
+import { capabilityOriginLabel, presentOriginOptions } from './capabilityOrigin';
 import {
-  catalogGroups,
   localText,
-  packageAttribution,
   packageKeywords,
-  packageProductTags,
   pluginCatalog,
-  pluginLibrarySections,
+  pluginDirectoryEntry,
   pluginName,
   suppliesCategory,
-  type BuiltinOffer as Offer,
   type PluginPackage as Package
 } from './pluginLibraryPresentation';
+import { loadStandardPluginPackages } from './standardPluginPackages';
 import { PluginLibraryRecord } from './PluginLibraryRecord';
 import { PluginMarketActions } from './PluginMarketActions';
 import { PluginMarketSource } from './PluginMarketSource';
@@ -166,6 +173,30 @@ function agentMatchesProtocol(
   );
 }
 
+/** An empty source names what is missing, in the words of the directory it sits in. */
+const sourceEmptyTitles: Record<CapabilityOrigin, Partial<Record<CatalogCategory, string>>> = {
+  builtin: {
+    plugins: '暂无 KeeCo 内置的插件',
+    agents: '暂无 KeeCo 内置的智能体',
+    skills: '暂无 KeeCo 内置的技能'
+  },
+  user: {
+    plugins: '暂无仅自己可用的插件',
+    agents: '暂无仅自己可用的智能体',
+    skills: '暂无仅自己可用的技能'
+  },
+  enterprise: {
+    plugins: '暂无企业授权的插件',
+    agents: '暂无企业授权的智能体',
+    skills: '暂无企业授权的技能'
+  },
+  community: {
+    plugins: '暂无来自社区的插件',
+    agents: '暂无来自社区的智能体',
+    skills: '暂无来自社区的技能'
+  }
+};
+
 /** Package discovery and installation share the same owner-scoped lifecycle for both formats. */
 export function PluginLibraryPage({
   category,
@@ -181,6 +212,7 @@ export function PluginLibraryPage({
   >(null);
   const language = useInterfaceLanguage();
   const { user } = useAuth();
+  const homePanels = useHomePanels({ scopeKey: homePanelScope(authSubjectId(user)), active: true });
   const client = useQueryClient();
   const updates = usePluginUpdates(category === 'plugins' && !management);
   const updateKeys = new Set(updates.data?.packageKeys);
@@ -195,6 +227,7 @@ export function PluginLibraryPage({
   const params = pendingFilters?.base === urlParams ? pendingFilters.next : urlParams;
   const requestedPackage = params.get('plugin');
   const connection = useCommunityConnection(!management && category !== 'mcp');
+  const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
   const community = !requestedPackage && !management && params.get('view') === 'community';
   const frameworkOwner =
     category === 'skills' && user?.kind === 'local-owner' && !management
@@ -221,7 +254,7 @@ export function PluginLibraryPage({
     category === 'agents' &&
     !requestedPackage &&
     externalAgentProviderSchema.safeParse(params.get('external')).success;
-  const loadAuthoredAgents =
+  const listAuthoredAgents =
     category === 'agents' &&
     !requestedPackage &&
     !!user?.id &&
@@ -229,23 +262,8 @@ export function PluginLibraryPage({
     hasPermission(user.roles, 'agent.manage');
   const authoredAgents = useQuery({
     queryKey: ['authored-agent-directory', authSubjectId(user), user?.tenantId, user?.id],
-    enabled: loadAuthoredAgents,
-    queryFn: async ({ signal }) => {
-      const rows: Agent[] = [];
-      let beforeId: string | undefined;
-      for (;;) {
-        const cursor = beforeId;
-        const page: Agent[] = await apiGet('/api/v1/agents', {
-          signal,
-          query: { mine: 'true', beforeId: cursor }
-        });
-        if (cursor && page.some((agent) => agent.id >= cursor))
-          throw new Error(copy('无法读取我创建的智能体'));
-        rows.push(...page);
-        if (page.length < 100) return rows;
-        beforeId = page.at(-1)!.id;
-      }
-    },
+    enabled: listAuthoredAgents,
+    queryFn: ({ signal }) => loadAuthoredAgents(signal),
     retry: false
   });
   const registrations = useProtocolAgents(category === 'agents');
@@ -263,12 +281,7 @@ export function PluginLibraryPage({
     retry: false,
     queryFn: async ({ signal }) => {
       const [packages, installations, capabilities] = await Promise.all([
-        apiGet<{ packages: Package[]; builtins?: Offer[]; platformPlugins?: Offer[] }>(
-          '/api/v1/standard-plugins/packages',
-          {
-            signal
-          }
-        ),
+        loadStandardPluginPackages(signal),
         skillList
           ? []
           : apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', {
@@ -285,7 +298,8 @@ export function PluginLibraryPage({
       ]);
       return {
         packages: packages.packages,
-        offers: [...(packages.platformPlugins ?? []), ...(packages.builtins ?? [])],
+        offers: packages.offers,
+        connections: packages.connections,
         capabilities,
         installations: installations.filter(
           (row) => row.installation.observedState !== 'tombstoned'
@@ -483,15 +497,7 @@ export function PluginLibraryPage({
   );
   const catalog =
     category === 'plugins'
-      ? packages.filter(
-          (pkg) =>
-            !pkg.externalAgentProvider &&
-            pkg.resource?.item.kind !== 'agent' &&
-            !isLocalSkillPackage(pkg.packageKey) &&
-            !query.data?.installations.some(
-              (row) => row.standaloneMcp && row.revision.packageKey === pkg.packageKey
-            )
-        )
+      ? packages.filter((pkg) => pluginDirectoryEntry(pkg, query.data?.installations ?? []))
       : category === 'agents'
         ? packages.filter((pkg) => pkg.resource?.item.kind === 'agent')
         : packages;
@@ -645,15 +651,30 @@ export function PluginLibraryPage({
   const group =
     !isPluginDirectory || !requestedGroup
       ? requestedGroup
-      : Object.hasOwn(pluginCatalogLabels, requestedGroup)
+      : isPluginPurpose(requestedGroup)
         ? requestedGroup
         : null;
+  const purpose = group && isPluginPurpose(group) ? group : null;
+  // The one source filter shared by plugins, agents and skills. KeeCo's own and the user's are
+  // always offered; the host reports which connection plugins run, and with them the other two.
+  const offeredSources = new Set<CapabilityOrigin>(['builtin', 'user']);
+  if (query.data?.connections.enterprise) offeredSources.add('enterprise');
+  if (query.data?.connections.community) offeredSources.add('community');
+  const requestedSource = params.get('source');
+  const sourceFilter =
+    browsing && requestedSource && offeredSources.has(requestedSource as CapabilityOrigin)
+      ? (requestedSource as CapabilityOrigin)
+      : '';
+  const showsOrigin = (origin: CapabilityOrigin) => !sourceFilter || sourceFilter === origin;
   const catalogReady = Boolean(query.data || resources.data);
   const external = category === 'agents' ? externalDirectory.records : undefined;
   const localCandidates = external?.filter((agent) => !installedOnly || agent.installed);
   const selectedProtocol = group?.startsWith('protocol:') ? group.slice('protocol:'.length) : null;
   const showLocal =
-    browsing && category === 'agents' && (!group || group === 'local' || !!selectedProtocol);
+    browsing &&
+    category === 'agents' &&
+    showsOrigin('user') &&
+    (!group || group === 'local' || !!selectedProtocol);
   const localRows = showLocal
     ? localCandidates?.filter(
         (agent) =>
@@ -669,13 +690,18 @@ export function PluginLibraryPage({
     : undefined;
   const installedLocal = external?.filter((agent) => agent.installed) ?? [];
   const registered = category === 'agents' ? (registrations.query.data ?? []) : [];
-  const ownedAgents = loadAuthoredAgents
+  const ownedAgents = listAuthoredAgents
     ? (authoredAgents.data ?? [])
         .filter((row) => row.createdBy === user.id)
         .map((row) => assetDisplayView(row, language))
     : [];
+  // What the user authored or connected on this host is theirs.
   const authoredRows =
-    browsing && (!installedOnly || management) && !status && (!group || group === 'created')
+    browsing &&
+    showsOrigin('user') &&
+    (!installedOnly || management) &&
+    !status &&
+    (!group || group === 'created')
       ? ownedAgents.filter((row) =>
           [row.name, row.description].some((text) =>
             text?.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
@@ -683,7 +709,10 @@ export function PluginLibraryPage({
         )
       : [];
   const registeredRows =
-    browsing && (!status || status === 'registered') && (!group || !!selectedProtocol)
+    browsing &&
+    showsOrigin('user') &&
+    (!status || status === 'registered') &&
+    (!group || !!selectedProtocol)
       ? registered.filter(
           (agent) =>
             (!selectedProtocol ||
@@ -703,6 +732,7 @@ export function PluginLibraryPage({
   const installedSkillRows = showInstalledSkills
     ? installedSkills.filter(
         (row) =>
+          showsOrigin(row.origin) &&
           (!frameworkOrigin || row.packageId === frameworkOrigin) &&
           (!group || group === row.group) &&
           (!status || row.state === status) &&
@@ -710,6 +740,7 @@ export function PluginLibraryPage({
             row.name,
             row.description,
             row.source,
+            capabilityOriginLabel(row.origin),
             row.slug,
             row.remoteAssetId,
             row.plugin,
@@ -748,8 +779,10 @@ export function PluginLibraryPage({
             .flatMap((pkg) => capabilityMembers('skills', pkg, language))
         : [];
   const matchesGroup = (key: string) => !group || group === key;
-  const showCreatedSkills = skillRegistry && !!user && matchesGroup('created');
-  const showLinkedSkills = skillRegistry && hasFrameworks && matchesGroup('linked');
+  const showCreatedSkills =
+    skillRegistry && !!user && showsOrigin('user') && matchesGroup('created');
+  const showLinkedSkills =
+    skillRegistry && hasFrameworks && showsOrigin('user') && matchesGroup('linked');
   const originPackage =
     frameworkOrigin && packages.find((pkg) => pkg.packageId === frameworkOrigin);
   const independentOrigin =
@@ -757,10 +790,13 @@ export function PluginLibraryPage({
     (isLocalSkillPackage(originPackage.packageKey) ||
       installedSkills.some((row) => row.packageId === frameworkOrigin));
   const showFrameworkSkills =
-    hasFrameworks && (independentOrigin || (skillDiscovery && matchesGroup('frameworks')));
+    hasFrameworks &&
+    showsOrigin('user') &&
+    (independentOrigin || (skillDiscovery && matchesGroup('frameworks')));
   const showMcpClients = mcpView === 'discover' && matchesGroup('frameworks');
   const inventoryRows = inventoryCandidates.filter(
     (row) =>
+      (category === 'mcp' || showsOrigin(row.origin)) &&
       (matchesGroup('external-skills') ||
         (mcpDirectory && group === (row.member ? 'client' : 'server'))) &&
       (!status || status === row.state) &&
@@ -778,28 +814,17 @@ export function PluginLibraryPage({
             ? []
             : catalog;
   const packageStatus = (pkg: Package) => catalogStatus(installs(pkg), pkg);
-  const directory = isPluginDirectory
-    ? pluginDirectorySections(
-        candidates,
-        searchModules ? cordisEntries : [],
-        language,
-        group,
-        search,
-        status,
-        packageStatus
-      )
-    : null;
-  const { filters, sections: groupedSections } =
-    directory ?? pluginLibrarySections(candidates, category, language, group, search);
-  const sections =
-    !directory && status
-      ? groupedSections
-          .map((section) => ({
-            ...section,
-            rows: section.rows.filter((row) => packageStatus(row.pkg) === status)
-          }))
-          .filter((section) => section.rows.length > 0)
-      : groupedSections;
+  const {
+    filters,
+    sections,
+    states: catalogStates
+  } = catalogSections(
+    candidates,
+    searchModules ? cordisEntries : [],
+    language,
+    { purpose, origin: sourceFilter, search, status },
+    packageStatus
+  );
   const cordisProduct = cordisDetail && catalog.find((pkg) => belongsToPackage(cordisDetail, pkg));
   const moduleFromProduct =
     !!cordisProduct && location.state?.fromPluginDigest === cordisProduct.digest;
@@ -833,29 +858,28 @@ export function PluginLibraryPage({
     ...new Set([
       ...(showInstalledSkills ? installedSkills.map((row) => row.state) : []),
       ...inventoryCandidates.map((row) => row.state),
-      ...(directory?.states ?? candidates.map(packageStatus)),
+      ...catalogStates,
       ...(registered.length ? ['registered'] : []),
       ...(localCandidates?.map(externalDirectory.statusOf) ?? [])
     ])
   ];
-  const groupLabels: Record<string, string> = isPluginDirectory
-    ? pluginCatalogLabels
-    : {
-        ...catalogGroups,
-        local: '本机外部智能体',
-        'external-skills': '从外部安装的技能',
-        'installed-members': category === 'mcp' ? 'MCP 服务' : '从外部安装的技能',
-        other: category === 'skills' ? '技能市场' : '其他',
-        created: category === 'agents' ? '我创建的智能体' : 'KeeCo 创建的技能',
-        linked: '已链接到外部智能体',
-        frameworks: category === 'mcp' ? '本机客户端' : '从外部智能体发现',
-        client: '外部服务',
-        server: '对外服务'
-      };
+  const groupLabels: Record<string, string> = {
+    'skill-market': '已发布的技能',
+    'external-skills': '从外部安装的技能',
+    'installed-members': category === 'mcp' ? 'MCP 服务' : '从外部安装的技能',
+    local: '本机外部智能体',
+    created: category === 'agents' ? '我创建的智能体' : 'KeeCo 创建的技能',
+    linked: '已链接到外部智能体',
+    frameworks: category === 'mcp' ? '本机客户端' : '从外部智能体发现',
+    client: '外部服务',
+    server: '对外服务'
+  };
   const groupLabel = (value: string) =>
     value.startsWith('protocol:')
       ? value.slice('protocol:'.length)
-      : (groupLabels[value] ?? '分类');
+      : isPluginPurpose(value)
+        ? pluginPurposes[value]
+        : (groupLabels[value] ?? '分类');
   const filterKeys = new Set<string>();
   for (const agent of registered) filterKeys.add('protocol:' + agent.protocol);
   if (localCandidates?.length) {
@@ -888,12 +912,12 @@ export function PluginLibraryPage({
     value,
     label: copy(groupLabel(value))
   }));
-  const allCategories = { value: '', label: copy(isPluginDirectory ? '全部分区' : '全部分类') };
+  const allCategories = { value: '', label: copy('全部分类') };
   const renderCategoryBar = (options: { value: string; label: string }[], actions?: ReactNode) =>
     options.length || group || actions ? (
       <ListToolbar divided className="plugin-catalog-tag-bar" actions={actions}>
         <MarketplaceTagFilter
-          ariaLabel={copy(isPluginDirectory ? '插件分区' : '分类')}
+          ariaLabel={copy('分类')}
           value={group ?? ''}
           options={[allCategories, ...options]}
           onChange={(value) =>
@@ -908,7 +932,8 @@ export function PluginLibraryPage({
       </ListToolbar>
     ) : null;
   if (status && !states.includes(status)) states.push(status);
-  const clearFilters = () => change({ group: null, q: null, search: null, status: null });
+  const clearFilters = () =>
+    change({ group: null, q: null, search: null, source: null, status: null });
   const state = location.state as { pluginFocus?: string; pluginScroll?: number } | null;
   const list = useRef<HTMLDivElement>(null);
   const focus = useRef<string | null>(null);
@@ -947,6 +972,13 @@ export function PluginLibraryPage({
       });
     else go(href(pkg.packageKey, true), { state: focus });
   };
+  // Section bookmarks predate the source filter: the shipped sections became KeeCo built-in, Klein's became the user's.
+  const legacySources: Record<string, CapabilityOrigin> = {
+    linkee: 'builtin',
+    builtin: 'builtin',
+    klein: 'user',
+    'klein-app': 'user'
+  };
   if (isPluginDirectory && requestedGroup && !group)
     return (
       <Navigate
@@ -954,7 +986,7 @@ export function PluginLibraryPage({
         state={state}
         to={capabilityHref(
           params,
-          { group: requestedGroup === 'klein-app' ? 'klein' : null },
+          { group: null, source: legacySources[requestedGroup] ?? null },
           base
         )}
       />
@@ -1222,81 +1254,88 @@ export function PluginLibraryPage({
       },
       base
     );
-  const pluginScopeOptions = [
+  const communityAction = {
+    label: canBrowseCommunity ? '浏览灵玑社区' : '关联社区账号',
+    run: () =>
+      go(
+        canBrowseCommunity
+          ? viewHref('community')
+          : capabilityHref(
+              new URLSearchParams(),
+              { plugin: '@keeco/plugins/linkee-community' },
+              '/market/plugins'
+            )
+      )
+  };
+  const sourceOptions = [
     { value: '', label: copy('全部') },
-    { value: 'installed', label: copy('已安装') },
-    ...(['linkee', 'builtin', 'apps', 'commands', 'klein'] as const).map((value) => ({
-      value,
-      label: copy(pluginCatalogLabels[value])
-    })),
-    { value: 'community', label: copy('灵玑社区') }
+    ...presentOriginOptions(offeredSources)
   ];
-  const pluginScope = community
-    ? 'community'
-    : installedOnly
-      ? 'installed'
-      : (pluginScopeOptions.find((option) => option.value === group)?.value ?? '');
-  const agentScope = community
-    ? 'community'
-    : installedOnly
-      ? 'installed'
-      : group === 'local' ||
-          group === 'created' ||
-          group === 'protocol:ACP' ||
-          group === 'protocol:A2A'
-        ? group
-        : '';
-  const agentScopeOptions = [
-    { value: '', label: copy('全部') },
-    { value: 'installed', label: copy('已安装') },
-    { value: 'local', label: copy('本机') },
-    { value: 'created', label: copy('我创建的') },
-    { value: 'protocol:ACP', label: 'ACP' },
-    { value: 'protocol:A2A', label: 'A2A' }
-  ];
-  const openAgentScope = (value: string) => {
-    if (value === 'installed') {
-      go(viewHref(value));
-      return;
-    }
+  // A source and the installed view answer different questions, so choosing one keeps the other.
+  const installedView = installedOnly && !management && !frameworkOrigin;
+  // A source with nothing yet says what is missing and offers the one step that can fill it.
+  const sourceOnly = !!sourceFilter && !search && !group && !status && !installedView;
+  const sourceEmptyTitle = sourceFilter ? sourceEmptyTitles[sourceFilter][category] : undefined;
+  const canEditAgent =
+    !!user &&
+    hasPermission(user.roles, 'agent.manage') &&
+    !user.unavailableFeatures?.includes('agentCatalog');
+  // The one next step of an empty state is the view's primary action.
+  const sourceEmptyAction = (origin: CapabilityOrigin) =>
+    origin === 'community' ? (
+      <PrimaryActionButton onClick={communityAction.run}>
+        {copy(communityAction.label)}
+      </PrimaryActionButton>
+    ) : origin === 'enterprise' ? (
+      <PrimaryActionButton
+        onClick={() =>
+          go(
+            capabilityHref(
+              new URLSearchParams(),
+              { plugin: '@keeco/plugins/enterprise-link' },
+              '/market/plugins'
+            )
+          )
+        }
+      >
+        {copy('企业连接')}
+      </PrimaryActionButton>
+    ) : origin === 'user' && category === 'agents' ? (
+      canEditAgent ? (
+        <PrimaryActionButton onClick={() => go(marketAgentEditorHref())}>
+          {copy('创建智能体')}
+        </PrimaryActionButton>
+      ) : undefined
+    ) : origin === 'user' && query.data?.capabilities.import === true ? (
+      <PrimaryActionButton onClick={() => setImporting(true)}>
+        {copy('本地导入')}
+      </PrimaryActionButton>
+    ) : undefined;
+  const openSource = (value: string) =>
     change({
-      view: null,
+      source: value || null,
+      group: null,
       section: null,
-      group: value || null,
+      ...(installedView ? {} : { view: null }),
       ...(value ? {} : { status: null })
     });
-  };
-  const skillGroups = ['created', 'linked', 'external-skills', 'other'] as const;
-  const skillScope = community
-    ? 'community'
-    : installedOnly
-      ? 'installed'
-      : skillDiscovery
-        ? 'discover'
-        : skillGroups.includes(group as (typeof skillGroups)[number])
-          ? group!
-          : '';
-  const skillScopeOptions = [
-    { value: '', label: copy('全部') },
-    { value: 'discover', label: copy('发现技能') },
+  // "Installed" spans the enabled and disabled states, so it opens the installed view of the same row.
+  const statusPills = [
     { value: 'installed', label: copy('已安装') },
-    { value: 'created', label: copy('我创建的') },
-    { value: 'linked', label: copy('已链接') },
-    { value: 'external-skills', label: copy('外部安装') },
-    { value: 'other', label: copy('技能市场') },
-    { value: 'community', label: copy(hubNames.skills) }
+    ...(category === 'agents'
+      ? agentStatusOptions
+      : category === 'skills'
+        ? skillStatusOptions
+        : pluginStatusOptions)
   ];
-  const openSkillScope = (value: string) => {
-    if (value === 'installed' || value === 'discover' || value === 'community') {
-      go(viewHref(value));
+  const openStatus = (value: string) => {
+    if (value === 'installed') {
+      go(viewHref(installedView ? null : 'installed'));
       return;
     }
     change({
-      view: null,
-      section: null,
-      origin: null,
-      group: value || null,
-      ...(value ? {} : { status: null })
+      ...(community ? { view: null, section: null } : {}),
+      status: value && value !== status ? value : null
     });
   };
   const mcpRoles = ['server', 'server-and-client', 'client', 'sources'] as const;
@@ -1346,18 +1385,6 @@ export function PluginLibraryPage({
       status: null,
       panel: null,
       panelQuery: null
-    });
-  };
-  const openPluginScope = (value: string) => {
-    if (value === 'installed' || value === 'community') {
-      go(viewHref(value));
-      return;
-    }
-    change({
-      view: null,
-      section: null,
-      group: value || null,
-      ...(value ? {} : { status: null })
     });
   };
   const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
@@ -1591,6 +1618,7 @@ export function PluginLibraryPage({
                         status: null,
                         q: null,
                         search: null,
+                        source: null,
                         view: null,
                         section: null
                       })
@@ -1598,6 +1626,8 @@ export function PluginLibraryPage({
                     onImport={() => setImporting(true)}
                     onMarket={() => setSource(true)}
                     onMcpConnect={setConnectorOpen}
+                    onDiscoverSkills={skillDirectory ? () => go(viewHref('discover')) : undefined}
+                    communityAction={category !== 'mcp' ? communityAction : undefined}
                     onDiscover={
                       (skillDirectory && hasFrameworks) ||
                       (mcpDirectory && registryQuery.data?.local)
@@ -1621,85 +1651,44 @@ export function PluginLibraryPage({
             }
           />
           {!management ? (
-            <ListToolbar divided className="plugin-catalog-tag-bar">
-              <div className="plugin-catalog-tags">
-                {isPluginDirectory ? (
-                  <>
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('插件目录')}
-                      value={pluginScope}
-                      options={pluginScopeOptions}
-                      onChange={openPluginScope}
-                    />
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('插件状态')}
-                      value={status}
-                      options={pluginStatusOptions}
-                      onChange={(value) =>
-                        change({
-                          ...(community ? { view: null, section: null } : {}),
-                          status: value && value !== status ? value : null
-                        })
-                      }
-                    />
-                  </>
-                ) : category === 'agents' ? (
-                  <>
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('智能体目录')}
-                      value={agentScope}
-                      options={agentScopeOptions}
-                      onChange={openAgentScope}
-                    />
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('安装状态')}
-                      value={status}
-                      options={agentStatusOptions}
-                      onChange={(value) =>
-                        change({
-                          ...(community ? { view: null, section: null } : {}),
-                          status: value && value !== status ? value : null
-                        })
-                      }
-                    />
-                  </>
-                ) : category === 'skills' ? (
-                  <>
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('技能筛选')}
-                      value={skillScope}
-                      options={skillScopeOptions}
-                      onChange={openSkillScope}
-                    />
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('安装状态')}
-                      value={status}
-                      options={skillStatusOptions}
-                      onChange={(value) =>
-                        change({
-                          ...(community ? { view: null, section: null } : {}),
-                          status: value && value !== status ? value : null
-                        })
-                      }
-                    />
-                  </>
-                ) : (
-                  <>
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('MCP 目录')}
-                      value={mcpScope}
-                      options={mcpScopeOptions}
-                      onChange={openMcpScope}
-                    />
-                    <MarketplaceTagFilter
-                      ariaLabel={copy('调用方向')}
-                      value={mcpDirection}
-                      options={mcpDirectionOptions}
-                      onChange={openMcpDirection}
-                    />
-                  </>
-                )}
-              </div>
+            <ListToolbar
+              divided
+              className="plugin-catalog-tag-bar"
+              // Source sits on the left and status on the right: they answer different questions.
+              actions={
+                category === 'mcp' ? undefined : (
+                  <MarketplaceTagFilter
+                    ariaLabel={copy('状态')}
+                    value={community ? '' : installedView ? 'installed' : status}
+                    options={statusPills}
+                    onChange={openStatus}
+                  />
+                )
+              }
+            >
+              {category === 'mcp' ? (
+                <div className="plugin-catalog-tags">
+                  <MarketplaceTagFilter
+                    ariaLabel={copy('MCP 目录')}
+                    value={mcpScope}
+                    options={mcpScopeOptions}
+                    onChange={openMcpScope}
+                  />
+                  <MarketplaceTagFilter
+                    ariaLabel={copy('调用方向')}
+                    value={mcpDirection}
+                    options={mcpDirectionOptions}
+                    onChange={openMcpDirection}
+                  />
+                </div>
+              ) : (
+                <MarketplaceTagFilter
+                  ariaLabel={copy('来源')}
+                  value={community ? '' : sourceFilter}
+                  options={sourceOptions}
+                  onChange={openSource}
+                />
+              )}
             </ListToolbar>
           ) : (
             <ListToolbar>
@@ -1711,10 +1700,10 @@ export function PluginLibraryPage({
                   placement="bottomRight"
                   content={
                     <label className="application-filters">
-                      {copy(isPluginDirectory ? '插件分区' : '分类')}
+                      {copy('分类')}
                       <Select
                         value={group ?? ''}
-                        aria-label={copy(isPluginDirectory ? '插件分区' : '分类')}
+                        aria-label={copy('分类')}
                         options={[allCategories, ...categoryOptions]}
                         onChange={(value) => change({ group: value })}
                       />
@@ -1810,7 +1799,7 @@ export function PluginLibraryPage({
                     onRetry={registrations.query.refetch}
                   />
                 )}
-                {loadAuthoredAgents && authoredAgents.isError && (
+                {listAuthoredAgents && authoredAgents.isError && (
                   <LoadFailure
                     title={copy('无法读取我创建的智能体')}
                     onRetry={authoredAgents.refetch}
@@ -1864,21 +1853,26 @@ export function PluginLibraryPage({
                     heading={copy(skillRegistry ? '已登记技能' : '已安装')}
                   />
                 )}
+                {/* One group needs no heading of its own. */}
                 {sections.map(({ key, rows }) => (
-                  <CapabilityList key={key} title={copy(groupLabel(key))}>
+                  <CapabilityList
+                    key={key}
+                    title={copy(groupLabel(key))}
+                    heading={sections.length > 1}
+                  >
                     {rows.map(({ name, pkg }) => {
                       const keywords =
                         isPluginDirectory && !pkg.localizedTags
                           ? []
                           : packageKeywords(pkg, category, language);
-                      const tags = isPluginDirectory ? [] : packageProductTags(pkg, category);
-                      const attribution = isPluginDirectory
-                        ? ''
-                        : packageAttribution(pkg, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
-                      const marketSkill = pkg.resource && category === 'skills';
                       const updateAvailable = updateKeys.has(pkg.packageKey);
+                      const panelPlugin = {
+                        packageKey: pkg.packageKey,
+                        hostKey: pkg.hostKey ?? pkg.builtin,
+                        installationIds: installations.map((row) => row.installation.id)
+                      };
                       return (
                         <CapabilityListItem
                           key={pkg.packageKey}
@@ -1906,15 +1900,11 @@ export function PluginLibraryPage({
                             pkg.packageKey
                           }
                           meta={
-                            updateAvailable || attribution || tags.length || keywords.length ? (
+                            updateAvailable || keywords.length ? (
                               <>
                                 {updateAvailable && (
                                   <PluginCatalogStatus state="update-available" />
                                 )}
-                                {attribution && (
-                                  <span className="capability-item-origin">{attribution}</span>
-                                )}
-                                <ProductTags tags={tags} />
                                 {keywords.length > 0 && (
                                   <GlobalTagList
                                     labels={keywords}
@@ -1925,23 +1915,8 @@ export function PluginLibraryPage({
                               </>
                             ) : undefined
                           }
-                          source={
-                            marketSkill && (
-                              <CapabilitySourceTag
-                                source={[copy('技能市场'), pkg.publisher]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                                to={capabilityHref(
-                                  new URLSearchParams(),
-                                  { plugin: pkg.packageKey },
-                                  '/market/skills'
-                                )}
-                              />
-                            )
-                          }
                           actions={
                             <>
-                              {/* The menu only shows on hover, so it goes first and leaves the star against the switch. */}
                               {!pkg.platformState && hasInstall && (
                                 <PluginMarketActions
                                   name={name}
@@ -1961,15 +1936,18 @@ export function PluginLibraryPage({
                                   manageLabel={copy(isPluginDirectory ? '管理插件' : '管理')}
                                 />
                               )}
-                              {isPluginDirectory && (
-                                <PluginHomeFavoriteButton
-                                  packageKey={pkg.packageKey}
-                                  name={name}
-                                  hostKey={pkg.hostKey ?? pkg.builtin}
-                                  icon={pkg.icon}
-                                  installationIds={installations.map((row) => row.installation.id)}
-                                />
-                              )}
+                              {isPluginDirectory &&
+                                homePanels.some((panel) =>
+                                  favoriteOwnsPanel(panelPlugin, panel)
+                                ) && (
+                                  <PluginHomeFavoriteButton
+                                    {...panelPlugin}
+                                    name={name}
+                                    nameZh={pluginName(pkg, 'zh-CN')}
+                                    nameEn={pluginName(pkg, 'en-US')}
+                                    icon={pkg.icon}
+                                  />
+                                )}
                               {pkg.platformState && (
                                 <PluginCatalogStatus state={pkg.platformState} />
                               )}
@@ -2054,7 +2032,7 @@ export function PluginLibraryPage({
           {browsing &&
             !resultCount &&
             (category !== 'agents' || !registrations.query.isError) &&
-            (!loadAuthoredAgents || (!authoredAgents.isPending && !authoredAgents.isError)) &&
+            (!listAuthoredAgents || (!authoredAgents.isPending && !authoredAgents.isError)) &&
             (!showInstalledSkills || completeSkillCatalog) &&
             !(
               group === 'frameworks' &&
@@ -2079,25 +2057,31 @@ export function PluginLibraryPage({
                 !externalDirectory.catalog.error)) && (
               <ContentState
                 title={copy(
-                  search || group || status
-                    ? isPluginDirectory
-                      ? '没有匹配的插件'
-                      : '没有匹配的结果'
-                    : skillRegistry
-                      ? '暂无已登记的技能'
-                      : skillDiscovery
-                        ? '暂无市场技能'
-                        : connectedOnly
-                          ? '未连接'
-                          : '此分类暂无可用内容'
+                  sourceOnly && sourceEmptyTitle
+                    ? sourceEmptyTitle
+                    : search || group || status || sourceFilter
+                      ? isPluginDirectory
+                        ? '没有匹配的插件'
+                        : '没有匹配的结果'
+                      : skillRegistry
+                        ? '暂无已登记的技能'
+                        : skillDiscovery
+                          ? '暂无市场技能'
+                          : connectedOnly
+                            ? '未连接'
+                            : '此分类暂无可用内容'
                 )}
                 description={
-                  connectedOnly && !search && !group && !status
+                  connectedOnly && !search && !group && !status && !sourceFilter
                     ? copy('连接服务并选择工具后，可在此管理权限')
                     : undefined
                 }
                 actions={
-                  search || group || status ? (
+                  sourceOnly ? (
+                    sourceFilter ? (
+                      sourceEmptyAction(sourceFilter)
+                    ) : null
+                  ) : search || group || status || sourceFilter ? (
                     <Button onClick={clearFilters}>{copy('清除筛选')}</Button>
                   ) : connectedOnly ? (
                     <Link className="mcp-empty-action" to={viewHref('discover')}>

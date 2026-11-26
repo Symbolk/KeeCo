@@ -28,6 +28,8 @@ class FakeS3 {
   readonly uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
   readonly abortedUploads: string[] = [];
   copyCount = 0;
+  copyResponse?: (res: ServerResponse, copy: () => void) => void;
+  completionResponse?: (res: ServerResponse) => void;
   failPartNumber: number | null = null;
   private uploadCounter = 0;
   private server: Server;
@@ -107,6 +109,7 @@ class FakeS3 {
         this.xml(res, 404, '<Error><Code>NoSuchUpload</Code></Error>');
         return;
       }
+      if (this.completionResponse) return this.completionResponse(res);
       const assembled = Buffer.concat(
         [...upload.parts.entries()].sort(([a], [b]) => a - b).map(([, part]) => part)
       );
@@ -115,7 +118,7 @@ class FakeS3 {
       this.xml(
         res,
         200,
-        '<CompleteMultipartUploadResult><ETag>"final"</ETag></CompleteMultipartUploadResult>'
+        ' \n<?xml version="1.0"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ETag>"final"</ETag></CompleteMultipartUploadResult>'
       );
       return;
     }
@@ -166,7 +169,9 @@ class FakeS3 {
         this.xml(res, 404, '<Error><Code>NoSuchKey</Code></Error>');
         return;
       }
-      this.objects.set(key, Buffer.from(bytes));
+      const copy = () => this.objects.set(key, Buffer.from(bytes));
+      if (this.copyResponse) return this.copyResponse(res, copy);
+      copy();
       this.xml(res, 200, '<CopyObjectResult><ETag>"copy"</ETag></CopyObjectResult>');
       return;
     }
@@ -314,6 +319,67 @@ describe('S3ArtifactBlobStore', () => {
     }
     expect(fake.uploads.size).toBe(0);
     expect(fake.abortedUploads.length).toBeGreaterThan(0);
+  });
+
+  it.each([false, true])(
+    'retains staging and retries a broken HTTP 200 copy response (target already copied: %s)',
+    async (copied) => {
+      const meta = new InMemoryArtifactMetaStore();
+      const service = new ArtifactService(meta, store);
+      const content = Buffer.from('report');
+      const input = {
+        tenantId: 'local',
+        createdBy: 'user-1',
+        idempotencyKey: 'interrupted-copy',
+        name: 'report.txt',
+        mediaType: 'text/plain',
+        expectedDigest: `sha256:${sha256Hex(content)}`
+      };
+      fake.copyResponse = (res, copy) => {
+        if (copied) copy();
+        // A provider may send 200 and whitespace while the copy is still running.
+        res.writeHead(200, { 'content-length': 120, connection: 'close' }).end(' ');
+      };
+      try {
+        await expect(service.put({ ...input, content: chunksOf(content) })).rejects.toThrow();
+      } finally {
+        delete fake.copyResponse;
+      }
+      const failed = await meta.findByIdempotencyKey(input.tenantId, input.idempotencyKey);
+      expect(failed?.status).toBe('failed');
+      expect(fake.objects.get(`pfx/staging/${failed!.id}.part`)).toEqual(content);
+      expect(fake.objects.has(`pfx/${failed!.blobKey}`)).toBe(copied);
+      const retry = await service.put({ ...input, content: chunksOf(content) });
+      expect(retry.replayed).toBe(false);
+      expect(retry.record.id).toBe(failed!.id);
+      expect(retry.record.status).toBe('available');
+      expect(await collect((await service.open(input.tenantId, retry.record.id)).stream)).toEqual(
+        content
+      );
+    }
+  );
+
+  it.each([
+    ['empty', ''],
+    ['missing ETag', '<CompleteMultipartUploadResult/>'],
+    ['truncated', '<CompleteMultipartUploadResult><ETag>"done"</ETag>'],
+    [
+      'error',
+      '<Error xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Code>InternalError</Code></Error>'
+    ],
+    ['wrong operation', '<CopyObjectResult><ETag>"copy"</ETag></CopyObjectResult>']
+  ])('aborts multipart on an unconfirmed HTTP 200 completion (%s)', async (label, body) => {
+    fake.completionResponse = (res) => res.writeHead(200).end(body);
+    const id = 'st-unconfirmed-' + label;
+    const aborted = fake.abortedUploads.length;
+    try {
+      await expect(store.putStaging(id, chunksOf(Buffer.alloc(32)))).rejects.toThrow();
+      expect(fake.abortedUploads).toHaveLength(aborted + 1);
+      expect(fake.uploads.size).toBe(0);
+      expect(fake.objects.has(`pfx/staging/${id}.part`)).toBe(false);
+    } finally {
+      delete fake.completionResponse;
+    }
   });
 
   it('interrupts a byte read on abort and confirms release on close', async () => {

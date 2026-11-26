@@ -283,11 +283,12 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
             query: parsed.data.query,
             ...(Object.keys(filter).length ? { filter } : {})
           });
+          // Feishu caps the task search page size at 30.
           const items = await pageAll(
             transport,
             (cursor) =>
               `task/v2/tasks/search?${new URLSearchParams({
-                page_size: '50',
+                page_size: '30',
                 user_id_type: 'open_id',
                 ...(cursor ? { page_token: cursor } : {})
               })}`,

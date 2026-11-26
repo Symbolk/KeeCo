@@ -104,6 +104,7 @@ describe('Feishu Task reads through the user connection', () => {
       const url = new URL(req.url);
       expect(req.method).toBe('POST');
       expect(url.pathname).toBe('/open-apis/task/v2/tasks/search');
+      expect(url.searchParams.get('page_size')).toBe('30');
       expect(await req.json()).toEqual({
         query: 'release',
         filter: {

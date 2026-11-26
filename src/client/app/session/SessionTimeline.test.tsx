@@ -2730,7 +2730,7 @@ describe('SessionTimeline rounds and branching', () => {
     expect(screen.getByRole('button', { name: '复制回复' })).toBeTruthy();
   });
 
-  it('keeps the round question reachable at the top only while it is scrolled above', () => {
+  it('keeps the round question reachable at the top only while it is scrolled above', async () => {
     let report: ((entries: unknown[]) => void) | undefined;
     vi.stubGlobal(
       'IntersectionObserver',
@@ -2753,6 +2753,11 @@ describe('SessionTimeline rounds and branching', () => {
       writable: true
     });
     try {
+      const flushFrame = async () => {
+        await act(
+          () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+        );
+      };
       render(<SessionTimeline state={settledRound()} draft={false} onSurfaceApplied={vi.fn()} />);
       const pin = { name: '回到这条消息：写一份季度复盘' };
       expect(screen.queryByRole('button', pin)).toBeNull();
@@ -2766,6 +2771,7 @@ describe('SessionTimeline rounds and branching', () => {
           }
         ])
       );
+      await flushFrame();
       fireEvent.click(screen.getByRole('button', pin));
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
       expect(document.querySelector('.sess-round-pin-text')).toBeTruthy();
@@ -2781,6 +2787,7 @@ describe('SessionTimeline rounds and branching', () => {
           }
         ])
       );
+      await flushFrame();
       expect(screen.queryByRole('button', pin)).toBeNull();
     } finally {
       if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
@@ -2788,7 +2795,12 @@ describe('SessionTimeline rounds and branching', () => {
     }
   });
 
-  it('hides the pin while any user message is visible, including partial and batched intersections', () => {
+  it('hides the pin while any user message is visible, including partial and batched intersections', async () => {
+    const flushFrame = async () => {
+      await act(
+        () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+      );
+    };
     let report!: (entries: unknown[]) => void;
     const disconnect = vi.fn();
     vi.stubGlobal(
@@ -2826,25 +2838,33 @@ describe('SessionTimeline rounds and branching', () => {
     // A partial observer batch still considers every question currently visible.
     mockQuestionRects([entry(1, true, 400)]);
     act(() => report([entry(0, false, -20)]));
+    await flushFrame();
     expect(pins()).toHaveLength(0);
     act(() => report([entry(1, true, 400)]));
+    await flushFrame();
     expect(pins()).toHaveLength(0);
     // The next question is below the viewport; show the previous question only.
     act(() => report([entry(1, false, 900)]));
+    await flushFrame();
     expect(pins().map((node) => node.textContent)).toEqual(['第一条消息']);
     act(() => report([entry(1, true, 1)]));
+    await flushFrame();
     expect(pins()).toHaveLength(0);
     act(() => report([entry(1, false, -1)]));
+    await flushFrame();
     expect(pins().map((node) => node.textContent)).toEqual(['第二条消息']);
     // A jump from above to below can keep both intersection ratios at zero.
     // Scroll must refresh geometry even without an observer notification.
     mockQuestionRects([entry(1, false, 900)]);
     fireEvent.scroll(screen.getByLabelText('会话时间线'));
+    await flushFrame();
     expect(pins().map((node) => node.textContent)).toEqual(['第一条消息']);
     // Scrolling upward can change several questions in a single observer batch.
     act(() => report([entry(0, true, 50), entry(1, false, 900)]));
+    await flushFrame();
     expect(pins()).toHaveLength(0);
     act(() => report([entry(0, false, -20)]));
+    await flushFrame();
     expect(pins()).toHaveLength(1);
     mockQuestionRects([entry(0, true, 100)]);
     view.rerender(<SessionTimeline {...props} sessionKey="another-session" />);
@@ -2852,7 +2872,12 @@ describe('SessionTimeline rounds and branching', () => {
     expect(pins()).toHaveLength(0);
   });
 
-  it('keeps the rewrite control on the pinned question, and covers lines past three', () => {
+  it('keeps the rewrite control on the pinned question, and covers lines past three', async () => {
+    const flushFrame = async () => {
+      await act(
+        () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+      );
+    };
     let report: ((entries: unknown[]) => void) | undefined;
     vi.stubGlobal(
       'IntersectionObserver',
@@ -2906,6 +2931,7 @@ describe('SessionTimeline rounds and branching', () => {
           }
         ])
       );
+      await flushFrame();
       const undo = document.querySelector('.sess-round-pin-undo');
       expect(undo).toBeTruthy();
       expect(document.querySelector('.sess-round-pin-mask')).toBeTruthy();
@@ -3400,7 +3426,7 @@ it('keeps the recording event without repeating informational service operation 
   expect(document.querySelector('.sess-message-bubble')).toBeNull();
 });
 
-it('never suppresses a real user message or its pin because a meeting task is running', () => {
+it('never suppresses a real user message or its pin because a meeting task is running', async () => {
   const props = {
     state: stateWith([
       item('input:background', 'user_message', {
@@ -3425,6 +3451,7 @@ it('never suppresses a real user message or its pin because a meeting task is ru
     'getBoundingClientRect'
   ).mockReturnValue({ top: -100, bottom: -20, height: 80 } as DOMRect);
   fireEvent.scroll(root);
+  await act(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
   expect(screen.getByRole('button', { name: '回到这条消息：自动整理指令' })).toBeTruthy();
   expect(document.querySelector('.sess-message-bubble')?.textContent).toBe('自动整理指令');
   view.rerender(<SessionTimeline {...props} />);
@@ -3643,4 +3670,320 @@ it('keeps graph branches and the contributing member in the ordinary reply proce
     fireEvent.click(toggle);
   expect(within(history).getByText('核对附件与成员结论')).toBeTruthy();
   expect(within(history).getByText(/版本复核员 · Run member-run/)).toBeTruthy();
+});
+
+it('skips re-rendering settled historical rounds during preview deltas and re-renders when restore/items change', () => {
+  const settledItems = [
+    item('q1', 'user_message', { inputSeq: 1, text: '第一轮问题' }),
+    item('call:1', 'call', { runId: 'r1', tool: 'web.search', status: 'succeeded' }),
+    item('a1', 'agent_message', {
+      runId: 'r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮已结束答案'
+    }),
+    item('r1-done', 'notice', {
+      lastEventType: 'run.settled',
+      runId: 'r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      resultItemId: 'a1'
+    }),
+    item('q2', 'user_message', { inputSeq: 2, text: '第二轮问题' })
+  ];
+  const baseState = stateWith(settledItems);
+  const renderInteraction = vi.fn((_itemId: string) => null);
+  const customPresent = vi.fn(() => ({ title: '自定义' }));
+  const view = render(
+    <SessionTimeline
+      state={baseState}
+      draft={false}
+      connectionRequests={[]}
+      backgroundRunIds={['bg-run']}
+      processDefinitions={[{ kind: 'custom', present: customPresent }]}
+      onSurfaceApplied={() => {}}
+      onRestore={() => {}}
+      onBranch={() => {}}
+      renderInteraction={renderInteraction}
+    />
+  );
+  const round1Node = document.querySelector('[data-timeline-anchor="q1"]');
+  expect(round1Node).toBeTruthy();
+  const call1Renders = () =>
+    renderInteraction.mock.calls.filter(([itemId]) => itemId === 'call:1').length;
+  const initialCalls = call1Renders();
+  expect(initialCalls).toBe(1);
+
+  let streaming = baseState;
+  for (let i = 0; i < 4; i++) {
+    streaming = sessionViewReducer(streaming, {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r2',
+          itemId: 'm2',
+          attemptId: 'att-1',
+          streamEpoch: 'ep-1',
+          chunkIndex: i,
+          contentKind: 'text',
+          delta: `流式片段${i} `
+        }
+      }
+    });
+    view.rerender(
+      <SessionTimeline
+        state={streaming}
+        draft={false}
+        connectionRequests={[]}
+        backgroundRunIds={['bg-run']}
+        processDefinitions={[{ kind: 'custom', present: customPresent }]}
+        onSurfaceApplied={() => {}}
+        onRestore={() => {}}
+        onBranch={() => {}}
+        renderInteraction={renderInteraction}
+      />
+    );
+  }
+  expect(document.querySelector('[data-timeline-anchor="q1"]')).toBe(round1Node);
+  expect(call1Renders()).toBe(initialCalls);
+
+  // Presence change on action callback (defined -> undefined) must re-render settled controls.
+  view.rerender(
+    <SessionTimeline
+      state={streaming}
+      draft={false}
+      backgroundRunIds={['bg-run']}
+      processDefinitions={[{ kind: 'custom', present: customPresent }]}
+      onSurfaceApplied={() => {}}
+      onBranch={() => {}}
+      renderInteraction={renderInteraction}
+    />
+  );
+  expect(call1Renders()).toBe(initialCalls + 1);
+
+  // Explicit restoring change must re-render settled round controls immediately.
+  view.rerender(
+    <SessionTimeline
+      state={streaming}
+      draft={false}
+      restoring={1}
+      backgroundRunIds={['bg-run']}
+      processDefinitions={[{ kind: 'custom', present: customPresent }]}
+      onSurfaceApplied={() => {}}
+      onRestore={() => {}}
+      onBranch={() => {}}
+      renderInteraction={renderInteraction}
+    />
+  );
+  expect(call1Renders()).toBe(initialCalls + 2);
+  expect(screen.getByRole('button', { name: '正在回到检查点' })).toHaveProperty('disabled', true);
+});
+
+it('updates navigation excerpt when a settled round continues into a new run preview', () => {
+  const roundsFixture = [
+    item('q1', 'user_message', { inputSeq: 1, text: '第一轮' }),
+    item('q2', 'user_message', { inputSeq: 2, text: '第二轮' }),
+    item('q3', 'user_message', { inputSeq: 3, text: '第三轮' }),
+    item('q4', 'user_message', { inputSeq: 4, text: '第四轮' }),
+    item('q5', 'user_message', { inputSeq: 5, text: '第五轮' }),
+    item('q6', 'user_message', { inputSeq: 6, text: '第六轮问题' }),
+    item('ask6', 'question', {
+      runId: 'r1',
+      answeringInputSeq: 6,
+      blocking: 'run',
+      status: 'answered',
+      answered: true,
+      questionId: 'quest-6',
+      question: '继续吗'
+    }),
+    item('a6', 'agent_message', {
+      runId: 'r1',
+      answeringInputSeq: 6,
+      status: 'succeeded',
+      text: '第六轮已结束答案'
+    }),
+    item('r1-done', 'notice', {
+      lastEventType: 'run.settled',
+      runId: 'r1',
+      answeringInputSeq: 6,
+      status: 'succeeded',
+      resultItemId: 'a6'
+    })
+  ];
+  const initial = stateWith(roundsFixture);
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const nav = screen.getByRole('navigation', { name: '对话导航' });
+  const targetButton = () => within(nav).getByRole('button', { name: '第 6 轮：第六轮问题' });
+  fireEvent.mouseEnter(targetButton());
+  expect(within(nav).getByText('第六轮已结束答案')).toBeTruthy();
+
+  // Continuation starts r2 inside q6's visible turn with a non-answer reasoning preview before r2 emits its final text.
+  const continued = sessionViewReducer(
+    stateWith(roundsFixture, {
+      liveRun: { runId: 'r2', status: 'running' },
+      inputs: [
+        {
+          id: 'in-cont',
+          inputSeq: 7,
+          kind: 'advance',
+          status: 'claimed',
+          targetRunId: null,
+          blockedReason: null,
+          createdAt: '2026-09-29T00:01:00Z',
+          questionContinuation: {
+            questionId: 'quest-6',
+            runId: 'r1',
+            responseMode: 'continue'
+          },
+          claim: { claimedByRun: 'r2' }
+        }
+      ]
+    }),
+    {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r2',
+          itemId: 'm-r2',
+          attemptId: 'att-r2',
+          streamEpoch: 'ep-r2',
+          chunkIndex: 0,
+          contentKind: 'reasoning_summary',
+          delta: '继续检索中'
+        }
+      }
+    }
+  );
+  view.rerender(<SessionTimeline state={continued} draft={false} onSurfaceApplied={vi.fn()} />);
+  fireEvent.mouseEnter(targetButton());
+  expect(within(nav).queryByText('第六轮已结束答案')).toBeNull();
+
+  // Policy revision change resets navCacheRef cleanly without retaining stale settled excerpts.
+  const policyUpdated = {
+    ...continued,
+    policyRevision: continued.policyRevision + 1
+  };
+  view.rerender(<SessionTimeline state={policyUpdated} draft={false} onSurfaceApplied={vi.fn()} />);
+  fireEvent.mouseEnter(targetButton());
+  expect(within(nav).queryByText('第六轮已结束答案')).toBeNull();
+});
+
+it('coalesces pinnedQuestion scroll updates into requestAnimationFrame and cancels pending frames on unmount', () => {
+  let nextFrameId = 0;
+  const scheduled = new Map<number, FrameRequestCallback>();
+  const rAF = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+    const id = ++nextFrameId;
+    scheduled.set(id, cb);
+    return id;
+  });
+  const cAF = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    scheduled.delete(id);
+  });
+  const state = stateWith([
+    item('q1', 'user_message', { inputSeq: 1, text: '首轮问题' }),
+    item('a1', 'agent_message', { runId: 'r1', answeringInputSeq: 1, text: '首轮回答' })
+  ]);
+  const view = render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+  const scroller = screen.getByLabelText('会话时间线');
+  const question = document.querySelector('.sess-round-question')!;
+  const scrollerRect = vi
+    .spyOn(scroller, 'getBoundingClientRect')
+    .mockReturnValue({ top: 0, bottom: 500 } as DOMRect);
+  const questionRect = vi
+    .spyOn(question, 'getBoundingClientRect')
+    .mockReturnValue({ top: -60, bottom: -10, height: 50 } as DOMRect);
+  scrollerRect.mockClear();
+  questionRect.mockClear();
+
+  fireEvent.scroll(scroller);
+  fireEvent.scroll(scroller);
+  fireEvent.scroll(scroller);
+  expect(rAF).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: '回到这条消息：首轮问题' })).toBeNull();
+
+  act(() => {
+    const callbacks = [...scheduled.values()];
+    scheduled.clear();
+    callbacks.forEach((cb) => cb(16));
+  });
+  expect(screen.getByRole('button', { name: '回到这条消息：首轮问题' })).toBeTruthy();
+
+  fireEvent.scroll(scroller);
+  expect(scheduled.size).toBe(1);
+  view.unmount();
+  expect(cAF).toHaveBeenCalled();
+  expect(scheduled.size).toBe(0);
+});
+
+it('rerenders a settled round without duplicating MemberJoinCard when a member arrival moves to a later turn', () => {
+  const collaboration = {
+    members: [
+      {
+        name: '协作者',
+        item: item('delegation:move', 'call', {
+          createdAt: '2026-11-20T10:00:02Z',
+          answeringInputSeq: 1,
+          participation: { kind: 'delegated', runId: 'run-early', depth: 1 }
+        }),
+        parentRunId: 'run-early',
+        task: '核对附件',
+        state: 'settled'
+      }
+    ],
+    onOpen: vi.fn()
+  };
+  const initial = stateWith([
+    item('u1', 'user_message', {
+      inputSeq: 1,
+      text: '先查第一轮',
+      timelineAt: '2026-11-20T10:00:00Z'
+    }),
+    item('u2', 'user_message', {
+      inputSeq: 2,
+      text: '再追问第二轮',
+      timelineAt: '2026-11-20T10:01:00Z'
+    })
+  ]);
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      collaboration={collaboration}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(screen.getAllByRole('button', { name: '查看协作者的会话' })).toHaveLength(1);
+
+  const moved = sessionViewReducer(
+    { ...initial, liveRun: { runId: 'run-early', status: 'running' } },
+    {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'run-early',
+          itemId: 'm-early',
+          attemptId: 'att-early',
+          streamEpoch: 'ep-early',
+          chunkIndex: 0,
+          contentKind: 'text',
+          delta: '延迟回合出现'
+        }
+      }
+    }
+  );
+  view.rerender(
+    <SessionTimeline
+      state={moved}
+      draft={false}
+      collaboration={collaboration}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(screen.getAllByRole('button', { name: '查看协作者的会话' })).toHaveLength(1);
 });

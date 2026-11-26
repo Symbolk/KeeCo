@@ -21,15 +21,22 @@ export async function readProjectFileContent(
   if (first.formatClass === 'binary') return first;
   let text = first.text;
   let offset = first.nextOffset;
+  if (first.offset !== 0 || (offset !== null && (!offset || offset !== text.length)))
+    throw new Error(interfaceCopy('文件分页无效，未启用编辑。'));
   while (offset !== null) {
     const page = await readProjectFile(projectId, path, offset, first.file.version);
     if (
       page.formatClass !== 'text' ||
       page.file.version !== first.file.version ||
+      page.file.digest !== first.file.digest ||
+      page.totalCharacters !== first.totalCharacters ||
       page.offset !== offset
     )
       throw new Error(interfaceCopy('文件在读取期间发生变化，请重新打开。'));
-    if (page.nextOffset !== null && page.nextOffset <= offset)
+    if (
+      page.nextOffset !== null &&
+      (!page.text.length || page.nextOffset !== offset + page.text.length)
+    )
       throw new Error(interfaceCopy('文件分页无效，未启用编辑。'));
     text += page.text;
     offset = page.nextOffset;

@@ -12,6 +12,7 @@ import {
 } from './OfficeWordText';
 import {
   applyWordFormatChange,
+  underlineStyle,
   wordParagraphStyle,
   wordStyleChoices,
   type WordFormatChange
@@ -54,6 +55,7 @@ import {
   Italic,
   Link2,
   Plus,
+  Minus,
   Sparkles,
   Table2,
   Grid2X2,
@@ -511,7 +513,13 @@ export function OfficeTextEditor({
   const [imageTarget, setImageTarget] = useState<{ blockId: string; imageIndex: number }>();
   const [tableColumns, setTableColumns] = useState(3);
   const pendingParagraphFocus = useRef<
-    | { documentId: string; blockId: string; nextBlockId?: string; typingChange?: WordFormatChange }
+    | {
+        documentId: string;
+        blockId: string;
+        nextBlockId?: string;
+        skipDivider?: boolean;
+        typingChange?: WordFormatChange;
+      }
     | undefined
   >(undefined);
   const locked = Boolean(
@@ -544,7 +552,7 @@ export function OfficeTextEditor({
     }
     if (!pending || locked) return;
     const position = blocks.findIndex((block) => block.blockId === pending.blockId);
-    const inserted = blocks[position + 1];
+    const inserted = blocks[position + (pending.skipDivider ? 2 : 1)];
     if (
       position < 0 ||
       !inserted ||
@@ -695,15 +703,17 @@ export function OfficeTextEditor({
       ...Object.keys(style.format)
     ]) as Set<keyof WordFormat>) {
       const value = (format: WordFormat) =>
-        ['bold', 'italic', 'underline', 'strike'].includes(key)
-          ? Boolean(format[key])
-          : key === 'highlight' || key === 'shading'
-            ? (format[key] ?? 'none')
-            : key === 'verticalAlign'
-              ? (format[key] ?? 'baseline')
-              : key === 'textColor'
-                ? String(format[key] ?? '').toLowerCase()
-                : format[key];
+        key === 'underline'
+          ? (underlineStyle(format.underline) ?? 'none')
+          : ['bold', 'italic', 'strike'].includes(key)
+            ? Boolean(format[key])
+            : key === 'highlight' || key === 'shading'
+              ? (format[key] ?? 'none')
+              : key === 'verticalAlign'
+                ? (format[key] ?? 'baseline')
+                : key === 'textColor'
+                  ? String(format[key] ?? '').toLowerCase()
+                  : format[key];
       if (value(selectionStyle.format) !== value(style.format)) selectionStyle.mixed.add(key);
     }
   }
@@ -900,6 +910,32 @@ export function OfficeTextEditor({
   const insertPageBreak = () => {
     if (pageBreakUnavailable || !selectedBlock) return;
     splitAtSelection(selectedBlock, textRange, selectedText, true);
+  };
+  // A divider is an empty paragraph with a bottom border, inserted after the
+  // current paragraph so it reads as a horizontal line under that text.
+  const insertDivider = () => {
+    if (pageBreakUnavailable || !selectedBlock) return;
+    pendingParagraphFocus.current = {
+      documentId: session.document!.documentId,
+      blockId: selectedBlock.blockId,
+      skipDivider: true
+    };
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertParagraph',
+            text: '',
+            afterBlockId: selectedBlock.blockId,
+            border: 'horizontal'
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
   };
   const paintSelection = (target: EventTarget | null) => {
     const snapshot = painterRef.current;
@@ -1585,13 +1621,13 @@ export function OfficeTextEditor({
           }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
-            .replace(/\s/g, '')}`}
+            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+            borderBottom:
+              style.border === 'horizontal' ? '1px solid var(--keeco-color-border)' : undefined,
             fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400,
             fontStyle: style.italic === undefined ? undefined : style.italic ? 'italic' : 'normal',
-            textDecoration:
-              style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
             ...wordParagraphStyle(style),
             color: (block.textBaseFormat
               ? block.textBaseFormat.textColor
@@ -1780,8 +1816,8 @@ export function OfficeTextEditor({
       </TextButton>
       <OfficeWordUnderlineMenu
         disabled={Boolean(formatLocked)}
-        underlined={selectionStyle.mixed.has('underline') ? 'mixed' : Boolean(format.underline)}
-        onSingle={() => setFormat({ underline: true })}
+        underlined={selectionStyle.mixed.has('underline') ? 'mixed' : format.underline}
+        onSelect={(style) => setFormat({ underline: style })}
         action={
           <TextButton
             autoInsertSpace={false}
@@ -2308,6 +2344,18 @@ export function OfficeTextEditor({
       </TextButton>
     </Popover>
   );
+  const dividerTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      title={interfaceCopy('在下方插入一条水平分隔线')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertDivider}
+    >
+      <Minus size={15} aria-hidden />
+      {interfaceCopy('分隔线')}
+    </TextButton>
+  );
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2333,7 +2381,8 @@ export function OfficeTextEditor({
           >
             {interfaceCopy('分页符')}
           </TextButton>
-        )
+        ),
+        dividerTool
       })}
     />
   );
@@ -2503,6 +2552,7 @@ export function OfficeTextEditor({
         onReferenceSelections={onReferenceSelections}
       />
       <OfficeWordTools
+        dividerTool={dividerTool}
         pageBreakTool={
           <TextButton
             type="text"

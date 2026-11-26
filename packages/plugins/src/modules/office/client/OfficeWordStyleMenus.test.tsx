@@ -6,31 +6,73 @@ import { OfficeViewActive } from './officeViewState';
 
 afterEach(cleanup);
 
-it('separates underline toggling from selecting a line style without enabling unsupported styles', async () => {
+it('lets every underline line style be selected from the menu', async () => {
   const toggle = vi.fn();
-  const single = vi.fn();
+  const select = vi.fn();
   render(
     <OfficeWordUnderlineMenu
       action={<button onClick={toggle}>下划线</button>}
       disabled={false}
       underlined={false}
-      onSingle={single}
+      onSelect={select}
     />
   );
   fireEvent.click(screen.getByRole('button', { name: '下划线' }));
   expect(toggle).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: '下划线 更多选项' }));
   const options = await screen.findByRole('group', { name: '下划线样式' });
-  expect(within(options).getAllByRole('button')).toHaveLength(8);
+  const buttons = within(options).getAllByRole('button');
+  expect(buttons).toHaveLength(8);
+  // Every style is now actionable, none is left as a "not implemented" placeholder.
+  expect(buttons.some((button) => button.hasAttribute('disabled'))).toBe(false);
   // AntD may inject a style prop into child elements; line type must survive that injection.
   expect(new Set([...options.querySelectorAll('svg')].map((svg) => svg.innerHTML)).size).toBe(8);
-  const pending = within(options).getByRole('button', { name: '双下划线' });
-  expect(pending.hasAttribute('disabled')).toBe(true);
-  fireEvent.click(pending);
-  expect(single).not.toHaveBeenCalled();
-  fireEvent.click(within(options).getByRole('button', { name: '单下划线' }));
-  expect(single).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(options).getByRole('button', { name: '双下划线' }));
+  expect(select).toHaveBeenLastCalledWith('double');
+  fireEvent.click(screen.getByRole('button', { name: '下划线 更多选项' }));
+  fireEvent.click(within(options).getByRole('button', { name: '波浪下划线' }));
+  expect(select).toHaveBeenLastCalledWith('wave');
   expect(toggle).toHaveBeenCalledTimes(1);
+});
+
+it('marks the active underline style, normalizing the single alias', async () => {
+  const { rerender } = render(
+    <OfficeWordUnderlineMenu
+      action={<button>下划线</button>}
+      disabled={false}
+      underlined={true}
+      onSelect={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '下划线 更多选项' }));
+  const options = await screen.findByRole('group', { name: '下划线样式' });
+  const pressed = () =>
+    within(options)
+      .getAllByRole('button')
+      .filter((button) => button.getAttribute('aria-pressed') === 'true')
+      .map((button) => button.getAttribute('aria-label'));
+  // `true` is the legacy single alias, so only 单下划线 is pressed.
+  expect(pressed()).toEqual(['单下划线']);
+
+  rerender(
+    <OfficeWordUnderlineMenu
+      action={<button>下划线</button>}
+      disabled={false}
+      underlined="double"
+      onSelect={vi.fn()}
+    />
+  );
+  expect(pressed()).toEqual(['双下划线']);
+
+  rerender(
+    <OfficeWordUnderlineMenu
+      action={<button>下划线</button>}
+      disabled={false}
+      underlined="mixed"
+      onSelect={vi.fn()}
+    />
+  );
+  expect(pressed()).toEqual([]);
 });
 
 it('dismisses only the inner gallery on Escape and removes nested galleries when switching tabs', async () => {

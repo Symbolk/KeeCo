@@ -74,10 +74,14 @@ export function OfficePdfReadingBar({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            const requested = Number(address);
-            if (Number.isInteger(requested) && requested >= 1 && requested <= count)
-              onPageChange(requested);
-            else setAddress(String(page));
+            const text = address.trim();
+            const requested = /^\d+$/.test(text) ? Number(text) : NaN;
+            if (requested >= 1 && requested <= count) {
+              setAddress(String(requested));
+              if (requested !== page) onPageChange(requested);
+            } else {
+              setAddress(String(page));
+            }
           }}
         >
           <TextInput

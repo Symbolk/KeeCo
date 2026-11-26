@@ -1,6 +1,73 @@
 import type { CSSProperties } from 'react';
-import type { DocxBlock } from '@keeco/shared/api/types/office';
+import type { DocxBlock, UnderlineStyle } from '@keeco/shared/api/types/office';
 type TextFormat = NonNullable<DocxBlock['format']>;
+
+/** Normalize a run underline value to a line style, or undefined when there is
+ *  none. `true` is the legacy single alias and `false`/absent means no
+ *  underline. */
+export function underlineStyle(
+  value: boolean | UnderlineStyle | undefined
+): UnderlineStyle | undefined {
+  if (value === true) return 'single';
+  if (!value) return undefined;
+  return value;
+}
+
+/** Map an OOXML underline style to the closest CSS `text-decoration-style`.
+ *  CSS has no dash-dot or thick line styles, so those are approximated; the
+ *  stored OOXML value stays exact. */
+export function underlineCssStyle(
+  style: UnderlineStyle
+): 'solid' | 'double' | 'dotted' | 'dashed' | 'wavy' {
+  switch (style) {
+    case 'double':
+      return 'double';
+    case 'dotted':
+    case 'dotDotDash':
+      return 'dotted';
+    case 'dashed':
+    case 'dotDash':
+      return 'dashed';
+    case 'wave':
+      return 'wavy';
+    default:
+      return 'solid';
+  }
+}
+
+function underlinePattern(
+  style: 'dotDash' | 'dotDotDash'
+): Pick<
+  CSSProperties,
+  | 'backgroundImage'
+  | 'backgroundPosition'
+  | 'backgroundRepeat'
+  | 'backgroundSize'
+  | 'boxDecorationBreak'
+  | 'paddingBottom'
+> {
+  const period = style === 'dotDash' ? 13 : 17;
+  const stops =
+    style === 'dotDash'
+      ? 'currentColor 0 1px, transparent 1px 4px, currentColor 4px 10px, transparent 10px 13px'
+      : 'currentColor 0 1px, transparent 1px 4px, currentColor 4px 5px, transparent 5px 8px, currentColor 8px 14px, transparent 14px 17px';
+  return {
+    backgroundImage: `repeating-linear-gradient(to right, ${stops})`,
+    backgroundPosition: 'left 100%',
+    backgroundRepeat: 'repeat-x',
+    backgroundSize: `${period}px 1px`,
+    boxDecorationBreak: 'clone',
+    paddingBottom: '3px'
+  };
+}
+
+function underlineDecorationLines(format: TextFormat, underline: UnderlineStyle | undefined) {
+  const lines = [
+    underline && underline !== 'dotDash' && underline !== 'dotDotDash' ? 'underline' : '',
+    format.strike ? 'line-through' : ''
+  ].filter(Boolean);
+  return lines.length ? lines.join(' ') : 'none';
+}
 export type WordFormatChange = TextFormat & {
   start?: number;
   count?: number;
@@ -89,6 +156,7 @@ export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
 };
 export function wordTextStyle(format: TextFormat): CSSProperties {
   const script = format.verticalAlign === 'superscript' || format.verticalAlign === 'subscript';
+  const underline = underlineStyle(format.underline);
   return {
     fontSize: format.fontSizePt
       ? `${format.fontSizePt * (script ? 0.75 : 1)}pt`
@@ -97,12 +165,17 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         : undefined,
     fontWeight: format.bold === undefined ? undefined : format.bold ? 700 : 400,
     fontStyle: format.italic === undefined ? undefined : format.italic ? 'italic' : 'normal',
-    textDecoration:
+    // Native styles use the same lowered baseline; compound styles use a custom pattern.
+    textDecorationLine:
       format.underline === undefined && format.strike === undefined
         ? undefined
-        : [format.underline ? 'underline' : '', format.strike ? 'line-through' : '']
-            .filter(Boolean)
-            .join(' ') || 'none',
+        : underlineDecorationLines(format, underline),
+    textDecorationStyle:
+      underline && underline !== 'dotDash' && underline !== 'dotDotDash'
+        ? underlineCssStyle(underline)
+        : undefined,
+    textDecorationThickness: underline === 'thick' ? '0.12em' : undefined,
+    textUnderlineOffset: underline ? '3px' : undefined,
     verticalAlign:
       format.verticalAlign === 'superscript'
         ? 'super'
@@ -111,6 +184,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : format.verticalAlign,
     // Character shading wins over highlight: it is an explicit fill the user
     // picked from the shading palette, while highlight is the named palette.
+    ...(underline === 'dotDash' || underline === 'dotDotDash' ? underlinePattern(underline) : {}),
     backgroundColor:
       format.shading && format.shading !== 'none'
         ? format.shading

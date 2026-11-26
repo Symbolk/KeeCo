@@ -4351,7 +4351,7 @@ it('applies strike, script and highlight to exactly the selected Unicode range t
   fireEvent.click(await wordFormatControl('button', '文本高亮'));
   fireEvent.click(await screen.findByRole('menuitem', { name: '黄色' }));
   const changed = [...editor.querySelectorAll('span')].find((e) => e.textContent === '😀')!;
-  expect(changed.style.textDecoration).toBe('line-through');
+  expect(changed.style.textDecorationLine).toBe('line-through');
   expect(changed.style.verticalAlign).toBe('super');
   expect(changed.style.backgroundColor).toBe('rgb(255, 255, 0)');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -4492,4 +4492,108 @@ it('keeps OfficeSheetEditor hook order stable when transitioning between zero an
   expect(screen.getByText('找到 1 个单元格')).toBeTruthy();
   rerender(renderSheet([]));
   expect(screen.getByText('暂无工作表')).toBeTruthy();
+});
+
+it.each(['compact', 'professional', 'quick'])(
+  'inserts a horizontal line through the %s Word insert menu',
+  async (entry) => {
+    render(<OfficeDocumentEditor documentId="word" name="分隔线.docx" onClose={() => {}} />);
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    fireEvent.focus(editor);
+    if (entry === 'professional') {
+      await chooseWordToolbar('专业工具栏');
+      fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+    } else if (entry === 'compact') {
+      fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+      fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: '插入' }));
+    }
+    const divider = await screen.findByRole('button', { name: '分隔线' });
+    expect((divider as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(divider);
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+          ]
+        }),
+        expect.anything()
+      )
+    );
+  }
+);
+
+it('focuses the normal paragraph after a terminal divider and never queues another divider on Enter', async () => {
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation !== 'transact') return view;
+    const commands = input.commands as { type: string }[];
+    if (commands[0]?.type === 'insertParagraph') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              { blockId: 'p1', type: 'paragraph', text: '正文', editable: true },
+              {
+                blockId: 'p2',
+                type: 'paragraph',
+                text: '',
+                editable: true,
+                format: { border: 'horizontal' }
+              },
+              { blockId: 'p3', type: 'paragraph', text: '', editable: true }
+            ]
+          }
+        }
+      };
+    } else if (commands[0]?.type === 'splitParagraph') {
+      view = {
+        ...view,
+        version: 3,
+        digest: 'word-3',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              view.result!.inspect!.blocks![0]!,
+              { blockId: 'p4', type: 'paragraph', text: '', editable: true },
+              ...view.result!.inspect!.blocks!.slice(1)
+            ]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="末尾分隔线.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '分隔线' }));
+  const tail = await screen.findByRole('textbox', { name: '编辑第 3 段' });
+  await waitFor(() => expect(document.activeElement).toBe(tail));
+  expect(tail.closest('.office-word-paragraph')?.classList.contains('is-divider')).toBe(false);
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 2, count: 0 });
+  fireEvent.keyDown(first, { key: 'Enter' });
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(2)
+  );
+  const savedCommands = vi
+    .mocked(invokeOffice)
+    .mock.calls.filter(([op]) => op === 'transact')
+    .map(([, input]) => input.commands);
+  expect(savedCommands[0]).toEqual([
+    { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+  ]);
+  expect(savedCommands[1]).toEqual([
+    expect.objectContaining({ type: 'splitParagraph', blockId: 'p1' })
+  ]);
+  expect(document.querySelectorAll('.is-divider')).toHaveLength(1);
 });

@@ -12,7 +12,12 @@ import {
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { layoutWordScale } from './OfficeWordScale';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
-import { wordTextStyle, applyWordFormatChange, type WordFormatChange } from './OfficeWordStyle';
+import {
+  wordTextStyle,
+  applyWordFormatChange,
+  underlineStyle,
+  type WordFormatChange
+} from './OfficeWordStyle';
 export { wordFontFamily, wordTextStyle } from './OfficeWordStyle';
 
 import type { WordTextRange } from './OfficeWordStyle';
@@ -130,15 +135,18 @@ export function wordSelectionStyle(
   let common: TextFormat | undefined;
   let runIndex = 0;
   const comparable = (key: keyof TextFormat, value: unknown) =>
-    ['bold', 'italic', 'underline', 'strike'].includes(key)
-      ? Boolean(value)
-      : key === 'highlight' || key === 'shading'
-        ? (value ?? 'none')
-        : key === 'verticalAlign'
-          ? (value ?? 'baseline')
-          : key === 'textColor' && typeof value === 'string'
-            ? value.toLowerCase()
-            : value;
+    key === 'underline'
+      ? // Compare by line style so single vs double reads as a mixed selection.
+        (underlineStyle(value as TextFormat['underline']) ?? 'none')
+      : ['bold', 'italic', 'strike'].includes(key)
+        ? Boolean(value)
+        : key === 'highlight' || key === 'shading'
+          ? (value ?? 'none')
+          : key === 'verticalAlign'
+            ? (value ?? 'baseline')
+            : key === 'textColor' && typeof value === 'string'
+              ? value.toLowerCase()
+              : value;
   for (const position of points.length ? points : [start]) {
     while (runs[runIndex] && runs[runIndex]!.to <= position) runIndex++;
     const run = runs[runIndex];

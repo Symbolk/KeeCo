@@ -80,9 +80,8 @@ describe('SQLite document projection recovery at startup', () => {
         version: 1,
         sizeBytes: document.content.length
       });
-      expect(Buffer.from((await store.readDocument(actor, document.id, 1)).content)).toEqual(
-        document.content
-      );
+      const restored = Buffer.from((await store.readDocument(actor, document.id, 1)).content);
+      expect(restored.equals(document.content)).toBe(true);
       expect((await store.readReceipt(actor, document.id, 'save-1')).response).toEqual({
         version: 1
       });

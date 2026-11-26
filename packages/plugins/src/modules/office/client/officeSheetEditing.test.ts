@@ -552,11 +552,47 @@ it('splits the workbook tabs into the visible strip and the unhide menu', () => 
   expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
 });
 
-it('finds and replaces the same Unicode case variants', () => {
+it('finds, navigates, and replaces the same Unicode case variants', () => {
   const source = cells({ A1: 'Σ', B1: 'ς', C1: 'unrelated' });
   expect(sheetFindMatches(source, ' ς ')).toEqual(['A1', 'B1']);
-  expect(sheetReplaceValues(source, 's1', ' ς ', 'x')?.values).toEqual({
-    'cell:s1:A1': 'x',
-    'cell:s1:B1': 'x'
+  expect(sheetFindCell(source, ' ς ')).toBe('A1');
+  expect(sheetFindCell(source, ' ς ', 'A1')).toBe('B1');
+  expect(sheetFindCell(source, ' ς ', 'B1')).toBe('A1');
+  expect(sheetReplaceValues(source, 's1', ' ς ', '$&')?.values).toEqual({
+    'cell:s1:A1': '$&',
+    'cell:s1:B1': '$&'
   });
+});
+
+it('treats regex punctuation literally during find as well as replacement', () => {
+  const source = cells({ A1: 'f(Σ)', B1: 'f[Σ]', C1: 'a.ς', D1: 'axσ' });
+  expect(sheetFindMatches(source, '(ς)')).toEqual(['A1']);
+  expect(sheetFindMatches(source, 'a.Σ')).toEqual(['C1']);
+  expect(sheetReplaceValues(source, 's1', 'a.Σ', 'x')?.values).toEqual({
+    'cell:s1:C1': 'x'
+  });
+});
+
+it('matches dotted capital I with its decomposed lowercase form without conflating plain i', () => {
+  const source = cells({ A1: 'İ', B1: 'i\u0307', C1: 'I\u0307', D1: 'i' });
+  expect(sheetFindMatches(source, 'İ')).toEqual(['A1', 'B1', 'C1']);
+  expect(sheetFindMatches(source, 'i\u0307')).toEqual(['A1', 'B1', 'C1']);
+  expect(sheetReplaceValues(source, 's1', 'İ', 'x')?.values).toEqual({
+    'cell:s1:A1': 'x',
+    'cell:s1:B1': 'x',
+    'cell:s1:C1': 'x'
+  });
+  expect(sheetReplaceValues(source, 's1', 'i\u0307', 'y')?.values).toEqual({
+    'cell:s1:A1': 'y',
+    'cell:s1:B1': 'y',
+    'cell:s1:C1': 'y'
+  });
+});
+
+it('returns empty results instead of throwing when a search query exceeds the cell limit', () => {
+  const source = cells({ A1: 'word', B1: 'a'.repeat(32767) });
+  expect(sheetFindMatches(source, 'a'.repeat(32767))).toEqual(['B1']);
+  expect(sheetFindMatches(source, 'a'.repeat(70000))).toEqual([]);
+  expect(sheetFindCell(source, 'a'.repeat(32768))).toBeUndefined();
+  expect(sheetReplaceValues(source, 's1', 'a'.repeat(70000), 'x')).toBeUndefined();
 });

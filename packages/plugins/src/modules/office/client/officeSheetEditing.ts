@@ -85,6 +85,8 @@ export function parseSheetClipboard(text: string): string[][] {
   return rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? ''));
 }
 
+const SHEET_MAX_CELL_LENGTH = 32767;
+
 export function sheetPaste(
   sheetId: string,
   origin: string,
@@ -100,7 +102,7 @@ export function sheetPaste(
   const values: Record<string, string> = {};
   const data = rows.map((row, rowIndex) =>
     row.map((value, columnIndex) => {
-      if ([...value].length > 32767) throw new Error('单元格文字超过 32767 字符。');
+      if ([...value].length > SHEET_MAX_CELL_LENGTH) throw new Error('单元格文字超过 32767 字符。');
       values[
         `cell:${sheetId}:${sheetColumnName(start.column + columnIndex)}${start.row + rowIndex}`
       ] = value;
@@ -261,9 +263,8 @@ export function sheetAutoRowHeights(
  * Matching ignores case and trims the query, as replacement does.
  */
 export function sheetFindMatches(cells: Map<string, SortableCell>, needle: string): string[] {
-  const query = needle.trim();
-  if (!query) return [];
-  const pattern = sheetSearchPattern(query);
+  const pattern = sheetSearchPattern(needle);
+  if (!pattern) return [];
   return [...cells.entries()]
     .filter(([, cell]) => !cell.formula && pattern.test(cell.value ?? cell.rawValue ?? ''))
     .map(([address]) => ({ address, position: sheetCellPosition(address) }))
@@ -314,9 +315,8 @@ export function sheetReplaceValues(
   find: string,
   replacement: string
 ): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
-  const needle = find.trim();
-  if (!needle) return;
-  const pattern = sheetSearchPattern(needle, true);
+  const pattern = sheetSearchPattern(find, true);
+  if (!pattern) return;
   const changed: Record<string, string> = {};
   const commands: OfficeCommand[] = [];
   let replaced = 0;
@@ -324,7 +324,7 @@ export function sheetReplaceValues(
     if (cell.formula) continue;
     const text = cell.value ?? cell.rawValue ?? '';
     const next = text.replaceAll(pattern, () => replacement);
-    if (next === text || [...next].length > 32767) continue;
+    if (next === text || [...next].length > SHEET_MAX_CELL_LENGTH) continue;
     changed[`cell:${sheetId}:${address}`] = next;
     commands.push({ type: 'setRangeValues', sheetId, range: address, values: [[next]] });
     replaced += 1;
@@ -333,8 +333,29 @@ export function sheetReplaceValues(
   return { commands, values: changed, replaced };
 }
 
-function sheetSearchPattern(value: string, global = false): RegExp {
-  return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), global ? 'giu' : 'iu');
+/**
+ * Compile a case-insensitive literal Unicode pattern shared by find,
+ * navigation, and replacement. `iu` handles 1-to-1 Unicode case folding (such
+ * as Greek `Σ`/`σ`/`ς`), while `İ` (U+0130) <-> `i\u0307` preserves the
+ * dotted-I equivalence without conflating `İ` with plain `i`. Queries beyond
+ * the cell character limit return undefined rather than throwing during render.
+ */
+function sheetSearchPattern(needle: string, global = false): RegExp | undefined {
+  const query = needle.trim();
+  if (!query || [...query].length > SHEET_MAX_CELL_LENGTH) return undefined;
+  const source = query.replace(/i\u0307|\u0130|[.*+?^${}()|[\]\\]/giu, (token) =>
+    token === '\u0130' || token.length === 2 ? '(?:\\u0130|i\\u0307)' : `\\${token}`
+  );
+  try {
+    const pattern = new RegExp(source, global ? 'giu' : 'iu');
+    // V8 compiles RegExp lazily on first execution; probe once here so an
+    // oversized pattern never throws mid-render or mid-loop.
+    pattern.test('');
+    if (global) pattern.lastIndex = 0;
+    return pattern;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

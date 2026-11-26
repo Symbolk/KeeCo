@@ -2340,7 +2340,7 @@ function SessionPageContent() {
                   onOpen={() => setOpenDocument({})}
                   navigationPane={
                     fileTreeTab ? (
-                      <FileNavigationRail key={fileTreeTab.projectId}>
+                      <FileNavigationRail key={fileTreeTab.projectId} defaultCollapsed>
                         <ProjectFilesNavigation
                           projectId={fileTreeTab.projectId}
                           selectedPath={
@@ -2353,7 +2353,7 @@ function SessionPageContent() {
                         />
                       </FileNavigationRail>
                     ) : readingFile && !remoteSession && state.connection !== 'revoked' ? (
-                      <FileNavigationRail>
+                      <FileNavigationRail defaultCollapsed>
                         <PersonalFileTree readingFile={readingFile} />
                       </FileNavigationRail>
                     ) : undefined

@@ -9,7 +9,7 @@ import { peerSessionPermission } from '@keeco/plugins/connections/client/peerSes
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
-import { ContentState, Select } from '@keeco/components/basic';
+import { Select } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   SessionAccessProvider,
@@ -58,6 +58,7 @@ import { useSessionProgressNotices } from './useSessionProgressNotices';
 import { SessionProgressCard } from './SessionProgressCard';
 import { approvedTabCloses } from '../workspace/workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
 import { useSessionOptimizations } from '@keeco/plugins/authoring/client/session/useSessionOptimizations';
@@ -1810,9 +1811,7 @@ function SessionPageContent() {
       <FileOpenProvider openFile={openFileEntry} project={projectOpen}>
         <DocumentCollaborationSync documentId={workingDocumentId}>
           {documentOpenError || office.officeOpenError || bindingError ? (
-            <StatusNotice as="p" tone="error" role="alert" className="sess-notice">
-              {documentOpenError || office.officeOpenError || bindingError}
-            </StatusNotice>
+            <LoadFailure title={documentOpenError || office.officeOpenError || bindingError} />
           ) : null}
           {state.session?.agentDraftTarget &&
           state.role === 'owner' &&
@@ -1825,28 +1824,44 @@ function SessionPageContent() {
               items={orderedItems(state)}
             />
           ) : null}
-          {state.connection === 'offline' || state.connection === 'revoked' ? (
-            <StatusNotice as="div" tone="warning" className="sess-connection-banner" role="status">
-              {state.connection === 'revoked'
-                ? interfaceCopy('会话访问权限已失效')
-                : remoteSession
+          {user && state.connection === 'revoked' ? (
+            <LoadFailure
+              primary
+              title={interfaceCopy('会话访问权限已失效')}
+              onRetry={session.refresh}
+              retryLabel={interfaceCopy('重新加载')}
+              action={
+                remoteSession && (
+                  <ControlButton
+                    onClick={() =>
+                      navigate(`/?homeDevice=${encodeURIComponent(remoteSession.deviceId)}`)
+                    }
+                  >
+                    {interfaceCopy('查看设备会话')}
+                  </ControlButton>
+                )
+              }
+            />
+          ) : user && state.status === 'error' ? (
+            <LoadFailure
+              primary
+              title={state.error ?? interfaceCopy('会话读取失败')}
+              onRetry={state.connection === 'offline' ? session.reconnect : session.refresh}
+              retryLabel={interfaceCopy('重新加载')}
+            />
+          ) : user && state.connection === 'offline' ? (
+            <LoadFailure
+              primary
+              title={
+                remoteSession
                   ? interfaceCopy('与「{{name}}」的连接已中断，正在重连。', {
                       name: state.session?.remoteAccess?.label ?? interfaceCopy('其他设备')
                     })
-                  : interfaceCopy('连接中断，正在恢复显示；执行状态以服务端记录为准')}
-              {state.connection === 'offline' && (
-                <ControlButton onClick={() => void session.reconnect()}>重新连接</ControlButton>
-              )}
-              {remoteSession && state.connection === 'revoked' && (
-                <ControlButton
-                  onClick={() =>
-                    navigate(`/?homeDevice=${encodeURIComponent(remoteSession.deviceId)}`)
-                  }
-                >
-                  {interfaceCopy('查看设备会话')}
-                </ControlButton>
-              )}
-            </StatusNotice>
+                  : interfaceCopy('会话连接已中断')
+              }
+              onRetry={session.reconnect}
+              retryLabel={interfaceCopy('重新连接')}
+            />
           ) : null}
           <div className="sess-content">
             <div className="sess-content-layout">
@@ -1916,18 +1931,7 @@ function SessionPageContent() {
                           </ControlButton>
                         ) : null}
                       </StatusNotice>
-                    ) : state.status === 'error' ? (
-                      <StatusNotice as="div" tone="error" className="sess-load-state" role="alert">
-                        <p>{state.error ?? interfaceCopy('会话读取失败')}</p>
-                        <ControlButton
-                          htmlType="button"
-                          className="sess-chip-button"
-                          onClick={() => void session.refresh()}
-                        >
-                          {interfaceCopy('重新加载')}
-                        </ControlButton>
-                      </StatusNotice>
-                    ) : projectId ? (
+                    ) : state.status === 'error' ? null : projectId ? (
                       <ProjectConversationStart
                         key={projectId}
                         projectId={projectId}
@@ -2275,14 +2279,10 @@ function SessionPageContent() {
                               />
                             ) : null}
                             {connectionRequests.error && (
-                              <ContentState
-                                tone="error"
-                                title={connectionRequests.error}
-                                actions={
-                                  <ControlButton onClick={() => void connectionRequests.refresh()}>
-                                    {interfaceCopy('重试')}
-                                  </ControlButton>
-                                }
+                              <LoadFailure
+                                title={interfaceCopy('暂时无法读取连接请求')}
+                                onRetry={connectionRequests.refresh}
+                                isFetching={connectionRequests.refreshing}
                               />
                             )}
                             <InteractionDock

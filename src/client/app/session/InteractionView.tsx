@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -1449,7 +1450,14 @@ export function InteractionView({
   const pageClosed = stopped || inactive;
   const localReopen = reopenStatus?.resourceId === resourceId ? reopenStatus : null;
   const restoring = openingReplacement || (localReopen !== null && localReopen.error === undefined);
-  const restoreFailed = !!localReopen?.error || facts?.browserPage?.recovery === 'failed';
+  const restoreFailed =
+    pageClosed &&
+    !denied &&
+    !restoring &&
+    (!!localReopen?.error || facts?.browserPage?.recovery === 'failed');
+  const canReopenPage =
+    !denied && !restoring && pageClosed && onReopen && /^https?:\/\//i.test(address);
+  const retryReopenPage = useCallback(() => reopenPage(address), [reopenPage, address]);
   const reconnecting =
     !pageClosed &&
     !denied &&
@@ -1462,20 +1470,18 @@ export function InteractionView({
     : pageClosed
       ? restoring
         ? '正在重新打开网页'
-        : restoreFailed
-          ? '未能重新打开网页'
-          : facts?.hostRestarted
-            ? '桌面已重启，网页已关闭'
-            : '网页已关闭'
+        : facts?.hostRestarted && !restoreFailed
+          ? '桌面已重启，网页已关闭'
+          : '网页已关闭'
       : reconnecting
         ? manualConnect
           ? '画面连接已断开'
           : '画面已暂停，正在重连'
         : '正在打开网页';
   const recoverAction =
-    !denied && !restoring && pageClosed && onReopen && /^https?:\/\//i.test(address) ? (
-      <ControlButton size="small" disabled={busy} onClick={() => void reopenPage(address)}>
-        {interfaceCopy(restoreFailed ? '重试打开' : '重新打开网页')}
+    canReopenPage && !restoreFailed ? (
+      <ControlButton size="small" disabled={busy} onClick={() => void retryReopenPage()}>
+        {interfaceCopy('重新打开网页')}
       </ControlButton>
     ) : manualConnect ? (
       <ControlButton
@@ -2059,10 +2065,14 @@ export function InteractionView({
               {browserWorkspace ? (
                 <>
                   <span>{interfaceCopy(pageMessage)}</span>
-                  {!denied && localReopen?.error && (
-                    <StatusNotice as="span" tone="error" role="alert">
-                      {localReopen.error}
-                    </StatusNotice>
+                  {active && restoreFailed && (
+                    <LoadFailure
+                      title={interfaceCopy('未能重新打开网页')}
+                      description={localReopen?.error}
+                      onRetry={canReopenPage ? retryReopenPage : undefined}
+                      retryLabel={interfaceCopy('重试打开')}
+                      isFetching={busy}
+                    />
                   )}
                   {recoverAction}
                 </>

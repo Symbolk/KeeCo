@@ -2085,6 +2085,49 @@ it('maps legacy Office extensions onto native editable formats', () => {
   expect(resolveOfficeDocumentFormat('unknown.rtf')).toBeUndefined();
 });
 
+it('hides the active worksheet and keeps the visible fallback selected after unhiding', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setSheetVisibility'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const data = { sheetId: 's1', name: '数据', rowCount: 1, columnCount: 1, cells: [] };
+  const summary = { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [] };
+  const update = (visibility?: 'hidden') => {
+    view = {
+      ...view,
+      format: 'xlsx',
+      result: {
+        inspect: {
+          kind: 'xlsx',
+          editable: false,
+          sheetStructureEditable: true,
+          sheets: [{ ...data, ...(visibility ? { visibility } : {}) }, summary]
+        }
+      }
+    };
+    return view;
+  };
+  update();
+  vi.mocked(invokeOffice).mockImplementation(async (operation, args) => {
+    if (operation !== 'transact') return view;
+    const [command] = args.commands as Array<{ visibility: 'hidden' | 'visible' }>;
+    if (!command) throw new Error('expected a worksheet command');
+    view = { ...view, version: view.version + 1, digest: `book-${view.version + 1}` };
+    return update(command.visibility === 'hidden' ? 'hidden' : undefined);
+  });
+
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏工作表' }));
+  await waitFor(() => expect(screen.queryByRole('tab', { name: '数据' })).toBeNull());
+  const fallback = screen.getByRole('tab', { name: '汇总' });
+  expect(fallback.getAttribute('aria-selected')).toBe('true');
+  fireEvent.contextMenu(fallback, { clientX: 20, clientY: 20 });
+  fireEvent.mouseEnter(await screen.findByText('取消隐藏工作表'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '数据' }));
+  expect(await screen.findByRole('tab', { name: '数据' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '汇总' }).getAttribute('aria-selected')).toBe('true');
+});
+
 it('opens a converted .doc as Word and explains the layout may simplify', async () => {
   view = {
     ...view,

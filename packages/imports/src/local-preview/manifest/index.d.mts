@@ -27,8 +27,8 @@ export interface ManifestResource {
     version?: string;
     name: string;
     namespace?: string;
-    displayName?: string;
-    summary?: string;
+    title?: string;
+    description?: string;
     developer?: string;
     source?: string;
     references?: import('@keeco/contracts').PluginReference[];

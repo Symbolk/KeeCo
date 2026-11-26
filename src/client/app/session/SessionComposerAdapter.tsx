@@ -1,7 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
+  externalAgentDirectoryProviderSchema,
   externalAgentSelectionSchema,
-  isRegisteredAgent,
   parseLeadingSessionCommand
 } from '@keeco/contracts';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
@@ -16,20 +17,19 @@ import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { assetSearchText, appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
-import { apiCommand } from '../../shared/api/client';
+import { apiGet } from '../../shared/api/client';
 import { createClientIdempotencyKey } from '../../shared/api';
 import { SessionPlanReview } from './SessionPlanReview';
 import { SessionTaskHandoff } from './SessionTaskHandoff';
 import { pendingTaskHandoff, type TaskHandoffView } from './taskHandoff';
 import { useComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
+import { composerAgentToken, composerTokenIndex } from '@keeco/components/advanced/composerTags';
 import type { SessionPlanReference, SessionTaskMode } from '@keeco/contracts';
 import {
-  ExternalProjectAccess,
-  type ExternalProjectGrant
-} from '../permissions/ExternalProjectAccess';
-import { externalAgentOptions } from '../permissions/externalAgentPresentation';
-import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDialog';
-import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
+  externalAgentDisplay,
+  externalAgentOptions
+} from '../permissions/externalAgentPresentation';
+import { capabilitySettingsHref } from '../pages/capabilities/capabilityNavigation';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
@@ -94,7 +94,7 @@ import {
   type SkillInstallStart
 } from '@keeco/plugins/skills/client/SessionSkillInstall';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '@keeco/plugins/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -603,7 +603,7 @@ export default function SessionComposerAdapter({
   }, [liveRunId, modeSwitch]);
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<ReactNode>();
   const [submitFailure, setSubmitFailure] = useState<string>();
   const [pickingFolder, setPickingFolder] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
@@ -749,79 +749,24 @@ export default function SessionComposerAdapter({
   const installedAgents = useInstalledSessionAgents(
     signedIn && !remoteSession && !hasMobileNativeCarrier()
   );
+  const { error: agentCatalogError, refetch: refetchAgents } = agents;
+  const { error: installedAgentCatalogError, refetch: refetchInstalledAgents } = installedAgents;
+  const retryAgentCatalog = useCallback(
+    () =>
+      Promise.all([
+        agentCatalogError && refetchAgents(),
+        installedAgentCatalogError && refetchInstalledAgents()
+      ]),
+    [agentCatalogError, installedAgentCatalogError, refetchAgents, refetchInstalledAgents]
+  );
   const registered = useProtocolAgents(signedIn);
   const externalAgents = useExternalAgents(signedIn);
-  const [agentAccessProvider, setAgentAccessProvider] =
-    useState<import('@keeco/contracts').ExternalAgentProvider>();
-  const [directoryAccessRequested, setDirectoryAccessRequested] = useState(false);
-  const [externalProject, setExternalProject] = useState<{
-    provider: string;
-    grant: ExternalProjectGrant;
-  }>();
-  useEffect(() => {
-    const changed = (event: Event) => {
-      if (
-        (event as CustomEvent<string>).detail !==
-        (session.state.session?.projectId ?? projectContext?.projectId)
-      )
-        return;
-      setExternalProject(undefined);
-      setDirectoryAccessRequested(false);
-    };
-    window.addEventListener('keeco-project-folder-changed', changed);
-    return () => window.removeEventListener('keeco-project-folder-changed', changed);
-  }, [projectContext?.projectId, session.state.session?.projectId]);
-  const grantScope = useRef(scope);
-  useEffect(() => {
-    const initialSession =
-      !grantScope.current.startsWith('session:') && scope.startsWith('session:');
-    if (grantScope.current !== scope && !initialSession) setExternalProject(undefined);
-    grantScope.current = scope;
-  }, [scope]);
-  useEffect(() => {
-    setExternalProject(undefined);
-  }, [authSubjectId(user)]);
   const externalProvider = agentId?.startsWith('external:')
     ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
     : undefined;
   const fixedModelExpired =
     !remoteSession && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
-  const pendingAuthorizedSend = useRef<
-    { scope: string; value: string; provider: string } | undefined
-  >(undefined);
-  const [authorizedSend, setAuthorizedSend] = useState<{
-    scope: string;
-    value: string;
-    provider: string;
-  }>();
-  useEffect(() => {
-    pendingAuthorizedSend.current = undefined;
-    setAuthorizedSend(undefined);
-  }, [authSubjectId(user), scope, externalProvider]);
-  const nativeSessionId = session.state.session?.id;
-  useEffect(() => {
-    if (remoteSession || !signedIn || !nativeHistory?.resumeSupported || !nativeSessionId) return;
-    let active = true;
-    const provider = nativeHistory.provider;
-    void apiCommand<{ grant: ExternalProjectGrant | null }>(
-      `/api/v1/external-agents/${provider}/projects/choose`,
-      { sessionId: nativeSessionId }
-    )
-      .then(({ grant }) => {
-        if (active && grant?.state === 'active') setExternalProject({ provider, grant });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [
-    signedIn,
-    authSubjectId(user),
-    nativeSessionId,
-    nativeHistory?.provider,
-    nativeHistory?.resumeSupported
-  ]);
 
   const selectableAgents: AgentInputComposerAgent[] = [
     ...(agents.data ?? []),
@@ -831,10 +776,7 @@ export default function SessionComposerAdapter({
       name: agent.name,
       badge: agent.protocol
     })),
-    ...externalAgentOptions(externalAgents.data?.agents ?? [], (agent) => {
-      setDirectoryAccessRequested(false);
-      setAgentAccessProvider(agent.provider);
-    })
+    ...externalAgentOptions(externalAgents.data?.agents ?? [])
   ];
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
@@ -1559,26 +1501,6 @@ export default function SessionComposerAdapter({
           disabled={projectAssignmentBlocked}
           onSelect={(project) => void selectProject(project)}
         />
-        {(externalProvider === 'codex' ||
-          externalProvider === 'zcode' ||
-          externalProvider === 'workbuddy' ||
-          externalProvider === 'deepseek-harness' ||
-          externalProvider === 'hermes-agent' ||
-          externalProvider === 'cursor' ||
-          externalProvider === 'openclaw') && (
-          <ExternalProjectAccess
-            key={`${authSubjectId(user)}:${externalProvider}:${scope}`}
-            authorized={
-              !!externalAgents.data?.agents.find((entry) => entry.provider === externalProvider)
-                ?.available
-            }
-            onOpen={() => {
-              setNotice(undefined);
-              setDirectoryAccessRequested(true);
-              setAgentAccessProvider(externalProvider);
-            }}
-          />
-        )}
         {projectContext && hasPreviousSessionDraft(userId, scope) ? (
           <ControlButton
             htmlType="button"
@@ -1749,6 +1671,10 @@ export default function SessionComposerAdapter({
         return false;
       }
       if (preparingFresh || draftModelUnavailable || draftPreparation.current) return;
+      if (goalMode && !leading && !valueRef.current.trim()) {
+        setNotice(interfaceCopy('请写下要达成的目标。'));
+        return;
+      }
       if (
         materialDraft &&
         (reviewedPlan ||
@@ -1834,10 +1760,6 @@ export default function SessionComposerAdapter({
         setNotice(interfaceCopy('所选本地智能体暂不支持问答或计划模式，请移除命令后重试。'));
         return;
       }
-      if (goalMode && !leading && !value.trim()) {
-        setNotice(interfaceCopy('请写下要达成的目标。'));
-        return;
-      }
       const text =
         (reviewedPlan
           ? '按已审阅的方案实施，并验证结果。'
@@ -1871,50 +1793,6 @@ export default function SessionComposerAdapter({
         setNotice(interfaceCopy('继续这段会话需要选择原智能体；使用其他智能体请新建会话。'));
         return;
       }
-      let requiresProjectGrant = !!nativeHistory;
-      let projectGrantChanged = false;
-      if (externalProvider && !isRegisteredAgent(externalProvider) && currentProjectId) {
-        try {
-          const { project } = await getProject(currentProjectId);
-          requiresProjectGrant ||= !!project.localFolder;
-          // Imported sessions retain their host-owned cwd without a separate
-          // project folder binding. An explicitly unlinked binding still blocks.
-          const expectedPath =
-            project.localFolder?.path ??
-            (project.folderRevision ? undefined : nativeHistory?.projectPath);
-          if (nativeHistory && expectedPath !== nativeHistory.projectPath) {
-            setExternalProject(undefined);
-            setNotice(
-              interfaceCopy(
-                '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
-              )
-            );
-            return;
-          }
-          if (externalProject && externalProject.grant.path !== expectedPath) {
-            setExternalProject(undefined);
-            projectGrantChanged = true;
-            requiresProjectGrant = true;
-          }
-        } catch (cause) {
-          setNotice(projectMessage(cause));
-          return;
-        }
-      }
-      if (
-        requiresProjectGrant &&
-        externalProvider &&
-        !isRegisteredAgent(externalProvider) &&
-        (projectGrantChanged ||
-          externalProject?.provider !== externalProvider ||
-          externalProject.grant.state !== 'active')
-      ) {
-        setNotice(undefined);
-        pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
-        setDirectoryAccessRequested(true);
-        setAgentAccessProvider(externalProvider);
-        return;
-      }
       if (attachments.some((item) => item.state !== 'ready')) {
         setNotice(interfaceCopy('请先处理未就绪的附件。'));
         return;
@@ -1923,27 +1801,33 @@ export default function SessionComposerAdapter({
         setNotice(interfaceCopy('带文件引用的内容请排入下一轮。'));
         return;
       }
+      // An explicit mention from an older draft must not fall through to the default model.
+      const mention = (leading?.argument ?? value).trimStart().toLocaleLowerCase();
+      const unavailableAgent = externalAgents.data?.agents.find(
+        (agent) =>
+          !agent.available &&
+          (agent.provider === externalProvider ||
+            (!agentId &&
+              !reviewedPlan &&
+              mention.startsWith('@') &&
+              [externalAgentDisplay(agent).name, ...agent.aliases].some(
+                (name) =>
+                  composerTokenIndex(mention, composerAgentToken(name).toLocaleLowerCase()) === 0
+              )))
+      );
+      if (unavailableAgent) {
+        setNotice(
+          <>
+            {interfaceCopy('所选智能体当前不可用。任务内容已保留。')}{' '}
+            <Link to={capabilitySettingsHref('agents', { external: unavailableAgent.provider })}>
+              {interfaceCopy('打开智能体设置')}
+            </Link>
+          </>
+        );
+        return;
+      }
       const submittedAgentId = isCreatorCommand || externalProvider ? undefined : agentId;
       if (externalProvider) {
-        const selected = externalAgents.data?.agents.find(
-          (entry) => entry.provider === externalProvider
-        );
-        if (
-          isRegisteredAgent(externalProvider) &&
-          !registered.query.data?.some((agent) => 'registered:' + agent.id === externalProvider)
-        ) {
-          setNotice(interfaceCopy('无法找到已接入的智能体，请在智能体目录中检查连接。'));
-          return;
-        }
-        if (
-          !isRegisteredAgent(externalProvider) &&
-          (!selected?.available || externalAgents.loading || externalAgents.error)
-        ) {
-          pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
-          setDirectoryAccessRequested(false);
-          setAgentAccessProvider(externalProvider);
-          return;
-        }
         if (
           mode === 'steer' ||
           externalBlockedCommand ||
@@ -1958,6 +1842,65 @@ export default function SessionComposerAdapter({
           setNotice(
             interfaceCopy('外部智能体请单独发送文本任务；移除附加资源与插件，并作为下一轮发送。')
           );
+          return;
+        }
+      }
+      let externalProjectGrantId: string | undefined;
+      const directoryProvider =
+        externalAgentDirectoryProviderSchema.safeParse(externalProvider).data;
+      if (directoryProvider && (currentProjectId || nativeHistory)) {
+        const directorySession = nativeHistory ? session.state.session?.id : undefined;
+        const directoryProject = !directorySession ? (currentProjectId ?? undefined) : undefined;
+        try {
+          const project = currentProjectId
+            ? (await getProject(currentProjectId)).project
+            : undefined;
+          if (activeScope.current !== operationScope) return;
+          if (
+            nativeHistory &&
+            project &&
+            (project.localFolder?.path ??
+              (project.folderRevision ? undefined : nativeHistory.projectPath)) !==
+              nativeHistory.projectPath
+          ) {
+            setNotice(
+              interfaceCopy(
+                '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
+              )
+            );
+            return;
+          }
+          if (nativeHistory || project?.localFolder || project?.externalAgent?.projectPath) {
+            const { grant } = await apiGet<{ grant: { id: string } | null }>(
+              `/api/v1/external-agents/${directoryProvider}/projects/active`,
+              {
+                query: session.state.session?.id
+                  ? { sessionId: session.state.session.id }
+                  : { projectId: directoryProject }
+              }
+            );
+            if (activeScope.current !== operationScope) return;
+            if (!grant) {
+              setNotice(
+                <>
+                  {interfaceCopy('请在智能体管理中授权访问此目录。任务内容已保留。')}{' '}
+                  <Link
+                    to={capabilitySettingsHref('agents', {
+                      external: directoryProvider,
+                      directoryProject,
+                      directorySession
+                    })}
+                  >
+                    {interfaceCopy('打开智能体设置')}
+                  </Link>
+                </>
+              );
+              return;
+            }
+            externalProjectGrantId = grant.id;
+          }
+        } catch (cause) {
+          if (activeScope.current === operationScope) setNotice(projectMessage(cause));
           return;
         }
       }
@@ -2160,11 +2103,7 @@ export default function SessionComposerAdapter({
           : {}),
         ...(mode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
         ...(externalProvider ? { externalAgent: externalProvider } : {}),
-        ...(externalProvider &&
-        externalProject?.provider === externalProvider &&
-        externalProject.grant.state === 'active'
-          ? { externalProjectGrantId: externalProject.grant.id }
-          : {}),
+        ...(externalProjectGrantId ? { externalProjectGrantId } : {}),
         ...(mode === 'advance' && submittedAgentId
           ? {
               agentId: submittedAgentId,
@@ -2269,6 +2208,7 @@ export default function SessionComposerAdapter({
       selectedPreset,
       isSessionCommand,
       isCreatorCommand,
+      externalBlockedCommand,
       leading,
       applyGoalControl,
       creatorDeciding,
@@ -2302,13 +2242,9 @@ export default function SessionComposerAdapter({
       agentInstallationId,
       agentInstallationRevisionId,
       externalProvider,
+      externalAgents.data,
       currentProjectId,
       nativeHistory,
-      externalProject,
-      registered.query.data,
-      externalAgents.data,
-      externalAgents.loading,
-      externalAgents.error,
       knowledgeBaseIds,
       resourceReferences,
       officePreviewOpen,
@@ -2339,40 +2275,6 @@ export default function SessionComposerAdapter({
     // A refusal keeps the typed command in the box for the person to send by hand.
     if (ready) void handleSubmit();
   }, [adoption, value, leading, handleSubmit]);
-
-  useEffect(() => {
-    if (!authorizedSend) return;
-    if (
-      authorizedSend.scope !== scope ||
-      authorizedSend.value !== value ||
-      authorizedSend.provider !== externalProvider
-    ) {
-      setAuthorizedSend(undefined);
-      return;
-    }
-    if (
-      externalAgents.loading ||
-      !externalAgents.data?.agents.find((agent) => agent.provider === externalProvider)?.available
-    )
-      return;
-    if (
-      nativeHistory &&
-      (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
-    )
-      return;
-    setAuthorizedSend(undefined);
-    void handleSubmit();
-  }, [
-    authorizedSend,
-    scope,
-    value,
-    externalProvider,
-    externalAgents.loading,
-    externalAgents.data,
-    nativeHistory,
-    externalProject,
-    handleSubmit
-  ]);
 
   const permissionRunId = liveRunId;
   const permissionRunRef = useRef(permissionRunId);
@@ -2482,6 +2384,7 @@ export default function SessionComposerAdapter({
   const waitingToStart =
     !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
   const hasSendableContent = Boolean(
+    goalMode ||
     value.trim() ||
     (sendMode === 'steer'
       ? pendingAnnotations?.length
@@ -2804,13 +2707,9 @@ export default function SessionComposerAdapter({
               ))}
               {sendMode !== 'steer' ? (
                 <StatusNotice as="p" tone="neutral" className="sess-notice" data-tone="info">
-                  {interfaceCopy(
-                    modeSwitch
-                      ? '目标标注保存在这里，随下一次补充发送。'
-                      : canAppendToSession(session.state)
-                        ? '目标标注仅随追加发送，当前保留在输入区。'
-                        : '暂无可追加的任务；目标标注保存在这里，随下一次补充发送。'
-                  )}
+                  {canAppendToSession(session.state)
+                    ? interfaceCopy('目标标注仅随追加发送，当前保留在输入区。')
+                    : interfaceCopy('暂无可追加的任务；目标标注保存在这里，随下一次补充发送。')}
                 </StatusNotice>
               ) : null}
             </div>
@@ -2829,14 +2728,19 @@ export default function SessionComposerAdapter({
               </ControlButton>
             </StatusNotice>
           ) : null}
+          {!questionPanel && (agentCatalogError || installedAgentCatalogError) && (
+            <LoadFailure
+              title={interfaceCopy('智能体目录加载失败。')}
+              onRetry={retryAgentCatalog}
+              isFetching={agents.isFetching || installedAgents.isFetching}
+            />
+          )}
           {notice ||
           skillLaunchBlocked ||
           skillCompositionChanged ||
           (skillDrift && selectedSkills.length) ||
           skillVersionUpdated ||
-          runtimeModeDrift ||
-          agents.error ||
-          installedAgents.error ? (
+          runtimeModeDrift ? (
             <div className="sess-composer-notices">
               {notice ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
@@ -2914,21 +2818,6 @@ export default function SessionComposerAdapter({
                   {interfaceCopy('所选执行机制已变更，请重新选择')}
                 </StatusNotice>
               ) : null}
-              {agents.error || installedAgents.error ? (
-                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
-                  {interfaceCopy('智能体目录加载失败。')}
-                  <ControlButton
-                    htmlType="button"
-                    className="sess-text-button"
-                    onClick={() => {
-                      void agents.refetch();
-                      void installedAgents.refetch();
-                    }}
-                  >
-                    {interfaceCopy('重试')}
-                  </ControlButton>
-                </StatusNotice>
-              ) : null}
             </div>
           ) : null}
           <Modal
@@ -2968,53 +2857,6 @@ export default function SessionComposerAdapter({
               )}
             </p>
           </Modal>
-          {agentAccessProvider && (
-            <ExternalAgentAccessDialog
-              key={`${authSubjectId(user)}:${scope}:${agentAccessProvider}`}
-              provider={agentAccessProvider}
-              agent={externalAgents.data?.agents.find(
-                (entry) => entry.provider === agentAccessProvider
-              )}
-              loading={externalAgents.loading}
-              error={externalAgents.error}
-              project={
-                directoryAccessRequested ||
-                (nativeHistory?.resumeSupported && nativeHistory.provider === agentAccessProvider)
-                  ? {
-                      projectId: currentProjectId ?? undefined,
-                      sessionId:
-                        nativeHistory?.resumeSupported &&
-                        nativeHistory.provider === agentAccessProvider
-                          ? session.state.session?.id
-                          : undefined,
-                      originalPath:
-                        nativeHistory?.provider === agentAccessProvider
-                          ? nativeHistory.projectPath
-                          : undefined,
-                      grant:
-                        externalProject?.provider === agentAccessProvider
-                          ? externalProject.grant
-                          : undefined,
-                      onChange: (grant) =>
-                        setExternalProject(
-                          grant ? { provider: agentAccessProvider, grant } : undefined
-                        )
-                    }
-                  : undefined
-              }
-              onAuthorized={() => {
-                setAuthorizedSend(pendingAuthorizedSend.current);
-                pendingAuthorizedSend.current = undefined;
-              }}
-              models={models.data ?? []}
-              onRefresh={externalAgents.refresh}
-              onClose={() => {
-                pendingAuthorizedSend.current = undefined;
-                setAgentAccessProvider(undefined);
-                setDirectoryAccessRequested(false);
-              }}
-            />
-          )}
           {modeSwitch ? (
             <StatusNotice as="p" tone="info" className="sess-notice" role="status">
               {interfaceCopy('当前任务结束后切换为「{{v0}}」，现在发送的消息会排到它之后。', {
@@ -3126,18 +2968,6 @@ export default function SessionComposerAdapter({
               )
                 return;
               onAgentChange?.(agent);
-              const selected = externalAgents.data?.agents.find(
-                (entry) => `external:${entry.provider}` === agent?.id
-              );
-              if (selected)
-                void loadNativeAgentCatalog(selected.provider)
-                  .then((result) => {
-                    if (result.truncated)
-                      setNotice(interfaceCopy('已加载部分本机项目和会话，数量超过本次读取上限。'));
-                  })
-                  .catch(() => {
-                    setNotice(interfaceCopy('本机项目和会话暂未加载，可在智能体列表中重试。'));
-                  });
             }}
             inputContext={
               <>
@@ -3367,9 +3197,7 @@ export default function SessionComposerAdapter({
                   skillLaunchBlocked ||
                   (sendMode === 'advance' && skillCompositionChanged) ||
                   compaction.pending ||
-                  Boolean(locked) ||
-                  (externalProject?.provider === externalProvider &&
-                    externalProject?.grant.state === 'pending')
+                  Boolean(locked)
             }
             models={models.data ?? []}
             modelsLoading={models.isFetching}

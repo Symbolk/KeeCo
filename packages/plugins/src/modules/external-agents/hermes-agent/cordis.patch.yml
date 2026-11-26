@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-hermes-agent-connection
-      name: '@keeco/plugins/hermes-agent'

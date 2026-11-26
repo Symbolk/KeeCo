@@ -21,25 +21,15 @@ export const agentStateLabels: Record<ExternalAgentAvailability['state'], string
 
 /** One presentation for home and session mention pickers. IDs are UI keys only. */
 export function externalAgentOptions(
-  agents: readonly ExternalAgentAvailability[],
-  onUnavailable: (agent: ExternalAgentAvailability) => void
+  agents: readonly ExternalAgentAvailability[]
 ): AgentInputComposerAgent[] {
-  return agents.map((agent) => ({
-    id: `external:${agent.provider}`,
-    name: externalAgentDisplay(agent).name,
-    aliases: agent.aliases,
-    iconUrl: agent.icon ?? externalAgentIcons[agent.provider],
-    tags: [
-      ...(agent.installed ? ['本机'] : []),
-      agent.available && agent.authentication === 'signed-in'
-        ? '已登录'
-        : agent.available && agent.authentication === 'configured'
-          ? '已配置'
-          : agentStateLabels[agent.state]
-    ],
-    description: externalAgentDisplay(agent).description,
-    disabled: !agent.available,
-    actionLabel: agent.state === 'authorization-required' ? '启用' : '连接',
-    onUnavailable: () => onUnavailable(agent)
-  }));
+  return agents
+    .filter((agent) => agent.available)
+    .map((agent) => ({
+      id: `external:${agent.provider}`,
+      name: externalAgentDisplay(agent).name,
+      aliases: agent.aliases,
+      iconUrl: agent.icon ?? externalAgentIcons[agent.provider],
+      description: externalAgentDisplay(agent).description
+    }));
 }

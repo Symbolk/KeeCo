@@ -12,19 +12,13 @@
     },
     "./tencent-meeting/package.json": "./package.json"
   },
-  "files": [
-    "keeco.yaml",
-    "icon.png",
-    "schemas/operations.json",
-    "cordis.patch.yml",
-    "dist/plugin.mjs"
-  ],
+  "files": ["keeco.yaml", "icon.png", "schemas/operations.json", "dist/plugin.mjs"],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./tencent-meeting"
       }
     }

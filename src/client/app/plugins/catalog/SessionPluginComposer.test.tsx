@@ -282,8 +282,12 @@ it('shows two plugin references inline and opens the complete live selection fro
   expect(toolbarLabels()).toEqual(['Klein', '报告', '+2']);
   fireEvent.click(screen.getByRole('button', { name: /发送/ }));
   expect(submit).toHaveBeenCalledWith(names.map((name) => row(name, [], []).selection));
-  fireEvent.click(toolbar.getByRole('button', { name: '查看全部 4 个已选插件' }));
+  const more = toolbar.getByRole('button', { name: '查看全部 4 个已选插件' });
+  fireEvent.mouseEnter(more);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('查看全部 4 个已选插件');
+  fireEvent.click(more);
   const dialog = within(await screen.findByRole('dialog', { name: '已选插件' }));
+  expect(dialog.getByText('4 个')).toBeTruthy();
   expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual(names);
   fireEvent.click(dialog.getByRole('button', { name: '运行监测' }));
   const details = within(await screen.findByRole('dialog', { name: '插件详情' }));

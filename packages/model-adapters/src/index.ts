@@ -1,4 +1,4 @@
-export { resolveOutputAllowance } from './providers/output-budget.js';
+export { applyOutputAllowance, resolveOutputAllowance } from './providers/output-budget.js';
 export {
   fetchAnthropicOutputCapacity,
   resolveAnthropicRequestLimit

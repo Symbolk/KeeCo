@@ -4,23 +4,27 @@ metadata:
   name: telegram
   version: 1.0.0
   icon: icon.svg
-  displayName: Telegram
+  title: Telegram
   references:
     - label: Telegram Bot API · GitHub
       url: https://github.com/tdlib/telegram-bot-api
     - label: Telegram Bot API · Documentation
       url: https://core.telegram.org/bots/api
-  summary: 管理Telegram应用配置，接收已验证的消息并通过已授权会话回复。
+  description: 管理Telegram应用配置，接收已验证的消息并通过已授权会话回复。
   purpose: integrations
   section: apps
   i18n:
     en:
-      displayName: Telegram
-      summary: Configure the application, receive verified messages and reply through authorized sessions.
+      title: Telegram
+      description: Configure the application, receive verified messages and reply through authorized sessions.
   tags:
     zh-CN: [消息, 协作]
     en: [Messaging, Collaboration]
 spec:
+  patches:
+    insert:
+      - id: keeco-channel-telegram
+        name: '@keeco/plugins/telegram'
   platforms: [web]
   publicActions:
     messages.sendTelegramMessage:
@@ -33,7 +37,7 @@ spec:
     messages:
       order: 1
       title: 会话消息
-      summary: 通过应用连接已授权会话
+      description: 通过应用连接已授权会话
       operations:
         - messages.sendTelegramMessage
         - message-ingress.decodeTelegramEvent

@@ -202,9 +202,9 @@ import {
 import {
   CommunityError,
   communitySkillSource,
-  createLingjiCommunityPlugin,
+  createLinkeeCommunityPlugin,
   defaultCommunity
-} from '@keeco/plugins/lingji-community';
+} from '@keeco/plugins/linkee-community';
 import {
   createMeetingPlugin,
   createPgMeetingStore,
@@ -1532,7 +1532,7 @@ async function buildAppCore(
     '/api/v1/plugin-harness/lifecycle-status',
     '/api/v1/runtime-plugins/governance',
     '/api/v1/plugins',
-    '/api/v1/lingji-community',
+    '/api/v1/linkee-community',
     '/api/v1/artifacts',
     '/api/v1/reports',
     '/api/v1/files',
@@ -2853,7 +2853,7 @@ async function buildAppCore(
   );
   const accountBundles = await Promise.all(
     (
-      ['github', 'gitee', 'lingji-community', 'wecom', 'wechat', 'dingtalk', 'telegram'] as const
+      ['github', 'gitee', 'linkee-community', 'wecom', 'wechat', 'dingtalk', 'telegram'] as const
     ).map(readHostBundle)
   );
   const feishuBundle = await readHostBundle('feishu');
@@ -3638,9 +3638,9 @@ async function buildAppCore(
         : null,
     store: sessionCatalogStore,
     community: async (actor) => {
-      if (!standardPlugins || !runtime.context.get('lingjiCommunity')) return null;
+      if (!standardPlugins || !runtime.context.get('linkeeCommunity')) return null;
       try {
-        await captureAccountPlugin('lingji-community', actor);
+        await captureAccountPlugin('linkee-community', actor);
       } catch (error) {
         if (error instanceof PluginUnavailableError) return null;
         throw error;
@@ -3649,7 +3649,7 @@ async function buildAppCore(
         { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
         'read'
       );
-      return runtime.context.lingjiCommunity;
+      return runtime.context.linkeeCommunity;
     }
   });
   const officePluginCatalog =
@@ -5278,8 +5278,8 @@ async function buildAppCore(
       : null;
   await composition.mountAll([
     {
-      name: '@keeco/plugins/lingji-community',
-      plugin: createLingjiCommunityPlugin(
+      name: '@keeco/plugins/linkee-community',
+      plugin: createLinkeeCommunityPlugin(
         config.pluginCommunity ?? defaultCommunity,
         sealedCredentials
       )
@@ -10011,7 +10011,7 @@ async function buildAppCore(
         const actor = await pluginActor(request);
         if (!actor) throw new CommunityError(401, '请先登录 KeeCo。');
         try {
-          await captureAccountPlugin('lingji-community', {
+          await captureAccountPlugin('linkee-community', {
             tenantId: actor.tenantId,
             userId: actor.subjectId
           });
@@ -10020,7 +10020,7 @@ async function buildAppCore(
           throw error;
         }
         await standardPlugins.assertAction(actor, 'read');
-        return { actor, service: runtime.context.lingjiCommunity };
+        return { actor, service: runtime.context.linkeeCommunity };
       };
       registerPluginMarketRoutes(app, {
         community: resolveCommunity,

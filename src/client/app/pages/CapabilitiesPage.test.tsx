@@ -132,6 +132,7 @@ beforeEach(() => {
     if (path.endsWith('/mcp-registry'))
       return { entries: [], local: { listeners: [], calls: [], scanFailed: false } } as never;
     if (path === '/api/v1/protocol-agents') return [] as never;
+    if (path === '/api/v1/standard-plugins/updates') return { packageKeys: [] } as never;
     if (path === '/api/v1/standard-plugins/packages') return { packages: [] } as never;
     if (path === '/api/v1/standard-plugins/installations') return [] as never;
     if (path === '/api/v1/standard-plugins/capabilities')
@@ -238,7 +239,9 @@ it('opens authorization records from the details menu and manages the permission
     return fallback(path, options);
   });
   const view = mount('/market/plugins?q=权限');
-  const card = await screen.findByRole('link', { name: /权限许可.*KeeCo内置/ });
+  const library = await screen.findByLabelText('插件库');
+  const card = await within(library).findByRole('link', { name: /^权限许可/ });
+  expect(within(card).queryByText('KeeCo内置')).toBeNull();
   fireEvent.click(card);
   const header = (await screen.findByRole('heading', { name: '权限许可' })).closest('header')!;
   expect(within(header).getByRole('switch', { name: '启用 权限许可', checked: true })).toBeTruthy();
@@ -503,7 +506,71 @@ it('keeps saved host module links navigable while hiding runtime-only rows from 
   );
   expect(await screen.findByText('没有匹配的插件')).toBeTruthy();
 });
-it('groups plugins by declared section and keeps product sources, logos and installed shortcuts consistent', async () => {
+it('carries a plugin update from the category to the installed shortcut, card and update control', async () => {
+  const latest = {
+    packageKey: 'sample',
+    packageId: id(930),
+    digest: 'new-revision',
+    name: '示例插件',
+    originalVersion: '2.0',
+    components: []
+  };
+  const previous = {
+    ...latest,
+    packageId: id(931),
+    digest: 'old-revision',
+    originalVersion: '1.0'
+  };
+  const other = { ...latest, packageKey: 'other', packageId: id(932), name: '另一个插件' };
+  let installed = previous;
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/updates'))
+      return { packageKeys: installed === previous ? [latest.packageKey] : [] } as never;
+    if (path.endsWith('/packages')) return { packages: [latest, previous, other] } as never;
+    if (path.endsWith('/installations'))
+      return [installed, other].map((revision, index) => ({
+        revision,
+        installation: {
+          id: id(933 + index),
+          packageId: revision.packageId,
+          observedState: 'installed_disabled',
+          controlVersion: 2
+        }
+      })) as never;
+    return fallback(path, options);
+  });
+  vi.mocked(pluginApiCommand).mockImplementation(async () => {
+    installed = latest;
+    return {} as never;
+  });
+
+  mount('/market/skills');
+  const categories = within(screen.getByRole('navigation', { name: '能力分类' }));
+  const plugins = categories.getByRole('link', { name: '插件' });
+  expect(await within(plugins).findByTitle('1 个插件可更新')).toBeTruthy();
+  expect(categories.getAllByTitle('1 个插件可更新')).toHaveLength(1);
+  fireEvent.click(plugins);
+
+  const shortcuts = within(await screen.findByRole('navigation', { name: '已安装插件' }));
+  const cards = within(screen.getByLabelText('插件库'));
+  for (const list of [shortcuts, cards]) {
+    expect(within(list.getByRole('link', { name: /示例插件/ })).getByText('有更新')).toBeTruthy();
+    expect(within(list.getByRole('link', { name: /另一个插件/ })).queryByText('有更新')).toBeNull();
+  }
+  fireEvent.click(shortcuts.getByRole('link', { name: /示例插件/ }));
+  const heading = await screen.findByRole('heading', { name: '示例插件' });
+  expect(within(heading.closest('header')!).getByText('有更新')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: '更新' }));
+  expect(pluginApiCommand).toHaveBeenCalledWith(
+    `/api/v1/standard-plugins/installations/${id(933)}/upgrade`,
+    { expectedControlVersion: 2, targetPackageId: latest.packageId }
+  );
+  await waitFor(() => expect(screen.queryByText('有更新')).toBeNull());
+  expect(screen.queryByTitle('1 个插件可更新')).toBeNull();
+});
+
+it('groups plugins by declared section and shows only declared tags on directory cards', async () => {
   const pkg = { packageId: id(31), digest: 'digest', originalVersion: '1.0', components: [] };
   const applications = [
     ['agenda', '日程'],
@@ -532,7 +599,7 @@ it('groups plugins by declared section and keeps product sources, logos and inst
       packageKey: 'external-klein',
       name: '灵玑•Klein',
       publisher: 'KeeCo',
-      tags: ['官方', 'Lingji', '灵玑专区', 'Klein app plugins', '工具']
+      tags: ['官方', 'Linkee', '灵玑专区', 'Klein app plugins', '工具']
     },
     { ...pkg, packageKey: '@keeco/plugins/klein', digest: 'other-content', name: '灵玑•Klein' },
     { ...pkg, packageKey: '@keeco/plugins/klein', hostKey: 'klein' },
@@ -541,7 +608,7 @@ it('groups plugins by declared section and keeps product sources, logos and inst
       ...pkg,
       packageKey: 'managed-connector',
       builtin: 'managed-connector',
-      section: 'lingji',
+      section: 'linkee',
       name: '托管连接器'
     },
     {
@@ -566,9 +633,14 @@ it('groups plugins by declared section and keeps product sources, logos and inst
     })),
     {
       ...pkg,
-      packageKey: '@keeco/plugins/lingji-community',
-      hostKey: 'lingji-community',
-      name: '灵玑社区'
+      packageKey: '@keeco/plugins/linkee-community',
+      hostKey: 'linkee-community',
+      name: '灵玑社区',
+      developer: 'KeeCo',
+      localizedTags: {
+        'zh-CN': ['灵玑', '社区', '作品分享'],
+        en: ['LinkeeOS', 'Community', 'Sharing']
+      }
     }
   ];
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
@@ -583,6 +655,7 @@ it('groups plugins by declared section and keeps product sources, logos and inst
             name: 'LinkeeMem',
             digest: 'memory-supply',
             version: '0.1.0',
+            localizedTags: { 'zh-CN': ['灵玑', '共享记忆'], en: ['LinkeeOS', 'Shared memory'] },
             components: [
               { id: 'skill:linkeemem', name: 'linkeemem', kind: 'agent-skill' },
               { id: 'mcp:linkeemem', name: 'linkeemem', kind: 'mcp-server' }
@@ -619,23 +692,31 @@ it('groups plugins by declared section and keeps product sources, logos and inst
     within(library).getByRole('heading', { name: title }).closest('section')!;
   const apps = section('应用');
   const commandSection = section('指令');
-  const lingji = section('灵玑OS');
+  const linkee = section('灵玑OS');
   const klein = section('Klein');
   const other = section('其他');
   for (const { name } of applications)
     expect(within(apps).getByRole('link', { name: new RegExp('^' + name) })).toBeTruthy();
   for (const { name } of commands)
     expect(within(commandSection).getByRole('link', { name: new RegExp('^' + name) })).toBeTruthy();
-  const memoryPlugin = within(lingji).getByRole('link', { name: /LinkeeMem/ });
+  const memoryPlugin = within(linkee).getByRole('link', { name: /LinkeeMem/ });
   expect(memoryPlugin.getAttribute('href')).toBe('/market/plugins?plugin=linkeemem');
   expect(within(memoryPlugin).getByText('灵玑')).toBeTruthy();
+  expect(within(memoryPlugin).getByText('共享记忆')).toBeTruthy();
+  const communityPlugin = within(linkee).getByRole('link', { name: /^灵玑社区/ });
+  expect(within(communityPlugin).queryByText('KeeCo')).toBeNull();
+  expect(within(communityPlugin).getByText('灵玑')).toBeTruthy();
+  expect(within(communityPlugin).getByText('社区')).toBeTruthy();
+  expect(within(communityPlugin).getByText('作品分享')).toBeTruthy();
   expect(within(section('内置')).getByRole('link', { name: /白板/ })).toBeTruthy();
   const imported = within(other).getByRole('link', { name: /灵玑•Klein/ });
   expect(imported.querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.plugin);
+  expect(within(imported).queryByText('KeeCo')).toBeNull();
   expect(within(imported).queryByText('灵玑')).toBeNull();
   expect(within(imported).queryByText('Klein 生成')).toBeNull();
   expect(within(imported).queryByText('工具')).toBeNull();
-  expect(within(klein).getByRole('link', { name: /Plane/ }).textContent).toContain('Klein 生成');
+  const kleinPlugin = within(klein).getByRole('link', { name: /Plane/ });
+  expect(within(kleinPlugin).queryByText('Klein 生成')).toBeNull();
   const shortcuts = screen.getByRole('navigation', { name: '已安装插件' });
   for (const [name, logo] of [
     ['GitHub', capabilityMarks.plugin],
@@ -649,9 +730,9 @@ it('groups plugins by declared section and keeps product sources, logos and inst
     }
   }
   expect(within(library).getByRole('link', { name: /示例服务/ })).toBeTruthy();
-  expect(within(lingji).getByRole('switch', { name: '启用 Klein', checked: false })).toBeTruthy();
+  expect(within(linkee).getByRole('switch', { name: '启用 Klein', checked: false })).toBeTruthy();
   expect(within(klein).queryByRole('switch', { name: '启用 Klein' })).toBeNull();
-  const releasing = within(lingji).getByRole('switch', { name: '启用 托管连接器', checked: false });
+  const releasing = within(linkee).getByRole('switch', { name: '启用 托管连接器', checked: false });
   expect(releasing.hasAttribute('disabled')).toBe(true);
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
   fireEvent.click(memoryPlugin);
@@ -1404,7 +1485,7 @@ it('keeps a legacy Klein bookmark searchable and displays its source independent
     '/market/plugins?group=klein&search=Klein'
   );
   fireEvent.click(categories.getByRole('button', { name: '全部' }));
-  expect(within(row).getByText('Klein 生成')).toBeTruthy();
+  expect(within(row).queryByText('Klein 生成')).toBeNull();
   fireEvent.click(row);
   const header = (await screen.findByRole('heading', { name: 'Plane' })).closest('header')!;
   expect(within(header).getByText('Klein 生成')).toBeTruthy();
@@ -2172,7 +2253,7 @@ it('excludes installed plugin MCP components from connected counts and opens old
 it('uses keywords from community agents as filters', async () => {
   const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
-    if (path.endsWith('/lingji-community'))
+    if (path.endsWith('/linkee-community'))
       return { enabled: true, account: null, expiresAt: null, credentialStorage: true } as never;
     if (path.endsWith('/markets/community'))
       return {
@@ -2204,14 +2285,14 @@ it('opens the community source and keeps remote keywords separate from verified 
         {
           installation: { id: id(91), observedState: 'active' },
           revision: {
-            packageKey: '@keeco/plugins/lingji-community',
-            hostKey: 'lingji-community',
+            packageKey: '@keeco/plugins/linkee-community',
+            hostKey: 'linkee-community',
             digest: 'community',
             components: []
           }
         }
       ] as never;
-    if (path.endsWith('/lingji-community'))
+    if (path.endsWith('/linkee-community'))
       return {
         enabled: true,
         settingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens',
@@ -2263,7 +2344,7 @@ it('opens the community source and keeps remote keywords separate from verified 
   try {
     fireEvent.click(within(drawer).getByRole('button', { name: '前往社区授权' }));
     await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(target));
-    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/lingji-community/authorize', {});
+    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {});
   } finally {
     open.mockRestore();
   }
@@ -2522,19 +2603,19 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
 
 it('prioritizes community authentication until the linked account qualifies, then opens the three markets', async () => {
   const pkg = {
-    packageKey: '@keeco/plugins/lingji-community',
-    hostKey: 'lingji-community',
+    packageKey: '@keeco/plugins/linkee-community',
+    hostKey: 'linkee-community',
     name: '灵玑社区',
     digest: 'community',
     components: []
   };
   let canPublish = false;
-  const path = '/market/plugins?plugin=%40keeco%2Fplugins%2Flingji-community';
+  const path = '/market/plugins?plugin=%40keeco%2Fplugins%2Flinkee-community';
   vi.mocked(pluginApiGet).mockImplementation(async (url) => {
     if (url.endsWith('/packages')) return { packages: [pkg] } as never;
     if (url.endsWith('/installations'))
       return [{ installation: { id: id(91), observedState: 'active' }, revision: pkg }] as never;
-    if (url.endsWith('/lingji-community'))
+    if (url.endsWith('/linkee-community'))
       return {
         enabled: true,
         credentialStorage: true,

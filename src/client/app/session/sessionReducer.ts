@@ -271,7 +271,8 @@ export function sessionViewReducer(
               )
             : {},
         policyRevision: detail.session.policyRevision,
-        connection: 'live',
+        // A snapshot can succeed while the event stream is still disconnected.
+        connection: state.connection === 'offline' ? 'offline' : 'live',
         needsResync: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         itemsBehind: state.session?.id === detail.session.id && state.eventHead > detail.eventHead,
         resyncReason: undefined

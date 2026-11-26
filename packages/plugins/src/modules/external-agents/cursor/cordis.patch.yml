@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-cursor-connection
-      name: '@keeco/plugins/cursor'

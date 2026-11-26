@@ -1,4 +1,4 @@
-import { ensureOutputContinuation } from './output-continuation.js';
+import { discardLegacyOutputContinuations } from './output-continuation.js';
 /**
  * Agent loop (C10): the concrete driver factory — creates scoped loop agents,
  * publishes them through the agent/session registries, and owns their ordered
@@ -2049,8 +2049,7 @@ export class ReactLoopAgent implements Agent {
         if (finish.kind === 'max-tokens') {
           await streamed.discard();
           signal.throwIfAborted();
-          ensureOutputContinuation(this, signal);
-          return null;
+          return { kind: 'max-tokens' };
         }
 
         const toolCalls = message.content.filter((block) => block.type === 'tool-call');
@@ -3082,6 +3081,7 @@ export class AgentLoop extends Service implements AgentFactory {
                 session.append(event.type, event.data);
             }
           }
+          if (source === 'resume') discardLegacyOutputContinuations(prepared.agent);
           await this.appendUnstoredSuffix(stored, session);
           return await prepared.publish(source);
         },

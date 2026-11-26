@@ -4,17 +4,17 @@ metadata:
   name: bench-skillsbench
   version: 0.1.0
   icon: icon.svg
-  displayName: SkillsBench 评测
+  title: SkillsBench 评测
   references:
     - label: SkillsBench · GitHub
       url: https://github.com/benchflow-ai/skillsbench
     - label: BenchFlow · GitHub
       url: https://github.com/benchflow-ai/benchflow
-  summary: 宿主配置并启用 SkillsBench 后，可在创建与优化任务中运行评测和评分器。
+  description: 宿主配置并启用 SkillsBench 后，可在创建与优化任务中运行评测和评分器。
   i18n:
     en:
-      displayName: SkillsBench evaluation
-      summary: Run evaluations and graders during skill development once the host has configured and enabled SkillsBench.
+      title: SkillsBench evaluation
+      description: Run evaluations and graders during skill development once the host has configured and enabled SkillsBench.
   tags:
     zh-CN:
       - 评测

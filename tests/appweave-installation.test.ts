@@ -138,7 +138,7 @@ async function lifecycle(world: World) {
     ).toMatchObject([
       {
         name: '灵玑•织语',
-        i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Lingji AppWeave' } } }
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Linkee AppWeave' } } }
       }
     ]);
     // The retired MCP edition is not offered beside the shipped producer.

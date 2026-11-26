@@ -1232,6 +1232,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return reply.send({
       session: {
         ...(nativeSource ? { externalAgent: nativeSource } : {}),
+        ...(nativeSource && session.nextInputSeq === 1 ? { externalHistoryOnly: true } : {}),
         ...(nativeHistory ? { nativeHistory } : {}),
         ...(session.agentDraftTarget && session.ownerId === actor.id
           ? { agentDraftTarget: { ...session.agentDraftTarget, tenantId: tenantOf(actor) } }

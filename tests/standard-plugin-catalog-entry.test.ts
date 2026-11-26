@@ -1,10 +1,42 @@
 import { expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { localizedAssetField } from '@keeco/contracts';
+import {
+  isWithdrawnBuiltinPackage,
+  localizedAssetField,
+  releasePluginDeclaration,
+  storedBuiltinPackageName
+} from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
 import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
+
+it('ships Linkee Community under a fresh installation identity', async () => {
+  const bundle = await readHostBundle('linkee-community');
+  expect(bundle.supply.packageKey).toBe('@keeco/plugins/linkee-community');
+  expect(isWithdrawnBuiltinPackage(bundle.supply.packageKey)).toBe(false);
+  const retired = '@keeco/plugins/lingji-community';
+  expect(isWithdrawnBuiltinPackage(retired)).toBe(true);
+  expect(storedBuiltinPackageName(retired)).toBe(retired);
+});
+
+it('reads an archived plugin declaration with a retired catalog section', async () => {
+  const { supply } = await readHostBundle('appweave');
+  const declaration = releasePluginDeclaration(supply)!;
+  const archived = {
+    ...supply,
+    components: supply.components.map((part) =>
+      part.kind === 'bundle-host'
+        ? {
+            ...part,
+            descriptor: { ...part.descriptor, declaration: { ...declaration, section: 'lingji' } }
+          }
+        : part
+    )
+  };
+  expect(releasePluginDeclaration(archived)?.capabilities).toEqual(declaration.capabilities);
+  expect(standardPluginCatalogEntry(archived, []).section).toBeUndefined();
+});
 
 it('identifies the shipped native agent release without claiming an imported package of the same name', async () => {
   const bundle = await readHostBundle('codex');
@@ -75,6 +107,7 @@ it('displays the current brand for the archived memory package and preserves its
   };
   expect(standardPluginCatalogEntry(revision, [])).toMatchObject({
     tags: ['LinkeeMem'],
+    localizedTags: { 'zh-CN': ['灵玑', '共享记忆'], en: ['LinkeeOS', 'Shared memory'] },
     summary: { 'zh-CN': 'LinkeeMem' }
   });
   expect(revision.originalManifest.keywords).toEqual([archivedName]);
@@ -94,6 +127,21 @@ it('displays the current brand for the archived memory package and preserves its
   expect(standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).tags).toEqual([
     archivedName
   ]);
+  expect(
+    standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).localizedTags
+  ).toBeUndefined();
+});
+
+it('projects the LinkeeOS tags of all five shipped products', async () => {
+  const bundles = await Promise.all(
+    (['linkee-community', 'appweave', 'data', 'klein'] as const).map(readHostBundle)
+  );
+  for (const supply of [linkeeMemOffer.agentPlugin, ...bundles.map((bundle) => bundle.supply)]) {
+    expect(standardPluginCatalogEntry(supply, bundles).localizedTags).toMatchObject({
+      'zh-CN': expect.arrayContaining(['灵玑']),
+      en: expect.arrayContaining(['LinkeeOS'])
+    });
+  }
 });
 
 it('projects the tools, Skills and library of the shipped KeeCo-Office revision', async () => {

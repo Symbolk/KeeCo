@@ -221,7 +221,7 @@ export const shippedResourcePermissions = {
     'knowledge.speech.save',
     'knowledge.video'
   ],
-  'lingji-community': [
+  'linkee-community': [
     'beginAuthorization',
     'disconnect',
     'publish',

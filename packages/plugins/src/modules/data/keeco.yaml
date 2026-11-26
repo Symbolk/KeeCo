@@ -4,25 +4,31 @@ metadata:
   name: data
   version: 1.0.0
   icon: icon.svg
-  displayName: DataMind
+  title: DataMind
   references:
     - label: DataMind · GitHub
       url: https://github.com/OpenDCAI/DataMind
-  summary: 在会话中查询已授权的数据源。
+  description: 在会话中查询已授权的数据源。
   purpose: content
-  section: lingji
+  section: linkee
   i18n:
     en:
-      displayName: DataMind
-      summary: Query authorized data sources from a session.
+      title: DataMind
+      description: Query authorized data sources from a session.
   tags:
     zh-CN:
+      - 灵玑
       - 数据分析
       - 查询
     en:
+      - LinkeeOS
       - Data analysis
       - Queries
 spec:
+  patches:
+    insert:
+      - id: keeco-data-chat
+        name: '@keeco/plugins/data'
   permissions:
     data.addText:
       order: 1

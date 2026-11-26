@@ -3,7 +3,7 @@ import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
 import { LoadFailureScope } from './LoadFailure';
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, Fragment, type ErrorInfo, type ReactNode } from 'react';
 import { reportFrontendError } from '../../shared/telemetry/rum';
 import { isModuleLoadError } from './moduleLoadError';
 
@@ -13,6 +13,8 @@ interface PageErrorBoundaryProps {
   pageLabel?: string;
   /** Navigation identity; changing it clears only a previously failed page. */
   resetKey?: string;
+  /** Use the host's failure notice when the page and shell share one. */
+  collectLoadFailures?: boolean;
 }
 
 interface PageErrorBoundaryState {
@@ -68,6 +70,9 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
   render(): ReactNode {
     const { error, retryKey } = this.state;
     if (!error) {
+      if (this.props.collectLoadFailures === false) {
+        return <Fragment key={retryKey}>{this.props.children}</Fragment>;
+      }
       return <LoadFailureScope key={retryKey}>{this.props.children}</LoadFailureScope>;
     }
     const subtitle = this.props.pageLabel

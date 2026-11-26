@@ -4,19 +4,19 @@ metadata:
   name: knowledge-subscription
   version: 0.6.0
   icon: icon.svg
-  displayName: 知识订阅
+  title: 知识订阅
   references:
     - label: tech-news-crawler · Gitee
       url: https://gitee.com/gaozibo/tech-news-crawler
     - label: video-agent-content · Gitee
       url: https://gitee.com/WEB-05/video-agent-content
-  summary: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
+  description: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
   purpose: content
   section: builtin
   i18n:
     en:
-      displayName: Knowledge subscriptions
-      summary: Create a news brief from selected sources and topics, with links to the original articles.
+      title: Knowledge subscriptions
+      description: Create a news brief from selected sources and topics, with links to the original articles.
   tags:
     zh-CN:
       - 订阅
@@ -25,6 +25,10 @@ metadata:
       - Subscriptions
       - News briefs
 spec:
+  patches:
+    insert:
+      - id: keeco-knowledge-subscription
+        name: '@keeco/plugins/knowledge-subscription'
   contains:
     skills:
       - knowledge-subscription
@@ -198,12 +202,12 @@ spec:
     sources:
       order: 1
       title: 来源与订阅方案
-      summary: 预览新闻来源，保存关注主题并选择简报使用的方案。
+      description: 预览新闻来源，保存关注主题并选择简报使用的方案。
       metadata:
         i18n:
           en:
             title: Sources and plans
-            summary: Preview news sources and save plans for topics you follow.
+            description: Preview news sources and save plans for topics you follow.
       operations:
         - knowledge.sources.preview
         - knowledge.sources.add
@@ -212,12 +216,12 @@ spec:
     delivery:
       order: 2
       title: 简报与视频
-      summary: 在会话里生成带原文链接的简报，并可将简报制作成视频。
+      description: 在会话里生成带原文链接的简报，并可将简报制作成视频。
       metadata:
         i18n:
           en:
             title: Briefs and videos
-            summary: Generate a brief with source links or turn a delivered brief into a video.
+            description: Generate a brief with source links or turn a delivered brief into a video.
       operations:
         - knowledge.brief
         - knowledge.video
@@ -226,7 +230,7 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: knowledge-subscription
-  displayName: 科技新闻订阅
-  summary: 获取近期科技新闻并将带来源的简报或视频交付到会话。
+  title: 科技新闻订阅
+  description: 获取近期科技新闻并将带来源的简报或视频交付到会话。
 spec:
   path: skills/knowledge-subscription/SKILL.md

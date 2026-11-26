@@ -106,3 +106,24 @@ it('retries only unresolved pins and keeps available conversations visible', asy
   expect(sessionApiMock.getSessionDetail.mock.calls.map(([id]) => id)).toEqual(['b']);
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 });
+
+it('shows a previously pinned original-app session once KeeCo has continued it', async () => {
+  storage.set('keeco.session.pins.test:test', JSON.stringify(['native', 'local']));
+  const native = pinnedSession('native', '原应用会话');
+  let continued = false;
+  sessionApiMock.getSessionDetail.mockImplementation(async (id: string) =>
+    id === 'native'
+      ? { session: { ...native.session, externalHistoryOnly: !continued } }
+      : pinnedSession('local', 'KeeCo 会话')
+  );
+  const view = mount(0);
+  await screen.findByRole('link', { name: 'KeeCo 会话' });
+  expect(screen.queryByRole('link', { name: '原应用会话' })).toBeNull();
+  continued = true;
+  view.rerender(
+    <MemoryRouter>
+      <PinnedSessions heading="置顶" activeId={null} reload={1} onOpen={() => {}} />
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('link', { name: '原应用会话' })).toBeTruthy();
+});

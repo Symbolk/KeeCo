@@ -16911,30 +16911,74 @@
       "unsupportedDecision": null
     },
     {
-      "key": "POST /api/v1/external-agents/{}/catalog/sync",
-      "method": "POST",
-      "path": "/api/v1/external-agents/{provider}/catalog/sync",
-      "matchPath": "/api/v1/external-agents/{}/catalog/sync",
+      "key": "GET /api/v1/external-agents/{}/library",
+      "method": "GET",
+      "path": "/api/v1/external-agents/{provider}/library",
+      "matchPath": "/api/v1/external-agents/{}/library",
       "protocol": "http",
       "surface": "tenant",
       "domain": "external-agents",
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "src/client/app/permissions/nativeAgentCatalog.ts",
-          "line": 6,
-          "group": "result",
+          "file": "packages/plugins/src/modules/external-agents/client/NativeAgentLibrary.tsx",
+          "line": 64,
+          "group": "library",
+          "anchor": "/api/v1/external-agents/"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/external-agents.ts:127",
+        "route": "GET /api/v1/external-agents/:provider/library"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/external-agent-library.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": ["dynamic-path"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/external-agents/{}/library/continue",
+      "method": "POST",
+      "path": "/api/v1/external-agents/{provider}/library/continue",
+      "matchPath": "/api/v1/external-agents/{}/library/continue",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "external-agents",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/external-agents/client/NativeAgentLibrary.tsx",
+          "line": 69,
+          "group": "resume",
           "anchor": "/api/v1/external-agents/"
         }
       ],
       "node": {
         "locator": "apps/api/src/external-agents.ts:91",
-        "route": "POST /api/v1/external-agents/:provider/catalog/sync"
+        "route": "POST /api/v1/external-agents/:provider/library/continue"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/external-agent-library.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [],
       "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
@@ -20468,25 +20512,25 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/v1/lingji-community",
+      "key": "GET /api/v1/linkee-community",
       "method": "GET",
-      "path": "/api/v1/lingji-community",
-      "matchPath": "/api/v1/lingji-community",
+      "path": "/api/v1/linkee-community",
+      "matchPath": "/api/v1/linkee-community",
       "protocol": "http",
       "surface": "tenant",
-      "domain": "lingji-community",
+      "domain": "linkee-community",
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "packages/plugins/src/modules/lingji-community/client/connection.ts",
+          "file": "packages/plugins/src/modules/linkee-community/client/connection.ts",
           "line": 29,
           "group": "useCommunityConnection",
-          "anchor": "/api/v1/lingji-community"
+          "anchor": "/api/v1/linkee-community"
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-plugin-catalog.ts:38",
-        "route": "GET /api/v1/lingji-community"
+        "locator": "apps/api/src/community-plugin-catalog.ts:45",
+        "route": "GET /api/v1/linkee-community"
       },
       "evidence": [
         {
@@ -20499,7 +20543,7 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/lingji-community.pg.test.ts"
+          "ref": "tests/linkee-community.pg.test.ts"
         },
         {
           "kind": "test-locator",
@@ -25488,14 +25532,14 @@
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "packages/plugins/src/modules/lingji-community/client/CommunityDirectory.tsx",
+          "file": "packages/plugins/src/modules/linkee-community/client/CommunityDirectory.tsx",
           "line": 55,
           "group": "query",
           "anchor": "/api/v1/plugins/markets/community"
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-plugin-catalog.ts:42",
+        "locator": "apps/api/src/community-plugin-catalog.ts:38",
         "route": "GET /api/v1/plugins/markets/community"
       },
       "evidence": [
@@ -46309,26 +46353,26 @@
     },
     {
       "method": "POST",
-      "path": "/api/v1/lingji-community/authorize",
-      "matchPath": "/api/v1/lingji-community/authorize",
+      "path": "/api/v1/linkee-community/authorize",
+      "matchPath": "/api/v1/linkee-community/authorize",
       "locator": "apps/api/src/community-plugin-catalog.ts:49"
     },
     {
       "method": "POST",
-      "path": "/api/v1/lingji-community/rotate",
-      "matchPath": "/api/v1/lingji-community/rotate",
+      "path": "/api/v1/linkee-community/rotate",
+      "matchPath": "/api/v1/linkee-community/rotate",
       "locator": "apps/api/src/community-plugin-catalog.ts:54"
     },
     {
       "method": "POST",
-      "path": "/api/v1/lingji-community/disconnect",
-      "matchPath": "/api/v1/lingji-community/disconnect",
+      "path": "/api/v1/linkee-community/disconnect",
+      "matchPath": "/api/v1/linkee-community/disconnect",
       "locator": "apps/api/src/community-plugin-catalog.ts:58"
     },
     {
       "method": "POST",
-      "path": "/api/v1/lingji-community/contributions",
-      "matchPath": "/api/v1/lingji-community/contributions",
+      "path": "/api/v1/linkee-community/contributions",
+      "matchPath": "/api/v1/linkee-community/contributions",
       "locator": "apps/api/src/community-plugin-catalog.ts:62"
     },
     {
@@ -46564,12 +46608,6 @@
       "path": "/api/v1/enterprise-codes/revoke",
       "matchPath": "/api/v1/enterprise-codes/revoke",
       "locator": "apps/api/src/enterprise-codes.ts:178"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/external-agents/:provider/library",
-      "matchPath": "/api/v1/external-agents/{}/library",
-      "locator": "apps/api/src/external-agents.ts:120"
     },
     {
       "method": "POST",
@@ -48309,19 +48347,19 @@
         "kind": "apiCommand"
       },
       {
-        "file": "packages/plugins/src/modules/lingji-community/client/CommunityAccount.tsx",
+        "file": "packages/plugins/src/modules/linkee-community/client/CommunityAccount.tsx",
         "line": 36,
         "group": "publish",
         "kind": "apiCommand"
       },
       {
-        "file": "packages/plugins/src/modules/lingji-community/client/CommunityAuthorization.tsx",
+        "file": "packages/plugins/src/modules/linkee-community/client/CommunityAuthorization.tsx",
         "line": 42,
         "group": "request",
         "kind": "apiCommand"
       },
       {
-        "file": "packages/plugins/src/modules/lingji-community/client/CommunityAuthorization.tsx",
+        "file": "packages/plugins/src/modules/linkee-community/client/CommunityAuthorization.tsx",
         "line": 52,
         "group": "disconnect",
         "kind": "apiCommand"

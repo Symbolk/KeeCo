@@ -141,6 +141,8 @@ export function assembleManifestPackage(
   options: {
     baseEntries?: readonly EntryOptions[];
     directories?: readonly string[];
+    /** A source build can declare its generated patch before the file exists. */
+    generateBundlePatch?: boolean;
   } = {}
 ) {
   const pkg = inventory(files, options.directories ?? []);
@@ -191,9 +193,13 @@ export function assembleManifestPackage(
   const compiledInline = inline && external.length === 1 && external[0] === generatedManifestPatch;
   if (inline && external.length && !compiledInline)
     throw Error('Choose one Cordis patch source: keeco.yaml or package.json');
+  const patchPaths =
+    options.generateBundlePatch && compiledInline && !pkg.assets.has(generatedManifestPatch)
+      ? []
+      : external;
   let externalDeclaration: ReturnType<typeof parseBundlePatch>['declaration'];
   let compiledRows: PatchOptions[] | undefined;
-  for (const path of external) {
+  for (const path of patchPaths) {
     const { patches: rows, declaration } = parseBundlePatch(pkg.text(path), path, false);
     if (declaration && externalDeclaration) throw Error('Duplicate external Bundle declaration');
     externalDeclaration ??= declaration;

@@ -2562,6 +2562,17 @@
   box-shadow: var(--keeco-shadow-composer);
 }
 
+@media (hover: hover) {
+  .agent-input-composer[data-layout='single']:not([data-mobile])
+    .agent-home-composer:hover:not(:focus-within) {
+    border-color: color-mix(
+      in srgb,
+      var(--keeco-color-border) 70%,
+      var(--keeco-color-text-secondary)
+    );
+  }
+}
+
 .agent-input-composer[data-layout='single'] .agent-home-composer:focus-within,
 .agent-input-composer[data-layout='single'][data-submitting] .agent-home-composer {
   border-color: var(--keeco-color-primary);

@@ -44,7 +44,7 @@ export const externalAgentPlugins = Object.values(hostBundles)
     const nativeProtocol = annotations['keeco.dev/native-protocol'];
     const configuredProtocol = annotations['keeco.dev/configured-protocol'];
     const icon = shippedBundleIcon(entry.name);
-    if (!metadata.source || !metadata.displayName || !metadata.summary)
+    if (!metadata.source || !metadata.title || !metadata.description)
       throw new Error('Incomplete external agent directory metadata: ' + provider);
     const definition: DirectoryEntry = {
       provider,

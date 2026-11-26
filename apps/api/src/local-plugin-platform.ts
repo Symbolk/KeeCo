@@ -208,7 +208,7 @@ export async function openLocalPluginHost(options: {
           [
             'github',
             'gitee',
-            'lingji-community',
+            'linkee-community',
             'tencent-meeting',
             'enterprise-link',
             'device-link',

@@ -838,7 +838,10 @@ it('omits the table command from the nested insert menu', async () => {
   vi.unstubAllGlobals();
 });
 
-it('fits the selected columns to their loaded text through setColumnWidth', async () => {
+it.each([
+  ['自动设置列宽', { type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 6 }],
+  ['自动设置行高', { type: 'setRowHeight', sheetId: 's1', row: 1, height: 16.8 }]
+])('runs %s for the current range', async (label, command) => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -855,7 +858,9 @@ it('fits the selected columns to their loaded text through setColumnWidth', asyn
   );
   const run = vi.fn();
   const session = {
-    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }] },
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth', 'setRowHeight'] }]
+    },
     run
   } as unknown as OfficeSession;
   render(
@@ -865,6 +870,8 @@ it('fits the selected columns to their loaded text through setColumnWidth', asyn
         sheetId: 's1',
         name: '数据',
         rowCount: 3,
+        defaultRowHeight: 16.8,
+        rowHeights: { 1: 60, 2: 16.8 },
         cells: [
           { cell: 'A1', value: '名称' },
           { cell: 'A2', value: '苹果' }
@@ -879,10 +886,8 @@ it('fits the selected columns to their loaded text through setColumnWidth', asyn
   fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '自动设置列宽' }));
-  expect(run).toHaveBeenCalledWith('transact', {
-    commands: [{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 6 }]
-  });
+  fireEvent.click(await screen.findByRole('menuitem', { name: label }));
+  expect(run).toHaveBeenCalledWith('transact', { commands: [command] });
   vi.unstubAllGlobals();
 });
 

@@ -16,6 +16,7 @@ import {
   localizedAssetField
 } from '@keeco/contracts';
 import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   ConnectorConnectionInteractions,
   ConnectorToolPreparation,
@@ -99,9 +100,9 @@ import {
 import {
   CommunityError,
   communitySkillSource,
-  createLingjiCommunityPlugin,
+  createLinkeeCommunityPlugin,
   defaultCommunity
-} from '@keeco/plugins/lingji-community';
+} from '@keeco/plugins/linkee-community';
 import { memoryProjection } from '@keeco/plugins/memory';
 import { openLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
 import { hostedLinkeeMem } from './local-hosted-linkeemem.js';
@@ -1926,7 +1927,7 @@ export async function startPersonalLocal(
         Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
       >)
     | undefined;
-  const lingjiPlugin = localHostPlugin('@keeco/plugins/lingji-community');
+  const linkeePlugin = localHostPlugin('@keeco/plugins/linkee-community');
   const resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async (
     request
   ) => {
@@ -1936,9 +1937,9 @@ export async function startPersonalLocal(
       subjectId: request.localActor.userId,
       subjectKind: 'user' as const
     };
-    if (!runtime.context.get('lingjiCommunity') || !(await lingjiPlugin.resolve(actor)))
+    if (!runtime.context.get('linkeeCommunity') || !(await linkeePlugin.resolve(actor)))
       return null;
-    return { actor, service: runtime.context.lingjiCommunity };
+    return { actor, service: runtime.context.linkeeCommunity };
   };
   const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
@@ -2832,8 +2833,8 @@ export async function startPersonalLocal(
   if (options.hostProfile !== 'mobile')
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/lingji-community',
-        plugin: createLingjiCommunityPlugin(
+        name: '@keeco/plugins/linkee-community',
+        plugin: createLinkeeCommunityPlugin(
           config.pluginCommunity ?? defaultCommunity,
           credentialStore
         )
@@ -5497,7 +5498,7 @@ export async function startPersonalLocal(
               'feishu' as const,
               'github' as const,
               'gitee' as const,
-              'lingji-community' as const,
+              'linkee-community' as const,
               'tencent-meeting' as const,
               'appweave' as const,
               'knowledge-subscription' as const,
@@ -7103,10 +7104,27 @@ export async function startPersonalLocal(
           () => options.hostKey!.chooseProjectDirectory!(),
           nativeCatalogLinks,
           async (actor, projectId) => {
-            if (!(await projects.get(actor, projectId)).localFolder)
-              throw new Error('project_folder_unavailable');
-            return runtime.context.localProjectFolders.access(actor, projectId);
-          }
+            const project = await projects.get(actor, projectId);
+            if (project.localFolder)
+              return runtime.context.localProjectFolders.access(actor, projectId);
+            const source = (await nativeCatalogLinks?.sources(actor, 'project', [projectId]))?.[
+              projectId
+            ];
+            if (project.folderRevision || !source?.projectPath) return undefined;
+            return {
+              path: source.projectPath,
+              async validate() {
+                const current = await projects.get(actor, projectId);
+                const currentSource = (
+                  await nativeCatalogLinks?.sources(actor, 'project', [projectId])
+                )?.[projectId];
+                if (current.folderRevision || currentSource?.projectPath !== source.projectPath)
+                  throw new Error('project_directory_changed');
+              }
+            };
+          },
+          async (actor, sessionId) =>
+            (await projects.sessionProjects(actor, [sessionId]))[sessionId]
         );
       const fallback = (provider: string) => ({
         executable: join(layout.root, 'external-agents', 'not-installed', provider),
@@ -7147,7 +7165,7 @@ export async function startPersonalLocal(
             identifier,
             protocol,
             contextLength: binding.model.contextLength ?? 128_000,
-            maxOutputTokens: binding.model.maxOutputTokens ?? 8192,
+            maxOutputTokens: binding.model.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
             async call(request) {
               await validateNativeBinding(catalog, policy, principal, binding);
               return invoke({
@@ -7201,31 +7219,32 @@ export async function startPersonalLocal(
         },
         async projectAccess(run, provider) {
           const id = run.input.sessionContext?.externalProjectGrantId;
+          const sessionId = run.input.sessionContext?.sessionId;
           if (!id) {
-            if (run.input.principal && run.input.sessionContext?.sessionId) {
+            if (run.input.principal && sessionId) {
               const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-              const sessionId = run.input.sessionContext.sessionId;
               const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
-              if (parent && (await projects.get(actor, parent)).localFolder)
-                throw new Error('project_grant_required');
+              if (parent) {
+                const source = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
+                  parent
+                ];
+                if ((await projects.get(actor, parent)).localFolder || source?.projectPath)
+                  throw new Error('project_grant_required');
+              }
             }
             return undefined;
           }
-          if (!run.input.principal || !run.input.sessionContext?.sessionId)
-            throw new Error('project_grant_identity_required');
+          if (!run.input.principal || !sessionId) throw new Error('project_grant_identity_required');
           const accountId = (await permissions.identity(permissionSource(run.input.principal)))
             .subjectId;
-          const access = await projectGrants.resolve(
-            accountId,
-            provider,
-            id,
-            run.input.sessionContext.sessionId
-          );
           const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
-          const parents = await projects.sessionProjects(actor, [
-            run.input.sessionContext.sessionId
-          ]);
-          const parent = parents[run.input.sessionContext.sessionId];
+          const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+          const access = await projectGrants.resolve(accountId, provider, id, sessionId, parent);
+          const validate = async () => {
+            await access.validate();
+            if ((await projects.sessionProjects(actor, [sessionId]))[sessionId] !== parent)
+              throw new Error('project_grant_path_mismatch');
+          };
           const source = parent
             ? (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[parent]
             : undefined;
@@ -7236,15 +7255,29 @@ export async function startPersonalLocal(
             return {
               ...access,
               validate: async () => {
-                await access.validate();
+                await validate();
                 await folder.validate();
               }
             };
           }
           if (parentProject?.folderRevision) throw new Error('project_folder_unlinked');
-          if (source?.projectPath && source.projectPath !== access.path)
+          if (
+            (source?.projectPath && source.projectPath !== access.path) ||
+            (access.projectId && !source?.projectPath)
+          )
             throw new Error('native_project_grant_path_mismatch');
-          return access;
+          return {
+            ...access,
+            validate: async () => {
+              await validate();
+              if (!parent || !source?.projectPath) return;
+              const current = (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[
+                parent
+              ];
+              if (current?.projectPath !== access.path)
+                throw new Error('native_project_grant_path_mismatch');
+            }
+          };
         },
         async authorize(run, capability, args, callId) {
           await permissions.assertCall(run, capability, args, callId);
@@ -8351,9 +8384,9 @@ export async function startPersonalLocal(
         subjectId: actor.userId,
         subjectKind: 'user' as const
       };
-      if (!pluginPlatform || !(await lingjiPlugin.resolve(scope))) return null;
+      if (!pluginPlatform || !(await linkeePlugin.resolve(scope))) return null;
       await pluginPlatform.service.assertAction(scope, 'read');
-      return runtime.context.get('lingjiCommunity') ?? null;
+      return runtime.context.get('linkeeCommunity') ?? null;
     }
   });
   if (localMcp) await localMcp.mount(readLocalCordisCatalog);

@@ -16,7 +16,7 @@ KeeCo-developed plugins follow the project's AGPL-3.0-only terms for original co
 - `@keeco/plugins/catalog`：不提前加载业务服务和可选驱动的能力目录。
 - `@keeco/plugins/composition`：API、Worker 的组合、工具装配和发布恢复。
 
-飞书等业务插件共用 npm 包 `@keeco/plugins`。例如从 `@keeco/plugins/feishu` 导入飞书，授权和操作定义在 `src/modules/feishu/keeco.yaml`，同目录的 `cordis.patch.yml` 登记模块入口。运行 `npm run bundles:build` 后，`dist/plugins/feishu/`（仓库根目录下）可单独导入，内容与宿主预装版本一致。
+飞书等业务插件共用 npm 包 `@keeco/plugins`。例如飞书的授权、操作和 Cordis 模块入口均定义在 `src/modules/feishu/keeco.yaml`。运行 `npm run bundles:build` 后，构建器将清单和生成的 Cordis patch 一起写入仓库根目录的 `dist/plugins/feishu/`，供宿主预装或单独导入。
 
 ```text
 src/modules/

@@ -143,6 +143,7 @@ import {
   type InstalledSkillRow
 } from './SkillRegistry';
 import { StandardPluginImportModal } from './StandardPluginImportModal';
+import { usePluginUpdates } from './usePluginUpdates';
 
 /** Agent statuses worth a catalog tag. Connection steps stay on the card. */
 const agentStatusTags = [
@@ -181,6 +182,8 @@ export function PluginLibraryPage({
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const client = useQueryClient();
+  const updates = usePluginUpdates(category === 'plugins' && !management);
+  const updateKeys = new Set(updates.data?.packageKeys);
   const go = useNavigate();
   const location = useLocation();
   const [urlParams, setParams] = useSearchParams();
@@ -389,7 +392,7 @@ export function PluginLibraryPage({
           ]
         });
       await client.invalidateQueries({ queryKey: installedSkillCatalogKey });
-      await client.invalidateQueries({ queryKey: ['lingji-community'] });
+      await client.invalidateQueries({ queryKey: ['linkee-community'] });
     } catch (cause) {
       const failures = pkg?.servicePanel?.failures;
       setError(
@@ -944,13 +947,18 @@ export function PluginLibraryPage({
       });
     else go(href(pkg.packageKey, true), { state: focus });
   };
-  if (isPluginDirectory && requestedGroup && !group) {
-    const legacyGroup =
-      requestedGroup === 'lingji-zone' ? 'lingji' : requestedGroup === 'klein-app' ? 'klein' : null;
+  if (isPluginDirectory && requestedGroup && !group)
     return (
-      <Navigate replace state={state} to={capabilityHref(params, { group: legacyGroup }, base)} />
+      <Navigate
+        replace
+        state={state}
+        to={capabilityHref(
+          params,
+          { group: requestedGroup === 'klein-app' ? 'klein' : null },
+          base
+        )}
+      />
     );
-  }
   if (originPackage && !independentOrigin && completeSkillCatalog)
     return (
       <Navigate
@@ -1217,7 +1225,7 @@ export function PluginLibraryPage({
   const pluginScopeOptions = [
     { value: '', label: copy('全部') },
     { value: 'installed', label: copy('已安装') },
-    ...(['lingji', 'builtin', 'apps', 'commands', 'klein'] as const).map((value) => ({
+    ...(['linkee', 'builtin', 'apps', 'commands', 'klein'] as const).map((value) => ({
       value,
       label: copy(pluginCatalogLabels[value])
     })),
@@ -1502,6 +1510,12 @@ export function PluginLibraryPage({
           <PluginLibraryRecord
             key={JSON.stringify([selected, management, pluginSettings])}
             pkg={detail}
+            updateAvailable={
+              updateKeys.has(detail.packageKey) &&
+              standardPackages.some(
+                (pkg) => pkg.packageKey === detail.packageKey && pkg.digest === detail.digest
+              )
+            }
             category={category}
             installations={installs(detail)}
             management={management || pluginSettings}
@@ -1857,11 +1871,14 @@ export function PluginLibraryPage({
                         isPluginDirectory && !pkg.localizedTags
                           ? []
                           : packageKeywords(pkg, category, language);
-                      const tags = packageProductTags(pkg, category);
-                      const attribution = packageAttribution(pkg, language);
+                      const tags = isPluginDirectory ? [] : packageProductTags(pkg, category);
+                      const attribution = isPluginDirectory
+                        ? ''
+                        : packageAttribution(pkg, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
                       const marketSkill = pkg.resource && category === 'skills';
+                      const updateAvailable = updateKeys.has(pkg.packageKey);
                       return (
                         <CapabilityListItem
                           key={pkg.packageKey}
@@ -1889,8 +1906,11 @@ export function PluginLibraryPage({
                             pkg.packageKey
                           }
                           meta={
-                            attribution || tags.length || keywords.length ? (
+                            updateAvailable || attribution || tags.length || keywords.length ? (
                               <>
+                                {updateAvailable && (
+                                  <PluginCatalogStatus state="update-available" />
+                                )}
                                 {attribution && (
                                   <span className="capability-item-origin">{attribution}</span>
                                 )}
@@ -2200,6 +2220,9 @@ export function PluginLibraryPage({
                 >
                   <PluginMark pkg={pkg} />
                   <span>{pluginName(pkg, language)}</span>
+                  {updateKeys.has(pkg.packageKey) && (
+                    <PluginCatalogStatus state="update-available" />
+                  )}
                 </SidebarLink>
               ))}
             </nav>

@@ -24,10 +24,11 @@ import {
   assembleManifestPackage,
   bindManifestDependencies,
   importManifestPackage,
-  readAgentPluginDirectory,
+  parseAgentPluginPackage,
   toBundlePackageSupply,
   toStandardPackageSupply
 } from '@keeco/imports';
+import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import {
   openComposition,
   readHostBundle,
@@ -363,6 +364,28 @@ describe('versioned resource package assembly', () => {
     });
     expect(() => importManifestPackage(files)).toThrow('Generated Cordis patch differs');
   });
+
+  it('generates the declared Bundle patch from source and requires it when importing a release', () => {
+    const files = nativeFiles().map((entry) =>
+      entry.path === 'package.json'
+        ? file(entry.path, {
+            ...JSON.parse(entry.content.toString('utf8')),
+            files: ['keeco.yaml', 'index.js'],
+            keeco: { runtime: { schemaVersion: 1, bundle: { patch: [generatedManifestPatch] } } }
+          })
+        : entry
+    );
+    expect(() => importManifestPackage(files)).toThrow(
+      'Missing package file: ' + generatedManifestPatch
+    );
+    const { supply } = importManifestPackage(files, [], { generateBundlePatch: true });
+    expect(parsePluginPackageMetadata(supply.originalManifest).runtime?.bundle?.patch).toEqual([
+      generatedManifestPatch
+    ]);
+    expect(supply.originalManifest.files).toContain(generatedManifestPatch);
+    expect(importManifestPackage(supply.files).supply.digest).toBe(supply.digest);
+  });
+
   it('reimports every builtin release with its shipped identity, digest, permissions and entries', async () => {
     for (const path of globSync('packages/plugins/src/modules/**/plugin.package.json')) {
       const pkg = parsePluginPackageMetadata(JSON.parse(readFileSync(path, 'utf8')));
@@ -370,6 +393,9 @@ describe('versioned resource package assembly', () => {
       const shipped = await readHostBundle(key);
       const { supply } = importManifestPackage(shipped.supply.files, shipped.supply.directories);
       expect(supply.packageKey).toBe(pkg.packageKey);
+      expect(parsePluginPackageMetadata(supply.originalManifest).runtime?.bundle?.patch).toEqual([
+        generatedManifestPatch
+      ]);
       expect(supply.digest).toBe(shipped.supply.digest);
       expect(supply.components).toEqual(shipped.supply.components);
       const assembly = assembleManifestPackage(supply.files);
@@ -382,11 +408,18 @@ describe('versioned resource package assembly', () => {
       expect(assembly.root).toBe(
         (path.includes('/external-agents/') ? 'Agent/keeco/' : 'Plugin/') + key
       );
-      const icon = supply.files.find((file) => file.path === assembly.resource.metadata.icon);
-      expect(icon?.mediaType).toMatch(/^image\//);
-      expect(standardPluginCatalogEntry(supply, [], supply).icon).toBe(
-        'data:' + icon!.mediaType + ';base64,' + Buffer.from(icon!.content).toString('base64')
-      );
+      const { name, title, description, icon: iconPath } = assembly.resource.metadata;
+      expect(assembly.parts.get(assembly.root)?.display).toMatchObject({
+        name: title ?? name,
+        description: description ?? ''
+      });
+      if (iconPath) {
+        const icon = supply.files.find((file) => file.path === iconPath);
+        expect(icon?.mediaType, key).toMatch(/^image\//);
+        expect(standardPluginCatalogEntry(supply, [], supply).icon).toBe(
+          'data:' + icon!.mediaType + ';base64,' + Buffer.from(icon!.content).toString('base64')
+        );
+      }
       expect(assembly.entries).toEqual(shipped.entries);
       const permissions = assembly.resource.spec.permissions;
       if (permissions) {
@@ -595,8 +628,8 @@ describe('versioned resource package assembly', () => {
       kind: 'Plugin',
       metadata: {
         name: 'agenda',
-        displayName: '日程插件',
-        summary: '整理日程。',
+        title: '日程插件',
+        description: '整理日程。',
         references: [
           { label: 'GitHub', url: 'https://github.com/example/agenda' },
           'https://example.org/guide'
@@ -610,7 +643,7 @@ describe('versioned resource package assembly', () => {
       kind: 'Skill',
       metadata: {
         name: 'agenda-brief',
-        displayName: '会前简报',
+        title: '会前简报',
         references: ['https://example.org/brief'],
         tags: { en: ['Preparation', 'Brief'] }
       },
@@ -621,8 +654,8 @@ describe('versioned resource package assembly', () => {
       kind: 'Mcp',
       metadata: {
         name: 'feishu-calendar',
-        displayName: '日历服务',
-        i18n: { en: { displayName: 'Calendar service' } },
+        title: '日历服务',
+        i18n: { en: { title: 'Calendar service' } },
         tags: { en: ['Lookup'], 'zh-CN': ['查询'] }
       },
       spec: { path: 'mcp.json' }
@@ -691,8 +724,8 @@ describe('versioned resource package assembly', () => {
     const [yaml, ...files] = nativeFiles();
     const doc = parse(yaml!.content.toString());
     doc.metadata.i18n = {
-      en: { displayName: 'JSON tools', summary: 'Format JSON and list keys.' },
-      'en-US': { displayName: 'JSON toolkit' }
+      en: { title: 'JSON tools', description: 'Format JSON and list keys.' },
+      'en-US': { title: 'JSON toolkit' }
     };
     doc.metadata.tags = { en: ['JSON'], 'en-US': [] };
     const pack = [file('keeco.yaml', stringify(doc)), ...files];
@@ -821,10 +854,15 @@ describe('versioned resource package assembly', () => {
     ]);
   });
 
-  it('binds independent Skill and Mcp references to the selected real LinkeeMem revision', async () => {
-    const parsed = await readAgentPluginDirectory(
-      'packages/plugins/src/modules/memory/agent-plugin'
-    );
+  it('binds independent Skill and Mcp references to the selected real LinkeeMem revision', () => {
+    const files = [
+      'keeco.yaml',
+      'plugin.json',
+      'mcp.json',
+      'icon.svg',
+      'skills/linkeemem/SKILL.md'
+    ].map((path) => read('packages/plugins/src/modules/memory', path));
+    const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files });
     if (!parsed.ok) throw Error(parsed.error);
     const legacy = toStandardPackageSupply(parsed.pkg);
     const { supply } = importManifestPackage(parsed.pkg.files, parsed.pkg.directories);

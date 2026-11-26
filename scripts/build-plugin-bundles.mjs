@@ -22,6 +22,7 @@ import {
 import { compileNativeProfile } from '@keeco/harness';
 import { parseBundlePatch } from '@keeco/harness/bundle-patch';
 import { importManifestPackage } from '@keeco/imports';
+import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import { build } from 'esbuild';
 import { format, resolveConfig } from 'prettier';
 import { reconcilePluginReleases } from './reconcile-plugin-releases.mjs';
@@ -42,6 +43,9 @@ for (const path of paths.sort()) {
   const metadata = parsePluginPackageMetadata(sourceManifest);
   if (metadata.name !== '@keeco/plugins' || !metadata.runtime?.bundle?.entry)
     throw Error('Expected a plugin export: ' + path);
+  const patchPaths = metadata.runtime.bundle.patch;
+  if (patchPaths.length !== 1 || patchPaths[0] !== generatedManifestPatch)
+    throw Error('Declare Cordis patches in keeco.yaml: ' + path);
   const name = metadata.runtime.bundle.entry.slice(2);
   const releaseRoot = './dist/releases/' + name + '/';
   for (const [key, entry] of Object.entries(sourceManifest.exports)) {
@@ -107,11 +111,12 @@ for (const path of paths.sort()) {
     } else if (info.isFile()) files.push({ path, content: await readFile(source) });
     else throw Error('Bundle assets must be regular files: ' + path);
   }
-  for (const asset of new Set([...metadata.runtime.bundle.patch, ...manifest.files]))
-    await addAsset(asset);
+  for (const asset of manifest.files) {
+    if (asset !== generatedManifestPatch) await addAsset(asset);
+  }
   if (!manifest.files.includes('keeco.yaml'))
     throw Error('Builtin release must publish keeco.yaml: ' + name);
-  const { supply } = importManifestPackage(files);
+  const { supply } = importManifestPackage(files, [], { generateBundlePatch: true });
   const runtime = parsePluginPackageMetadata(supply.originalManifest).runtime;
   const sealed = new Map(supply.files.map((file) => [file.path, file.content]));
   const layers = runtime.bundle.patch.map((path) => {
@@ -141,11 +146,18 @@ for (const path of paths.sort()) {
     resolve(root, 'dist/plugins')
   ]) {
     if (checkOnly) {
-      // A clean checkout has no release directory. Verify each generated copy when it exists.
+      // A clean checkout has no release directory. Verify the authored manifest and its projection.
       if (existsSync(releases)) {
-        const yaml = await readFile(resolve(releases, name, 'keeco.yaml'));
-        if (!yaml.equals(sealed.get('keeco.yaml')))
-          throw Error('Published keeco.yaml is stale: ' + resolve(releases, name));
+        for (const path of ['keeco.yaml', 'package.json', generatedManifestPatch]) {
+          const published = await readFile(resolve(releases, name, path)).catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+          });
+          if (!published?.equals(sealed.get(path)))
+            throw Error(
+              'Published Bundle file is missing or stale: ' + resolve(releases, name, path)
+            );
+        }
       }
       continue;
     }

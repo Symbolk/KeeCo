@@ -207,8 +207,17 @@ export function OfficeSheetTools({
     });
   };
   const rowHeightDisabled = locked || !selected || !commands.includes('setRowHeight');
+  const window = sheet.window;
+  const selectionLoaded =
+    !window ||
+    (selected &&
+      selected.top >= window.rowStart &&
+      selected.bottom < window.rowStart + window.rowCount &&
+      selected.left >= window.columnStart &&
+      selected.right < window.columnStart + window.columnCount);
   const resizeDisabled = (kind: SheetResizeKind) =>
-    sheetResizeDisabled(kind, Boolean(selected), locked, commands);
+    sheetResizeDisabled(kind, Boolean(selected), locked, commands) ||
+    ((kind === 'autoHeight' || kind === 'autoBoth') && !selectionLoaded);
   const setSelectedRowHeight = (height: number) => {
     if (!selected || rowHeightDisabled) return;
     void session.run('transact', {
@@ -276,14 +285,12 @@ export function OfficeSheetTools({
       ]
     });
   };
-  // Custom sizes ask for a value; restoring defaults and automatic sizes apply immediately.
   const runResize = (kind: SheetResizeKind) => {
+    if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
       setResize(kind);
       return;
     }
-    if (!selected || locked) return;
-    if (kind === 'defaultWidth' && !commands.includes('setColumnWidth')) return;
     if (kind === 'defaultWidth') {
       void session.run('transact', {
         commands: Array.from({ length: selected.right - selected.left + 1 }, (_, index) => ({
@@ -357,9 +364,17 @@ export function OfficeSheetTools({
     // 自动调整先算列宽，行高再按算好的宽度折行，避免用旧宽度量出多余行数。
     const measured = { ...(sheet.columnWidths ?? {}) };
     for (const { column, width } of widths) measured[column] = width;
-    if (wantsHeight)
-      for (const { row, height } of sheetAutoRowHeights(measuredCells, selected, measured))
-        batch.push({ type: 'setRowHeight', sheetId: sheet.sheetId, row, height });
+    if (wantsHeight) {
+      for (const { row, height } of sheetAutoRowHeights(
+        measuredCells,
+        selected,
+        measured,
+        sheet.defaultRowHeight
+      )) {
+        if (sheet.rowHeights?.[row] !== height)
+          batch.push({ type: 'setRowHeight', sheetId: sheet.sheetId, row, height });
+      }
+    }
     if (!batch.length) return;
     void session.run('transact', { commands: batch });
   };

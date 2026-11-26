@@ -9,6 +9,23 @@ import { ApiError } from '../../shared/api/errors';
 
 afterEach(cleanup);
 
+it('dismisses the current failures without retrying and shows a newly reported failure', () => {
+  const retry = vi.fn();
+  const tree = (newFailure: boolean) => (
+    <LoadFailureScope dismissible summary="部分内容暂时无法加载">
+      <LoadFailure title="会话连接已中断" primary onRetry={() => retry()} />
+      {newFailure && <LoadFailure title="目录读取失败" />}
+    </LoadFailureScope>
+  );
+  const view = render(tree(false));
+  fireEvent.click(screen.getByRole('button', { name: '关闭错误提示' }));
+  expect(retry).not.toHaveBeenCalled();
+  view.rerender(tree(false));
+  expect(screen.queryByRole('alert')).toBeNull();
+  view.rerender(tree(true));
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+});
+
 it('deduplicates messages and retry callbacks independently, then drops recovered and unmounted reads', async () => {
   let finish!: () => void;
   const pending = new Promise<void>((resolve) => {

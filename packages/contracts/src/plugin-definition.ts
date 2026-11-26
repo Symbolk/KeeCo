@@ -63,7 +63,6 @@ const renamedBuiltins = new Set([
   'http-request',
   'klein',
   'knowledge-subscription',
-  'lingji-community',
   'meeting',
   'notifications',
   'photos',
@@ -80,11 +79,12 @@ export function storedBuiltinPackageName(name: string): string {
   return match && renamedBuiltins.has(match[1]!) ? '@keeco/plugins/' + match[1] : name;
 }
 
-/** The retired MCP edition stays stored for its history but is never advertised, enabled or restored. */
+/** Withdrawn packages stay in history and are excluded from installation and execution. */
 export function isWithdrawnBuiltinPackage(name: string): boolean {
   return (
     name === 'appweave-mcp' ||
     name === 'keeco-command-permission' ||
+    /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
     storedBuiltinPackageName(name) === '@keeco/plugins/http-request'
   );
 }
@@ -198,7 +198,14 @@ export function hasUnsupportedBundleDeclaration(release: BundleRelease): boolean
 }
 
 function patchDeclarationValue(release: BundleRelease): unknown {
-  return release.components.find((part) => part.kind === 'bundle-host')?.descriptor?.declaration;
+  const value = release.components.find((part) => part.kind === 'bundle-host')?.descriptor
+    ?.declaration;
+  // Archived releases of other plugins may still carry the retired catalog section.
+  if (value && typeof value === 'object' && 'section' in value && value.section === 'lingji') {
+    const { section: _section, ...declaration } = value;
+    return declaration;
+  }
+  return value;
 }
 
 const tagListsSchema = z.record(z.string(), z.array(z.string()));

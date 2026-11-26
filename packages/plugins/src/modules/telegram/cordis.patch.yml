@@ -1,3 +1,0 @@
-- insert:
-    - id: keeco-channel-telegram
-      name: '@keeco/plugins/telegram'

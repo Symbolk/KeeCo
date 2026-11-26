@@ -174,7 +174,7 @@ it('projects translated declarations into scalar catalog text and locale metadat
 });
 
 it('keeps an existing LinkeeMem installation pinned when another user imports the manifest release', async () => {
-  const root = import.meta.resolve('@keeco/plugins/memory/agent-plugin/plugin.json');
+  const root = import.meta.resolve('@keeco/plugins/memory/plugin.json');
   const files = await Promise.all(
     ['plugin.json', 'mcp.json', 'skills/linkeemem/SKILL.md'].map(async (path) => ({
       path,
@@ -207,7 +207,9 @@ it('keeps an existing LinkeeMem installation pinned when another user imports th
 
 it('resolves LinkeeMem skill and MCP names from sealed files and admits only selected members', async () => {
   const standard = linkeeMemOffer.agentPlugin;
-  const assets = standard.files.filter((file) => file.path !== 'plugin.json');
+  const assets = standard.files.filter(
+    ({ path }) => path !== 'plugin.json' && path !== 'keeco.yaml'
+  );
   const name = 'linkeemem';
   const pack = supply({ ...declaration, skills: [name], mcps: [name] }, entry, '1.0.0', [
     ...assets,
@@ -1054,7 +1056,7 @@ it('imports every shipped public capability with the same owning insert as the s
         'gitee',
         'device-link',
         'enterprise-link',
-        'lingji-community',
+        'linkee-community',
         'knowledge-subscription',
         'tencent-meeting'
       ].includes(key)

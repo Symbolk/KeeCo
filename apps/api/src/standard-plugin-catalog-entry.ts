@@ -131,13 +131,31 @@ export function standardPluginCatalogEntry(
 ): ReturnType<typeof buildStandardPluginCatalogEntry> {
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
-  const key = [
+  const host = bundles.find((bundle) => matches(bundle.supply));
+  const shipped = !host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined;
+  const key = JSON.stringify([
     revision.packageKey,
     revision.digest,
-    bundles.some((bundle) => matches(bundle.supply)) ? 'host' : '',
-    shippedPackage && matches(shippedPackage) ? 'shipped' : '',
-    revision.assets?.length ? 'assets' : ''
-  ].join('\0');
+    revision.packageId ?? '',
+    (revision.assets ?? []).map((asset) => [
+      asset.path,
+      asset.artifactId,
+      asset.digest,
+      asset.sizeBytes
+    ]),
+    host
+      ? [
+          host.supply.packageKey,
+          host.supply.digest,
+          host.hostRequirement ?? '',
+          host.entries.map((entry) => String(entry.id)),
+          host.supply.files.map((file) => [file.path, file.digest])
+        ]
+      : null,
+    shipped
+      ? [shipped.packageKey, shipped.digest, shipped.files.map((file) => [file.path, file.digest])]
+      : null
+  ]);
   const cached = catalogEntryCache.get(key);
   if (cached) return cached;
   const entry = buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);

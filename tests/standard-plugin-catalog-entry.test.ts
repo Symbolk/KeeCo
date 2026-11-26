@@ -124,3 +124,56 @@ it('publishes the installed MCPWorkflow task and its operation', async () => {
     { key: 'run_workflow', name: { 'zh-CN': 'records.create' }, summary: { en: 'Create a record' } }
   ]);
 });
+
+it('isolates cached catalog entries across tenant-scoped packageId, assets and host metadata', async () => {
+  const skillComponent = {
+    id: 'skill:check',
+    kind: 'agent-skill' as const,
+    name: 'check',
+    assetPaths: ['skills/check/SKILL.md'],
+    descriptor: {}
+  };
+  const shared = {
+    packageKey: 'tenant-scoped-pack',
+    digest: 'sha256:' + 'c'.repeat(64),
+    originalManifest: {
+      name: 'Tenant Pack',
+      icon: 'icon.svg'
+    },
+    components: [skillComponent]
+  };
+  const first = standardPluginCatalogEntry(
+    {
+      ...shared,
+      packageId: 'pkg-tenant-a',
+      assets: [
+        { path: 'icon.svg', artifactId: 'art-icon-a', digest: 'd1', sizeBytes: 12 },
+        { path: 'skills/check/SKILL.md', artifactId: 'art-doc-a', digest: 'd2', sizeBytes: 24 }
+      ]
+    },
+    []
+  );
+  const second = standardPluginCatalogEntry(
+    {
+      ...shared,
+      packageId: 'pkg-tenant-b',
+      assets: [
+        { path: 'icon.svg', artifactId: 'art-icon-b', digest: 'd1', sizeBytes: 12 },
+        { path: 'skills/check/SKILL.md', artifactId: 'art-doc-b', digest: 'd2', sizeBytes: 24 }
+      ]
+    },
+    []
+  );
+  expect(first.icon).toBe('/api/v1/standard-plugins/packages/pkg-tenant-a/icons/art-icon-a');
+  expect(second.icon).toBe('/api/v1/standard-plugins/packages/pkg-tenant-b/icons/art-icon-b');
+  expect(first.components[0]).toMatchObject({ documentArtifactId: 'art-doc-a' });
+  expect(second.components[0]).toMatchObject({ documentArtifactId: 'art-doc-b' });
+
+  const bundle = await readHostBundle('feishu');
+  const hostA = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  const hostB = standardPluginCatalogEntry(bundle.supply, [
+    { ...bundle, hostRequirement: 'desktop-host' }
+  ]);
+  expect(hostA.hostRequirement).toBeUndefined();
+  expect(hostB.hostRequirement).toBe('desktop-host');
+});

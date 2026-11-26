@@ -69,9 +69,17 @@ export function localPluginComponents(options: {
       let binding: Resolution;
       if (cached !== undefined && cached.key === key) binding = await cached.pending;
       else {
-        const pending = (async () => authority.resolve(await actorOf(principal)))();
-        if (scope !== undefined && key !== undefined) scope.set(authority, { key, pending });
-        binding = await pending;
+        const entry = {
+          key: key ?? '',
+          pending: (async () => authority.resolve(await actorOf(principal)))()
+        };
+        if (scope !== undefined && key !== undefined) {
+          scope.set(authority, entry);
+          entry.pending.catch(() => {
+            if (scope.get(authority) === entry) scope.delete(authority);
+          });
+        }
+        binding = await entry.pending;
       }
       if (tool.component && !isDeepStrictEqual(tool.component, binding))
         throw new Error('plugin_component_changed');

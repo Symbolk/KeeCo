@@ -144,9 +144,16 @@ async function standardEntries(
             (await options.standardSkillPublication?.(actor.tenantId, binding.key))
           )
             entry.versions.push(
-              single(skill.id, version.id, revision.originalVersion ?? String(version.revisionNumber))
+              single(
+                skill.id,
+                version.id,
+                revision.originalVersion ?? String(version.revisionNumber)
+              )
             );
-        } else if ((pkg.hostKey === 'documents' || pkg.hostKey === 'meeting') && !member.component) {
+        } else if (
+          (pkg.hostKey === 'documents' || pkg.hostKey === 'meeting') &&
+          !member.component
+        ) {
           // These host-supplied bundles register first-party revisions through the native SkillService.
           const owner = pkg.hostKey === 'documents' ? 'office' : 'meeting';
           const skill = await service

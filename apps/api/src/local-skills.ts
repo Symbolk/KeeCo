@@ -157,7 +157,7 @@ export async function openLocalSkills(options: {
   // such write advances skill_owner_state.revision. Reuse a completed catalog
   // pass while the revision is unchanged instead of re-reading each catalog.
   const preparedRevisions = new Map<string, number>();
-  const preparingCatalog = new Map<string, { revision: number; pending: Promise<void> }>();
+  const preparingCatalog = new Map<string, { revision: number | null; pending: Promise<void> }>();
   const skillStoreRevision = async (tenantId: string): Promise<number | null> => {
     const row = (
       await options.db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [tenantId])
@@ -172,17 +172,15 @@ export async function openLocalSkills(options: {
   };
   const prepareCatalog = async (tenantId: string) => {
     const revision = await skillStoreRevision(tenantId);
-    if (revision !== null) {
-      const inFlight = preparingCatalog.get(tenantId);
-      if (inFlight?.revision === revision) return inFlight.pending;
-      if (preparedRevisions.get(tenantId) === revision) return;
-    }
+    if (revision !== null && preparedRevisions.get(tenantId) === revision) return;
+    const inFlight = preparingCatalog.get(tenantId);
+    if (inFlight && inFlight.revision === revision) return inFlight.pending;
     const pending = ensureCatalog(tenantId);
-    if (revision === null) return pending;
     preparingCatalog.set(tenantId, { revision, pending });
     try {
       await pending;
-      preparedRevisions.set(tenantId, revision);
+      const postRevision = await skillStoreRevision(tenantId);
+      if (postRevision !== null) preparedRevisions.set(tenantId, postRevision);
     } finally {
       if (preparingCatalog.get(tenantId)?.pending === pending) preparingCatalog.delete(tenantId);
     }

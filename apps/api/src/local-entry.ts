@@ -639,10 +639,7 @@ import { createLocalOfficePublicationReview } from './local-office-publication-r
 import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
 import { createLocalPerformanceReader } from './local-performance.js';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
-import {
-  localPluginComponents,
-  withPluginComponentScope
-} from './local-plugin-components.js';
+import { localPluginComponents, withPluginComponentScope } from './local-plugin-components.js';
 import { memoizePluginOwner, withPluginOwnerScope } from './local-plugin-owner.js';
 import { openLocalPluginHost } from './local-plugin-platform.js';
 import { localPluginPolicy } from './local-plugin-policy.js';
@@ -1881,7 +1878,7 @@ export async function startPersonalLocal(
     if (!service) throw new PluginUnavailableError();
     return service;
   };
-  const memoizedOwner = () => memoizePluginOwner('device', () => owners.current());
+  const memoizedOwner = () => memoizePluginOwner(owners, 'device', () => owners.current());
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
@@ -2013,7 +2010,7 @@ export async function startPersonalLocal(
                 );
               },
               owner: async (principal) => {
-                const current = await owners.current();
+                const current = await memoizedOwner();
                 if (
                   !current ||
                   principal.subject.kind !== 'user' ||
@@ -2081,9 +2078,8 @@ export async function startPersonalLocal(
               composeLocalPlugins(principal, selections),
             scope
           });
-          const resolveForSubmission = localBindingAuthority.resolveForSubmission.bind(
-            localBindingAuthority
-          );
+          const resolveForSubmission =
+            localBindingAuthority.resolveForSubmission.bind(localBindingAuthority);
           localBindingAuthority.resolveForSubmission = (input) =>
             withPluginComponentScope(() => withPluginOwnerScope(() => resolveForSubmission(input)));
           const revalidate =

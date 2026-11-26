@@ -1,0 +1,218 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import type { BoundTool, ExecutionPrincipal } from '@keeco/agent-runtime';
+import { Context } from '@keeco/cordis';
+import { newEntityId } from '@keeco/ids';
+import { openComposition } from '@keeco/plugins';
+import { SqliteDatabase } from '@keeco/storage/local';
+import { bundledPluginDocumentation } from '../apps/api/src/bundled-plugin-documentation.js';
+import type { LocalPluginAuthority } from '../apps/api/src/local-plugin-authority.js';
+import {
+  localPluginComponents,
+  withPluginComponentScope
+} from '../apps/api/src/local-plugin-components.js';
+import { memoizePluginOwner, withPluginOwnerScope } from '../apps/api/src/local-plugin-owner.js';
+import { openLocalSkills } from '../apps/api/src/local-skills.js';
+import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
+
+describe('plugin scope and static catalog caching', () => {
+  it('memoizes owner reads per store identity and evicts rejected lookups', async () => {
+    const storeA = { name: 'a' };
+    const storeB = { name: 'b' };
+    const loadA = vi.fn(async () => ({ id: 'owner-a' }));
+    const loadB = vi.fn(async () => ({ id: 'owner-b' }));
+
+    await withPluginOwnerScope(async () => {
+      const [a1, a2, b1] = await Promise.all([
+        memoizePluginOwner(storeA, 'device', loadA),
+        memoizePluginOwner(storeA, 'device', loadA),
+        memoizePluginOwner(storeB, 'device', loadB)
+      ]);
+      expect(a1).toEqual({ id: 'owner-a' });
+      expect(a2).toEqual({ id: 'owner-a' });
+      expect(b1).toEqual({ id: 'owner-b' });
+      expect(loadA).toHaveBeenCalledTimes(1);
+      expect(loadB).toHaveBeenCalledTimes(1);
+    });
+
+    const flaky = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('transient_owner_failure'))
+      .mockResolvedValueOnce('recovered');
+    await withPluginOwnerScope(async () => {
+      await expect(memoizePluginOwner(storeA, 'device', flaky)).rejects.toThrow(
+        'transient_owner_failure'
+      );
+      await expect(memoizePluginOwner(storeA, 'device', flaky)).resolves.toBe('recovered');
+      expect(flaky).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('memoizes component resolution per submission and evicts rejected resolutions', async () => {
+    const owner = {
+      ownerId: newEntityId(),
+      deviceId: newEntityId(),
+      tenantId: 'tenant-1',
+      userId: 'user-1'
+    };
+    const binding = {
+      installationId: newEntityId(),
+      packageId: newEntityId(),
+      packageKey: '@keeco/plugins/todos',
+      packageDigest: 'sha256:' + '1'.repeat(64),
+      controlVersion: 1,
+      componentId: 'host',
+      resourceId: newEntityId()
+    };
+    const resolve = vi
+      .fn<() => Promise<typeof binding | null>>()
+      .mockRejectedValueOnce(new Error('transient_resolve_error'))
+      .mockResolvedValue(binding);
+    const assert = vi.fn(async () => {});
+    const authority = { resolve, assert } as unknown as LocalPluginAuthority;
+    const ownerFn = vi.fn(async () => owner);
+    const components = localPluginComponents({
+      owner: ownerFn,
+      authority: () => authority
+    });
+    const principal: ExecutionPrincipal = {
+      tenantId: owner.tenantId,
+      workspaceId: 'default',
+      subject: { kind: 'user', id: owner.userId },
+      source: 'http-session',
+      delegatedBy: null,
+      localOwnerAuthentication: { ownerId: owner.ownerId, deviceId: owner.deviceId }
+    };
+    const toolA: BoundTool = {
+      capability: 'todos.list',
+      capabilityVersion: '1.0.0',
+      plugin: null,
+      operations: []
+    };
+    const toolB: BoundTool = {
+      capability: 'todos.create',
+      capabilityVersion: '1.0.0',
+      plugin: null,
+      operations: []
+    };
+
+    await withPluginComponentScope(() =>
+      withPluginOwnerScope(async () => {
+        const memoOwner = () => memoizePluginOwner(owner, 'device', ownerFn);
+        const scoped = localPluginComponents({ owner: memoOwner, authority: () => authority });
+        await expect(scoped.resolve(principal, toolA)).rejects.toThrow('transient_resolve_error');
+        expect(await scoped.resolve(principal, toolA)).toEqual(binding);
+        expect(await scoped.resolve(principal, toolB)).toEqual(binding);
+        expect(resolve).toHaveBeenCalledTimes(2);
+      })
+    );
+
+    await components.revalidate(principal, { ...toolA, component: binding });
+    await components.revalidate(principal, { ...toolB, component: binding });
+    expect(assert).toHaveBeenCalledTimes(2);
+  });
+
+  it('coalesces null-revision catalog preparation and skips re-ensuring when revision is unchanged', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-local-skills-cache-'));
+    const db = await SqliteDatabase.open(join(root, 'skills.sqlite'));
+    await db.query(
+      'CREATE TABLE agent_runs(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,binding TEXT)'
+    );
+    const app = Fastify();
+    const ctx = new Context();
+    try {
+      const composition = openComposition(ctx, [
+        { id: 'coding', name: '@keeco/plugins/coding' },
+        { id: 'automation-skills', name: '@keeco/automation/skills' }
+      ]);
+      const artifacts = new ArtifactService(
+        new InMemoryArtifactMetaStore(),
+        new InMemoryBlobStore()
+      );
+      const tenantId = newEntityId();
+      const userId = newEntityId();
+      const ownerId = newEntityId();
+      let meetingCalls = 0;
+      const localSkills = await openLocalSkills({
+        app,
+        composition,
+        db,
+        artifacts,
+        workspaceId: 'default',
+        prepareMeetingSkills: async () => {
+          meetingCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        },
+        actor: async () => ({ tenantId, userId, ownerId })
+      });
+
+      await Promise.all([
+        localSkills.listInstalled({ tenantId, userId, ownerId }),
+        localSkills.listInstalled({ tenantId, userId, ownerId })
+      ]);
+      expect(meetingCalls).toBe(1);
+
+      await localSkills.listInstalled({ tenantId, userId, ownerId });
+      expect(meetingCalls).toBe(1);
+
+      await localSkills.service.createFromInstruction({
+        tenantId,
+        actor: userId,
+        name: '用户技能',
+        instruction: '推进一次存储修订'
+      });
+      await localSkills.listInstalled({ tenantId, userId, ownerId });
+      expect(meetingCalls).toBe(2);
+    } finally {
+      await ctx.fiber.dispose();
+      await app.close();
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('returns empty documentation without polluting cache and keys command seeding by subjectKind', async () => {
+    expect(bundledPluginDocumentation('unknown-plugin-' + newEntityId())).toEqual([]);
+
+    const ctx = new Context();
+    try {
+      const plugins = new SessionCommandPlugins(ctx);
+      const userRows = [{ installation: { id: 'u1' } }];
+      const serviceRows = [{ installation: { id: 's1' } }];
+      const listInstallations = vi.fn(async (actor: { subjectKind: string }) =>
+        actor.subjectKind === 'user' ? userRows : serviceRows
+      );
+      const seedSpy = vi
+        .spyOn(
+          plugins as unknown as {
+            seed(actor: {
+              tenantId: string;
+              subjectId: string;
+              subjectKind: 'user' | 'service';
+            }): Promise<unknown[]>;
+          },
+          'seed'
+        )
+        .mockImplementation(async (actor) => {
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          return listInstallations(actor);
+        });
+
+      const [a, b, c] = await Promise.all([
+        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'user' }),
+        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'user' }),
+        plugins.ensure({ tenantId: 't1', subjectId: 'same', subjectKind: 'service' })
+      ]);
+      expect(a).toBe(userRows);
+      expect(b).toBe(userRows);
+      expect(c).toBe(serviceRows);
+      expect(seedSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  });
+});

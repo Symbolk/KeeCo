@@ -180,7 +180,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
   /** Seed each account once. Existing disabled/revoked installations are never re-enabled.
    * Returns the account's installation rows so callers reuse the listing that seeding already read. */
   async ensure(actor: StandardActor): Promise<Row[]> {
-    const key = JSON.stringify([actor.tenantId, actor.subjectId]);
+    const key = JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId]);
     const existing = this.preparing.get(key);
     if (existing) return existing;
     const pending = this.seed(actor);

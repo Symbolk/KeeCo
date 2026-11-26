@@ -34,7 +34,7 @@ export class StandardMcpSession {
 
   async handles(actor: { tenantId: string; userId: string }, selection: SessionPluginSelection) {
     if (!('installationId' in selection)) return false;
-    return (await this.service.listInstallations(standardActor(actor))).some(
+    return (await this.service.listInstallations(standardActor(actor), 'mcp-server')).some(
       (row) =>
         row.installation.id === selection.installationId &&
         row.revision.components.some((c) => c.kind === 'mcp-server')

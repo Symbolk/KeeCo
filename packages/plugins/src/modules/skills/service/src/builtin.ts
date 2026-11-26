@@ -87,23 +87,27 @@ export async function upsertInstructionSkill(
   const files = input.files ?? [];
   const pluginKeys = input.pluginKeys?.length ? [...input.pluginKeys] : undefined;
   const canonical = instructionManifest(input, pluginKeys, files);
-  if (files.length === 0) {
+  const existing = files.length === 0 ? await instructionSkillForKey(service, input) : null;
+  if (existing !== null) {
     // Creating under an existing key still counts as a store write, so an
-    // unchanged shipped skill would advance skill_owner_state.revision on every
-    // ensure. Compare the published digest first and skip the write entirely.
-    const existing = await instructionSkillForKey(service, input);
+    // unchanged or non-upgradeable shipped skill would advance
+    // skill_owner_state.revision on every ensure. Inspect existing state first:
+    // fail fast when non-upgradeable and skip writes when already current.
     if (
-      existing !== null &&
-      existing.createdBy === input.actor &&
-      existing.status === 'active' &&
+      existing.createdBy !== input.actor ||
+      existing.status !== 'active' ||
+      (existing.latestRevisionId !== null &&
+        (existing.latestRevisionStatus !== 'ready' || existing.latestRevisionRevoked))
+    )
+      throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
+    if (
       existing.latestRevisionId !== null &&
       existing.latestRevisionDigest === canonical.digest &&
-      existing.latestRevisionStatus === 'ready' &&
-      !existing.latestRevisionRevoked
+      JSON.stringify(assetLocalization(existing)) === JSON.stringify(assetLocalization(input))
     )
       return existing;
   }
-  if (!pluginKeys && files.length === 0) {
+  if (existing === null && !pluginKeys && files.length === 0) {
     try {
       return await service.createFromInstruction(input);
     } catch (error) {

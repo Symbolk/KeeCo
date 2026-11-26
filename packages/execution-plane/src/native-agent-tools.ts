@@ -707,7 +707,7 @@ export class NativeAgentTools implements ExecutionTarget {
   ): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('native_tool_owner_closed');
     this.dispatchStarted = true;
-    const tool = this.tools.find((candidate) => candidate.id === id);
+    const tool = this.toolIndex.get(id);
     if (!tool) throw new Error(`native_tool_not_found:${id}`);
     const current = await this.options.store.getRun(run.id);
     if (
@@ -853,9 +853,7 @@ export class NativeAgentTools implements ExecutionTarget {
     const base = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
     try {
       runtime?.signal?.throwIfAborted();
-      const tool = this.closed
-        ? undefined
-        : this.tools.find((tool) => tool.id === command.capabilityId);
+      const tool = this.closed ? undefined : this.toolIndex.get(command.capabilityId);
       if (!tool || command.capabilityVersion !== '1.0.0')
         throw new Error('native_tool_unavailable');
       const { run, call } = await resolveBoundToolCall(this.options.store, command);

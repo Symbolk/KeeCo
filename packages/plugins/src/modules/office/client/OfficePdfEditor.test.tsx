@@ -233,6 +233,12 @@ it('keeps PDF page controls below the page and validates page navigation without
   expect(within(footer).getByRole('button', { name: 'PDF 第一页' }).hasAttribute('disabled')).toBe(
     true
   );
+  fireEvent.change(address, { target: { value: '01' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(address.value).toBe('1');
+  fireEvent.change(address, { target: { value: '0x2' } });
+  fireEvent.submit(address.closest('form')!);
+  expect(address.value).toBe('1');
   fireEvent.change(address, { target: { value: '99' } });
   fireEvent.submit(address.closest('form')!);
   expect(address.value).toBe('1');

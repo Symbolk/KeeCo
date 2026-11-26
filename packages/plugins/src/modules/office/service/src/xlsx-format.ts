@@ -75,6 +75,11 @@ interface ParsedSheet {
   frozenRows: number;
   frozenColumns: number;
   autoFilter?: string;
+  /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
+  tabColor?: string;
+  /** True when the tab carries any tabColor, including theme or indexed colors
+   * that expose no rgb value, so the UI can offer to clear it. */
+  tabColored?: boolean;
 }
 
 export interface XlsxInspectTarget {
@@ -97,6 +102,7 @@ type CellEdit =
   | { type: 'deleteSheet'; sheetId: string }
   | { type: 'duplicateSheet'; sheetId: string; name?: string }
   | { type: 'setSheetVisibility'; sheetId: string; visibility: 'visible' | 'hidden' }
+  | { type: 'setSheetTabColor'; sheetId: string; color?: string }
   | { type: 'setTableCell'; sheetId: string; cell: string; value?: string; number?: number }
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
@@ -173,7 +179,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'deleteSheet',
         'moveSheet',
         'duplicateSheet',
-        'setSheetVisibility'
+        'setSheetVisibility',
+        'setSheetTabColor'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -230,6 +237,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !['visible', 'hidden'].includes(String(command['visibility']))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet sheet visibility is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetTabColor') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'color'].includes(key)) ||
+        typeof command['sheetId'] !== 'string' ||
+        !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
+        (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet tab color is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -994,6 +1012,16 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     : [];
   const autoFilterRef = child(root, 'autoFilter');
   const autoFilter = autoFilterRef ? attr(autoFilterRef, 'ref') : undefined;
+  const sheetPr = child(root, 'sheetPr');
+  const tabColorNode = sheetPr ? child(sheetPr, 'tabColor') : undefined;
+  const tabRgb = tabColorNode ? attr(tabColorNode, 'rgb') : undefined;
+  const tabColor =
+    tabRgb && /^(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{6})$/.test(tabRgb)
+      ? `#${tabRgb.slice(-6).toUpperCase()}`
+      : undefined;
+  // A tab can also be colored through theme or indexed colors, which carry no
+  // rgb value. Report that the tab is colored so the UI can still clear it.
+  const tabColored = tabColorNode !== undefined;
   const view = child(root, 'sheetViews')?.children.find(
     (item): item is XmlElement =>
       item.kind === 'element' && item.ns === SHEET && item.localName === 'sheetView'
@@ -1011,7 +1039,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     mergedCells,
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
-    ...(autoFilter ? { autoFilter } : {})
+    ...(autoFilter ? { autoFilter } : {}),
+    ...(tabColor ? { tabColor } : {}),
+    ...(tabColored ? { tabColored } : {})
   };
 }
 
@@ -1517,6 +1547,51 @@ const WORKSHEET_CHILD_ORDER = [
   'tableParts',
   'extLst'
 ];
+
+/** Set or clear `<sheetPr><tabColor rgb="FFRRGGBB"/></sheetPr>` on a sheet.
+ * Excel reads the tab color from there, not from the workbook sheet list. */
+function patchSheetTabColor(source: Uint8Array, color: string | undefined): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const props = directChildren(root, SHEET, 'sheetPr');
+  if (props.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple sheet properties.');
+  const existing = props[0];
+  const tabColors = existing ? directChildren(existing, SHEET, 'tabColor') : [];
+  if (tabColors.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple tab colors.');
+  const tabColor = tabColors[0];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (color === undefined) {
+    if (!tabColor) return source;
+    return applyBytePatches(source, [
+      { start: tabColor.start, end: tabColor.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const rgb = `FF${color.slice(1).toUpperCase()}`;
+  const markup = childMarkup(existing?.prefix ?? root.prefix, 'tabColor', { rgb });
+  if (tabColor)
+    return applyBytePatches(source, [
+      { start: tabColor.start, end: tabColor.end, bytes: encode(markup) }
+    ]);
+  if (existing) {
+    // tabColor is the first child of sheetPr in the OOXML sequence.
+    if (existing.end === existing.openEnd)
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: encode(`${openMarkup(existing, {}).slice(0, -2)}>${markup}</${existing.rawName}>`)
+        }
+      ]);
+    return applyBytePatches(source, [
+      { start: existing.openEnd, end: existing.openEnd, bytes: encode(markup) }
+    ]);
+  }
+  const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
+  return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
+}
 
 function insertWorksheetChild(
   source: Uint8Array,
@@ -4418,6 +4493,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       styleName: { type: 'string' }
     }
   },
+  setSheetTabColor: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Color a worksheet tab, or clear it by omitting color. The fill is written to sheetPr/tabColor, where Excel reads it. Errors: Spreadsheet tab color is invalid.',
+    properties: {
+      type: { const: 'setSheetTabColor' },
+      sheetId: { type: 'string' },
+      color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -4477,7 +4564,8 @@ export class XlsxFormatEngine {
         'deleteSheet',
         'moveSheet',
         'duplicateSheet',
-        'setSheetVisibility'
+        'setSheetVisibility',
+        'setSheetTabColor'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -4619,6 +4707,8 @@ export class XlsxFormatEngine {
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
+          if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
+          if (parsed.tabColored) view['tabColored'] = true;
           view['truncated'] =
             target !== null &&
             (window.rowStart > 1 ||
@@ -4871,6 +4961,19 @@ export class XlsxFormatEngine {
             ? { [selected.part]: deselectWorksheet(archive.part(selected.part)) }
             : {})
         });
+        continue;
+      }
+      if (command.type === 'setSheetTabColor') {
+        // A tab color is a worksheet-local decoration; it does not touch
+        // formulas, parts or references, so only a protected workbook blocks it.
+        if (workbookSafety(archive).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const entry = catalog.find((sheet) => sheet.id === command.sheetId);
+        if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
+        updated = archive.replace(
+          entry.part,
+          patchSheetTabColor(archive.part(entry.part), command.color)
+        );
         continue;
       }
       if (

@@ -33,6 +33,12 @@ export function applyWordFormatChange(
   }
   const { start: _start, count: _count, clearFormatting: _clear, ...style } = change;
   Object.assign(current, style);
+  // `textColor: 'none'` restores `base.textColor`; `shading: 'none'` stays
+  // explicit so it overrides any inherited `base.shading` as transparent.
+  if (style.textColor === 'none') {
+    if (base.textColor !== undefined) current.textColor = base.textColor;
+    else delete current.textColor;
+  }
 }
 const EAST_ASIAN_FONT_FALLBACKS: Record<string, string[]> = {
   宋体: ['Songti SC', 'SimSun'],
@@ -105,11 +111,12 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : format.verticalAlign,
     // Character shading wins over highlight: it is an explicit fill the user
     // picked from the shading palette, while highlight is the named palette.
-    backgroundColor: format.shading
-      ? format.shading
-      : format.highlight
-        ? WORD_HIGHLIGHT_COLORS[format.highlight]
-        : undefined,
+    backgroundColor:
+      format.shading && format.shading !== 'none'
+        ? format.shading
+        : format.highlight
+          ? WORD_HIGHLIGHT_COLORS[format.highlight]
+          : undefined,
     // `none` clears the explicit color so the run inherits the paragraph color.
     color: format.textColor === 'none' ? undefined : format.textColor,
     letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,

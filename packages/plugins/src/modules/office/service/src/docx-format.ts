@@ -237,6 +237,23 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const shading = child(props, 'shd');
   const fill = shading ? attribute(shading, 'fill') : undefined;
   if (fill && /^[0-9a-fA-F]{6}$/.test(fill)) format['shading'] = `#${fill.toUpperCase()}`;
+  else if (shading && fill?.toLowerCase() === 'auto') {
+    const shdVal = attribute(shading, 'val').toLowerCase();
+    const shdColor = attribute(shading, 'color').toLowerCase();
+    if (
+      (!shdVal || shdVal === 'clear' || shdVal === 'nil') &&
+      (!shdColor || shdColor === 'auto') &&
+      [
+        'themeFill',
+        'themeFillTint',
+        'themeFillShade',
+        'themeColor',
+        'themeTint',
+        'themeShade'
+      ].every((name) => !attribute(shading, name))
+    )
+      format['shading'] = 'none';
+  }
   const verticalAlign = child(props, 'vertAlign');
   if (
     verticalAlign &&
@@ -1841,6 +1858,7 @@ function replaceParagraphRange(
   const tailBase = views.at(-1)!['textBaseFormat'] as RunStyleFields;
   const tail = selected.at(-1)!;
   const inheritance = directChildren(tail, WORD, 'r').flatMap((run) => {
+    const props = child(run, 'rPr');
     const format = {
       bold: false,
       italic: false,
@@ -1851,12 +1869,14 @@ function replaceParagraphRange(
       ...tailBase,
       ...runFormat(run)
     };
+    if (props && child(props, 'shd')) delete format.shading;
     return propertyContainerPatches(
       bytes,
       run,
       'rPr',
-      runStyleProperties(format),
-      RUN_PROPERTY_ORDER
+      runStyleProperties(format, { stripOverrides: false }),
+      RUN_PROPERTY_ORDER,
+      root
     );
   });
   if (inheritance.length) bytes = applyBytePatches(bytes, inheritance);
@@ -2058,7 +2078,7 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
   ]);
   const targetId = `p${id}`;
   if (command.pageBreakBefore) {
-    const target = paragraphById(updated, targetId).paragraph;
+    const { root: targetRoot, paragraph: target } = paragraphById(updated, targetId);
     updated = applyBytePatches(
       updated,
       propertyContainerPatches(
@@ -2066,7 +2086,8 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
         target,
         'pPr',
         [{ localName: 'pageBreakBefore', values: { val: '1' } }],
-        PARAGRAPH_PROPERTY_ORDER
+        PARAGRAPH_PROPERTY_ORDER,
+        targetRoot
       )
     );
   }
@@ -2319,9 +2340,11 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
 }
 
 interface WordProperty {
+  ns?: string;
   localName: string;
-  values: Record<string, string>;
-  removeAttributes?: string[];
+  values?: Record<string, string>;
+  remove?: true;
+  clearAttrs?: string[];
 }
 
 const PARAGRAPH_PROPERTY_ORDER = [
@@ -2365,47 +2388,134 @@ function escapedWordAttribute(value: string): string {
   return escapeXmlText(value).replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
 
-function wordPropertyMarkup(prefix: string, property: WordProperty): string {
+function xmlAncestors(root: XmlElement, target: XmlElement): XmlElement[] {
+  const path: XmlElement[] = [root];
+  let current = root;
+  while (current !== target) {
+    const next = current.children.find(
+      (node): node is XmlElement =>
+        node.kind === 'element' && node.start <= target.start && target.end <= node.end
+    );
+    if (!next) break;
+    path.push(next);
+    current = next;
+  }
+  return path;
+}
+
+function resolveWordAttrPrefix(
+  ancestors: XmlElement[],
+  existing?: XmlElement
+): { prefix: string; xmlns?: string } {
+  const qualified = existing?.attrs.find((item) => item.ns === WORD && item.rawName.includes(':'));
+  if (qualified) return { prefix: qualified.rawName.slice(0, qualified.rawName.indexOf(':')) };
+  if (existing?.prefix) return { prefix: existing.prefix };
+  const bindings = new Map<string, string>();
+  const used = new Set<string>();
+  const scope = existing ? [...ancestors, existing] : ancestors;
+  for (const element of scope) {
+    for (const item of element.attrs) {
+      if (item.rawName.startsWith('xmlns:')) bindings.set(item.rawName.slice(6), item.value);
+    }
+  }
+  const container = ancestors.at(-1);
+  for (const element of existing
+    ? container
+      ? [container, existing]
+      : [existing]
+    : container
+      ? [container]
+      : []) {
+    for (const item of element.attrs) {
+      if (!item.rawName.startsWith('xmlns:') && item.rawName.includes(':'))
+        used.add(item.rawName.slice(0, item.rawName.indexOf(':')));
+    }
+  }
+  for (const [prefix, uri] of bindings) if (uri === WORD) return { prefix };
+  if (container?.prefix && !bindings.has(container.prefix)) return { prefix: container.prefix };
+  if (!bindings.has('w') && !used.has('w')) return { prefix: 'w' };
+  for (let index = 0; ; index++) {
+    const candidate = `w${index}`;
+    if (!bindings.has(candidate) && !used.has(candidate))
+      return { prefix: candidate, xmlns: candidate };
+  }
+}
+
+function wordPropertyMarkup(
+  prefix: string,
+  property: WordProperty,
+  attrBinding: { prefix: string; xmlns?: string } = { prefix: prefix || 'w' }
+): string {
+  if (property.remove || !property.values) return '';
   const name = xmlName(prefix, property.localName);
+  const xmlnsDecl = attrBinding.xmlns ? ` xmlns:${attrBinding.xmlns}="${WORD}"` : '';
   const values = Object.entries(property.values)
-    .map(([key, value]) => ` w:${key}="${escapedWordAttribute(value)}"`)
+    .map(([key, value]) => ` ${attrBinding.prefix}:${key}="${escapedWordAttribute(value)}"`)
     .join('');
-  return `<${name}${values}/>`;
+  return `<${name}${xmlnsDecl}${values}/>`;
 }
 
 function wordPropertyPatches(
   documentPart: Uint8Array,
   container: XmlElement,
   properties: WordProperty[],
-  order: string[]
+  order: string[],
+  ancestors: XmlElement[] = [container]
 ): Array<{ start: number; end: number; bytes: Uint8Array }> {
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   const missing = new Map<number, WordProperty[]>();
   const children = container.children.filter((node): node is XmlElement => node.kind === 'element');
+  const containerBinding = resolveWordAttrPrefix(ancestors);
   const rank = (name: string): number => {
     const index = order.indexOf(name);
     return index < 0 ? order.length : index;
   };
+  const removedNodes = new Set<XmlElement>();
   for (const property of properties) {
-    const existing = directChildren(container, WORD, property.localName)[0];
+    if (!property.remove) continue;
+    for (const node of directChildren(container, property.ns ?? WORD, property.localName)) {
+      removedNodes.add(node);
+      patches.push({ start: node.start, end: node.end, bytes: new Uint8Array() });
+    }
+  }
+  const remainingChildren = children.filter((node) => !removedNodes.has(node));
+  for (const property of properties) {
+    if (property.remove) continue;
+    const values = property.values ?? {};
+    const existing = directChildren(container, property.ns ?? WORD, property.localName)[0];
     if (existing) {
-      let additions = '';
-      for (const attribute of existing.attrs) {
-        if (attribute.ns !== WORD || !property.removeAttributes?.includes(attribute.localName))
-          continue;
-        // Walk back over the opening quote, optional whitespace, and equals
-        // sign to remove only this attribute, preserving unrelated extensions.
-        let start = attribute.valueStart - 2;
-        const whitespace = (byte: number | undefined) =>
-          byte !== undefined && [9, 10, 13, 32].includes(byte);
-        while (whitespace(documentPart[start])) start--;
-        start--; // equals sign
-        while (whitespace(documentPart[start])) start--;
-        start -= encode(attribute.rawName).length - 1;
-        patches.push({ start, end: attribute.valueEnd + 1, bytes: new Uint8Array() });
+      const existingBinding = resolveWordAttrPrefix(ancestors, existing);
+      const hasClearedAttr =
+        property.clearAttrs?.some((name) =>
+          existing.attrs.some((item) => item.ns === WORD && item.localName === name)
+        ) ?? false;
+      if (hasClearedAttr) {
+        const cleared = new Set(property.clearAttrs);
+        const retained = existing.attrs.filter(
+          (item) => !(item.ns === WORD && (cleared.has(item.localName) || item.localName in values))
+        );
+        const retainedAttrs = retained
+          .map((item) => ` ${item.rawName}="${escapedWordAttribute(item.value)}"`)
+          .join('');
+        const xmlnsDecl = existingBinding.xmlns ? ` xmlns:${existingBinding.xmlns}="${WORD}"` : '';
+        const valueAttrs = Object.entries(values)
+          .map(
+            ([key, value]) => ` ${existingBinding.prefix}:${key}="${escapedWordAttribute(value)}"`
+          )
+          .join('');
+        // Start after `<rawName` so missing-property inserts at `existing.start` never overlap.
+        const tagStart = existing.start + 1 + existing.rawName.length;
+        const tagClose = documentPart[existing.openEnd - 2] === 47 ? '/>' : '>';
+        patches.push({
+          start: tagStart,
+          end: existing.openEnd,
+          bytes: encode(`${retainedAttrs}${xmlnsDecl}${valueAttrs}${tagClose}`)
+        });
+        continue;
       }
-      for (const [key, value] of Object.entries(property.values)) {
+      let additions = existingBinding.xmlns ? ` xmlns:${existingBinding.xmlns}="${WORD}"` : '';
+      for (const [key, value] of Object.entries(values)) {
         const attribute = existing.attrs.find((item) => item.ns === WORD && item.localName === key);
         if (attribute) {
           if (attribute.value !== value)
@@ -2414,14 +2524,17 @@ function wordPropertyPatches(
               end: attribute.valueEnd,
               bytes: encode(escapedWordAttribute(value))
             });
-        } else additions += ` w:${key}="${escapedWordAttribute(value)}"`;
+        } else additions += ` ${existingBinding.prefix}:${key}="${escapedWordAttribute(value)}"`;
       }
-      if (additions) {
+      if (
+        additions &&
+        additions !== (existingBinding.xmlns ? ` xmlns:${existingBinding.xmlns}="${WORD}"` : '')
+      ) {
         const offset = insertionOffset(documentPart, existing);
         patches.push({ start: offset, end: offset, bytes: encode(additions) });
       }
     } else {
-      const next = children.find(
+      const next = remainingChildren.find(
         (node) => node.ns !== WORD || rank(node.localName) > rank(property.localName)
       );
       const offset = next?.start ?? container.closeStart;
@@ -2433,7 +2546,7 @@ function wordPropertyPatches(
     const markup = [...missing.values()]
       .flat()
       .sort((left, right) => rank(left.localName) - rank(right.localName))
-      .map((property) => wordPropertyMarkup(container.prefix, property))
+      .map((property) => wordPropertyMarkup(container.prefix, property, containerBinding))
       .join('');
     patches.push({
       start: container.openEnd - 2,
@@ -2445,7 +2558,7 @@ function wordPropertyPatches(
   for (const [offset, entries] of missing) {
     const markup = entries
       .sort((left, right) => rank(left.localName) - rank(right.localName))
-      .map((property) => wordPropertyMarkup(container.prefix, property))
+      .map((property) => wordPropertyMarkup(container.prefix, property, containerBinding))
       .join('');
     patches.push({ start: offset, end: offset, bytes: encode(markup) });
   }
@@ -2457,20 +2570,29 @@ function propertyContainerPatches(
   owner: XmlElement,
   containerName: 'pPr' | 'rPr',
   properties: WordProperty[],
-  order: string[]
+  order: string[],
+  root?: XmlElement
 ): Array<{ start: number; end: number; bytes: Uint8Array }> {
   if (properties.length === 0) return [];
+  const ownerAncestors = root ? xmlAncestors(root, owner) : [owner];
   const existing = child(owner, containerName);
-  if (existing) return wordPropertyPatches(documentPart, existing, properties, order);
+  if (existing)
+    return wordPropertyPatches(documentPart, existing, properties, order, [
+      ...ownerAncestors,
+      existing
+    ]);
+  const additions = properties.filter((property) => !property.remove);
+  if (additions.length === 0) return [];
   const prefix = owner.prefix;
   const container = xmlName(prefix, containerName);
   const rank = (name: string): number => {
     const index = order.indexOf(name);
     return index < 0 ? order.length : index;
   };
-  const markup = `<${container}>${[...properties]
+  const attrBinding = resolveWordAttrPrefix(ownerAncestors);
+  const markup = `<${container}>${[...additions]
     .sort((left, right) => rank(left.localName) - rank(right.localName))
-    .map((property) => wordPropertyMarkup(prefix, property))
+    .map((property) => wordPropertyMarkup(prefix, property, attrBinding))
     .join('')}</${container}>`;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (documentPart[owner.openEnd - 2] === 47)
@@ -2484,7 +2606,10 @@ function propertyContainerPatches(
   return [{ start: owner.openEnd, end: owner.openEnd, bytes: encode(markup) }];
 }
 
-function runStyleProperties(command: RunStyleFields): WordProperty[] {
+function runStyleProperties(
+  command: RunStyleFields,
+  { stripOverrides = true }: { stripOverrides?: boolean } = {}
+): WordProperty[] {
   const properties: WordProperty[] = [];
   const fonts: Record<string, string> = {};
   if (command.fontLatin !== undefined) {
@@ -2517,16 +2642,16 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     properties.push({ localName: 'szCs', values: { val: size } });
   }
   if (command.textColor !== undefined) {
-    // Word writes the automatic text color as `auto`, which restores the
-    // inherited color; a literal #RRGGBB drops the leading hash.
-    const value = command.textColor === 'none' ? 'auto' : command.textColor.slice(1);
-    properties.push({
-      localName: 'color',
-      values: { val: value },
-      ...(command.textColor === 'none'
-        ? { removeAttributes: ['themeColor', 'themeTint', 'themeShade'] }
-        : {})
-    });
+    // `none` deletes direct `w:color` so the run inherits its style color;
+    // explicit formatting edits also strip stale theme overrides and `w14:textFill`.
+    if (command.textColor === 'none') properties.push({ localName: 'color', remove: true });
+    else
+      properties.push({
+        localName: 'color',
+        values: { val: command.textColor.slice(1) },
+        ...(stripOverrides ? { clearAttrs: ['themeColor', 'themeTint', 'themeShade'] } : {})
+      });
+    if (stripOverrides) properties.push({ ns: WORD14, localName: 'textFill', remove: true });
   }
   if (command.charSpacingPt !== undefined)
     properties.push({
@@ -2541,7 +2666,19 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     const fill = command.shading === 'none' ? 'auto' : command.shading.slice(1).toUpperCase();
     properties.push({
       localName: 'shd',
-      values: { val: 'clear', color: 'auto', fill }
+      values: { val: 'clear', color: 'auto', fill },
+      ...(stripOverrides
+        ? {
+            clearAttrs: [
+              'themeFill',
+              'themeFillTint',
+              'themeFillShade',
+              'themeColor',
+              'themeTint',
+              'themeShade'
+            ]
+          }
+        : {})
     });
   }
   return properties;
@@ -2584,14 +2721,14 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
 function paragraphById(
   documentPart: Uint8Array,
   blockId: string
-): { paragraph: XmlElement; body: XmlElement } {
+): { root: XmlElement; paragraph: XmlElement; body: XmlElement } {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
   const ids = paragraphIDs(root, body, documentPart);
   const paragraph = [...ids.entries()].find(([, id]) => id === blockId)?.[0];
   if (!paragraph) throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
-  return { paragraph, body };
+  return { root, paragraph, body };
 }
 
 // Preserve language/proofing, revision metadata and unknown extensions. Only
@@ -2631,7 +2768,9 @@ const CLEAR_RUN_PROPERTIES = new Set([
 ]);
 function clearRunPropertyPatches(properties: XmlElement) {
   return properties.children.flatMap((node) =>
-    node.kind === 'element' && node.ns === WORD && CLEAR_RUN_PROPERTIES.has(node.localName)
+    node.kind === 'element' &&
+    ((node.ns === WORD && CLEAR_RUN_PROPERTIES.has(node.localName)) ||
+      (node.ns === WORD14 && node.localName === 'textFill'))
       ? [{ start: node.start, end: node.end, bytes: new Uint8Array() }]
       : []
   );
@@ -2646,7 +2785,7 @@ function applyWholeRunStyle(
   blockId: string,
   fields: RunStyleFields
 ): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, blockId);
+  const { root, paragraph } = paragraphById(documentPart, blockId);
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
   const properties = runStyleProperties(fields);
@@ -2656,15 +2795,18 @@ function applyWholeRunStyle(
     return patches.length ? applyBytePatches(documentPart, patches) : documentPart;
   }
   if (runs.length === 0) {
+    const additions = properties.filter((property) => !property.remove);
+    if (additions.length === 0) return documentPart;
+    const attrBinding = resolveWordAttrPrefix(xmlAncestors(root, paragraph));
     const run = xmlName(paragraph.prefix, 'r');
     const props = xmlName(paragraph.prefix, 'rPr');
     const text = xmlName(paragraph.prefix, 't');
-    const markup = `<${run}><${props}>${properties
+    const markup = `<${run}><${props}>${additions
       .sort(
         (left, right) =>
           RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
       )
-      .map((property) => wordPropertyMarkup(paragraph.prefix, property))
+      .map((property) => wordPropertyMarkup(paragraph.prefix, property, attrBinding))
       .join('')}</${props}><${text}/></${run}>`;
     const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
     if (documentPart[paragraph.openEnd - 2] === 47)
@@ -2680,7 +2822,7 @@ function applyWholeRunStyle(
     ]);
   }
   const patches = runs.flatMap((run) =>
-    propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER)
+    propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER, root)
   );
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
@@ -2702,7 +2844,7 @@ function rangeRunCanSplit(run: XmlElement): boolean {
 }
 
 function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
   const value = wordText(paragraph);
@@ -2743,47 +2885,65 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
       patches.push(
         ...(command.clearFormatting
           ? clearRunPatches(run)
-          : propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER))
+          : propertyContainerPatches(
+              documentPart,
+              run,
+              'rPr',
+              properties,
+              RUN_PROPERTY_ORDER,
+              root
+            ))
       );
       continue;
     }
+    const runAncestors = xmlAncestors(root, run);
+    const originalProps = child(run, 'rPr');
+    const localPatches = originalProps
+      ? (command.clearFormatting
+          ? clearRunPropertyPatches(originalProps)
+          : wordPropertyPatches(documentPart, originalProps, properties, RUN_PROPERTY_ORDER, [
+              ...runAncestors,
+              originalProps
+            ])
+        ).map((patch) => ({
+          ...patch,
+          start: patch.start - originalProps.start,
+          end: patch.end - originalProps.start
+        }))
+      : properties.some((property) => !property.remove)
+        ? undefined
+        : [];
+    if (localPatches && localPatches.length === 0) continue;
     if (!rangeRunCanSplit(run))
       throw new OfficeError(
         'unsupportedFeature',
         'Word run has content that cannot be split safely.'
       );
-    const originalProps = child(run, 'rPr');
     const propsText = originalProps
       ? decode(documentPart.subarray(originalProps.start, originalProps.end))
       : '';
     let formattedProps: string;
-    if (originalProps) {
-      const localPatches = (
-        command.clearFormatting
-          ? clearRunPropertyPatches(originalProps)
-          : wordPropertyPatches(documentPart, originalProps, properties, RUN_PROPERTY_ORDER)
-      ).map((patch) => ({
-        ...patch,
-        start: patch.start - originalProps.start,
-        end: patch.end - originalProps.start
-      }));
+    if (originalProps && localPatches) {
       formattedProps = decode(
-        localPatches.length > 0
-          ? applyBytePatches(
-              documentPart.subarray(originalProps.start, originalProps.end),
-              localPatches
-            )
-          : documentPart.subarray(originalProps.start, originalProps.end)
+        applyBytePatches(
+          documentPart.subarray(originalProps.start, originalProps.end),
+          localPatches
+        )
       );
     } else {
+      const additions = properties.filter((property) => !property.remove);
       const name = xmlName(run.prefix, 'rPr');
-      formattedProps = `<${name}>${[...properties]
-        .sort(
-          (left, right) =>
-            RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
-        )
-        .map((property) => wordPropertyMarkup(run.prefix, property))
-        .join('')}</${name}>`;
+      const attrBinding = resolveWordAttrPrefix(runAncestors);
+      formattedProps = additions.length
+        ? `<${name}>${additions
+            .sort(
+              (left, right) =>
+                RUN_PROPERTY_ORDER.indexOf(left.localName) -
+                RUN_PROPERTY_ORDER.indexOf(right.localName)
+            )
+            .map((property) => wordPropertyMarkup(run.prefix, property, attrBinding))
+            .join('')}</${name}>`
+        : '';
     }
     const open = decode(documentPart.subarray(run.start, run.openEnd));
     const close = decode(documentPart.subarray(run.closeStart, run.end));
@@ -2803,7 +2963,7 @@ function applyParagraphFormatting(
   documentPart: Uint8Array,
   command: ParagraphStyleCommand
 ): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
   const properties = paragraphStyleProperties(command);
@@ -2812,7 +2972,8 @@ function applyParagraphFormatting(
     paragraph,
     'pPr',
     properties,
-    PARAGRAPH_PROPERTY_ORDER
+    PARAGRAPH_PROPERTY_ORDER,
+    root
   );
   const withParagraph = patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
   return RUN_STYLE_FIELDS.some((field) => command[field] !== undefined)

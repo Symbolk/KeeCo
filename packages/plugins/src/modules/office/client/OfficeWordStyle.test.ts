@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { wordStyleChoices } from './OfficeWordStyle';
+import { applyWordFormatChange, wordStyleChoices, wordTextStyle } from './OfficeWordStyle';
 
 it('labels the built-in styles and always offers both list styles', () => {
   const choices = wordStyleChoices([
@@ -41,4 +41,20 @@ it('falls back to the built-in styles when the document declares none', () => {
     'ListBullet',
     'ListNumber'
   ]);
+});
+
+it('restores inherited color on textColor none, keeps shading none explicit, and omits raw none from CSS', () => {
+  const inherited = { textColor: '#224466', shading: '#FFEEAA' };
+  const format = { textColor: '#FF0000', shading: '#00FF00' };
+  applyWordFormatChange(format, { textColor: 'none', shading: 'none' }, inherited);
+  expect(format).toEqual({ textColor: '#224466', shading: 'none' });
+
+  const plain = { textColor: '#FF0000', shading: '#00FF00' };
+  applyWordFormatChange(plain, { textColor: 'none', shading: 'none' }, {});
+  expect(plain).toEqual({ shading: 'none' });
+
+  expect(wordTextStyle({ textColor: 'none', shading: 'none' })).toMatchObject({
+    color: undefined,
+    backgroundColor: undefined
+  });
 });

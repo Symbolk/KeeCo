@@ -697,7 +697,7 @@ export function OfficeTextEditor({
       const value = (format: WordFormat) =>
         ['bold', 'italic', 'underline', 'strike'].includes(key)
           ? Boolean(format[key])
-          : key === 'highlight'
+          : key === 'highlight' || key === 'shading'
             ? (format[key] ?? 'none')
             : key === 'verticalAlign'
               ? (format[key] ?? 'baseline')
@@ -1593,7 +1593,11 @@ export function OfficeTextEditor({
             textDecoration:
               style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
             ...wordParagraphStyle(style),
-            color: style.textColor as string | undefined,
+            color: (block.textBaseFormat
+              ? block.textBaseFormat.textColor
+              : style.textColor === 'none'
+                ? undefined
+                : style.textColor) as string | undefined,
             fontFamily: wordFontFamily(style)
           }}
           disabled={textLocked || Boolean(block.truncated) || block.editable === false}

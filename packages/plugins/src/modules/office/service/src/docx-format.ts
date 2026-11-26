@@ -506,7 +506,8 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
     if (width > 0 && height > 0) {
       view['widthPt'] = width / 20;
       view['heightPt'] = height / 20;
-      if (width > height) view['orientation'] = 'landscape';
+      if (width > height || (width === height && attribute(size, 'orient') === 'landscape'))
+        view['orientation'] = 'landscape';
       if (Math.min(width, height) === 12_240 && Math.max(width, height) === 15_840)
         view['pageSize'] = 'Letter';
       else if (Math.min(width, height) !== 11_906 || Math.max(width, height) !== 16_838)
@@ -2248,15 +2249,23 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     left: layout.marginLeftPt ?? (original['marginLeftPt'] as number),
     right: layout.marginRightPt ?? (original['marginRightPt'] as number)
   };
-  if (margins.left + margins.right >= width - 36 || margins.top + margins.bottom >= height - 36)
+  const wTwips = Math.round(width * 20);
+  const hTwips = Math.round(height * 20);
+  const mTwips = {
+    top: Math.round(margins.top * 20),
+    bottom: Math.round(margins.bottom * 20),
+    left: Math.round(margins.left * 20),
+    right: Math.round(margins.right * 20)
+  };
+  if (mTwips.left + mTwips.right >= wTwips - 720 || mTwips.top + mTwips.bottom >= hTwips - 720)
     throw new OfficeError('operationInvalid', 'Word page margins leave too little content area.');
   const sizeValues = {
-    w: String(Math.round(width * 20)),
-    h: String(Math.round(height * 20)),
+    w: String(wTwips),
+    h: String(hTwips),
     orient: orientation
   };
   const marginValues = Object.fromEntries(
-    Object.entries(margins).map(([name, value]) => [name, String(Math.round(value * 20))])
+    Object.entries(mTwips).map(([name, value]) => [name, String(value)])
   );
   const section = child(body, 'sectPr');
   const prefix = section?.prefix ?? body.prefix;
@@ -3486,6 +3495,50 @@ export class DocxFormatEngine {
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        setPageLayout: {
+          type: 'object',
+          required: ['type', 'pageLayout'],
+          additionalProperties: false,
+          description:
+            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+          properties: {
+            type: { const: 'setPageLayout' },
+            pageLayout: {
+              type: 'object',
+              additionalProperties: false,
+              oneOf: [
+                {
+                  required: ['pageSize'],
+                  not: { anyOf: [{ required: ['widthPt'] }, { required: ['heightPt'] }] }
+                },
+                {
+                  required: ['widthPt', 'heightPt'],
+                  not: { required: ['pageSize'] }
+                },
+                {
+                  not: {
+                    anyOf: [
+                      { required: ['pageSize'] },
+                      { required: ['widthPt'] },
+                      { required: ['heightPt'] }
+                    ]
+                  }
+                }
+              ],
+              properties: {
+                pageSize: { type: 'string', enum: ['A4', 'Letter'] },
+                widthPt: { type: 'number', minimum: 7.2, maximum: 1584 },
+                heightPt: { type: 'number', minimum: 7.2, maximum: 1584 },
+                orientation: { type: 'string', enum: ['portrait', 'landscape'] },
+                marginTopPt: { type: 'number', minimum: 0, maximum: 288 },
+                marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
+                marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
+                marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
+                columns: { type: 'integer', minimum: 1, maximum: 9 }
+              }
+            }
+          }
+        },
         splitParagraph: {
           type: 'object',
           required: ['type', 'blockId', 'start', 'count', 'expectedText'],

@@ -2854,6 +2854,125 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/Worksheet not found/);
   });
 
+  test('colors a worksheet tab and clears it again', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const created = engine.create('汇总', 'briefing').document;
+    const twoSheets = engine.apply(created, [{ type: 'addSheet', name: '明细' }]).document;
+
+    const colored = engine.apply(twoSheets, [
+      { type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }
+    ]);
+    // Excel reads the color from sheetPr/tabColor, not from the workbook list.
+    expect(partText(colored.document, 'xl/worksheets/sheet1.xml')).toContain(
+      '<tabColor rgb="FFDE3C36"/>'
+    );
+    const sheets = (colored.metadata as { sheets: { sheetId: string; tabColor?: string }[] })
+      .sheets;
+    expect(sheets.find((sheet) => sheet.sheetId === 's1')?.tabColor).toBe('#DE3C36');
+    expect(sheets.find((sheet) => sheet.sheetId === 's2')?.tabColor).toBeUndefined();
+    // The cell data is untouched: coloring only adds the sheetPr/tabColor node.
+    const cellsOf = (content: Uint8Array) =>
+      (engine.inspect(content).metadata as { sheets: { sheetId: string; cells: unknown[] }[] })
+        .sheets.find((sheet) => sheet.sheetId === 's1')?.cells;
+    expect(cellsOf(colored.document)).toEqual(cellsOf(twoSheets));
+
+    // A second color replaces the first instead of stacking two tabColor nodes.
+    const recolored = engine.apply(colored.document, [
+      { type: 'setSheetTabColor', sheetId: 's1', color: '#319B62' }
+    ]);
+    const sheetXml = partText(recolored.document, 'xl/worksheets/sheet1.xml');
+    expect(sheetXml).toContain('rgb="FF319B62"');
+    expect(sheetXml).not.toContain('FFDE3C36');
+    expect(sheetXml.match(/<tabColor/g)).toHaveLength(1);
+
+    // Omitting the color clears it.
+    const cleared = engine.apply(recolored.document, [{ type: 'setSheetTabColor', sheetId: 's1' }]);
+    expect(partText(cleared.document, 'xl/worksheets/sheet1.xml')).not.toContain('<tabColor');
+
+    expect(() =>
+      engine.apply(twoSheets, [{ type: 'setSheetTabColor', sheetId: 's1', color: 'red' }])
+    ).toThrow(/tab color/i);
+    expect(() =>
+      engine.apply(twoSheets, [{ type: 'setSheetTabColor', sheetId: 's9', color: '#DE3C36' }])
+    ).toThrow(/Worksheet not found/);
+  });
+
+  test('writes the tab color into an existing sheetPr and reports theme colors', () => {
+    const engine = new XlsxFormatEngine();
+    const partText = (content: Uint8Array, part: string) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part(part));
+    const sheetsOf = (content: Uint8Array) =>
+      (
+        engine.inspect(content).metadata as {
+          sheets: { sheetId: string; tabColor?: string; tabColored?: boolean }[];
+        }
+      ).sheets;
+
+    // sheetPr with attributes and existing children: tabColor must be inserted
+    // as its first child, ahead of the outlinePr that follows it.
+    const withProps = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetPr codeName="Sheet1"><outlinePr summaryBelow="0"/></sheetPr><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+    );
+    const colored = engine.apply(withProps, [
+      { type: 'setSheetTabColor', sheetId: 's5', color: '#00A3F5' }
+    ]);
+    const xml = partText(colored.document, 'xl/worksheets/sheet9.xml');
+    expect(xml).toContain('<sheetPr codeName="Sheet1"><tabColor rgb="FF00A3F5"/><outlinePr');
+    expect(xml.match(/<tabColor/g)).toHaveLength(1);
+
+    // A self-closing sheetPr gets opened so the tabColor can go inside.
+    const selfClosing = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetPr codeName="Sheet1"/><sheetData/></worksheet>`
+    );
+    const opened = engine.apply(selfClosing, [
+      { type: 'setSheetTabColor', sheetId: 's5', color: '#319B62' }
+    ]);
+    expect(partText(opened.document, 'xl/worksheets/sheet9.xml')).toContain(
+      '<sheetPr codeName="Sheet1"><tabColor rgb="FF319B62"/></sheetPr>'
+    );
+
+    // A sheet with no sheetPr gets one inserted at the head of the child order.
+    const bare = fixture(`<worksheet xmlns="${SHEET}"><sheetData/></worksheet>`);
+    const inserted = engine.apply(bare, [
+      { type: 'setSheetTabColor', sheetId: 's5', color: '#9A38D7' }
+    ]);
+    expect(partText(inserted.document, 'xl/worksheets/sheet9.xml')).toContain(
+      `<worksheet xmlns="${SHEET}"><sheetPr><tabColor rgb="FF9A38D7"/></sheetPr><sheetData/></worksheet>`
+    );
+
+    // A theme-colored tab exposes no rgb value, but inspect still marks it as
+    // colored so the UI can offer to clear it.
+    const themed = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetPr><tabColor theme="4" tint="-0.2"/></sheetPr><sheetData/></worksheet>`
+    );
+    const themedSheet = sheetsOf(themed).find((sheet) => sheet.sheetId === 's5');
+    expect(themedSheet?.tabColor).toBeUndefined();
+    expect(themedSheet?.tabColored).toBe(true);
+    const clearedTheme = engine.apply(themed, [{ type: 'setSheetTabColor', sheetId: 's5' }]);
+    expect(partText(clearedTheme.document, 'xl/worksheets/sheet9.xml')).not.toContain('<tabColor');
+  });
+
+  test('refuses to color a tab on a protected workbook', () => {
+    const engine = new XlsxFormatEngine();
+    const protectedWorkbook = engine.create('汇总', 'briefing').document;
+    const locked = new OoxmlPackage(protectedWorkbook).replace(
+      'xl/workbook.xml',
+      bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(protectedWorkbook).part('xl/workbook.xml'))
+          .replace(
+            '</workbook>',
+            '<workbookProtection lockStructure="1" workbookPassword="FF"/></workbook>'
+          )
+      )
+    );
+    expect(() =>
+      engine.apply(locked, [{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }])
+    ).toThrow(/protected/i);
+  });
+
   test('hides and shows a run of rows while keeping their values and heights', () => {
     const engine = new XlsxFormatEngine();
     const created = engine.create('汇总', 'briefing').document;

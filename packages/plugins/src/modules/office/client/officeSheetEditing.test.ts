@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   sheetFormatPatch,
+  sheetNumberFormat,
   sheetSplitValues,
   sheetFindCell,
   sheetFindMatches,
@@ -252,6 +253,27 @@ it('translates a built-in number-format id back into its format code', () => {
     numberFormat: 'yyyy-mm-dd'
   });
   expect(sheetFormatPatch({ numberFormatId: 0 })).toEqual({});
+});
+
+it('resolves the built-in ids an untouched workbook leaves without a format code', () => {
+  // Text, date and scientific cells reach the client as ids only, because
+  // Excel does not redeclare built-in formats in numFmts.
+  expect(sheetNumberFormat(49)).toBe('@');
+  expect(sheetNumberFormat(14)).toBe('m/d/yyyy');
+  expect(sheetNumberFormat(11)).toBe('0.00E+00');
+  expect(sheetNumberFormat(21)).toBe('h:mm:ss');
+  expect(sheetNumberFormat(40)).toBe('#,##0.00;[Red](#,##0.00)');
+  expect(sheetNumberFormat(0)).toBe('');
+  expect(sheetFormatPatch({ numberFormatId: 49 })).toEqual({ numberFormat: '@' });
+  expect(sheetFormatPatch({ numberFormatId: 14 })).toEqual({ numberFormat: 'm/d/yyyy' });
+  // The toolbar select must show that code rather than falling back to 常规.
+  expect(sheetNumberFormatOptions(sheetNumberFormat(49)).some(({ value }) => value === '@')).toBe(
+    true
+  );
+  expect(sheetNumberFormatOptions(sheetNumberFormat(14)).at(-1)).toEqual({
+    value: 'm/d/yyyy',
+    label: 'm/d/yyyy'
+  });
 });
 
 it('finds the next matching cell in row-major order and wraps to the top', () => {

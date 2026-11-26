@@ -79,6 +79,27 @@ function inspectedSheetCell(document: OfficeDocument | undefined, sheetId: strin
   return sheet?.cells.find((item) => item.cell.toUpperCase() === cell.toUpperCase());
 }
 
+function rangeCommandCellValue(
+  command: OfficeCommand,
+  sheetId: string,
+  pos: { row: number; column: number } | undefined
+): { value: unknown } | undefined {
+  if (command.type !== 'setRangeValues' || command.sheetId !== sheetId || !pos) return undefined;
+  const bounds = sheetReferenceRange(String(command.range));
+  if (
+    !bounds ||
+    pos.row < bounds.top ||
+    pos.row > bounds.bottom ||
+    pos.column < bounds.left ||
+    pos.column > bounds.right
+  )
+    return undefined;
+  const row = Array.isArray(command.values)
+    ? (command.values as unknown[][])[pos.row - bounds.top]
+    : undefined;
+  return { value: Array.isArray(row) ? row[pos.column - bounds.left] : undefined };
+}
+
 function pendingWritesFormula(commands: unknown, sheetId: string, cell: string): boolean {
   if (!Array.isArray(commands)) return false;
   const pos = sheetCellPosition(cell);
@@ -90,21 +111,15 @@ function pendingWritesFormula(commands: unknown, sheetId: string, cell: string):
       writesFormula = true;
     } else if (command.type === 'setTableCell' && String(command.cell).toUpperCase() === target) {
       writesFormula = false;
-    } else if (command.type === 'setRangeValues' && pos) {
-      const bounds = sheetReferenceRange(String(command.range));
-      if (
-        bounds &&
-        pos.row >= bounds.top &&
-        pos.row <= bounds.bottom &&
-        pos.column >= bounds.left &&
-        pos.column <= bounds.right
-      ) {
-        const row = Array.isArray(command.values)
-          ? (command.values as unknown[][])[pos.row - bounds.top]
-          : undefined;
-        const val = Array.isArray(row) ? row[pos.column - bounds.left] : undefined;
-        if (val === null) writesFormula = false;
-        else if (command.parseFormulas && typeof val === 'string' && val.startsWith('='))
+    } else {
+      const cellEntry = rangeCommandCellValue(command, sheetId, pos);
+      if (cellEntry) {
+        if (cellEntry.value === null) writesFormula = false;
+        else if (
+          command.parseFormulas &&
+          typeof cellEntry.value === 'string' &&
+          cellEntry.value.startsWith('=')
+        )
           writesFormula = true;
       }
     }
@@ -112,11 +127,41 @@ function pendingWritesFormula(commands: unknown, sheetId: string, cell: string):
   return writesFormula;
 }
 
+function hasCellClearBeforeWrite(
+  commands: OfficeCommand[],
+  sheetId: string,
+  cell: string
+): boolean {
+  const pos = sheetCellPosition(cell);
+  for (const command of commands) {
+    if (command.type === 'setTableCell') return false;
+    if (rangeCommandCellValue(command, sheetId, pos)?.value === null) return true;
+  }
+  return false;
+}
+
+function withPendingFormulaClear(
+  key: string,
+  commands: OfficeCommand[],
+  committing: unknown
+): OfficeCommand[] {
+  if (!key.startsWith('cell:') || !commands.some((command) => command.type === 'setTableCell'))
+    return commands;
+  const [, sheetId, cell] = key.split(':');
+  if (
+    !sheetId ||
+    !cell ||
+    hasCellClearBeforeWrite(commands, sheetId, cell) ||
+    !pendingWritesFormula(committing, sheetId, cell)
+  )
+    return commands;
+  return [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }, ...commands];
+}
+
 function cellValueCommands(
   key: string,
   value: string,
-  document: OfficeDocument | undefined,
-  pendingCommands: unknown
+  document: OfficeDocument | undefined
 ): OfficeCommand[] {
   const [, sheetId, cell] = key.split(':');
   if (value === '') return [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }];
@@ -128,15 +173,14 @@ function cellValueCommands(
       ? inspected.rawValue !== value
       : value.length >= 16;
   const typed = preserveText ? value : sheetCellInputValue(value);
-  const writeCommand: OfficeCommand = {
-    type: 'setTableCell',
-    sheetId,
-    cell,
-    ...(typeof typed === 'number' ? { number: typed } : { value: typed })
-  };
-  return pendingWritesFormula(pendingCommands, sheetId, cell)
-    ? [{ type: 'setRangeValues', sheetId, range: cell, values: [[null]] }, writeCommand]
-    : [writeCommand];
+  return [
+    {
+      type: 'setTableCell',
+      sheetId,
+      cell,
+      ...(typeof typed === 'number' ? { number: typed } : { value: typed })
+    }
+  ];
 }
 
 /** Shared human/agent edit session. Only the native plugin commits bytes;
@@ -183,6 +227,7 @@ export function useOfficeSession(source: OfficeSource) {
     (sourceRebasePending || Object.values(staged).some((commands) => commands.length > 0));
   const dirtyRef = useRef(dirty);
   const pending = useRef<Pending | undefined>(undefined);
+  const committingCommands = useRef<unknown>(undefined);
   const stagedSourceBaseline = useRef<{ version: number; digest: string } | undefined>(undefined);
   const acknowledged = useRef<OfficeDocument | undefined>(undefined);
   const requestLock = useRef(false);
@@ -264,6 +309,7 @@ export function useOfficeSession(source: OfficeSource) {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      committingCommands.current = undefined;
     };
   }, []);
   useEffect(() => {
@@ -314,6 +360,7 @@ export function useOfficeSession(source: OfficeSource) {
       sourceRebasePendingRef.current = rebaseSource;
       setSourceRebasePending(rebaseSource);
       acknowledged.current = undefined;
+      committingCommands.current = undefined;
       stagedSourceBaseline.current = undefined;
       recoverySourceWindow.current = undefined;
       persistDraft();
@@ -560,16 +607,19 @@ export function useOfficeSession(source: OfficeSource) {
     setRecovered(false);
     // A user may type back to the old inspected text while an earlier value
     // is being saved. That is still a new edit relative to the in-flight revision.
-    const effectiveCommands =
+    const rawEffectiveCommands =
       editingDuringSave && !commands.length && typeof value === 'string'
         ? key.startsWith('word-segment:')
           ? [wordSegmentCommand(key, value)!]
           : key.startsWith('block:')
             ? [{ type: 'setTextBody' as const, blockId: key.slice('block:'.length), text: value }]
             : key.startsWith('cell:')
-              ? cellValueCommands(key, value, current.current, pending.current?.input.commands)
+              ? cellValueCommands(key, value, current.current)
               : commands
         : commands;
+    const effectiveCommands = editingDuringSave
+      ? withPendingFormulaClear(key, rawEffectiveCommands, committingCommands.current)
+      : rawEffectiveCommands;
     const wasDirty = Object.values(draft.current.staged).some((items) => items.length > 0);
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
     draftFuture.current = [];
@@ -754,6 +804,7 @@ export function useOfficeSession(source: OfficeSource) {
       };
     }
     pending.current = request;
+    committingCommands.current = request.input.commands;
     persistDraft();
     setBusy(request.operation);
     setError('');
@@ -848,6 +899,7 @@ export function useOfficeSession(source: OfficeSource) {
     } finally {
       requestLock.current = false;
       activeOperation.current = undefined;
+      committingCommands.current = undefined;
       persistDraft();
       if (mounted.current) setBusy('');
     }

@@ -250,6 +250,21 @@ describe('Feishu documents and wikis through a single user connection', () => {
     expect(f.send).toHaveBeenCalledTimes(1);
   });
 
+  it('points a missing wiki node at the space and node tools', async () => {
+    const f = fixture(() => Response.json({ code: 981003, msg: 'not found' }));
+    await expect(f.invoke('get-wiki-node', { nodeToken: 'node123' })).rejects.toMatchObject({
+      code: 'feishu_wiki_node_not_found',
+      message: expect.stringContaining('space ID')
+    });
+  });
+
+  it('describes that a space id is not a wiki node token', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'get-wiki-node');
+    expect(operation?.inputSchema).toMatchObject({
+      properties: { nodeToken: { description: expect.stringContaining('space ID') } }
+    });
+  });
+
   it('rejects extra fields, foreign origins, wrong link types and non-advancing Wiki cursors', async () => {
     const f = fixture(() => ({ items: [], has_more: true, page_token: 'same' }));
     for (const nodeToken of [

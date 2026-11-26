@@ -44,7 +44,13 @@ const paragraphs = z.preprocess(
   },
   z.array(z.string().min(1).max(2000)).min(1).max(50)
 );
-const nodeRef = z.string().min(1).max(4096).describe('飞书 /wiki/ 链接或节点 token');
+const nodeRef = z
+  .string()
+  .min(1)
+  .max(4096)
+  .describe(
+    '飞书 /wiki/ 链接或节点 token；space ID 不是节点 token，请先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token'
+  );
 const wikiNode = z.object({
   space_id: token,
   node_token: token,
@@ -207,15 +213,24 @@ const operations = [
     'none',
     async ({ nodeToken }, exec) => {
       const id = reference(nodeToken, 'wiki');
-      const { node } = z
-        .object({ node: wikiNode })
-        .parse(
-          await feishuDomainTransport(exec).json(
-            'wiki/v2/spaces/get_node?' + new URLSearchParams({ token: id })
-          )
-        );
-      if (node.node_token !== id) throw new Error('unexpected wiki node');
-      return node;
+      try {
+        const { node } = z
+          .object({ node: wikiNode })
+          .parse(
+            await feishuDomainTransport(exec).json(
+              'wiki/v2/spaces/get_node?' + new URLSearchParams({ token: id })
+            )
+          );
+        if (node.node_token !== id) throw new Error('unexpected wiki node');
+        return node;
+      } catch (error) {
+        if (error instanceof ConnectorInvokeError && error.code === 'feishu_folder_not_found')
+          throw new ConnectorInvokeError(
+            'feishu_wiki_node_not_found',
+            '飞书知识库节点不存在，请确认传入的是 /wiki/ 节点 token；space ID 不是节点 token，可先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token。'
+          );
+        throw error;
+      }
     }
   ),
   workspaceOperation(

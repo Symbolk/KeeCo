@@ -33,11 +33,16 @@ export const feishuCalendarOperations: ConnectorDefinition['operations'] = [
           maxLength: 1024,
           description: '日历 ID，来自 list-calendars 返回的日历列表。'
         },
-        from: { type: 'string', format: 'date-time', description: '起始时间（含）。' },
+        from: {
+          type: 'string',
+          format: 'date-time',
+          description: '起始时间（含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）。'
+        },
         to: {
           type: 'string',
           format: 'date-time',
-          description: '结束时间（不含）；必须晚于 from，且跨度不超过 31 天。'
+          description:
+            '结束时间（不含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）；必须晚于 from，且跨度不超过 31 天。'
         }
       },
       required: ['calendarId', 'from', 'to'],
@@ -60,8 +65,8 @@ export async function invokeFeishuCalendar(
     const request = z
       .object({
         calendarId: z.string().min(1).max(1024),
-        from: z.iso.datetime(),
-        to: z.iso.datetime()
+        from: z.iso.datetime({ offset: true }),
+        to: z.iso.datetime({ offset: true })
       })
       .strict()
       .refine(

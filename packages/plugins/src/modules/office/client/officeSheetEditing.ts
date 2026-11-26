@@ -263,10 +263,10 @@ export function sheetAutoRowHeights(
  * Matching ignores case and trims the query, as replacement does.
  */
 export function sheetFindMatches(cells: Map<string, SortableCell>, needle: string): string[] {
-  const pattern = sheetSearchPattern(needle);
-  if (!pattern) return [];
+  const matcher = sheetSearchMatcher(needle);
+  if (!matcher) return [];
   return [...cells.entries()]
-    .filter(([, cell]) => !cell.formula && pattern.test(cell.value ?? cell.rawValue ?? ''))
+    .filter(([, cell]) => !cell.formula && matcher.test(cell.value ?? cell.rawValue ?? ''))
     .map(([address]) => ({ address, position: sheetCellPosition(address) }))
     .filter(
       (entry): entry is { address: string; position: { row: number; column: number } } =>
@@ -315,15 +315,15 @@ export function sheetReplaceValues(
   find: string,
   replacement: string
 ): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
-  const pattern = sheetSearchPattern(find, true);
-  if (!pattern) return;
+  const matcher = sheetSearchMatcher(find, true);
+  if (!matcher) return;
   const changed: Record<string, string> = {};
   const commands: OfficeCommand[] = [];
   let replaced = 0;
   for (const [address, cell] of cells) {
     if (cell.formula) continue;
     const text = cell.value ?? cell.rawValue ?? '';
-    const next = text.replaceAll(pattern, () => replacement);
+    const next = matcher.replace(text, replacement);
     if (next === text || [...next].length > SHEET_MAX_CELL_LENGTH) continue;
     changed[`cell:${sheetId}:${address}`] = next;
     commands.push({ type: 'setRangeValues', sheetId, range: address, values: [[next]] });
@@ -333,29 +333,120 @@ export function sheetReplaceValues(
   return { commands, values: changed, replaced };
 }
 
-/**
- * Compile a case-insensitive literal Unicode pattern shared by find,
- * navigation, and replacement. `iu` handles 1-to-1 Unicode case folding (such
- * as Greek `Σ`/`σ`/`ς`), while `İ` (U+0130) <-> `i\u0307` preserves the
- * dotted-I equivalence without conflating `İ` with plain `i`. Queries beyond
- * the cell character limit return undefined rather than throwing during render.
- */
-function sheetSearchPattern(needle: string, global = false): RegExp | undefined {
-  const query = needle.trim();
-  if (!query || [...query].length > SHEET_MAX_CELL_LENGTH) return undefined;
-  const source = query.replace(/i\u0307|\u0130|[.*+?^${}()|[\]\\]/giu, (token) =>
-    token === '\u0130' || token.length === 2 ? '(?:\\u0130|i\\u0307)' : `\\${token}`
-  );
+const SHEET_SEARCH_CHUNK_UNITS = 500;
+
+function sheetSearchUnitSources(query: string): string[] {
+  const units: string[] = [];
+  for (const token of query.matchAll(/i\u0307|\u0130|i|[\s\S]/giu)) {
+    const value = token[0];
+    if (value === '\u0130' || value === 'i\u0307' || value === 'I\u0307') {
+      units.push('(?:\\u0130|i\\u0307)');
+    } else if (value === 'i' || value === 'I') {
+      // Plain `i` must not match the base of decomposed `i\u0307` / `I\u0307`.
+      units.push('i(?!\\u0307)');
+    } else {
+      units.push(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    }
+  }
+  return units;
+}
+
+function compileCheckedPattern(source: string, flags: string): RegExp | undefined {
   try {
-    const pattern = new RegExp(source, global ? 'giu' : 'iu');
-    // V8 compiles RegExp lazily on first execution; probe once here so an
-    // oversized pattern never throws mid-render or mid-loop.
-    pattern.test('');
-    if (global) pattern.lastIndex = 0;
+    const pattern = new RegExp(source, flags);
+    // V8 compiles separate 1-byte and 2-byte bytecode lazily on execution;
+    // probe both before returning so oversized regexes never throw later.
+    pattern.test('a');
+    pattern.test('\u4e2d');
+    pattern.lastIndex = 0;
     return pattern;
   } catch {
     return undefined;
   }
+}
+
+function matchChunked(
+  text: string,
+  head: RegExp,
+  tail: RegExp[],
+  replaceWith?: string
+): { matched: boolean; text: string } {
+  let searchFrom = 0;
+  let emitFrom = 0;
+  let matched = false;
+  let out = '';
+  while (searchFrom <= text.length) {
+    head.lastIndex = searchFrom;
+    const hit = head.exec(text);
+    if (!hit) break;
+    const start = hit.index;
+    let end = head.lastIndex;
+    let allMatched = true;
+    for (const chunk of tail) {
+      chunk.lastIndex = end;
+      if (!chunk.test(text)) {
+        allMatched = false;
+        break;
+      }
+      end = chunk.lastIndex;
+    }
+    if (!allMatched) {
+      const code = text.codePointAt(start);
+      searchFrom = start + (code !== undefined && code > 0xffff ? 2 : 1);
+      continue;
+    }
+    matched = true;
+    if (replaceWith === undefined) return { matched: true, text };
+    out += text.slice(emitFrom, start) + replaceWith;
+    emitFrom = end;
+    searchFrom = end;
+  }
+  if (!matched || replaceWith === undefined) return { matched, text };
+  return { matched: true, text: out + text.slice(emitFrom) };
+}
+
+/**
+ * Compile a case-insensitive literal Unicode matcher shared by find,
+ * navigation, and replacement. `iu` handles 1-to-1 Unicode case folding (such
+ * as Greek `Σ`/`σ`/`ς`), while `İ` (U+0130) <-> `i\u0307` preserves dotted-I
+ * equivalence without conflating `İ` with plain `i`. Queries longer than
+ * 500 units are split into sticky chunks so V8's RegExp size/stack limits
+ * never throw on long surrogate-pair or dotted-I queries.
+ */
+function sheetSearchMatcher(
+  needle: string,
+  global = false
+):
+  | { test: (text: string) => boolean; replace: (text: string, replacement: string) => string }
+  | undefined {
+  const query = needle.trim();
+  if (!query || query.length > SHEET_MAX_CELL_LENGTH * 2) return undefined;
+  const units = sheetSearchUnitSources(query);
+  if (units.length > SHEET_MAX_CELL_LENGTH) return undefined;
+  if (units.length <= SHEET_SEARCH_CHUNK_UNITS) {
+    const pattern = compileCheckedPattern(units.join(''), global ? 'giu' : 'iu');
+    if (!pattern) return undefined;
+    return {
+      test: (text) => pattern.test(text),
+      replace: (text, replacement) => text.replaceAll(pattern, () => replacement)
+    };
+  }
+  const chunks: string[] = [];
+  for (let index = 0; index < units.length; index += SHEET_SEARCH_CHUNK_UNITS) {
+    chunks.push(units.slice(index, index + SHEET_SEARCH_CHUNK_UNITS).join(''));
+  }
+  const head = compileCheckedPattern(chunks[0]!, 'giu');
+  if (!head) return undefined;
+  const tail: RegExp[] = [];
+  for (const chunkSource of chunks.slice(1)) {
+    const compiled = compileCheckedPattern(chunkSource, 'iyu');
+    if (!compiled) return undefined;
+    tail.push(compiled);
+  }
+  return {
+    test: (text) => matchChunked(text, head, tail).matched,
+    replace: (text, replacement) => matchChunked(text, head, tail, replacement).text
+  };
 }
 
 /**

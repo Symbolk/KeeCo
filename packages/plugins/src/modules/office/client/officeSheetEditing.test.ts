@@ -574,9 +574,10 @@ it('treats regex punctuation literally during find as well as replacement', () =
 });
 
 it('matches dotted capital I with its decomposed lowercase form without conflating plain i', () => {
-  const source = cells({ A1: 'İ', B1: 'i\u0307', C1: 'I\u0307', D1: 'i' });
+  const source = cells({ A1: 'İ', B1: 'i\u0307', C1: 'I\u0307', D1: 'i', E1: 'I' });
   expect(sheetFindMatches(source, 'İ')).toEqual(['A1', 'B1', 'C1']);
   expect(sheetFindMatches(source, 'i\u0307')).toEqual(['A1', 'B1', 'C1']);
+  expect(sheetFindMatches(source, 'i')).toEqual(['D1', 'E1']);
   expect(sheetReplaceValues(source, 's1', 'İ', 'x')?.values).toEqual({
     'cell:s1:A1': 'x',
     'cell:s1:B1': 'x',
@@ -587,12 +588,25 @@ it('matches dotted capital I with its decomposed lowercase form without conflati
     'cell:s1:B1': 'y',
     'cell:s1:C1': 'y'
   });
+  expect(sheetReplaceValues(source, 's1', 'i', 'z')?.values).toEqual({
+    'cell:s1:D1': 'z',
+    'cell:s1:E1': 'z'
+  });
 });
 
-it('returns empty results instead of throwing when a search query exceeds the cell limit', () => {
-  const source = cells({ A1: 'word', B1: 'a'.repeat(32767) });
-  expect(sheetFindMatches(source, 'a'.repeat(32767))).toEqual(['B1']);
-  expect(sheetFindMatches(source, 'a'.repeat(70000))).toEqual([]);
-  expect(sheetFindCell(source, 'a'.repeat(32768))).toBeUndefined();
-  expect(sheetReplaceValues(source, 's1', 'a'.repeat(70000), 'x')).toBeUndefined();
+it('handles oversized and multi-chunk queries safely across two-byte and dotted-I cells', () => {
+  const emojis = '😀'.repeat(20000);
+  const dotted = 'İ'.repeat(8000);
+  const decomposedDotted = 'i\u0307'.repeat(8000);
+  const source = cells({ A1: '中', B1: emojis, C1: 'a', D1: decomposedDotted });
+  expect(sheetFindMatches(source, emojis)).toEqual(['B1']);
+  expect(sheetReplaceValues(source, 's1', emojis, 'x')?.values).toEqual({ 'cell:s1:B1': 'x' });
+  expect(sheetFindMatches(source, dotted)).toEqual(['D1']);
+  expect(sheetReplaceValues(source, 's1', dotted, 'y')?.values).toEqual({ 'cell:s1:D1': 'y' });
+  expect(sheetFindMatches(cells({ A1: `${'a'.repeat(501)}b` }), `${'a'.repeat(500)}b`)).toEqual([
+    'A1'
+  ]);
+  expect(sheetFindMatches(cells({ A1: 'word' }), 'a'.repeat(70000))).toEqual([]);
+  expect(sheetFindCell(cells({ A1: 'word' }), 'a'.repeat(32768))).toBeUndefined();
+  expect(sheetReplaceValues(cells({ A1: 'word' }), 's1', 'a'.repeat(70000), 'x')).toBeUndefined();
 });

@@ -435,11 +435,25 @@ it('appends an unlisted format the sheet already uses', () => {
 it('replaces complete cells without overwriting truncated cell content', () => {
   const source = new Map([
     ['A1', { value: 'draft preview', truncated: true }],
-    ['A2', { value: 'draft' }]
+    ['A2', { value: 'draft' }],
+    ['B1', { value: 'unrelated', truncated: true }]
   ]);
-  expect(sheetReplaceValues(source, 's1', 'draft', 'final')?.values).toEqual({
-    'cell:s1:A2': 'final'
+  expect(sheetFindMatches(source, 'draft')).toEqual(['A1', 'A2']);
+  const replaced = sheetReplaceValues(source, 's1', 'draft', 'final');
+  expect(replaced).toEqual({
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A2', values: [['final']] }],
+    values: { 'cell:s1:A2': 'final' },
+    replaced: 1,
+    skippedTruncated: 1
   });
+  expect(
+    sheetReplaceValues(
+      new Map([['A1', { value: 'draft preview', truncated: true }]]),
+      's1',
+      'draft',
+      'final'
+    )
+  ).toBeUndefined();
 });
 
 it('writes only matching cells, preserving intervening values and formulas', () => {

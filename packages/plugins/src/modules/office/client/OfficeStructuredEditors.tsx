@@ -3352,12 +3352,27 @@ export function OfficeSheetEditor({
     if (locked || !xlsxCommands?.includes('setRangeValues')) return;
     const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
     if (!replaced) {
-      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      setFindMessage(
+        truncatedFindCount > 0
+          ? interfaceCopy('已跳过 {{v0}} 个未完整读取的单元格，未执行替换', {
+              v0: truncatedFindCount
+            })
+          : interfaceCopy('未找到匹配的单元格')
+      );
       return;
     }
     setFindMessage('');
     const saved = await session.run('transact', { commands: replaced.commands });
-    if (saved) setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
+    if (saved) {
+      setFindMessage(
+        replaced.skippedTruncated > 0
+          ? interfaceCopy('已替换 {{v0}} 个单元格，已跳过 {{v1}} 个未完整读取的单元格', {
+              v0: replaced.replaced,
+              v1: replaced.skippedTruncated
+            })
+          : interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced })
+      );
+    }
   };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
@@ -3437,7 +3452,9 @@ export function OfficeSheetEditor({
     if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
-  const findCount = sheetFindMatches(cells, findText).length;
+  const findMatches = sheetFindMatches(cells, findText);
+  const findCount = findMatches.length;
+  const truncatedFindCount = findMatches.filter((address) => cells.get(address)?.truncated).length;
   const findAction = (
     <Popover
       classNames={{ root: 'office-sheet-find-popover' }}

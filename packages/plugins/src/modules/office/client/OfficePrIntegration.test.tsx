@@ -205,3 +205,54 @@ it('counts matching cells live and skips formulas when navigating find results',
   fireEvent.change(query, { target: { value: '' } });
   expect(screen.queryByText('找到 0 个单元格')).toBeNull();
 });
+
+it('keeps truncated cells findable while skipping them during replacement and reporting accurately', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  mountSheet(
+    {
+      cells: [
+        { cell: 'A1', value: 'draft preview', truncated: true },
+        { cell: 'B1', value: 'other' }
+      ]
+    },
+    run
+  );
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  const query = await screen.findByRole('textbox', { name: '查找内容' });
+  fireEvent.change(query, { target: { value: 'draft' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '替换为' }), {
+    target: { value: 'final' }
+  });
+  expect(screen.getByText('找到 1 个单元格')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '全部替换' }));
+  expect(run).not.toHaveBeenCalled();
+  expect(screen.getByText('已跳过 1 个未完整读取的单元格，未执行替换')).toBeTruthy();
+  expect(screen.queryByText('未找到匹配的单元格')).toBeNull();
+
+  cleanup();
+  const mixedRun = vi.fn().mockResolvedValue(true);
+  mountSheet(
+    {
+      cells: [
+        { cell: 'A1', value: 'draft preview', truncated: true },
+        { cell: 'C1', value: 'draft' }
+      ]
+    },
+    mixedRun
+  );
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '查找内容' }), {
+    target: { value: 'draft' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '替换为' }), {
+    target: { value: 'final' }
+  });
+  expect(screen.getByText('找到 2 个单元格')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '全部替换' }));
+  expect(mixedRun).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'C1', values: [['final']] }]
+  });
+  expect(await screen.findByText('已替换 1 个单元格，已跳过 1 个未完整读取的单元格')).toBeTruthy();
+});

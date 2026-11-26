@@ -302,29 +302,41 @@ export function sheetFindCell(
 
 /**
  * Replace every occurrence of `needle` in the loaded cells' text with
- * `replacement`, the text half of Excel's 查找和替换. Matching is the same as
- * sheetFindCell (trimmed, case-insensitive), but the whole needle is replaced
- * every time it appears, keeping the rest of the cell intact.
+ * `replacement`, the text half of Excel's 查找和替换. Matching is trimmed and
+ * case-insensitive like `sheetFindCell`, except `truncated` cells stay findable
+ * while replacement skips them so partial excerpts cannot overwrite full text.
  *
  * Formula cells are skipped: their text is a computed value, and rewriting it
- * would silently discard the formula. Incomplete cells and results over the
- * 32767 character limit are skipped. Returns undefined when nothing changed.
+ * would silently discard the formula. `truncated` cells and results over the
+ * 32767 character limit are skipped too. Returns undefined when nothing changed.
  */
 export function sheetReplaceValues(
   cells: Map<string, SortableCell>,
   sheetId: string,
   find: string,
   replacement: string
-): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
+):
+  | {
+      commands: OfficeCommand[];
+      values: Record<string, string>;
+      replaced: number;
+      skippedTruncated: number;
+    }
+  | undefined {
   const needle = find.trim().toLowerCase();
   if (!needle) return;
   const changed: Record<string, string> = {};
   const commands: OfficeCommand[] = [];
   let replaced = 0;
+  let skippedTruncated = 0;
   for (const [address, cell] of cells) {
-    if (cell.formula || cell.truncated) continue;
+    if (cell.formula) continue;
     const text = cell.value ?? cell.rawValue ?? '';
     if (!text.toLowerCase().includes(needle)) continue;
+    if (cell.truncated) {
+      skippedTruncated += 1;
+      continue;
+    }
     // Escape the needle so a search for "." or "*" is literal, then replace
     // every hit at once; a loop over split/join keeps the original casing of
     // the surrounding text.
@@ -335,7 +347,7 @@ export function sheetReplaceValues(
     replaced += 1;
   }
   if (!replaced) return;
-  return { commands, values: changed, replaced };
+  return { commands, values: changed, replaced, skippedTruncated };
 }
 
 function escapeRegExp(value: string): string {

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-28f8486a1dc0",
-  "sourceDigest": "28f8486a1dc0993347dc2acf90cc03aedf61179b7fdcca3172e2580f8b263359",
+  "release": "keeco-91d5413d91c8",
+  "sourceDigest": "91d5413d91c8a917dd6df4c7503a57075c42b63775efc78e4465b72c8b16da23",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5048,7 +5048,7 @@
     },
     {
       "file": "packages/agent-runtime/src/store/sqlite.ts",
-      "sha256": "dd082e67cff42134a4aba16090f0ea70e6c960cacd9c8598a3b70805ba0f53bc"
+      "sha256": "9039b25c95cfaedee5fa5aa70355645adc0b2495314e04029b114969078410ef"
     },
     {
       "file": "packages/agent-runtime/src/store/working-checkpoint-pg.ts",
@@ -22940,7 +22940,7 @@
     },
     {
       "file": "src/client/app/kee/keeWorkspace.css",
-      "sha256": "6681578b4c4e83dfdc68a4c4bd0bb64e65f559dc27c3149eef460d0b4d5587e1"
+      "sha256": "8210ca852017f2f3a85226e01fe7d76c66805ee3bad6461ee04a1e79e93ea7f9"
     },
     {
       "file": "src/client/app/kee/useHomeSources.ts",

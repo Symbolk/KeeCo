@@ -248,6 +248,7 @@ export interface ProviderStreamResult {
   kind: 'stream';
   liveToolDeclarations: boolean;
   response: Response;
+  signal: AbortSignal;
   /** Call only after the protocol parser emits valid content. */
   touch: () => void;
   /** Call once the body is consumed or abandoned. */
@@ -353,6 +354,7 @@ async function send(
     return {
       kind: 'stream',
       response,
+      signal,
       liveToolDeclarations,
       touch: deadline.touch,
       done: deadline.clear

@@ -2172,7 +2172,9 @@ function rewriteWorksheetSheetReferences(
       // Internal hyperlinks carry their jump target in `location`; a reference
       // to a renamed sheet follows the new name and a deleted sheet
       // invalidates it to #REF!, matching how cell formulas are rewritten.
-      // External hyperlinks (r:id, no location) are not touched.
+      // Relationship-backed hyperlinks address a separate target; their
+      // optional location belongs to that target, not this workbook.
+      if (attr(element, 'id', REL) !== undefined) return;
       const location = attr(element, 'location');
       if (location === undefined) return;
       if (location.length > 2048)

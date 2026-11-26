@@ -2103,11 +2103,11 @@ describe('XLSX worksheet structure edits', () => {
           )
           .replace(
             '</worksheet>',
-            `<hyperlinks><hyperlink ref="B7" location="Data!A1" display="Data!A1"/><hyperlink ref="B8" location="'Summary'!B2" display="top"/><hyperlink ref="B9" xmlns:r="${REL}" r:id="rId1"/></hyperlinks></worksheet>`
+            `<hyperlinks><hyperlink ref="B7" location="Data!A1" display="Data!A1"/><hyperlink ref="B8" location="'Summary'!B2" display="top"/><hyperlink ref="B9" xmlns:r="${REL}" r:id="rId1"/><hyperlink ref="B10" xmlns:link="${REL}" link:id="rId2" location="Data!A1"/></hyperlinks></worksheet>`
           )
       ),
       'xl/worksheets/_rels/sheet1.xml.rels': bytes(
-        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/hyperlink" Target="https://example.com" TargetMode="External"/></Relationships>`
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/hyperlink" Target="https://example.com" TargetMode="External"/><Relationship Id="rId2" Type="${REL}/hyperlink" Target="other.xlsx" TargetMode="External"/></Relationships>`
       )
     });
   }
@@ -2149,6 +2149,28 @@ describe('XLSX worksheet structure edits', () => {
     expect(deleted).toContain(`location="'Summary'!B2"`);
     expect(deleted).toContain('r:id="rId1"');
   });
+
+  test.each(['renameSheet', 'deleteSheet'] as const)(
+    '%s preserves external workbook hyperlink locations and relationships',
+    (type) => {
+      const engine = new XlsxFormatEngine();
+      const source = externallyReferencedWorkbook();
+      const result = engine.apply(source, [
+        type === 'renameSheet'
+          ? { type, sheetId: 's5', name: 'Report' }
+          : { type, sheetId: 's5' }
+      ]);
+      const archive = new OoxmlPackage(result.document);
+      const worksheet = parseXml(archive.part('xl/worksheets/sheet1.xml'));
+      const hyperlinks = directChildren(worksheet, SHEET, 'hyperlinks')[0]!;
+      const external = directChildren(hyperlinks, SHEET, 'hyperlink').find(
+        (link) => attr(link, 'id', REL) === 'rId2'
+      )!;
+      expect(attr(external, 'location')).toBe('Data!A1');
+      const relationships = 'xl/worksheets/_rels/sheet1.xml.rels';
+      expect(archive.part(relationships)).toEqual(new OoxmlPackage(source).part(relationships));
+    }
+  );
 
   /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) with cross-sheet formula
    * references, defined names (global, sheet-scoped, later index) and a calc

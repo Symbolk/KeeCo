@@ -846,7 +846,11 @@ export function ModelSetupWizard({
               <Input />
             </Form.Item>
           )}
-          {error && <Alert type="error" showIcon role="alert" title={error} />}
+          {error && (
+            <div className="model-setup-error">
+              <Alert type="error" showIcon role="alert" title={error} />
+            </div>
+          )}
           <div className="model-setup-actions">
             {leadingAction}
             {!catalogOnly && (

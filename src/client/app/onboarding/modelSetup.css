@@ -54,6 +54,12 @@
 .model-setup-capacity {
   width: 100%;
 }
+.model-setup-error {
+  margin-top: var(--keeco-space-4);
+}
+.model-setup-error + .model-setup-actions {
+  margin-top: var(--keeco-space-4);
+}
 .provider-model-list-section {
   display: grid;
   gap: var(--keeco-space-2);

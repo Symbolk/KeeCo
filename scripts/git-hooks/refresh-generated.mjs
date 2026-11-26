@@ -13,9 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isContextDenied } from '../check-container.mjs';
 
-const MANIFEST = 'release-manifest.json';
 const GENERATED = [
   'packages/plugins/src/composition/host-bundles.generated.ts',
   'packages/plugins/src/composition/resource-permissions.generated.ts'
@@ -89,18 +87,12 @@ export function refreshGenerated(root = process.cwd()) {
     .split('\0')
     .filter(Boolean);
   if (paths.length === 0) return;
-  const ignore = git(['show', ':.dockerignore']).toString('utf8');
-  const patterns = ignore
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#'));
   const bundles = paths.some(
     (path) =>
       !GENERATED.includes(path) &&
       (BUNDLE_TOOLS.has(path) || BUNDLE_INPUTS.some((prefix) => path.startsWith(prefix)))
   );
-  if (!bundles && !paths.some((path) => path !== MANIFEST && !isContextDenied(patterns, path)))
-    return;
+  if (!bundles) return;
 
   const originalIndex = git(['write-tree']).toString('utf8').trim();
   const snapshot = mkdtempSync(join(tmpdir(), 'keeco-staged-receipts-'));
@@ -113,33 +105,27 @@ export function refreshGenerated(root = process.cwd()) {
       '--ignore-skip-worktree-bits',
       '--prefix=' + snapshot + sep
     ]);
-    if (bundles) {
-      linkDependencies(root, snapshot);
-      if (process.platform === 'win32')
-        execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm run bundles:build'], {
-          cwd: snapshot,
-          stdio: 'inherit'
-        });
-      else execFileSync('npm', ['run', 'bundles:build'], { cwd: snapshot, stdio: 'inherit' });
-    }
-    execFileSync(process.execPath, ['scripts/release-manifest.mjs'], {
-      cwd: snapshot,
-      stdio: 'inherit'
-    });
+    linkDependencies(root, snapshot);
+    if (process.platform === 'win32')
+      execFileSync('cmd.exe', ['/d', '/s', '/c', 'npm run bundles:build'], {
+        cwd: snapshot,
+        stdio: 'inherit'
+      });
+    else execFileSync('npm', ['run', 'bundles:build'], { cwd: snapshot, stdio: 'inherit' });
     if (git(['write-tree']).toString('utf8').trim() !== originalIndex)
       throw new Error(
         'The staging area changed while generating KeeCo receipts. Retry the commit.'
       );
 
     const statuses = new Set(
-      git(['diff', '--name-only', '--no-renames', '-z', '--', MANIFEST, ...GENERATED])
+      git(['diff', '--name-only', '--no-renames', '-z', '--', ...GENERATED])
         .toString('utf8')
         .split('\0')
         .filter(Boolean)
     );
     const updates = [];
     const cleanOutputs = [];
-    for (const file of [MANIFEST, ...(bundles ? GENERATED : [])]) {
+    for (const file of GENERATED) {
       const content = readIfPresent(join(snapshot, file));
       if (!content) continue;
       const hash = git(['hash-object', '-w', '--stdin'], { input: content })
@@ -151,7 +137,8 @@ export function refreshGenerated(root = process.cwd()) {
       if (!statuses.has(file) && (tracked || !existsSync(path)))
         cleanOutputs.push({ path, content });
     }
-    git(['update-index', '-z', '--index-info'], { input: updates.join('') });
+    if (updates.length > 0)
+      git(['update-index', '-z', '--index-info'], { input: updates.join('') });
     for (const { path, content } of cleanOutputs) writeFileSync(path, content);
   } finally {
     rmSync(snapshot, { recursive: true, force: true });

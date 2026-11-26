@@ -557,6 +557,29 @@ describe('Word format computation', () => {
     expect(xml).toContain('<w:pBdr><w:bottom');
   });
 
+  test('places a new border after numbering and before paragraph spacing', () => {
+    const engine = new DocxFormatEngine();
+    const numbering = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+    const spacing = '<w:spacing w:after="120"/>';
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:pPr>${numbering}${spacing}</w:pPr><w:r><w:t>编号段落</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const result = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'horizontal' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain(numbering);
+    expect(xml).toContain(spacing);
+    expect(xml.indexOf('</w:numPr>')).toBeLessThan(xml.indexOf('<w:pBdr>'));
+    expect(xml.indexOf('</w:pBdr>')).toBeLessThan(xml.indexOf('<w:spacing'));
+    expect(result.metadata).toMatchObject({ blocks: [{ format: { border: 'horizontal' } }] });
+  });
+
   test('sets and clears run character spacing in points', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

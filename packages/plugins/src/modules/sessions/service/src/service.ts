@@ -43,7 +43,10 @@ export interface SessionExecutionPort {
     idempotencyKey: string;
     prompt: string;
     actor: SessionActorRef;
-    plugins: readonly SessionPluginSelection[];
+    /** Omitted means "no explicit selection": ordinary host plugin defaults
+     *  apply. An explicit empty list opts a `queue` turn out of plugin
+     *  admission, so it receives no host defaults and no inherited plugin tools. */
+    plugins?: readonly SessionPluginSelection[];
     attachmentVersionIds?: readonly string[];
     /** T6 connector selections: the submitter's own authorized external-service
      *  accounts; the port re-validates each authorization live and seals only
@@ -242,6 +245,9 @@ export type SubmitBody = {
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
+  /** Omitted keeps the ordinary host session-plugin defaults. An explicit
+   *  empty list on a `queue` turn is its own plugin admission: no host
+   *  defaults and no plugin tools inherited from the target run. */
   plugins?: SessionPluginSelection[] | undefined;
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
@@ -819,7 +825,7 @@ export class SessionService {
           actor: acceptedActor,
           ...(continuationRunId ? { continuationRunId } : {}),
           ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
-          plugins: body.plugins ?? [],
+          ...(body.plugins === undefined ? {} : { plugins: body.plugins }),
           ...(body.attachmentVersionIds?.length
             ? { attachmentVersionIds: body.attachmentVersionIds }
             : {}),

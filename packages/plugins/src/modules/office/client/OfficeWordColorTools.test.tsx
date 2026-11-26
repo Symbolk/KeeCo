@@ -56,6 +56,28 @@ it('clears the fill through 无颜色 and stays inert without a handler', async 
   );
 });
 
+it('resets the text color to the inherited color through 默认', async () => {
+  const change = vi.fn();
+  render(<OfficeWordColorTool kind="text" value="#2972F4" onChange={change} />);
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const reset = await screen.findByRole('button', { name: '默认' });
+  expect(reset.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(reset);
+  expect(change).toHaveBeenLastCalledWith('none');
+});
+
+it('does not treat a cleared color as the current swatch', async () => {
+  render(<OfficeWordColorTool kind="text" value="none" recent={['#FF0000']} onChange={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const tones = await screen.findByRole('listbox', { name: '文字颜色分级色' });
+  // No swatch claims to be the current color when it is the inherited one.
+  expect(
+    within(tones)
+      .getAllByRole('option')
+      .filter((option) => option.getAttribute('aria-selected') === 'true')
+  ).toHaveLength(0);
+});
+
 it('opens the existing custom picker from More colors and returns focus without applying a color', async () => {
   const change = vi.fn();
   render(<OfficeWordColorTool kind="text" value="#2972F4" onChange={change} />);

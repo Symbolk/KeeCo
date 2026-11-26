@@ -1816,12 +1816,14 @@ export function OfficeTextEditor({
         recent={recentWordColors}
         disabled={Boolean(formatLocked)}
         onChange={(color) => {
-          setRecentWordColors((previous) =>
-            [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
-              0,
-              10
-            )
-          );
+          // `none` restores the inherited color; it is not a recent swatch.
+          if (color !== 'none')
+            setRecentWordColors((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
           setFormat({ textColor: color });
         }}
       />

@@ -144,7 +144,7 @@ it('rejects truncated cell contents and oversize copies before touching the clip
   ).toThrow('8 MB');
 });
 
-it('preserves line endings inside quoted cells and a final quoted empty row', () => {
+it('preserves line endings inside quoted cells, handles CRLF/CR row terminators, and keeps a final quoted empty row', () => {
   expect(parseSheetClipboard('"line 1\r\nline 2\rline 3"\tcell\r\n""')).toEqual([
     ['line 1\r\nline 2\rline 3', 'cell'],
     ['', '']

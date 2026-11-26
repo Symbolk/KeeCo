@@ -3607,6 +3607,9 @@ it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1:A2'
   );
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLTextAreaElement).value).toBe(
+    'first\nsecond'
+  );
   expect((screen.getByRole('textbox', { name: '数据 A2' }) as HTMLInputElement).value).toBe('');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
@@ -3624,6 +3627,70 @@ it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR
         sheetId: 's1',
         range: 'A1:A2',
         values: [['first\rsecond'], ['']]
+      }
+    ]
+  });
+});
+it('does not write a stale staged paste when a pasted cell is restored to its original value', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"new\rline"\r""' } });
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '原值' } });
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A2',
+        values: [['new\rline'], ['']]
+      },
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        value: '原值'
+      }
+    ]
+  });
+});
+it('routes 1x1 quoted CR clipboard payloads through single-cell change so merged anchors save cleanly', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0].mergedCells = ['A1:B1'];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        value: 'first\rsecond'
       }
     ]
   });

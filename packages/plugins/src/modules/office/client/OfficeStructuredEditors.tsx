@@ -3290,6 +3290,17 @@ export function OfficeSheetEditor({
     const before = original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
+    const cellKey = `cell:${sheet.sheetId}:${cell}`;
+    const coveredByStagedRange = Object.entries(session.staged).some(
+      ([stagedKey, stagedCommands]) =>
+        stagedKey !== cellKey &&
+        stagedCommands.some(
+          (stagedCommand) =>
+            stagedCommand.type === 'setRangeValues' &&
+            stagedCommand.sheetId === sheet.sheetId &&
+            inRange(cell, sheetReferenceRange(String(stagedCommand.range)))
+        )
+    );
     const command: OfficeCommand =
       value === ''
         ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
@@ -3303,7 +3314,7 @@ export function OfficeSheetEditor({
                 ? { number: Number(value) }
                 : { value })
             };
-    session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
+    session.stage(cellKey, before === value && !coveredByStagedRange ? [] : [command], value);
   };
   const selectCell = (cell: string, extend = false, anchor = activeCell, focus = true) => {
     const merge = merged.find((area) => inRange(cell, area));
@@ -4164,6 +4175,17 @@ export function OfficeSheetEditor({
           event.preventDefault();
           try {
             const paste = sheetPaste(sheet.sheetId, activeCell, text);
+            const singleValue = paste.values[`cell:${sheet.sheetId}:${activeCell}`];
+            if (
+              singleValue !== undefined &&
+              paste.range === `${activeCell}:${activeCell}` &&
+              Object.keys(paste.values).length === 1
+            ) {
+              change(activeCell, singleValue);
+              setSelectedRange(activeCell);
+              setAddressError('');
+              return;
+            }
             session.stage(`paste:${sheet.sheetId}:${paste.range}`, [paste.command], paste.values);
             setSelectedRange(paste.range);
             setAddressError('');

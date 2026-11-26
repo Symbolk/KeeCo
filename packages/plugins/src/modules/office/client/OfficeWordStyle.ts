@@ -110,7 +110,8 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
       : format.highlight
         ? WORD_HIGHLIGHT_COLORS[format.highlight]
         : undefined,
-    color: format.textColor,
+    // `none` clears the explicit color so the run inherits the paragraph color.
+    color: format.textColor === 'none' ? undefined : format.textColor,
     letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,
     fontFamily: wordFontFamily(format)
   };

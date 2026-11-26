@@ -1,8 +1,11 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsRow, SettingsSection } from '@keeco/components/advanced/PageSkeletons';
-import type { ExternalAgentAvailability } from '@keeco/contracts';
-import { useId, type ReactNode } from 'react';
+import {
+  externalAgentDirectoryProviderSchema,
+  type ExternalAgentAvailability
+} from '@keeco/contracts';
+import { useId, useState, type ReactNode } from 'react';
 import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
@@ -21,6 +24,8 @@ import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ExternalAgentModelSource } from '../../permissions/ExternalAgentModelSource';
+import { ExternalAgentAccessDialog } from '../../permissions/ExternalAgentAccessDialog';
+import { ProjectPicker } from '../../session/ProjectControls';
 
 export function ExternalAgentDetail({
   agent,
@@ -33,7 +38,9 @@ export function ExternalAgentDetail({
   onDetails,
   onStart,
   onHistory,
-  onRefresh
+  onRefresh,
+  directoryProject,
+  directorySession
 }: {
   agent: ExternalAgentAvailability;
   management: boolean;
@@ -46,8 +53,12 @@ export function ExternalAgentDetail({
   onStart(): void;
   onHistory(): void;
   onRefresh(): void;
+  directoryProject?: string | undefined;
+  directorySession?: string | undefined;
 }) {
   const enableId = useId();
+  const directoryProvider = externalAgentDirectoryProviderSchema.safeParse(agent.provider).data;
+  const [directory, setDirectory] = useState<{ projectId?: string; sessionId?: string }>();
   const modelProvider =
     agent.provider === 'deepseek-harness' ||
     agent.provider === 'openclaw' ||
@@ -71,6 +82,7 @@ export function ExternalAgentDetail({
       apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: key });
+      window.dispatchEvent(new Event('keeco:external-agents-changed'));
       onRefresh();
     }
   });
@@ -93,6 +105,40 @@ export function ExternalAgentDetail({
                 models={models.data ?? []}
                 disabled={checking}
               />
+            </SettingsSection>
+          )}
+          {directoryProvider && agent.installed && (
+            <SettingsSection title={copy('项目目录授权')}>
+              <SettingsRow label={copy('项目文件夹')}>
+                <ProjectPicker
+                  projectId={directoryProject ?? null}
+                  allowCreate={false}
+                  onSelect={(project) => {
+                    if (project) setDirectory({ projectId: project.id });
+                  }}
+                />
+                {directoryProject && (
+                  <Button onClick={() => setDirectory({ projectId: directoryProject })}>
+                    {copy('管理目录授权')}
+                  </Button>
+                )}
+              </SettingsRow>
+              {directorySession && (
+                <SettingsRow label={copy('原会话目录')}>
+                  <Button onClick={() => setDirectory({ sessionId: directorySession })}>
+                    {copy('管理目录授权')}
+                  </Button>
+                </SettingsRow>
+              )}
+              {directory && (
+                <ExternalAgentAccessDialog
+                  key={directory.projectId ?? directory.sessionId}
+                  provider={directoryProvider}
+                  name={externalAgentDisplay(agent).name}
+                  project={directory}
+                  onClose={() => setDirectory(undefined)}
+                />
+              )}
             </SettingsSection>
           )}
           {(setting.isError || toggle.isError) && (
@@ -220,6 +266,7 @@ export function ExternalAgentListSwitch({
       apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: key });
+      window.dispatchEvent(new Event('keeco:external-agents-changed'));
       onChanged();
     }
   });

@@ -1,4 +1,5 @@
 import type { SqliteDriverPort } from '@keeco/storage/driver';
+import { listedSessionSql } from '@keeco/session';
 import type { SearchRow } from './workspace-search.js';
 
 type Actor = { tenantId: string; userId: string };
@@ -38,7 +39,7 @@ export class SqliteWorkspaceSearch {
         LEFT JOIN project_sessions ps ON ps.session_id=s.id AND ps.tenant_id=s.tenant_id
         LEFT JOIN projects p ON p.id=ps.project_id AND p.tenant_id=s.tenant_id AND p.owner_user_id=?
           AND p.lifecycle<>'deleted'
-        WHERE s.tenant_id=? AND s.workspace_id=? AND s.lifecycle<>'tombstoned'
+        WHERE s.tenant_id=? AND s.workspace_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
           AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
             AND i.input_seq=1 AND json_extract(i.authority_ceiling,'$.executionBinding.agentDebug.agentId') IS NOT NULL)
       ) SELECT * FROM candidates WHERE matched_field='title' OR excerpt IS NOT NULL

@@ -69,7 +69,8 @@ export function PinnedSessions({
     return () => controller.abort();
   }, [pins.ids, pins.identity, reload]);
 
-  const failed = pins.ids.filter((id) => rows[id]?.failed);
+  const visiblePins = pins.ids.filter((id) => !rows[id]?.session?.externalHistoryOnly);
+  const failed = visiblePins.filter((id) => rows[id]?.failed);
   const unavailable = failed.filter((id) => !rows[id]?.session);
   const retry = async () => {
     const signal = batch.current?.signal;
@@ -82,7 +83,7 @@ export function PinnedSessions({
     }
   };
 
-  if (!pins.ids.length) return null;
+  if (!visiblePins.length) return null;
   return (
     <section className="sess-project-nav" aria-label={interfaceCopy('置顶会话')}>
       <div className="sess-project-heading">
@@ -95,12 +96,12 @@ export function PinnedSessions({
           isFetching={reading}
         />
       )}
-      {pins.ids.some((id) => !rows[id]) && (
+      {visiblePins.some((id) => !rows[id]) && (
         <StatusNotice as="p" tone="loading" role="status" className="sess-project-empty">
           {interfaceCopy('读取置顶会话…')}
         </StatusNotice>
       )}
-      {pins.ids.map((id) => {
+      {visiblePins.map((id) => {
         const session = rows[id]?.session;
         if (!session) return null;
         return (

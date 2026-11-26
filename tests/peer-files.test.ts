@@ -223,12 +223,15 @@ it('serves authenticated fixed-version Range for an explicitly imported personal
   const full = await b.runtime.app.inject({ url, headers: b.headers });
   expect(full.statusCode, full.body).toBe(200);
   expect(full.body).toBe('approved version\n');
-  const part = await b.runtime.app.inject({
-    url,
-    headers: { ...b.headers, range: 'bytes=3-7', 'if-range': full.headers.etag as string }
-  });
-  expect(part.statusCode, part.body).toBe(206);
-  expect(part.body).toBe('roved');
+  for (const range of ['bytes=3-7', 'Bytes=3-7']) {
+    const part = await b.runtime.app.inject({
+      url,
+      headers: { ...b.headers, range, 'if-range': full.headers.etag as string }
+    });
+    expect(part.statusCode, range).toBe(206);
+    expect(part.headers['content-range']).toBe('bytes 3-7/17');
+    expect(part.body).toBe('roved');
+  }
   expect(
     (await b.runtime.app.inject({ url, headers: { ...b.headers, range: 'bytes=999-' } })).statusCode
   ).toBe(416);

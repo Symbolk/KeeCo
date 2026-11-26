@@ -95,9 +95,35 @@ describe('asset localization', () => {
       assetLocalization({ name: { 'zh-HK': '香港名稱', 'zh-TW': '臺灣名稱' } }).name
     );
 
-    const grandfathered = assetLocalization({ name: { 'en-GB-oed': 'Classic English' } });
+    const grandfathered = assetLocalization({ name: { en_GB_oed: 'Classic English' } });
     expect(grandfathered.name).toBe('Classic English');
     expect(localizedAsset(grandfathered, 'en-GB-oed').name).toBe('Classic English');
+    expect(localizedAsset(grandfathered, 'en_GB_oed').name).toBe('Classic English');
+    expect(() => assetLocalization({ name: { 'en-US-US': 'Malformed' } })).toThrow();
+
+    expect(assetLocalization({ name: { en: 'Office' }, nameEn: null })).toMatchObject({
+      name: 'Office',
+      i18n: { translations: { en: { name: 'Office' } } }
+    });
+    expect(assetLocalization({ name: { zh_cn: '中文', 'zh-CN': '' } }).name).toBe('中文');
+    expect(assetLocalization({ name: { 'zh-CN': '', zh_cn: '中文' } }).name).toBe('中文');
+
+    const explicitEnOverRegional = assetLocalization({
+      name: { 'en-GB': 'British' },
+      nameEn: 'English'
+    });
+    expect(explicitEnOverRegional.name).toBe('English');
+    expect(localizedAsset(explicitEnOverRegional, 'en').name).toBe('English');
+    expect(localizedAsset(explicitEnOverRegional, 'en-GB').name).toBe('British');
+
+    expect(
+      migratePresentation({ title: { zh: 'Legacy', 'zh-CN': ' ' } }, ['title']).i18n?.translations[
+        'zh-CN'
+      ]?.title
+    ).toBe('Legacy');
+    expect(
+      assetLocalization({ name: { zh: 'Legacy', 'zh-CN': ' ' } }).i18n?.translations['zh-CN']?.name
+    ).toBe('Legacy');
 
     const blankPreferred = assetLocalization({
       name: { 'zh-CN': '中文', 'en-US': ' ', 'en-GB': 'Colour' }

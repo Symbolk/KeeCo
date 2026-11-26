@@ -9,6 +9,18 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+// Grandfathered BCP-47 tags accepted by localeSchema that Intl.getCanonicalLocales rejects.
+const grandfatheredLocales = new Map([
+  ['en-gb-oed', 'en-GB-oed'],
+  ['zh-min', 'zh-min'],
+  ['zh-min-nan', 'zh-min-nan'],
+  ['no-bok', 'no-bok'],
+  ['no-nyn', 'no-nyn'],
+  ['sgn-be-fr', 'sgn-BE-FR'],
+  ['sgn-be-nl', 'sgn-BE-NL'],
+  ['sgn-ch-de', 'sgn-CH-DE']
+]);
+
 // Canonicalizing a language code is pure and independent of asset/permission state.
 // Bound both key length and count; never cache mutable metadata or translated fields.
 const canonicalLocales = new Map<string, string>();
@@ -17,11 +29,13 @@ export function assetLocale(language: string): string {
   const cacheable = language.length <= 64;
   const cached = cacheable ? canonicalLocales.get(language) : undefined;
   if (cached !== undefined) return cached;
-  let locale = language;
+  let locale: string;
+  const normalized = language.replaceAll('_', '-');
   try {
-    locale = Intl.getCanonicalLocales(language.replaceAll('_', '-'))[0] ?? language;
+    locale = Intl.getCanonicalLocales(normalized)[0] ?? language;
   } catch {
-    // Invalid historical language codes retain their original fallback semantics.
+    // Preserve grandfathered BCP-47 canonical casing; invalid codes retain fallback semantics.
+    locale = grandfatheredLocales.get(normalized.toLowerCase()) ?? language;
   }
   if (cacheable) {
     if (canonicalLocales.size >= canonicalLocaleLimit)
@@ -234,12 +248,13 @@ function parseLegacyLocaleKey(rawKey: string): string | undefined {
   const normalized = rawKey.replaceAll('_', '-');
   if (!legacyLocaleTag.test(normalized) || !localeSchema.safeParse(normalized).success)
     return undefined;
+  const grandfathered = grandfatheredLocales.get(normalized.toLowerCase());
+  if (grandfathered) return grandfathered;
   try {
     const canonical = Intl.getCanonicalLocales(normalized)[0];
-    return canonical && localeSchema.safeParse(canonical).success ? canonical : normalized;
+    return canonical && localeSchema.safeParse(canonical).success ? canonical : undefined;
   } catch {
-    // Grandfathered BCP-47 tags (e.g. en-GB-oed) accepted by localeSchema keep normalized form.
-    return normalized;
+    return undefined;
   }
 }
 
@@ -250,6 +265,8 @@ function legacyLocalizedText(
   value: unknown,
   max: number
 ): {
+  exactZh?: string | undefined;
+  exactEn?: string | undefined;
   zh?: string | undefined;
   en?: string | undefined;
   translations: Record<string, string>;
@@ -271,10 +288,10 @@ function legacyLocalizedText(
     }
     if (rawText === undefined) continue;
     const text = textSchema.parse(rawText);
+    const existing = translations[locale];
     if (
-      translations[locale] === undefined ||
-      (text.trim() && !translations[locale].trim()) ||
-      rawKey === locale
+      existing === undefined ||
+      (text.trim() !== '' && (existing.trim() === '' || rawKey === locale))
     )
       translations[locale] = text;
   }
@@ -288,13 +305,16 @@ function legacyLocalizedText(
       .sort()[0];
     return matched ? translations[matched] : undefined;
   };
-  const zh = pickNonBlank(['zh-CN', 'zh', 'zh-Hans', 'zh-Hans-CN', 'zh-SG']);
-  const en = pickNonBlank(['en', 'en-US', 'en-GB'], 'en-');
-  if (zh !== undefined && translations['zh-CN'] === undefined) {
+  const exactZh = pickNonBlank(['zh-CN', 'zh']);
+  const exactEn =
+    Object.hasOwn(translations, 'en') && translations.en!.trim() ? translations.en : undefined;
+  const zh = exactZh ?? pickNonBlank(['zh-Hans', 'zh-Hans-CN', 'zh-SG']);
+  const en = exactEn ?? pickNonBlank(['en-US', 'en-GB'], 'en-');
+  if (zh !== undefined && !translations['zh-CN']?.trim()) {
     translations['zh-CN'] = zh;
     if (translations.zh === zh) delete translations.zh;
   }
-  if (en !== undefined && translations.en === undefined) translations.en = en;
+  if (en !== undefined && !translations.en?.trim()) translations.en = en;
   const fallback = first(
     zh,
     en,
@@ -303,6 +323,8 @@ function legacyLocalizedText(
       .map((key) => translations[key])
   );
   return {
+    ...(exactZh !== undefined ? { exactZh } : {}),
+    ...(exactEn !== undefined ? { exactEn } : {}),
     ...(zh !== undefined ? { zh } : {}),
     ...(en !== undefined ? { en } : {}),
     translations,
@@ -336,31 +358,31 @@ export function assetLocalization(value: unknown): AssetLocalization {
         (legacy.translations[locale] ??= {})[field] = text;
       }
     }
-    for (const [language, locale] of [
-      ['zh', 'zh-CN'],
-      ['en', 'en']
+    const explicitZh = input[field + 'Zh'];
+    const explicitEn = input[field + 'En'];
+    for (const [exactKey, fallbackKey, explicit, locale] of [
+      ['exactZh', 'zh', explicitZh, 'zh-CN'],
+      ['exactEn', 'en', explicitEn, 'en']
     ] as const) {
-      const explicit = input[field + (language === 'zh' ? 'Zh' : 'En')];
-      if (explicit !== undefined && typeof explicit !== 'string')
-        throw new TypeError('Invalid localized text');
-      const text = old?.[language] ?? explicit;
+      const text =
+        old?.[exactKey] ??
+        (typeof explicit === 'string' ? explicit : (old?.[fallbackKey] ?? explicit));
       if (text !== undefined) {
+        if (typeof text !== 'string') throw new TypeError('Invalid localized text');
         (legacy.translations[locale] ??= {})[field] = text;
       }
     }
-    if (
-      raw !== undefined ||
-      input[field + 'Zh'] !== undefined ||
-      input[field + 'En'] !== undefined
-    ) {
+    if (raw !== undefined || explicitZh !== undefined || explicitEn !== undefined) {
       result[field] =
         typeof raw === 'string'
           ? raw
           : first(
+              old?.exactZh,
+              typeof explicitZh === 'string' ? explicitZh : undefined,
               old?.zh,
-              typeof input[field + 'Zh'] === 'string' ? (input[field + 'Zh'] as string) : undefined,
+              old?.exactEn,
+              typeof explicitEn === 'string' ? explicitEn : undefined,
               old?.en,
-              typeof input[field + 'En'] === 'string' ? (input[field + 'En'] as string) : undefined,
               old?.fallback
             );
     }

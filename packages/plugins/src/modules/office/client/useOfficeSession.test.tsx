@@ -2088,3 +2088,139 @@ it('prepends cell clears for multi-cell pastes over a saving or previously resto
     ]
   });
 });
+
+it('preserves leading clears across intermediate formula cell and paste writes before a subsequent text edit', async () => {
+  const sheetAt = (
+    number: number,
+    b1: { cell: string; value: string; rawValue?: string; formula?: string }
+  ): OfficeDocument => ({
+    documentId: 'doc',
+    version: number,
+    digest: String(number).repeat(64),
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 'sheet-1',
+            name: '明细',
+            rowCount: 1,
+            cells: [{ cell: 'A1', value: '左', rawValue: '' }, b1]
+          }
+        ]
+      }
+    }
+  });
+  let finishSave!: (value: OfficeDocument) => void;
+  const savedTransacts: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'open') return sheetAt(1, { cell: 'B1', value: '原始文本', rawValue: '' });
+    if (operation === 'transact') {
+      savedTransacts.push(input);
+      if (savedTransacts.length === 1) {
+        return await new Promise<OfficeDocument>((resolve) => {
+          finishSave = resolve;
+        });
+      }
+      return sheetAt(6, { cell: 'B1', value: 'right', rawValue: '' });
+    }
+    return savedTransacts.length >= 2
+      ? sheetAt(6, { cell: 'B1', value: 'right', rawValue: '' })
+      : savedTransacts.length === 1
+        ? sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' })
+        : sheetAt(4, { cell: 'B1', value: '原始文本', rawValue: '' });
+  });
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '账本.xlsx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:B1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'B1:B1',
+          values: [['=1+1']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:B1': '=1+1' }
+    );
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.run('transact', {});
+  });
+  await waitFor(() => expect(typeof finishSave).toBe('function'));
+  act(() => {
+    result.current.stage('cell:sheet-1:B1', [], '原始文本');
+  });
+  await act(async () => {
+    finishSave(sheetAt(5, { cell: 'B1', value: '2', formula: '1+1', rawValue: '2' }));
+    await firstSave;
+  });
+  act(() => {
+    result.current.stage(
+      'cell:sheet-1:B1',
+      [{ type: 'setCellFormula', sheetId: 'sheet-1', cell: 'B1', formula: '2+2' }],
+      '=2+2'
+    );
+  });
+  expect(result.current.staged).toEqual({
+    'cell:sheet-1:B1': [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      { type: 'setCellFormula', sheetId: 'sheet-1', cell: 'B1', formula: '2+2' }
+    ]
+  });
+  act(() => {
+    result.current.stage(
+      'paste:sheet-1:A1:B1',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'A1:B1',
+          values: [['left', '=3+3']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:A1': 'left', 'cell:sheet-1:B1': '=3+3' }
+    );
+  });
+  expect(result.current.staged).toEqual({
+    'paste:sheet-1:A1:B1': [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'A1:B1',
+        values: [['left', '=3+3']],
+        parseFormulas: true
+      }
+    ]
+  });
+  act(() => {
+    result.current.stage(
+      'cell:sheet-1:B1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'B1', value: 'right' }],
+      'right'
+    );
+  });
+  await act(async () => {
+    expect(await result.current.run('transact', {})).toBe(true);
+  });
+  expect(savedTransacts[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 'sheet-1',
+        range: 'A1:A1',
+        values: [['left']],
+        parseFormulas: true
+      },
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 'sheet-1', cell: 'B1', value: 'right' }
+    ]
+  });
+});

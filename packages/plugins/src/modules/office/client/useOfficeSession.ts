@@ -140,7 +140,11 @@ function hasCellClearBeforeWrite(
   const pos = sheetCellPosition(cell);
   const target = cell.toUpperCase();
   for (const command of commands) {
-    if (command.type === 'setTableCell' && String(command.cell).toUpperCase() === target)
+    if (
+      (command.type === 'setTableCell' || command.type === 'setCellFormula') &&
+      command.sheetId === sheetId &&
+      String(command.cell).toUpperCase() === target
+    )
       return false;
     const entry = rangeCommandCellValue(command, sheetId, pos);
     if (entry) return entry.value === null;
@@ -171,7 +175,12 @@ function withSheetFormulaClears(
 ): OfficeCommand[] {
   if (!commands.length) return commands;
   if (key.startsWith('cell:')) {
-    if (!commands.some((command) => command.type === 'setTableCell')) return commands;
+    if (
+      !commands.some(
+        (command) => command.type === 'setTableCell' || command.type === 'setCellFormula'
+      )
+    )
+      return commands;
     const [, sheetId, cell] = key.split(':');
     if (
       !sheetId ||
@@ -206,12 +215,7 @@ function withSheetFormulaClears(
         const coord = `${sheetColumnName(column)}${row}`;
         const cellValue = rowValues[column - bounds.left];
         if (cellValue === null) cleared.add(coord);
-        if (cellValue == null) continue;
-        if (
-          cleared.has(coord) ||
-          (command.parseFormulas && typeof cellValue === 'string' && cellValue.startsWith('='))
-        )
-          continue;
+        if (cellValue == null || cleared.has(coord)) continue;
         if (
           pendingWritesFormula(committing, sheetId, coord) ||
           previousHasCellClear(previous, sheetId, coord)

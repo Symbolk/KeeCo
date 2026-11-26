@@ -4597,3 +4597,68 @@ it('focuses the normal paragraph after a terminal divider and never queues anoth
   ]);
   expect(document.querySelectorAll('.is-divider')).toHaveLength(1);
 });
+
+it('keeps the symbol window open for repeated inserts and follows a new document caret', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '正文', editable: true },
+    { blockId: 'p2', type: 'paragraph', text: '另一段', editable: true }
+  ];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation !== 'transact') return view;
+    const commands = input.commands as {
+      type: string;
+      blockId: string;
+      start: number;
+      count: number;
+      text: string;
+    }[];
+    view = {
+      ...view,
+      version: view.version + 1,
+      digest: `word-${view.version + 1}`,
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: view.result!.inspect!.blocks!.map((block) => {
+            const command = commands.find(
+              (item) => item.type === 'replaceTextRange' && item.blockId === block.blockId
+            );
+            if (!command) return block;
+            const text = [...(block.text ?? '')];
+            text.splice(command.start, command.count, command.text);
+            return { ...block, text: text.join('') };
+          })
+        }
+      }
+    };
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="符号.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  painterSelect(first, 2, 0);
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.mouseDown(screen.getByRole('button', { name: '符号' }));
+  fireEvent.click(screen.getByRole('button', { name: '符号' }));
+  const dialog = await screen.findByRole('dialog', { name: '插入符号' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入符号 ©' }));
+  await waitFor(() => expect(first.textContent).toBe('正文©'));
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole('button', { name: '插入符号 →' }).hasAttribute('disabled')
+    ).toBe(false)
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入符号 →' }));
+  await waitFor(() => expect(first.textContent).toBe('正文©→'));
+  const second = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  painterSelect(second, 1, 0);
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole('button', { name: '插入符号 Ω' }).hasAttribute('disabled')
+    ).toBe(false)
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入符号 Ω' }));
+  await waitFor(() => expect(second.textContent).toBe('另Ω一段'));
+  expect(screen.getByRole('dialog', { name: '插入符号' })).toBe(dialog);
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  expect(screen.queryByRole('dialog', { name: '插入符号' })).toBeNull();
+});

@@ -447,6 +447,8 @@ export function OfficeTextEditor({
       setLinkDialog(undefined);
   }, [active, session.document?.documentId]);
   const [symbolDialog, setSymbolDialog] = useState<WordSymbolSelection & { documentId: string }>();
+  const symbolDialogRef = useRef(symbolDialog);
+  symbolDialogRef.current = symbolDialog;
   useEffect(() => {
     if (!active || symbolDialog?.documentId !== session.document?.documentId)
       setSymbolDialog(undefined);
@@ -1617,6 +1619,15 @@ export function OfficeTextEditor({
             )
               updateTypingIntent();
             const saved = text.length <= 16384 ? { ...range, text } : undefined;
+            setSymbolDialog((current) =>
+              current &&
+              block.type === 'paragraph' &&
+              !block.table &&
+              block.editable !== false &&
+              !block.truncated
+                ? { ...current, blockId: block.blockId, ...range, paragraphText: text }
+                : current
+            );
             if (
               reading.blockId === block.blockId &&
               reading.range?.start === saved?.start &&
@@ -2961,8 +2972,45 @@ export function OfficeTextEditor({
         <OfficeWordSymbolDialog
           session={session}
           selection={symbolDialog}
-          locked={Boolean(formatLocked)}
-          onClose={(range) => {
+          locked={Boolean(symbolUnavailable)}
+          onInsert={(target, next) => {
+            // A pending insert must not overwrite a newer document selection.
+            const current = symbolDialogRef.current;
+            if (
+              !current ||
+              current.documentId !== symbolDialog.documentId ||
+              current.blockId !== target.blockId ||
+              current.start !== target.start ||
+              current.count !== target.count ||
+              current.paragraphText !== target.paragraphText
+            )
+              return;
+            const updated = { ...current, ...next };
+            setSymbolDialog(updated);
+            setReading((reading) => ({
+              ...reading,
+              blockId: next.blockId,
+              range: { start: next.start, count: 0, text: next.paragraphText }
+            }));
+            requestAnimationFrame(() => {
+              const root = wordRoot.current;
+              if (
+                symbolDialogRef.current !== updated ||
+                !root?.isConnected ||
+                root.dataset.officeDocumentId !== updated.documentId ||
+                root.dataset.officeActive !== 'true'
+              )
+                return;
+              restoreWordSelection(root, [
+                {
+                  blockId: next.blockId,
+                  startCharacter: next.start,
+                  endCharacter: next.start
+                }
+              ]);
+            });
+          }}
+          onClose={() => {
             const target = symbolDialog;
             setSymbolDialog(undefined);
             requestAnimationFrame(() => {
@@ -2981,7 +3029,7 @@ export function OfficeTextEditor({
                   target.blockId
               );
               editor?.focus();
-              const restored = range ?? target;
+              const restored = target;
               restoreWordSelection(root, [
                 {
                   blockId: target.blockId,

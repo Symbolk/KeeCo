@@ -1,8 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useMemo, useRef, useState } from 'react';
-import { Button, Modal } from '@keeco/components/basic';
-import { TextInput } from '@keeco/components/basic/TextFields';
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@keeco/components/basic';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
 import type { WordTextRange } from './OfficeWordText';
@@ -34,39 +33,41 @@ export interface WordSymbolSelection extends WordTextRange {
   paragraphText: string;
 }
 
-/** A single Unicode scalar (a full code point, not a UTF-16 half). Rejects
- * control characters and anything longer than one visible glyph. */
+/** Require one printable Unicode scalar, excluding standalone invisible input. */
 export function validSymbolGlyph(value: string): boolean {
   if (!value) return false;
   const scalars = [...value];
   if (scalars.length !== 1) return false;
-  const code = scalars[0]!.codePointAt(0)!;
-  if (code <= 0x1f || code === 0x7f) return false;
-  // A blank "symbol" inserts nothing visible; require a non-whitespace scalar.
-  return !/\s/u.test(scalars[0]!);
+  // Unicode categories also cover C1 controls, formatting controls and lone
+  // UTF-16 surrogates. Default-ignorable characters include variation selectors.
+  return !/[\s\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/u.test(value);
 }
 
 export function OfficeWordSymbolDialog({
   session,
   selection,
   locked,
+  onInsert,
   onClose
 }: {
   session: OfficeSession;
   selection: WordSymbolSelection;
   locked: boolean;
-  onClose: (range?: WordTextRange) => void;
+  onInsert: (target: WordSymbolSelection, next: WordSymbolSelection) => void;
+  onClose: () => void;
 }) {
   useInterfaceLanguage();
-  const [glyph, setGlyph] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const trimmed = useMemo(() => glyph.trim(), [glyph]);
-  const save = async (value = trimmed) => {
+  const firstSymbol = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    firstSymbol.current?.focus();
+  }, []);
+  const save = async (value: string) => {
     if (locked || saving) return;
     if (!validSymbolGlyph(value)) {
-      setError(interfaceCopy('请选择一个符号，或输入单个字符。'));
+      setError(interfaceCopy('请选择一个有效符号。'));
       return;
     }
     const draft = wordStructuralDraft(
@@ -80,7 +81,7 @@ export function OfficeWordSymbolDialog({
       baseline.truncated ||
       wordDraftBlock(baseline, draft.staged).text !== selection.paragraphText
     ) {
-      setError(interfaceCopy('这段文字已发生变化，请关闭窗口并重新选择插入位置。'));
+      setError(interfaceCopy('这段文字已发生变化，请在文档中重新选择插入位置。'));
       return;
     }
     setSaving(true);
@@ -96,28 +97,36 @@ export function OfficeWordSymbolDialog({
     ];
     const success = await session.run('transact', { commands });
     setSaving(false);
-    if (success) onClose({ start: selection.start, count: [...value].length });
-    else setError(interfaceCopy('符号未插入，请检查文档状态后重试。'));
+    if (success) {
+      const text = [...selection.paragraphText];
+      text.splice(selection.start, selection.count, value);
+      onInsert(selection, {
+        blockId: selection.blockId,
+        start: selection.start + [...value].length,
+        count: 0,
+        paragraphText: text.join('')
+      });
+    } else setError(interfaceCopy('符号未插入，请检查文档状态后重试。'));
   };
   return (
-    <Modal
-      open
-      title={interfaceCopy('插入符号')}
-      overlaySize="compact"
-      afterOpenChange={(open) => {
-        if (open) input.current?.focus();
+    <section
+      role="dialog"
+      aria-modal={false}
+      aria-labelledby={titleId}
+      className="office-word-symbol-window"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!saving) onClose();
       }}
-      onCancel={() => onClose()}
-      onOk={() => void save()}
-      okText={interfaceCopy('插入')}
-      cancelText={interfaceCopy('取消')}
-      confirmLoading={saving}
-      okButtonProps={{ disabled: locked }}
-      cancelButtonProps={{ disabled: saving }}
-      closable={!saving}
-      keyboard={!saving}
-      mask={{ closable: !saving }}
     >
+      <div className="office-word-symbol-header">
+        <h3 id={titleId}>{interfaceCopy('插入符号')}</h3>
+        <Button type="text" disabled={saving} onClick={onClose}>
+          {interfaceCopy('关闭')}
+        </Button>
+      </div>
       <div className="office-word-symbol-fields">
         {SYMBOL_GROUPS.map((group) => (
           <fieldset key={group.label} className="office-word-symbol-group">
@@ -128,10 +137,10 @@ export function OfficeWordSymbolDialog({
                   key={`${group.label}-${index}-${symbol}`}
                   type="text"
                   aria-label={interfaceCopy('插入符号 {{v0}}', { v0: symbol })}
-                  aria-pressed={trimmed === symbol}
+                  ref={group === SYMBOL_GROUPS[0] && index === 0 ? firstSymbol : undefined}
                   disabled={locked || saving}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
-                    setGlyph(symbol);
                     setError('');
                     void save(symbol);
                   }}
@@ -144,32 +153,12 @@ export function OfficeWordSymbolDialog({
             </div>
           </fieldset>
         ))}
-        <label className="office-word-symbol-custom">
-          {interfaceCopy('自定义字符')}
-          <TextInput
-            ref={input}
-            aria-label={interfaceCopy('自定义符号')}
-            placeholder={interfaceCopy('输入单个字符')}
-            value={glyph}
-            maxLength={8}
-            disabled={locked || saving}
-            onChange={(event) => {
-              setGlyph(event.target.value);
-              setError('');
-            }}
-            onPressEnter={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              event.preventDefault();
-              void save();
-            }}
-          />
-        </label>
         {error ? (
           <p className="office-word-symbol-error" role="alert">
             {error}
           </p>
         ) : null}
       </div>
-    </Modal>
+    </section>
   );
 }

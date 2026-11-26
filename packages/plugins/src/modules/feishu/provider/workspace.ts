@@ -55,7 +55,7 @@ const wikiNode = z.object({
   parent_node_token: z.string().optional()
 });
 
-function reference(value: string, kind: 'wiki' | 'docx' | 'drive/folder') {
+export function reference(value: string, kind: 'wiki' | 'docx' | 'drive/folder') {
   if (token.safeParse(value).success) return value;
   const url = URL.parse(value);
   const prefix = '/' + kind + '/';

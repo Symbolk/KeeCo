@@ -167,6 +167,7 @@ describe('native Feishu calendar', () => {
     });
     expect([...new Set(tools.map((tool) => tool.connector?.connectorId))].sort()).toEqual([
       'feishu-calendar',
+      'feishu-drive',
       'feishu-workspace'
     ]);
     expect(tools.map((tool) => tool.capability)).toContain(
@@ -175,6 +176,7 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-workspace.append-paragraphs'
     );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-drive.list-files');
     for (const tool of tools) {
       const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
       expect(target.describeCapability(tool.capability)).toMatchObject({

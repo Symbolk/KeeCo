@@ -205,6 +205,20 @@
       "required": ["folderToken"],
       "additionalProperties": false
     },
+    "drive-list-files": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "folderToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "云盘文件夹 token 或 /drive/folder/ 链接"
+        }
+      },
+      "required": ["folderToken"],
+      "additionalProperties": false
+    },
     "read-sheet-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

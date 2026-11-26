@@ -417,6 +417,15 @@ spec:
             title: Browse wiki pages
             description: List child pages at the root of a space or under a selected node.
             requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-drive.list-files:
+      order: 17
+      requirements: 连接个人飞书账号，并授权云盘文件夹读取。
+      metadata:
+        i18n:
+          en:
+            title: Browse a Drive folder
+            description: List the files and folders inside a selected Feishu Drive folder.
+            requirements: Connect a Feishu user account and grant Drive folder access.
   operationGroups:
     calendar:
       order: 1
@@ -494,6 +503,17 @@ spec:
         - feishu-workspace.list-wiki-spaces
         - feishu-workspace.get-wiki-node
         - feishu-workspace.list-wiki-nodes
+    drive:
+      order: 7
+      title: 云盘
+      description: 浏览个人云盘文件夹和其中的文件。
+      metadata:
+        i18n:
+          en:
+            title: Drive
+            description: Browse Feishu Drive folders and their files.
+      operations:
+        - feishu-drive.list-files
   operations:
     calendar.list-calendars:
       kind: application
@@ -950,6 +970,32 @@ spec:
               - wiki:wiki:readonly
             wiki:wiki:
               - wiki:wiki
+    feishu-drive.list-files:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 浏览云盘文件夹
+      description: 列出指定云盘文件夹中的文件和子文件夹。
+      connector: feishu-drive
+      operation: list-files
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/drive-list-files
+      permissions:
+        feishu.folder:
+          resourceType: feishu.folder
+          action: list-files
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            space:document:retrieve:
+              - space:document:retrieve
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
     feishu-documents-personal.read-document:
       kind: connector
       entry: keeco-feishu

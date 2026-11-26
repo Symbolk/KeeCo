@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { createFeishuCalendarConnector } from '../connection/index.js';
 import { feishuAppInput, feishuCredential } from '../connection/api.js';
 import { createFeishuWorkspaceConnector } from './workspace.js';
+import { createFeishuDriveConnector } from './drive.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -395,6 +396,7 @@ export function createFeishuProviderPlugin(
       ctx.connections.provider(feishuProviderDefinition());
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
+      ctx.connections.connector(createFeishuDriveConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -413,6 +415,7 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.provider(feishuProviderDefinition(resolveSystemProxy));
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
+      ctx.connections.connector(createFeishuDriveConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

@@ -298,7 +298,8 @@ it(
             '替换文档段落',
             '查看知识空间',
             '解析知识库链接',
-            '浏览知识库目录'
+            '浏览知识库目录',
+            '浏览云盘文件夹'
           ].sort()
         );
         expect(report.json().scopeTitles['docx:document:readonly']).toBe('读取文档');

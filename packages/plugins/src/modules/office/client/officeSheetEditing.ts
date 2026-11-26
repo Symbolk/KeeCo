@@ -129,15 +129,53 @@ type SortableCell = {
   format?: XlsxCellFormat;
 };
 
-/** Built-in number formats arrive as ids; the format painter writes the code back. */
+/**
+ * Excel stores built-in number formats as an id and only redeclares the code in
+ * `numFmts` when the workbook overrides it, so an untouched date, scientific or
+ * text cell carries nothing but `numberFormatId`. Resolving the id here is what
+ * lets the toolbar name the format and the painter copy it. Accounting ids
+ * 41–44 use the standard built-in codes; explicit workbook codes take precedence.
+ * Currency ids 5–8 remain unresolved because their codes depend on the locale.
+ */
 const SHEET_NUMBER_FORMATS: Record<number, string> = {
   1: '0',
   2: '0.00',
   3: '#,##0',
   4: '#,##0.00',
   9: '0%',
-  10: '0.00%'
+  10: '0.00%',
+  11: '0.00E+00',
+  12: '# ?/?',
+  13: '# ??/??',
+  // Matches the service's built-in table, which also names id 14 for agents.
+  14: 'm/d/yyyy',
+  15: 'd-mmm-yy',
+  16: 'd-mmm',
+  17: 'mmm-yy',
+  18: 'h:mm AM/PM',
+  19: 'h:mm:ss AM/PM',
+  20: 'h:mm',
+  21: 'h:mm:ss',
+  22: 'm/d/yy h:mm',
+  37: '#,##0 ;(#,##0)',
+  38: '#,##0 ;[Red](#,##0)',
+  39: '#,##0.00;(#,##0.00)',
+  40: '#,##0.00;[Red](#,##0.00)',
+  41: '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)',
+  42: '_("$"* #,##0_);_("$"* (#,##0);_("$"* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)',
+  44: '_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)',
+  45: 'mm:ss',
+  46: '[h]:mm:ss',
+  47: 'mmss.0',
+  48: '##0.0E+0',
+  49: '@'
 };
+
+/** Format code a built-in number-format id stands for; empty when the workbook has to name it. */
+export function sheetNumberFormat(id: number): string {
+  return SHEET_NUMBER_FORMATS[id] ?? '';
+}
 const SHEET_FORMAT_FIELDS = [
   'bold',
   'italic',
@@ -169,7 +207,7 @@ export function sheetFormatPatch(
   const numberFormat =
     typeof source.numberFormat === 'string'
       ? source.numberFormat
-      : (SHEET_NUMBER_FORMATS[Number(source.numberFormatId ?? 0)] ?? '');
+      : sheetNumberFormat(Number(source.numberFormatId ?? 0));
   if (numberFormat) patch.numberFormat = numberFormat;
   return patch;
 }

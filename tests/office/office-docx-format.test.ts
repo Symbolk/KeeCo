@@ -617,6 +617,67 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('resets a run text color to the inherited color with none', () => {
+    const engine = new DocxFormatEngine();
+    const colored = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', textColor: '#224466' }
+    ]);
+    const coloredRuns = (colored.metadata['blocks'] as Array<Record<string, unknown>>)[0]![
+      'runs'
+    ] as Array<Record<string, unknown>>;
+    expect(
+      coloredRuns.some(
+        (run) => (run['format'] as Record<string, unknown> | undefined)?.['textColor'] === '#224466'
+      )
+    ).toBe(true);
+
+    // `none` writes Word's automatic color, which drops the explicit #RRGGBB
+    // from the read-back format instead of showing up as a bogus color.
+    const reset = engine.apply(colored.document, [
+      { type: 'setRunStyle', blockId: 'p10', textColor: 'none' }
+    ]);
+    const runs = (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0]!['runs'] as Array<
+      Record<string, unknown>
+    >;
+    for (const run of runs)
+      expect((run['format'] as Record<string, unknown>)['textColor']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(reset.document).part('word/document.xml'))
+    ).toContain('w:val="auto"');
+  });
+
+  test.each([false, true])(
+    'removes theme color overrides on reset (partial selection: %s)',
+    (partial) => {
+      const source = new OoxmlPackage(documentFixture());
+      const xml = new TextDecoder()
+        .decode(source.part('word/document.xml'))
+        .replace(
+          '<w:r><w:t>Hello',
+          '<w:r><w:rPr><w:b/><w:color w:val="4472C4" w:themeColor="accent1" w:themeTint = \'80\' w:themeShade="40" xmlns:ext="urn:test" ext:keep="yes"/></w:rPr><w:t>Hello'
+        );
+      const result = new DocxFormatEngine().apply(source.replace('word/document.xml', bytes(xml)), [
+        {
+          type: 'setRunStyle',
+          blockId: 'p10',
+          textColor: 'none',
+          ...(partial ? { start: 0, count: 5, expectedText: 'Hello' } : {})
+        }
+      ]);
+      const saved = new TextDecoder().decode(
+        new OoxmlPackage(result.document).part('word/document.xml')
+      );
+      expect(saved).toContain('w:val="auto"');
+      expect(saved).not.toMatch(/w:theme(?:Color|Tint|Shade)/);
+      expect(saved).toContain('ext:keep="yes"');
+      expect(saved).toContain('<w:b/>');
+      const block = (result.metadata['blocks'] as Array<Record<string, unknown>>)[0];
+      expect(block['text']).toBe('Hello\t world');
+      for (const run of block['runs'] as Array<{ format: Record<string, unknown> }>)
+        expect(run.format.textColor).toBeUndefined();
+    }
+  );
+
   test('scales characters horizontally and reads the percentage back', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [

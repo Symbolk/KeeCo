@@ -2785,19 +2785,23 @@ it('ignores hidden AbortError from post-handback refreshState', async () => {
   }
 });
 
-it('defers post-handback state probe when view hides before workflow callback settles', async () => {
+it('defers post-handback state and observation probes when view hides before workflow callback settles', async () => {
   vi.useFakeTimers();
   const routes: TestRoutes = {
     transport: 'cdp-screencast',
     mode: 'human',
-    waitingOn: 'human_input'
+    waitingOn: 'human_input',
+    continuation: { sessionId: 's1', installationId: 'inst-1', controlVersion: 1 }
   };
   installFetchRoutes(routes);
   const route = fetchMock.getMockImplementation()!;
   let stateCallsAfterHide = 0;
+  let observeCallsAfterHide = 0;
   let counting = false;
   fetchMock.mockImplementation((input: unknown, init?: RequestInit) => {
-    if (counting && String(input).endsWith('/state')) stateCallsAfterHide += 1;
+    const url = String(input);
+    if (counting && url.endsWith('/state')) stateCallsAfterHide += 1;
+    if (counting && url.includes('/observe')) observeCallsAfterHide += 1;
     return route(input, init);
   });
 
@@ -2805,14 +2809,18 @@ it('defers post-handback state probe when view hides before workflow callback se
   const handbackPromise = new Promise<void>((resolve) => {
     resolveHandback = resolve;
   });
+  let handbackStarted = false;
   try {
     render(
       <InteractionView
         resourceId="r1"
-        resourceKind="browser"
+        resourceKind="computer"
         layout="workspace"
         active
-        onWorkflowHandback={() => handbackPromise}
+        onWorkflowHandback={() => {
+          handbackStarted = true;
+          return handbackPromise;
+        }}
       />
     );
     await act(async () => {});
@@ -2820,9 +2828,14 @@ it('defers post-handback state probe when view hides before workflow callback se
     routes.mode = 'agent';
     routes.waitingOn = 'agent_step';
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '交还给智能体' }));
+      fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
       await Promise.resolve();
     });
+    await act(async () => {
+      fireEvent.click(screen.getByText('结束接管'));
+      for (let i = 0; i < 10 && !handbackStarted; i++) await Promise.resolve();
+    });
+    expect(handbackStarted).toBe(true);
 
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     await act(async () => {
@@ -2835,6 +2848,7 @@ it('defers post-handback state probe when view hides before workflow callback se
       for (let i = 0; i < 10; i++) await Promise.resolve();
     });
     expect(stateCallsAfterHide).toBe(0);
+    expect(observeCallsAfterHide).toBe(0);
 
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     await act(async () => {
@@ -2842,6 +2856,7 @@ it('defers post-handback state probe when view hides before workflow callback se
       for (let i = 0; i < 10; i++) await Promise.resolve();
     });
     expect(stateCallsAfterHide).toBeGreaterThanOrEqual(1);
+    expect(observeCallsAfterHide).toBeGreaterThanOrEqual(1);
     expect(screen.queryByRole('alert')).toBeNull();
   } finally {
     resolveHandback();

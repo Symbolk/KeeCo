@@ -13,22 +13,22 @@ import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import type { SessionClient } from './SessionAccess';
+import { CONNECTION_REQUESTS_CLOCK_ANCHORS } from './sessionApi';
 
 const emptySnapshot = [] as const;
 const empty = () => emptySnapshot;
 const noSubscribe = () => () => {};
 const EMPTY_REQUESTS: ConnectionInteractionView[] = [];
-const DATA_CLOCK_ANCHORS = new WeakMap<object, { baseNowMs: number; perfAtMs: number }>();
 
 function effectiveNowMs(data: { serverNow?: string } | undefined): number {
   if (!data) return Date.now();
   const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  let anchor = DATA_CLOCK_ANCHORS.get(data);
+  let anchor = CONNECTION_REQUESTS_CLOCK_ANCHORS.get(data);
   if (!anchor) {
     const parsedServerNow = typeof data.serverNow === 'string' ? Date.parse(data.serverNow) : NaN;
     const baseNowMs = Number.isFinite(parsedServerNow) ? parsedServerNow : Date.now();
     anchor = { baseNowMs, perfAtMs: perfNow };
-    DATA_CLOCK_ANCHORS.set(data, anchor);
+    CONNECTION_REQUESTS_CLOCK_ANCHORS.set(data, anchor);
     return baseNowMs;
   }
   return anchor.baseNowMs + Math.max(0, perfNow - anchor.perfAtMs);

@@ -175,6 +175,11 @@ export interface SessionApiTransport {
 }
 const localTransport: SessionApiTransport = { apiGet, apiCommand, apiRequest, apiResponse };
 
+export const CONNECTION_REQUESTS_CLOCK_ANCHORS = new WeakMap<
+  object,
+  { baseNowMs: number; perfAtMs: number }
+>();
+
 /** Bind a complete view to one authority; never change a global API destination. */
 export function createSessionApi(transport: SessionApiTransport = localTransport) {
   const { apiGet, apiCommand, apiRequest, apiResponse } = transport;
@@ -196,6 +201,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
           recoverRead: true,
           signal: deadlineSignal
         });
+        const headerPerfMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const headerWallMs = Date.now();
         if (!res.ok) throw await apiErrorFromResponse(res);
         const text = await res.text();
         const body = text
@@ -206,7 +213,14 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
           : { interactions: [] };
         const serverNow =
           res.headers.get('x-keeco-server-now') ?? res.headers.get('date') ?? undefined;
-        return serverNow && body.serverNow === undefined ? { ...body, serverNow } : body;
+        const result = serverNow && body.serverNow === undefined ? { ...body, serverNow } : body;
+        const parsedServerNow =
+          typeof result.serverNow === 'string' ? Date.parse(result.serverNow) : NaN;
+        CONNECTION_REQUESTS_CLOCK_ANCHORS.set(result, {
+          baseNowMs: Number.isFinite(parsedServerNow) ? parsedServerNow : headerWallMs,
+          perfAtMs: headerPerfMs
+        });
+        return result;
       });
     } catch (error) {
       signal?.throwIfAborted();

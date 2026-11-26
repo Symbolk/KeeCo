@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstatSync, watch as watchNative } from 'node:fs';
-import { lstat, realpath } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { constants, lstatSync, watch as watchNative } from 'node:fs';
+import { lstat, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { watch } from 'chokidar';
@@ -94,9 +94,10 @@ const ignoredPath = (
       ignoredDirectories.has(part) && (index < parts.length - 1 || stats?.isDirectory())
   );
   if (inIgnoredDir) {
+    if (!trackedFiles?.has(normalized) && !trackedDirs?.has(normalized)) return true;
     if (stats?.isSymbolicLink?.()) return true;
     // Chokidar invokes ignored(path) without stats prior to stat(); keep tracked dirs eligible.
-    if (!stats) return !(trackedFiles?.has(normalized) || trackedDirs?.has(normalized));
+    if (!stats) return false;
     if (stats.isDirectory()) return !trackedDirs?.has(normalized);
     return !trackedFiles?.has(normalized);
   }
@@ -194,13 +195,35 @@ async function readTrackedInIgnoredDirs(
     watchTargets: new Set(),
     indexPath: null
   };
+  let tempDir: string | undefined;
   try {
     const metadata = await resolveGitMetadata(root);
     if (!metadata) return empty;
+    const candidateIndex = join(metadata.gitDir, 'index');
+    let indexHandle;
+    try {
+      indexHandle = await open(candidateIndex, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { ...empty, indexPath: candidateIndex };
+      }
+      return empty;
+    }
+    let indexBytes: Buffer;
+    try {
+      const indexStat = await indexHandle.stat();
+      if (!indexStat.isFile() || indexStat.size > 64 * 1024 * 1024) return empty;
+      indexBytes = await indexHandle.readFile();
+    } finally {
+      await indexHandle.close().catch(() => {});
+    }
+    tempDir = await mkdtemp(join(tmpdir(), 'keeco-git-idx-'));
+    const tempIndex = join(tempDir, 'index');
+    await writeFile(tempIndex, indexBytes, { mode: 0o600 });
     const execOptions = {
       timeout: 3000,
       maxBuffer: 8 * 1024 * 1024,
-      env: gitSafeEnv(),
+      env: { ...gitSafeEnv(), GIT_INDEX_FILE: tempIndex },
       windowsHide: true
     };
     const [{ stdout }, realRoot] = await Promise.all([
@@ -221,14 +244,7 @@ async function readTrackedInIgnoredDirs(
       ),
       realpath(root)
     ]);
-    const candidateIndex = join(metadata.gitDir, 'index');
-    let indexPath: string | null = null;
-    try {
-      const indexStat = await lstat(candidateIndex);
-      if (indexStat.isFile() && !indexStat.isSymbolicLink()) indexPath = candidateIndex;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') indexPath = candidateIndex;
-    }
+    const indexPath = candidateIndex;
     const files = new Set<string>();
     const dirs = new Set<string>();
     const watchTargets = new Set<string>();
@@ -250,6 +266,8 @@ async function readTrackedInIgnoredDirs(
     return { files, dirs, watchTargets, indexPath };
   } catch {
     return empty;
+  } finally {
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -314,15 +332,22 @@ export class LocalProjectChanges {
         entry.trackedFiles = snapshot.files;
         entry.trackedDirs = snapshot.dirs;
         entry.trackedIndexPath = snapshot.indexPath;
+        const added = prevFiles
+          ? [...snapshot.files].filter((file) => !prevFiles.has(file))
+          : [...snapshot.files];
+        const removed = prevFiles ? [...prevFiles].filter((file) => !snapshot.files.has(file)) : [];
         if (onSync) {
-          const removed = prevFiles
-            ? [...prevFiles].filter((file) => !snapshot.files.has(file))
-            : [];
           onSync({
             removed,
             watchTargets: snapshot.watchTargets,
             indexPath: snapshot.indexPath
           });
+        }
+        if (
+          (prevFiles !== undefined && (added.length > 0 || removed.length > 0)) ||
+          (prevFiles === undefined && snapshot.files.size > 0)
+        ) {
+          entry.revision += 1;
         }
       })
       .catch(() => {})
@@ -357,18 +382,20 @@ export class LocalProjectChanges {
         let externalIndexWatcher: ReturnType<typeof watchNative> | undefined;
         let watchedExternalIndexPath: string | null = null;
         const watchStats = (name: string) => {
-          try {
-            const info = lstatSync(join(root, name));
-            return {
-              isDirectory: () => info.isDirectory(),
-              isSymbolicLink: () => info.isSymbolicLink()
-            };
-          } catch {
-            return {
-              isDirectory: () => false,
-              isSymbolicLink: () => false
-            };
-          }
+          let info: ReturnType<typeof lstatSync> | null | undefined;
+          const stat = () => {
+            if (info !== undefined) return info;
+            try {
+              info = lstatSync(join(root, name));
+            } catch {
+              info = null;
+            }
+            return info;
+          };
+          return {
+            isDirectory: () => stat()?.isDirectory() ?? false,
+            isSymbolicLink: () => stat()?.isSymbolicLink() ?? false
+          };
         };
         const clearExternalIndexWatcher = () => {
           const external = externalIndexWatcher;
@@ -413,7 +440,7 @@ export class LocalProjectChanges {
               externalIndexWatcher = nextWatcher;
             } catch {
               clearExternalIndexWatcher();
-              unavailable();
+              entry.trackedIndexPath = null;
             }
           });
         syncNativeTracked();
@@ -456,7 +483,13 @@ export class LocalProjectChanges {
       awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
       ignored: (path, stats) => {
         if (stopped) return true;
-        if (entry.trackedIndexPath && path === entry.trackedIndexPath) return false;
+        if (entry.trackedIndexPath && isExternalIndex(root, entry.trackedIndexPath)) {
+          const indexDir = dirname(entry.trackedIndexPath);
+          if (path === indexDir || path === entry.trackedIndexPath) return false;
+          if (dirname(path) === indexDir) return true;
+        } else if (entry.trackedIndexPath && path === entry.trackedIndexPath) {
+          return false;
+        }
         const name = relative(root, path);
         if (ignoredPath(name, stats, entry.trackedFiles, entry.trackedDirs)) return true;
         if (!stats || !name || entries.has(name)) return false;
@@ -470,7 +503,7 @@ export class LocalProjectChanges {
       }
     });
     const watchedTargets = new Set<string>();
-    let watchedExternalIndex: string | null = null;
+    let watchedExternalIndexDir: string | null = null;
     const syncTracked = () =>
       this.refreshTrackedIgnored(key, entry, ({ removed, watchTargets, indexPath }) => {
         if (stopped) return;
@@ -491,15 +524,17 @@ export class LocalProjectChanges {
           }
         }
         if (toWatch.length) watcher.add(toWatch);
-        if (indexPath && isExternalIndex(root, indexPath)) {
-          if (watchedExternalIndex !== indexPath) {
-            if (watchedExternalIndex) void watcher.unwatch(watchedExternalIndex);
-            watchedExternalIndex = indexPath;
-            watcher.add(indexPath);
+        const nextExternalDir =
+          indexPath && isExternalIndex(root, indexPath) ? dirname(indexPath) : null;
+        if (nextExternalDir) {
+          if (watchedExternalIndexDir !== nextExternalDir) {
+            if (watchedExternalIndexDir) void watcher.unwatch(watchedExternalIndexDir);
+            watchedExternalIndexDir = nextExternalDir;
+            watcher.add(nextExternalDir);
           }
-        } else if (watchedExternalIndex) {
-          void watcher.unwatch(watchedExternalIndex);
-          watchedExternalIndex = null;
+        } else if (watchedExternalIndexDir) {
+          void watcher.unwatch(watchedExternalIndexDir);
+          watchedExternalIndexDir = null;
         }
       });
     syncTracked();
@@ -523,8 +558,11 @@ export class LocalProjectChanges {
       }
       if (event === 'unlink' || event === 'unlinkDir') entries.delete(rel);
       const relUnix = sep === '/' ? rel : rel.split(sep).join('/');
-      if ((event === 'unlink' || event === 'add') && entry.trackedFiles?.has(relUnix)) {
-        if (event === 'unlink') watchedTargets.delete(path);
+      if (
+        ((event === 'unlink' || event === 'add') && entry.trackedFiles?.has(relUnix)) ||
+        (event === 'unlinkDir' && entry.trackedDirs?.has(relUnix))
+      ) {
+        if (event === 'unlink' || event === 'unlinkDir') watchedTargets.delete(path);
         syncTracked();
       }
       const isDirEvent = event === 'addDir' || event === 'unlinkDir';

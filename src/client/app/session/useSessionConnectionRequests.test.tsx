@@ -229,43 +229,110 @@ it('drops expired connection requests at deadline even during transient poll err
   }
 });
 
-it('keeps getSessionConnectionRequests body parsing under the 30s read deadline and forwards caller aborts', async () => {
-  const api = createSessionApi({
-    apiGet,
-    apiCommand,
-    apiRequest,
-    apiResponse: async () =>
-      ({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        text: () => Promise.reject(new DOMException('timed out reading body', 'TimeoutError'))
-      }) as unknown as Response
-  });
-  await expect(api.getSessionConnectionRequests('session-1')).rejects.toMatchObject({
-    status: 408,
-    body: { code: 'request_timeout' }
-  });
+it('enforces the real 30s read deadline across body streaming, forwards aborts, and anchors server clock at header arrival', async () => {
+  vi.useFakeTimers();
+  try {
+    const baseTime = new Date('2026-11-26T10:00:00.000Z').getTime();
+    vi.setSystemTime(baseTime);
 
-  const controller = new AbortController();
-  const stalledApi = createSessionApi({
-    apiGet,
-    apiCommand,
-    apiRequest,
-    apiResponse: async (_path, opts) =>
-      ({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        text: () =>
-          new Promise<string>((_resolve, reject) => {
-            opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
-              once: true
+    // 1. Stalled body hits the 30s timer inside withRequestDeadline.
+    let deadlineBodyStarted = false;
+    const api = createSessionApi({
+      apiGet,
+      apiCommand,
+      apiRequest,
+      apiResponse: async (_path, opts) =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: () => {
+            deadlineBodyStarted = true;
+            return new Promise<string>((_resolve, reject) => {
+              opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+                once: true
+              });
             });
-          })
-      }) as unknown as Response
-  });
-  const pending = stalledApi.getSessionConnectionRequests('session-1', controller.signal);
-  controller.abort(new DOMException('unmounted', 'AbortError'));
-  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+          }
+        }) as unknown as Response
+    });
+    const pendingDeadline = api.getSessionConnectionRequests('session-1');
+    const caughtDeadline = pendingDeadline.catch((err) => err);
+    await vi.waitFor(() => expect(deadlineBodyStarted).toBe(true));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(caughtDeadline).resolves.toMatchObject({
+      status: 408,
+      body: { code: 'request_timeout' }
+    });
+
+    // 2. Caller abort fires after text() starts reading.
+    const controller = new AbortController();
+    let abortBodyStarted = false;
+    const stalledApi = createSessionApi({
+      apiGet,
+      apiCommand,
+      apiRequest,
+      apiResponse: async (_path, opts) =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: () => {
+            abortBodyStarted = true;
+            return new Promise<string>((_resolve, reject) => {
+              opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+                once: true
+              });
+            });
+          }
+        }) as unknown as Response
+    });
+    const pendingAbort = stalledApi.getSessionConnectionRequests('session-1', controller.signal);
+    const caughtAbort = pendingAbort.catch((err) => err);
+    await vi.waitFor(() => expect(abortBodyStarted).toBe(true));
+    controller.abort(new DOMException('unmounted', 'AbortError'));
+    await expect(caughtAbort).resolves.toMatchObject({ name: 'AbortError' });
+
+    // 3. Slow body (5s) does not extend a request that only had 2s remaining at header arrival.
+    const headerApi = createSessionApi({
+      apiGet,
+      apiCommand,
+      apiRequest,
+      apiResponse: async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'x-keeco-server-now': new Date(baseTime).toISOString() }),
+          text: () =>
+            new Promise<string>((resolve) => {
+              setTimeout(() => {
+                resolve(
+                  JSON.stringify({
+                    interactions: [
+                      { ...request, expiresAt: new Date(baseTime + 2000).toISOString() }
+                    ]
+                  })
+                );
+              }, 5000);
+            })
+        }) as unknown as Response
+    });
+    const f = await fixture();
+    const { result } = renderHook(
+      () =>
+        useSessionConnectionRequests({
+          sessionId: 'session',
+          scopeKey: 'owner',
+          enabled: true,
+          api: headerApi
+        }),
+      { wrapper: f.wrapper }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(result.current.requests).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

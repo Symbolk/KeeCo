@@ -231,7 +231,9 @@ export function InteractionView({
   const [leaseKeepalive, setLeaseKeepalive] = useState(false);
   const visibilityEpoch = useRef(0);
   const deferredRefreshRef = useRef(false);
+  const deferredObservationRef = useRef(false);
   const refreshStateRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const refreshObservationRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const factsRef = useRef(facts);
   factsRef.current = facts;
   const stateProbeRef = useRef<{
@@ -248,11 +250,13 @@ export function InteractionView({
   }, []);
   useEffect(() => {
     deferredRefreshRef.current = false;
+    deferredObservationRef.current = false;
   }, [active, resourceId]);
   useEffect(() => {
     if (!active) {
       abortStateProbe();
       deferredRefreshRef.current = false;
+      deferredObservationRef.current = false;
       leaseResourceRef.current = null;
       setLeaseKeepalive(false);
       return;
@@ -265,6 +269,10 @@ export function InteractionView({
         if (deferredRefreshRef.current) {
           deferredRefreshRef.current = false;
           void refreshStateRef.current();
+        }
+        if (deferredObservationRef.current) {
+          deferredObservationRef.current = false;
+          void refreshObservationRef.current();
         }
       }
     };
@@ -1054,6 +1062,12 @@ export function InteractionView({
   /** 重新观察：目标列表与 pointer 引用的 revision 都取最新一次。 */
   const refreshObservation = useCallback(async () => {
     const generation = viewGeneration.current;
+    const isHidden = () => document.visibilityState === 'hidden';
+    if (isHidden()) {
+      deferredObservationRef.current = true;
+      return;
+    }
+    deferredObservationRef.current = false;
     try {
       const observed = await interactionsApi.observe(
         resourceId,
@@ -1064,13 +1078,16 @@ export function InteractionView({
       if (
         (cause instanceof DOMException || cause instanceof Error) &&
         cause.name === 'AbortError' &&
-        document.visibilityState === 'hidden'
-      )
+        isHidden()
+      ) {
+        deferredObservationRef.current = true;
         return;
+      }
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [resourceId, layout, resourceKind, acceptObservation]);
+  refreshObservationRef.current = refreshObservation;
 
   /** 已交付文件索引（WP09 文件接收）：独立加载，失败不影响控制面。 */
   const refreshDeliveries = useCallback(async () => {
@@ -1137,12 +1154,7 @@ export function InteractionView({
           settleControl();
         }
         await refreshState();
-        if (
-          generation === viewGeneration.current &&
-          !browserWorkspace &&
-          document.visibilityState !== 'hidden'
-        )
-          await refreshObservation();
+        if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
       })
       .catch((cause) => {
         if (isTakeoverOwner()) setError(cause instanceof Error ? cause.message : String(cause));
@@ -1194,12 +1206,7 @@ export function InteractionView({
         if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
         if (generation !== viewGeneration.current) return;
         await refreshState();
-        if (
-          !browserWorkspace &&
-          generation === viewGeneration.current &&
-          document.visibilityState !== 'hidden'
-        )
-          await refreshObservation();
+        if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
       })
       .catch(async (cause) => {
         setError(cause instanceof Error ? cause.message : String(cause));

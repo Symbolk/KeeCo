@@ -292,5 +292,81 @@ describe('LocalProjectChanges ignored directories', () => {
     } finally {
       await spoofing.dispose();
     }
+
+    // Symlinked .git/index must be rejected before reading, while Chokidar keeps watching external worktree index recreation.
+    const symTargetRepo = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-sym-target-')));
+    const symIndexRepo = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-sym-index-')));
+    const worktreeParent = await realpath(await mkdtemp(join(tmpdir(), 'keeco-proj-wt-parent-')));
+    const worktreeChild = join(worktreeParent, 'wt');
+    roots.push(symTargetRepo, symIndexRepo, worktreeParent);
+
+    execFileSync('git', ['init', '-q', symTargetRepo]);
+    await mkdir(join(symTargetRepo, '.serverless'), { recursive: true });
+    await writeFile(join(symTargetRepo, '.serverless/secret.js'), 'v1');
+    execFileSync('git', ['-C', symTargetRepo, 'add', '.serverless/secret.js']);
+
+    execFileSync('git', ['init', '-q', symIndexRepo]);
+    await mkdir(join(symIndexRepo, '.serverless'), { recursive: true });
+    await writeFile(join(symIndexRepo, '.serverless/secret.js'), 'v1');
+    await rm(join(symIndexRepo, '.git/index'), { force: true });
+    await symlink(join(symTargetRepo, '.git/index'), join(symIndexRepo, '.git/index'));
+    const symChanges = new LocalProjectChanges({
+      access: async () => ({ path: symIndexRepo, revision: 1, validate: async () => {} })
+    });
+    try {
+      await vi.waitFor(async () => {
+        expect((await symChanges.observe(actor, 'proj-sym')).state).toBe('watching');
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      const beforeSym = await symChanges.observe(actor, 'proj-sym');
+      await writeFile(join(symIndexRepo, '.serverless/secret.js'), 'v2');
+      await new Promise((r) => setTimeout(r, 400));
+      expect((await symChanges.observe(actor, 'proj-sym')).revision).toBe(beforeSym.revision);
+    } finally {
+      await symChanges.dispose();
+    }
+
+    execFileSync('git', ['init', '-q', worktreeParent]);
+    execFileSync('git', ['-C', worktreeParent, 'config', 'user.email', 'test@example.com']);
+    execFileSync('git', ['-C', worktreeParent, 'config', 'user.name', 'Test']);
+    await writeFile(join(worktreeParent, 'init.txt'), 'init');
+    execFileSync('git', ['-C', worktreeParent, 'add', 'init.txt']);
+    execFileSync('git', ['-C', worktreeParent, 'commit', '-q', '-m', 'init']);
+    execFileSync('git', ['-C', worktreeParent, 'worktree', 'add', '-q', worktreeChild]);
+    const wtChanges = new LocalProjectChanges(
+      { access: async () => ({ path: worktreeChild, revision: 1, validate: async () => {} }) },
+      { entries: 1000 }
+    );
+    try {
+      await vi.waitFor(async () => {
+        expect((await wtChanges.observe(actor, 'proj-wt')).state).toBe('watching');
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      const beforeWtUnlink = await wtChanges.observe(actor, 'proj-wt');
+      const indexFile = join(worktreeParent, '.git/worktrees/wt/index');
+      const indexBackup = await realpath(indexFile);
+      const saved = await (await import('node:fs/promises')).readFile(indexBackup);
+      await rm(indexBackup);
+      await vi.waitFor(
+        async () => {
+          expect((await wtChanges.observe(actor, 'proj-wt')).revision).not.toBe(
+            beforeWtUnlink.revision
+          );
+        },
+        { timeout: 5000 }
+      );
+      const afterUnlink = await wtChanges.observe(actor, 'proj-wt');
+      await (await import('node:fs/promises')).writeFile(indexBackup, saved);
+      await vi.waitFor(
+        async () => {
+          expect((await wtChanges.observe(actor, 'proj-wt')).revision).not.toBe(
+            afterUnlink.revision
+          );
+        },
+        { timeout: 5000 }
+      );
+    } finally {
+      await wtChanges.dispose();
+    }
   });
 });

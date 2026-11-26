@@ -258,7 +258,6 @@ export class SqliteAutomationStore implements AutomationStore {
         if (row?.run && (!onlyActive || isActiveRun(row))) runs.push(row);
       }
       if (rows.length < pageLimit) break;
-      pageLimit = Math.min(64, pageLimit * 2);
     }
     return runs;
   }

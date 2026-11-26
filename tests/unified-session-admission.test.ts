@@ -14,6 +14,7 @@ import { allowedSessionApplication } from './helpers/session-application.js';
  * passed in full.
  */
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
@@ -293,6 +294,123 @@ describe('SessionService admission (US03, in-memory twin)', () => {
     expect(status).toMatchObject({ status: 'accepted', sessionId: first.sessionId });
     const missing = await h.service.submissionStatus(TENANT, 'u1', 'tok-none');
     expect(missing).toMatchObject({ status: 'not_found' });
+
+    // Omitted `plugins` and explicit `plugins: []` seal different authorities
+    // and must not collide when replaying a submissionToken.
+    const omittedToken = await draft(h);
+    const omittedFirst = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: omittedToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'queue turn'
+      }
+    );
+    expect(omittedFirst).toMatchObject({ ok: true, replayed: false });
+    const omittedReplay = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: omittedToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'queue turn'
+      }
+    );
+    expect(omittedReplay).toMatchObject({ ok: true, replayed: true });
+    const emptyConflict = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: omittedToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'queue turn',
+        plugins: []
+      }
+    );
+    expect(emptyConflict).toMatchObject({ ok: false, code: 'submission_conflict' });
+
+    const emptyToken = await draft(h);
+    const emptyFirst = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+      submissionToken: emptyToken,
+      sessionId: first.sessionId,
+      kind: 'queue',
+      text: 'empty queue turn',
+      plugins: []
+    });
+    expect(emptyFirst).toMatchObject({ ok: true, replayed: false });
+    const omittedConflict = await h.service.submit(
+      { tenantId: TENANT, workspaceId: WORKSPACE },
+      actor,
+      {
+        submissionToken: emptyToken,
+        sessionId: first.sessionId,
+        kind: 'queue',
+        text: 'empty queue turn'
+      }
+    );
+    expect(omittedConflict).toMatchObject({ ok: false, code: 'submission_conflict' });
+
+    // Legacy accepted receipts (both pre-applications-retirement and PR-#267
+    // omitted-applications hashes using `plugins: []`) still replay cleanly.
+    const hashFacts = (facts: unknown) =>
+      createHash('sha256').update(JSON.stringify(facts), 'utf8').digest('hex');
+    for (const applications of [undefined, []] as const) {
+      for (const plugins of [undefined, []] as const) {
+        const legacyToken = await draft(h);
+        const legacyDigest = hashFacts({
+          token: legacyToken,
+          sessionId: first.sessionId,
+          kind: 'queue',
+          targetRunId: null,
+          expectedControlRevision: null,
+          content: 'legacy queue',
+          attachmentVersionIds: [],
+          applications,
+          plugins: [],
+          connectors: [],
+          skills: [],
+          modelId: null,
+          agentId: null,
+          agents: null,
+          knowledgeBaseIds: [],
+          resourceReferences: [],
+          runtimeMode: null,
+          executionOptions: null
+        });
+        const seeded = await h.admission.accept({
+          tenantId: TENANT,
+          workspaceId: WORKSPACE,
+          actor,
+          submissionToken: legacyToken,
+          payloadDigest: legacyDigest,
+          sessionId: first.sessionId,
+          kind: 'queue',
+          content: 'legacy queue',
+          now: new Date()
+        });
+        expect(seeded).toMatchObject({ outcome: 'accepted', disposition: 'queued' });
+        const replayed = await h.service.submit(
+          { tenantId: TENANT, workspaceId: WORKSPACE },
+          actor,
+          {
+            submissionToken: legacyToken,
+            sessionId: first.sessionId,
+            kind: 'queue',
+            text: 'legacy queue',
+            ...(plugins === undefined ? {} : { plugins })
+          }
+        );
+        expect(replayed).toMatchObject({
+          ok: true,
+          replayed: true,
+          inputId: seeded.outcome === 'accepted' ? seeded.inputId : undefined
+        });
+      }
+    }
   });
 
   it('context inputs attach without execution', async () => {

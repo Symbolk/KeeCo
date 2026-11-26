@@ -544,7 +544,10 @@ export default function SessionComposerAdapter({
     previous: SessionTaskMode;
     override: SessionTaskMode | undefined;
   }>();
-  const canAppend =
+  const busy = session.state.liveRun != null;
+  const waitingToStart =
+    !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
+  const canAppendOrQueue =
     !stopPending &&
     !agentId?.startsWith('external:') &&
     !session.state.session?.externalAgent &&
@@ -560,16 +563,21 @@ export default function SessionComposerAdapter({
           pin.skillId === installedForNextTurn.skillId &&
           pin.revisionId === installedForNextTurn.revisionId
       )
-    ) &&
-    canAppendToSession(session.state);
+    );
+  const canAppend = canAppendOrQueue && canAppendToSession(session.state);
   const sendMode = canAppend && appendMode === 'immediate' ? 'steer' : 'advance';
-  // Queueing while a run is live is an explicit queue admission, not a fresh
-  // task that admission later re-queues: an empty plugin selection then stays
-  // empty instead of acquiring host defaults and the live binding's plugin
-  // tools the person never picked (Issue #154). A "send now" delivery still
-  // rides an advance input; it only jumps the queue.
+  // Queueing while a run is live (including while canceling) or while an
+  // earlier turn is waiting to start — whenever dispatch is unpaused and the
+  // button reads "加入队列" — is an explicit queue admission, not a fresh
+  // advance: an empty plugin selection then stays empty instead of acquiring
+  // host defaults and inherited plugin tools (Issue #154). "Send now",
+  // paused-dispatch sends and reviewed-plan executions still ride advance inputs.
   const sendKind: 'advance' | 'steer' | 'queue' =
-    canAppend && appendMode === 'queue' ? 'queue' : sendMode;
+    sendMode === 'steer'
+      ? 'steer'
+      : canAppendOrQueue && !session.state.session?.dispatchPaused && (busy || waitingToStart)
+        ? 'queue'
+        : 'advance';
   // The modifier reverses the configured delivery for one send.
   const reverseDelivery = canAppendToSession(session.state)
     ? appendMode === 'immediate'
@@ -1646,11 +1654,10 @@ export default function SessionComposerAdapter({
 
   const handleSubmit = useCallback(
     async (reviewedPlan?: SessionPlanReference, delivery?: QueueDelivery) => {
-      // Sent now is still an advance input; it only jumps the queue. The
-      // modifier's explicit queue delivery is the same queue admission as the
-      // configured append mode.
+      // Sent now and reviewed-plan execution are still advance inputs; only an
+      // explicit queue delivery (or matching composer queue state) uses queue.
       const mode =
-        delivery === 'now'
+        reviewedPlan || delivery === 'now'
           ? ('advance' as const)
           : delivery === 'queue'
             ? ('queue' as const)
@@ -1975,7 +1982,8 @@ export default function SessionComposerAdapter({
         !attachments.length &&
         !resourceReferences.length &&
         !documentReferences.length &&
-        mode === 'advance'
+        mode !== 'steer' &&
+        delivery !== 'queue'
       ) {
         setCreatorDeciding(true);
         try {
@@ -2395,9 +2403,6 @@ export default function SessionComposerAdapter({
     if (freshPreparation && preparedFreshKey === freshPreparation) composerInput.current?.focus();
   }, [freshPreparation, preparedFreshKey]);
 
-  const busy = session.state.liveRun != null;
-  const waitingToStart =
-    !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
   const hasSendableContent = Boolean(
     goalMode ||
     value.trim() ||

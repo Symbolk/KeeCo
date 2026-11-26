@@ -40,7 +40,10 @@ const hostTools = [
 /** Re-seal a real binding after a deliberate edit; the digest then matches. */
 function reseal(
   binding: ExecutionBinding,
-  patch: Pick<Partial<ExecutionBinding>, 'tools' | 'principal'> = {}
+  patch: Pick<
+    Partial<ExecutionBinding>,
+    'tools' | 'principal' | 'graph' | 'model' | 'agentDebug'
+  > = {}
 ): ExecutionBinding {
   const {
     bindingId: _bindingId,
@@ -53,7 +56,10 @@ function reseal(
 }
 
 function host(
-  extra: { commands?: Parameters<typeof createAgentRunSessionExecutionPort>[0]['commands'] } = {}
+  extra: {
+    commands?: Parameters<typeof createAgentRunSessionExecutionPort>[0]['commands'];
+    graphRuns?: Parameters<typeof createAgentRunSessionExecutionPort>[0]['graphRuns'];
+  } = {}
 ) {
   // REAL ExecutionBindingAuthority + AgentRunService: the admission below runs
   // the production resolver, including inheritanceRefusal and
@@ -62,8 +68,9 @@ function host(
   for (const capability of hostTools)
     fixture.target.register({ ...echoCapability, id: capability });
   const targetRuns = new Map<string, RunRecord>();
+  const getRun = vi.fn(async (id: string) => targetRuns.get(id) ?? null);
   const runStore = {
-    getRun: async (id: string) => targetRuns.get(id) ?? null,
+    getRun,
     revalidateSessionRun: async () => ({ ok: true })
   } satisfies Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   const plugins = vi.fn(async () => []);
@@ -74,6 +81,7 @@ function host(
     defaultSessionPlugins: plugins,
     resolveAgent: async (_tenantId, agentId) => ({ agentId, installationId: newEntityId() }),
     ...(extra.commands ? { commands: extra.commands } : {}),
+    ...(extra.graphRuns ? { graphRuns: extra.graphRuns } : {}),
     messages: {
       reconcile: async () => {},
       getMessage: async () => null,
@@ -86,6 +94,7 @@ function host(
     port,
     fixture,
     plugins,
+    getRun,
     setTarget(
       binding: ExecutionBinding,
       patch: {
@@ -93,6 +102,8 @@ function host(
         workspaceId?: string;
         tenantId?: string;
         status?: string;
+        externalAgent?: 'codex';
+        discussionReview?: { inputId: string; policyRevision: number };
       } = {}
     ) {
       const id = newEntityId();
@@ -105,7 +116,16 @@ function host(
         workspaceId: patch.workspaceId ?? principal.workspaceId,
         input: {
           principal,
-          sessionContext: { sessionId: patch.sessionId ?? request.sessionId }
+          sessionContext: {
+            sessionId: patch.sessionId ?? request.sessionId,
+            ...(patch.externalAgent ? { externalAgent: patch.externalAgent } : {}),
+            ...(patch.discussionReview
+              ? {
+                  discussionReview: patch.discussionReview,
+                  policyRevision: patch.discussionReview.policyRevision
+                }
+              : {})
+          }
         }
       } as unknown as RunRecord);
       return id;
@@ -354,6 +374,161 @@ it('refuses a target run from another session, workspace, principal or a tampere
     ok: false,
     reason: 'target_not_authorized'
   });
+
+  // Omitted sessionId cannot adopt any target run (even one belonging to the same user).
+  const { sessionId: _omittedSession, ...withoutSession } = queued;
+  expect(await port.preflight({ ...withoutSession, targetRunId: setTarget(binding) })).toEqual({
+    ok: false,
+    reason: 'target_not_authorized'
+  });
+
+  // Authorization runs before inspecting target externalAgent metadata.
+  expect(
+    await port.preflight({
+      ...request,
+      kind: 'steer',
+      targetRunId: setTarget(binding, { sessionId: newEntityId(), externalAgent: 'codex' })
+    })
+  ).toEqual({ ok: false, reason: 'target_not_authorized' });
+});
+it('orders continuation and parent authorization before discussionReview origin checks and preserves failed review retries', async () => {
+  const { port, setTarget } = host();
+  const accepted = await port.preflight(request);
+  if (!accepted.ok) throw new Error(accepted.reason);
+  const binding = accepted.executionBinding as ExecutionBinding;
+  const discussionReview = { inputId: newEntityId(), policyRevision: 1 };
+  const foreignReview = setTarget(binding, {
+    sessionId: newEntityId(),
+    status: 'running',
+    discussionReview
+  });
+  const sameSessionReview = setTarget(binding, {
+    status: 'running',
+    discussionReview
+  });
+  const failedReview = setTarget(binding, {
+    status: 'failed',
+    discussionReview
+  });
+  const delegationActor = {
+    type: 'service' as const,
+    id: 'delegation',
+    authorityCeiling: {
+      ...principal,
+      onBehalfOf: { userId: principal.subject.id, source: 'http-session' }
+    }
+  };
+
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      continuationRunId: foreignReview
+    })
+  ).toEqual({ ok: false, reason: 'continuation_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      continuationRunId: sameSessionReview,
+      targetRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'continuation_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      parentRunId: foreignReview
+    })
+  ).toEqual({ ok: false, reason: 'delegation_parent_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      parentRunId: sameSessionReview,
+      targetRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'delegation_parent_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      continuationRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'discussion_review_origin_required' });
+  expect(
+    await port.preflight({
+      ...request,
+      actor: delegationActor,
+      parentRunId: sameSessionReview
+    })
+  ).toEqual({ ok: false, reason: 'discussion_review_origin_required' });
+  expect(
+    await port.preflight({
+      ...request,
+      retryRunId: failedReview
+    })
+  ).toMatchObject({ ok: true, recoveredReview: discussionReview });
+});
+it('rejects mixed run references before loading runs or probing graph steer support', async () => {
+  const supportsGraphSteerInput = vi.fn(async () => false);
+  const { port, getRun, setTarget } = host({
+    graphRuns: () => ({ supportsGraphSteerInput }) as never
+  });
+  const accepted = await port.preflight(request);
+  if (!accepted.ok) throw new Error(accepted.reason);
+  const shaDigest = `sha256:${'a'.repeat(64)}`;
+  const graphBinding = reseal(accepted.executionBinding as ExecutionBinding, {
+    model: null,
+    agentDebug: {
+      agentId: newEntityId(),
+      snapshotId: newEntityId(),
+      behaviorDigest: shaDigest
+    },
+    graph: {
+      version: 'execution-graph/v1',
+      planDigest: shaDigest,
+      definitionDigest: shaDigest,
+      artifactRevisionDigest: shaDigest,
+      models: [],
+      nodes: []
+    }
+  });
+  const continuationRunId = setTarget(graphBinding, { status: 'running' });
+  const foreignTargetRunId = setTarget(accepted.executionBinding as ExecutionBinding, {
+    sessionId: newEntityId(),
+    status: 'running'
+  });
+  const delegationActor = {
+    type: 'service' as const,
+    id: 'delegation',
+    authorityCeiling: {
+      ...principal,
+      onBehalfOf: { userId: principal.subject.id, source: 'http-session' }
+    }
+  };
+
+  getRun.mockClear();
+  expect(
+    await port.preflight({
+      ...request,
+      kind: 'steer',
+      actor: delegationActor,
+      continuationRunId,
+      targetRunId: foreignTargetRunId
+    })
+  ).toEqual({ ok: false, reason: 'continuation_not_authorized' });
+  expect(
+    await port.preflight({
+      ...request,
+      kind: 'steer',
+      actor: delegationActor,
+      parentRunId: continuationRunId,
+      targetRunId: foreignTargetRunId
+    })
+  ).toEqual({ ok: false, reason: 'delegation_parent_not_authorized' });
+  expect(getRun).not.toHaveBeenCalled();
+  expect(supportsGraphSteerInput).not.toHaveBeenCalled();
 });
 it('keeps host defaults when a queue turn omits the plugin selection (channel /queue)', async () => {
   const { port, plugins } = host();

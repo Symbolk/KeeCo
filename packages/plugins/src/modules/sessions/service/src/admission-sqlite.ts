@@ -800,7 +800,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         text(submission['payload_digest']) !== input.payloadDigest &&
         !(
           submission['receipt'] &&
-          text(submission['payload_digest']) === input.legacyEmptyApplicationsDigest
+          input.legacyAcceptedDigests?.includes(text(submission['payload_digest']))
         )
       )
         return { outcome: 'submission_conflict' };

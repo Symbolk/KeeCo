@@ -93,7 +93,10 @@ export function applyWordBookmark(
   command: WordBookmarkCommand,
   textOf: (node: XmlElement) => string,
   canSplit: (node: XmlElement) => boolean,
-  textMarkup: (text: string, prefix: string) => string
+  textMarkup: (text: string, prefix: string) => string,
+  /** Bookmark ids already used anywhere in the document; Word requires ids to
+   *  be unique document-wide, not just within the paragraph. */
+  usedIds?: ReadonlySet<number>
 ): Uint8Array {
   if (!validWordBookmarkName(command.name))
     throw new OfficeError('operationInvalid', 'Word bookmark name is invalid.');
@@ -112,7 +115,7 @@ export function applyWordBookmark(
       `Bookmark "${command.name}" already exists in this paragraph.`
     );
 
-  const id = nextBookmarkId(paragraph);
+  const id = nextBookmarkId(paragraph, usedIds);
   const startName = paragraph.prefix ? `${paragraph.prefix}:bookmarkStart` : 'bookmarkStart';
   const endName = paragraph.prefix ? `${paragraph.prefix}:bookmarkEnd` : 'bookmarkEnd';
   const safe = escapeXmlText(command.name).replace(/"/g, '&quot;');
@@ -242,8 +245,8 @@ export function applyWordBookmark(
   ]);
 }
 
-function nextBookmarkId(paragraph: XmlElement): number {
-  const used = new Set<number>();
+function nextBookmarkId(paragraph: XmlElement, globalUsed?: ReadonlySet<number>): number {
+  const used = new Set<number>(globalUsed ?? []);
   for (const node of paragraph.children) {
     if (node.kind !== 'element' || node.ns !== W || node.localName !== 'bookmarkStart') continue;
     const id = Number(attr(node, 'id', W));

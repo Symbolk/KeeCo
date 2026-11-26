@@ -1019,10 +1019,17 @@ export function OfficeTextEditor({
   // A table of contents bookmarks every heading and appends one hyperlinked
   // entry per heading. It is a whole-document command, so it needs no selection;
   // it is disabled only while locked or without headings.
-  const hasHeadings = blocks.some((block) =>
-    block.outlineLevel !== undefined
-      ? block.outlineLevel < 9
-      : /^Heading[1-6]$/i.test(block.style ?? '')
+  // Match the engine's TOC scope: body-level, editable heading paragraphs only.
+  // Table-cell headings and protected paragraphs are not TOC entries.
+  const hasHeadings = blocks.some(
+    (block) =>
+      block.type === 'paragraph' &&
+      !block.table &&
+      block.editable !== false &&
+      !block.truncated &&
+      (block.outlineLevel !== undefined
+        ? block.outlineLevel < 9
+        : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
   const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
   const insertToc = () => {

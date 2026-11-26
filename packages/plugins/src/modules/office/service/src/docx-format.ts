@@ -2015,9 +2015,22 @@ function applyTableOfContents(
     return id;
   };
 
+  // Word's table of contents lists body-level headings only; text inside table
+  // cells is never a TOC entry. Walk the body, descend into content controls
+  // (sdt/sdtContent/customXml) but stop at tables so cell headings stay out.
+  const bodyParagraphs: XmlElement[] = [];
+  const collectBodyParagraphs = (container: XmlElement): void => {
+    for (const node of container.children) {
+      if (node.kind !== 'element' || node.ns !== WORD) continue;
+      if (node.localName === 'p') bodyParagraphs.push(node);
+      else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName))
+        collectBodyParagraphs(node);
+    }
+  };
+  collectBodyParagraphs(body);
   const headings: Array<{ paragraph: XmlElement; level: number; text: string; blockId: string }> =
     [];
-  for (const paragraph of paragraphsUnder(body)) {
+  for (const paragraph of bodyParagraphs) {
     if (!editableParagraph(paragraph)) continue;
     const level = paragraphHeadingLevel(paragraph, styleLevels);
     if (level === undefined) continue;
@@ -4533,16 +4546,41 @@ export class DocxFormatEngine {
         continue;
       }
       if (command.type === 'setBookmark') {
-        const { paragraph } = paragraphById(documentPart, command.blockId);
+        const { root, paragraph } = paragraphById(documentPart, command.blockId);
         if (!editableParagraph(paragraph))
           throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+        // Word requires bookmark names and ids to be unique across the whole
+        // document, not just within one paragraph; duplicates open as a corrupt
+        // document. Reject a name already used by another paragraph (names
+        // inside the target paragraph are left to applyWordBookmark, which owns
+        // the same-paragraph check and error message), and collect every id in
+        // use so the new marker never reuses one.
+        const lower = command.name.toLowerCase();
+        let takenElsewhere = false;
+        const usedIds = new Set<number>();
+        walkElements(root, (node) => {
+          if (node.ns !== WORD || node.localName !== 'bookmarkStart') return;
+          const id = Number(attr(node, 'id', WORD));
+          if (Number.isSafeInteger(id)) usedIds.add(id);
+          if (takenElsewhere) return;
+          const name = attr(node, 'name', WORD);
+          if (!name || name.toLowerCase() !== lower) return;
+          if (paragraph.start <= node.start && node.end <= paragraph.end) return;
+          takenElsewhere = true;
+        });
+        if (takenElsewhere)
+          throw new OfficeError(
+            'operationInvalid',
+            `Bookmark "${command.name}" already exists in this document.`
+          );
         documentPart = applyWordBookmark(
           documentPart,
           paragraph,
           command,
           wordText,
           rangeRunCanSplit,
-          textParts
+          textParts,
+          usedIds
         );
         continue;
       }

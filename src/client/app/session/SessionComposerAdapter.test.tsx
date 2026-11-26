@@ -4647,3 +4647,88 @@ it('releases the editor when the message leaves the queue and keeps its text as 
     )
   );
 });
+
+it('preserves the original stashed draft when switching between queued message edits', () => {
+  const secondQueuedMessage = {
+    ...queuedMessage,
+    id: 'q2',
+    inputSeq: 3,
+    text: '十二点到达'
+  } as const;
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(okSubmit(), {
+      liveRun: { runId: 'run' },
+      inputs: [queuedMessage, secondQueuedMessage]
+    }),
+    editQueued: vi.fn()
+  };
+  const view = renderWithProps(session, {});
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '还没发的草稿' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  expect(input.value).toBe('十点出发');
+  fireEvent.change(input, { target: { value: '十点半出发' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q2', key: 2 }, onQueueEditSettled });
+  expect(input.value).toBe('十二点到达');
+  fireEvent.click(screen.getByRole('button', { name: '取消编辑排队消息' }));
+  expect(input.value).toBe('还没发的草稿');
+});
+
+it('blocks duplicate queued-edit submissions while an edit request is in flight', async () => {
+  let finishEdit!: () => void;
+  const editQueued = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishEdit = resolve;
+      })
+  );
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  renderWithProps(session, {
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled: vi.fn()
+  });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '十一点出发' } });
+  const sendButton = screen.getByRole('button', { name: 'send' });
+  fireEvent.click(sendButton);
+  fireEvent.click(sendButton);
+  expect(editQueued).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(sendButton.hasAttribute('disabled')).toBe(true));
+  expect(screen.getByRole('button', { name: '取消编辑排队消息' }).hasAttribute('disabled')).toBe(
+    true
+  );
+  finishEdit();
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+});
+
+it('does not leak a failed queued-edit error after switching to another session scope', async () => {
+  let failEdit!: (error: Error) => void;
+  const editQueued = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        failEdit = reject;
+      })
+  );
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  const view = renderWithProps(session, {
+    scope: 'session:one',
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled: vi.fn()
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(editQueued).toHaveBeenCalledTimes(1));
+  view.rerenderWith({ scope: 'session:two' });
+  await act(async () => {
+    failEdit(new Error('旧会话编辑失败'));
+    await Promise.resolve();
+  });
+  expect(screen.queryByText('旧会话编辑失败')).toBeNull();
+});

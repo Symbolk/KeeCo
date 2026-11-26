@@ -976,6 +976,9 @@ export default function SessionComposerAdapter({
     key: number;
     stash: string;
   }>();
+  const [queueEditSubmitScope, setQueueEditSubmitScope] = useState<string>();
+  const queueEditSubmissionRef = useRef<string | undefined>(undefined);
+  const queueEditSubmitting = queueEditSubmitScope === operationScope;
   const lastQueueEditKey = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!queueEditRequest || queueEditRequest.key === lastQueueEditKey.current) return;
@@ -985,7 +988,18 @@ export default function SessionComposerAdapter({
       onQueueEditSettled?.();
       return;
     }
-    setQueueEdit({ inputId: queued.id, key: queueEditRequest.key, stash: valueRef.current });
+    setQueueEdit((current) => {
+      const preserveStash =
+        current &&
+        session.state.inputs.some(
+          (input) => input.id === current.inputId && input.status === 'queued'
+        );
+      return {
+        inputId: queued.id,
+        key: queueEditRequest.key,
+        stash: preserveStash ? current.stash : valueRef.current
+      };
+    });
     valueRef.current = queued.text;
     setValue(queued.text);
     persist(queued.text);
@@ -1665,17 +1679,26 @@ export default function SessionComposerAdapter({
       if (locked || stopPending) return;
       if (editingQueued) {
         const text = value.trim();
-        if (!text || session.submitting) return;
+        if (!text || session.submitting || queueEditSubmissionRef.current === operationScope)
+          return;
+        queueEditSubmissionRef.current = operationScope;
+        setQueueEditSubmitScope(operationScope);
         setSubmitFailure(undefined);
         try {
           await session.editQueued(editingQueued.inputId, text);
         } catch (error) {
+          if (activeScope.current !== operationScope) return;
           setSubmitFailure(
             error instanceof Error && error.message
               ? error.message
               : interfaceCopy('发送失败，草稿已保留')
           );
           return;
+        } finally {
+          if (queueEditSubmissionRef.current === operationScope) {
+            queueEditSubmissionRef.current = undefined;
+          }
+          setQueueEditSubmitScope((current) => (current === operationScope ? undefined : current));
         }
         if (activeScope.current !== operationScope) return;
         if (valueRef.current === value) {
@@ -3001,7 +3024,7 @@ export default function SessionComposerAdapter({
                       htmlType="button"
                       size="small"
                       aria-label={interfaceCopy('取消编辑排队消息')}
-                      disabled={session.submitting}
+                      disabled={session.submitting || queueEditSubmitting}
                       onClick={() => {
                         // Cancelling hands back the draft that was set aside.
                         valueRef.current = editingQueued.stash;
@@ -3205,10 +3228,12 @@ export default function SessionComposerAdapter({
                 void compaction.start();
               }
             }}
-            submitPending={session.submitting || draftPreparing || creatorDeciding}
+            submitPending={
+              session.submitting || queueEditSubmitting || draftPreparing || creatorDeciding
+            }
             submitDisabled={
               editingQueued
-                ? !value.trim() || session.submitting || Boolean(locked)
+                ? !value.trim() || session.submitting || queueEditSubmitting || Boolean(locked)
                 : !hasSendableContent ||
                   stopPending ||
                   pickingFolder ||

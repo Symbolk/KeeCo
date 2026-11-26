@@ -107,6 +107,7 @@ import {
 } from './OfficeInlineProposalReview';
 import {
   officeSheetTabs,
+  sheetCellInputValue,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
@@ -2957,8 +2958,7 @@ export function OfficeSheetEditor({
   const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
-  const sheet =
-    visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0];
+  const sheet = visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0];
   const clipboard = useOfficeSheetClipboard(
     session.document,
     sheet?.sheetId,
@@ -3041,10 +3041,7 @@ export function OfficeSheetEditor({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const locked = Boolean(
-    workbookBusy ||
-    inspect?.editable === false ||
-    sheet?.editable === false ||
-    !sheetWindow.sheet
+    workbookBusy || inspect?.editable === false || sheet?.editable === false || !sheetWindow.sheet
   );
   const cellLocked = Boolean(
     (session.busy && session.busy !== 'transact') ||
@@ -3305,6 +3302,7 @@ export function OfficeSheetEditor({
     const before = original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
+    const typed = sheetCellInputValue(value);
     const command: OfficeCommand =
       value === ''
         ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
@@ -3314,9 +3312,7 @@ export function OfficeSheetEditor({
               type: 'setTableCell',
               sheetId: sheet.sheetId,
               cell,
-              ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
-                ? { number: Number(value) }
-                : { value })
+              ...(typeof typed === 'number' ? { number: typed } : { value: typed })
             };
     session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
@@ -3571,7 +3567,15 @@ export function OfficeSheetEditor({
                 onClick: () => {
                   if (position === 0) return;
                   void session.run('transact', {
-                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: sheets.findIndex(({ sheetId }) => sheetId === visibleSheets[position - 1]?.sheetId) }]
+                    commands: [
+                      {
+                        type: 'moveSheet',
+                        sheetId: item.sheetId,
+                        toIndex: sheets.findIndex(
+                          ({ sheetId }) => sheetId === visibleSheets[position - 1]?.sheetId
+                        )
+                      }
+                    ]
                   });
                 }
               },
@@ -3582,7 +3586,15 @@ export function OfficeSheetEditor({
                 onClick: () => {
                   if (position >= visibleSheets.length - 1) return;
                   void session.run('transact', {
-                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: sheets.findIndex(({ sheetId }) => sheetId === visibleSheets[position + 1]?.sheetId) }]
+                    commands: [
+                      {
+                        type: 'moveSheet',
+                        sheetId: item.sheetId,
+                        toIndex: sheets.findIndex(
+                          ({ sheetId }) => sheetId === visibleSheets[position + 1]?.sheetId
+                        )
+                      }
+                    ]
                   });
                 }
               },
@@ -3613,7 +3625,9 @@ export function OfficeSheetEditor({
                       ]
                     })
                     .then((saved) => {
-                      const next = visibleSheets.find((visible) => visible.sheetId !== item.sheetId);
+                      const next = visibleSheets.find(
+                        (visible) => visible.sheetId !== item.sheetId
+                      );
                       if (saved && next && sheet.sheetId === item.sheetId)
                         setReading((current) =>
                           current.sheetId && current.sheetId !== item.sheetId
@@ -4223,7 +4237,7 @@ export function OfficeSheetEditor({
           if (cellLocked || editingCell) return;
           const text = event.clipboardData.getData('text/plain');
           if (!text && !event.clipboardData.types?.includes('text/plain')) return;
-          if (!text.includes('\t') && !text.includes('\n')) {
+          if (!text.includes('\t') && !text.includes('\n') && !text.includes('\r')) {
             event.preventDefault();
             change(activeCell, text);
             return;
@@ -4231,6 +4245,17 @@ export function OfficeSheetEditor({
           event.preventDefault();
           try {
             const paste = sheetPaste(sheet.sheetId, activeCell, text);
+            const singleValue = paste.values[`cell:${sheet.sheetId}:${activeCell}`];
+            if (
+              singleValue !== undefined &&
+              paste.range === `${activeCell}:${activeCell}` &&
+              Object.keys(paste.values).length === 1
+            ) {
+              change(activeCell, singleValue);
+              setSelectedRange(activeCell);
+              setAddressError('');
+              return;
+            }
             session.stage(`paste:${sheet.sheetId}:${paste.range}`, [paste.command], paste.values);
             setSelectedRange(paste.range);
             setAddressError('');

@@ -3742,6 +3742,147 @@ it('does not erase selected Excel cells when an image-only clipboard is pasted',
   ).toBe(true);
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
 });
+it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR values', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"\r""' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:A2'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLTextAreaElement).value).toBe(
+    'first\nsecond'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A2' }) as HTMLInputElement).value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A2',
+        values: [['first\rsecond'], ['']]
+      }
+    ]
+  });
+});
+it('excludes restored cells from earlier staged pastes without rewriting their original type', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '=1+1\r""' } });
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '原值' } });
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:A2',
+        values: [['']],
+        parseFormulas: true
+      }
+    ]
+  });
+});
+it('saves 15-significant-digit decimals as numbers in 1x1 pastes just like multi-cell pastes', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '12345678901234.5\n' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        number: 12345678901234.5
+      }
+    ]
+  });
+});
+it('routes 1x1 quoted CR clipboard payloads through single-cell change so merged anchors save cleanly', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0].mergedCells = ['A1:B1'];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        value: 'first\rsecond'
+      }
+    ]
+  });
+});
+it('preserves staged clear commands ahead of pasted values so cleared formulas can be overwritten', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="公式清除.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
+  pointCell('B1');
+  fireEvent.keyDown(gridCell('B1'), { key: 'Delete' });
+  fireEvent.paste(gridCell('B1'), { clipboardData: { getData: () => 'plain' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 's1', range: 'B1:B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: 'plain' }
+    ]
+  });
+});
 
 function painterFixture() {
   view.result!.inspect!.blocks = [

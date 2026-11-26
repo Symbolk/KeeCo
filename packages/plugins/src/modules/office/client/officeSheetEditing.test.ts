@@ -10,7 +10,9 @@ import {
   sheetSortValues,
   sheetNumberFormatOptions,
   sheetReplaceValues,
-  officeSheetTabs
+  officeSheetTabs,
+  sheetCellInputValue,
+  stageSheetCommands
 } from './officeSheetEditing';
 
 it('fits wrapped rows and emits the sheet default again after the text shrinks', () => {
@@ -596,4 +598,150 @@ it('splits the workbook tabs into the visible strip and the unhide menu', () => 
   // Hidden tabs keep workbook order so unhiding restores the original strip.
   expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
   expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
+});
+
+it('normalizes 15-significant-digit decimals identically and reconciles staged sheet ranges', () => {
+  expect(sheetCellInputValue('12345678901234.5')).toBe(12345678901234.5);
+  expect(sheetCellInputValue('1234567890123456')).toBe('1234567890123456');
+  expect(sheetCellInputValue('00123')).toBe('00123');
+
+  let staged = stageSheetCommands({}, 'paste:s1:A1:C3', [
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:C3',
+      values: [
+        ['1', '2', '3'],
+        ['4', '=1+1', '6'],
+        ['7', '8', '9']
+      ],
+      parseFormulas: true
+    }
+  ]);
+  staged = stageSheetCommands(staged, 'cell:s1:B2', []);
+  expect(staged['paste:s1:A1:C3']).toEqual([
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:C1',
+      values: [['1', '2', '3']],
+      parseFormulas: true
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A2:A2',
+      values: [['4']],
+      parseFormulas: true
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'C2:C2',
+      values: [['6']],
+      parseFormulas: true
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A3:C3',
+      values: [['7', '8', '9']],
+      parseFormulas: true
+    }
+  ]);
+  // Corner cut, full cover deletion, cross-sheet isolation, and non-range command passthrough.
+  let edge = stageSheetCommands(
+    {
+      'cell-format:s1:A1:bold': [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true }],
+      'paste:s2:A1:B2': [
+        {
+          type: 'setRangeValues',
+          sheetId: 's2',
+          range: 'A1:B2',
+          values: [
+            ['x', 'y'],
+            ['z', 'w']
+          ]
+        }
+      ],
+      'paste:s1:A1:B2': [
+        {
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range: 'A1:B2',
+          values: [
+            ['1', '2'],
+            ['3', '4']
+          ]
+        }
+      ]
+    },
+    'cell:s1:A1',
+    []
+  );
+  expect(edge['paste:s1:A1:B2']).toEqual([
+    { type: 'setRangeValues', sheetId: 's1', range: 'B1:B1', values: [['2']] },
+    { type: 'setRangeValues', sheetId: 's1', range: 'A2:B2', values: [['3', '4']] }
+  ]);
+  expect(edge['cell-format:s1:A1:bold']).toEqual([
+    { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true }
+  ]);
+  expect(edge['paste:s2:A1:B2']).toHaveLength(1);
+  // cutCellEntries: range paste removes covered cell: entries while preserving uncovered ones.
+  edge = stageSheetCommands(
+    {
+      'cell:s1:A1': [{ type: 'setTableCell', sheetId: 's1', cell: 'A1', value: 'old' }],
+      'cell:s1:D1': [{ type: 'setTableCell', sheetId: 's1', cell: 'D1', value: 'keep' }]
+    },
+    'paste:s1:A1:B2',
+    [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B2',
+        values: [
+          ['p1', 'p2'],
+          ['p3', 'p4']
+        ]
+      }
+    ]
+  );
+  expect(edge['cell:s1:A1']).toBeUndefined();
+  expect(edge['cell:s1:D1']).toEqual([
+    { type: 'setTableCell', sheetId: 's1', cell: 'D1', value: 'keep' }
+  ]);
+  // Full-cover clear deletes superseded paste: entry.
+  edge = stageSheetCommands(edge, 'clear:s1:A1:C3', [
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:C3',
+      values: Array.from({ length: 3 }, () => [null, null, null])
+    }
+  ]);
+  expect(edge['paste:s1:A1:B2']).toBeUndefined();
+  // Non-empty write after clear keeps clear: ahead of the write so formulas can be overwritten;
+  // restoring original (empty commands) still cuts the restored cell out of clear:.
+  const clearedThenPasted = stageSheetCommands(edge, 'cell:s1:A1', [
+    { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: 'plain' }
+  ]);
+  expect(Object.keys(clearedThenPasted)).toEqual(['cell:s1:D1', 'clear:s1:A1:C3', 'cell:s1:A1']);
+  const clearedThenRestored = stageSheetCommands(edge, 'cell:s1:A1', []);
+  expect(clearedThenRestored['clear:s1:A1:C3']).toEqual([
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'B1:C1',
+      values: [[null, null]]
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A2:C3',
+      values: [
+        [null, null, null],
+        [null, null, null]
+      ]
+    }
+  ]);
 });

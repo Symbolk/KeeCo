@@ -211,7 +211,13 @@ it('isolates cached catalog entries across tenant-scoped packageId, assets and h
   expect(digestOnlyC.components).toHaveLength(1);
 
   // Mutating a returned catalog entry must not corrupt future cache hits.
-  digestOnlyA.components.push({ id: 'tampered', kind: 'agent-skill', name: 'tampered' });
+  digestOnlyA.components.push({
+    id: 'tampered',
+    kind: 'agent-skill',
+    name: 'tampered',
+    displayName: { 'zh-CN': 'tampered', en: 'tampered' },
+    summary: { 'zh-CN': 'tampered', en: 'tampered' }
+  });
   expect(
     standardPluginCatalogEntry(
       {
@@ -223,4 +229,41 @@ it('isolates cached catalog entries across tenant-scoped packageId, assets and h
       []
     ).components
   ).toHaveLength(0);
+});
+
+it('clones oversize catalog entries that bypass the static entry cache', async () => {
+  const { officeSkillDefinitions } = await import('@keeco/plugins/documents');
+  const bundle = await readHostBundle('documents');
+  const oversized = standardPluginCatalogEntry(
+    {
+      ...bundle.supply,
+      assets: [
+        {
+          path: 'extra/' + 'a'.repeat(513 * 1024),
+          artifactId: 'oversize-1',
+          digest: 'sha256:' + 'c'.repeat(64),
+          sizeBytes: 1
+        }
+      ]
+    },
+    [bundle]
+  );
+  expect(oversized.contents?.skills).toHaveLength(officeSkillDefinitions.length);
+  oversized.contents?.skills.pop();
+
+  const secondOversized = standardPluginCatalogEntry(
+    {
+      ...bundle.supply,
+      assets: [
+        {
+          path: 'extra/' + 'a'.repeat(513 * 1024),
+          artifactId: 'oversize-2',
+          digest: 'sha256:' + 'c'.repeat(64),
+          sizeBytes: 1
+        }
+      ]
+    },
+    [bundle]
+  );
+  expect(secondOversized.contents?.skills).toHaveLength(officeSkillDefinitions.length);
 });

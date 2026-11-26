@@ -278,20 +278,26 @@ describe('installed skill catalog', () => {
       }
     ]);
     let calls = 0;
-    (f.options.service!.getRevision as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+    const inFlight: Promise<unknown>[] = [];
+    (f.options.service!.getRevision as ReturnType<typeof vi.fn>).mockImplementation(() => {
       calls += 1;
-      if (calls === 1) throw new Error('boom');
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      return {
+      if (calls === 1) return Promise.reject(new Error('boom'));
+      const task = new Promise((resolve) => setTimeout(resolve, 10)).then(() => ({
         id: newEntityId(),
         skillId: newEntityId(),
         status: 'ready',
         revoked: false,
         revisionNumber: 1
-      };
+      }));
+      inFlight.push(task);
+      return task;
     });
     const catalog = await installedSkillCatalog(f.options, actor, owner, true);
     expect(catalog.unavailable).toContain('standard');
+    for (let i = 0; i < inFlight.length; i = inFlight.length) {
+      await Promise.allSettled(inFlight.slice(i));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     expect(calls).toBeLessThanOrEqual(8);
   });
 });

@@ -160,7 +160,7 @@ export function standardPluginCatalogEntry(
       : null
   ]);
   if (rawKey.length > 512 * 1024)
-    return buildStandardPluginCatalogEntry(revision, bundles, shippedPackage);
+    return structuredClone(buildStandardPluginCatalogEntry(revision, bundles, shippedPackage));
   const key = createHash('sha256').update(rawKey).digest('hex');
   const cached = catalogEntryCache.get(key);
   if (cached) return structuredClone(cached);

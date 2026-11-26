@@ -85,7 +85,16 @@ describe('plugin scope and static catalog caching', () => {
       subject: { kind: 'user', id: owner.userId },
       source: 'http-session',
       delegatedBy: null,
-      localOwnerAuthentication: { ownerId: owner.ownerId, deviceId: owner.deviceId }
+      localOwnerAuthentication: {
+        kind: 'local-owner',
+        ownerId: owner.ownerId,
+        deviceId: owner.deviceId,
+        proof: {
+          kind: 'loopback',
+          channel: 'loopback',
+          verifiedAt: '2026-01-01T00:00:00.000Z'
+        }
+      }
     };
     const toolA: BoundTool = {
       capability: 'todos.list',

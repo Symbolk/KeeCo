@@ -1,6 +1,7 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type { CostByCurrency, PriceCurrency } from './api';
 import { i18n } from './i18n';
+import { interfaceCopy } from './interfaceCopy';
 
 /** Preserve the ledger precision and accept earlier statistics responses. */
 export function originalCurrencyAmount(item: CostByCurrency): string {
@@ -185,9 +186,9 @@ export function formatActivityDateTime(value: string | null | undefined, now = n
   yesterday.setDate(yesterday.getDate() - 1);
   const label =
     day(date) === day(now)
-      ? '今天'
+      ? interfaceCopy('今天')
       : day(date) === day(yesterday)
-        ? '昨天'
+        ? interfaceCopy('昨天')
         : date.getFullYear() === now.getFullYear()
           ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
           : day(date);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { i18n } from './i18n';
 import {
   formatActivityDateTime,
   formatFullDateTime,
@@ -20,6 +21,18 @@ it('reads exact original currency and supports earlier statistics responses', ()
 });
 
 describe('formatActivityDateTime', () => {
+  it('uses the interface language for relative calendar days', async () => {
+    const previous = i18n.language;
+    try {
+      await i18n.changeLanguage('en-US');
+      const now = new Date('2026-01-01T00:10:00');
+      expect(formatActivityDateTime('2026-01-01T00:05:00', now)).toBe('Today 00:05');
+      expect(formatActivityDateTime('2025-12-31T23:55:00', now)).toBe('Yesterday 23:55');
+    } finally {
+      await i18n.changeLanguage(previous);
+    }
+  });
+
   it('uses calendar days across month and year boundaries and retains older years', () => {
     const now = new Date('2026-01-01T00:10:00');
     expect(formatActivityDateTime('2026-01-01T00:05:00', now)).toBe('今天 00:05');

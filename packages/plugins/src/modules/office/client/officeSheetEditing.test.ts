@@ -692,6 +692,12 @@ it('handles oversized, large-viewport, and repetitive near-miss queries cleanly'
   const cjkCells = cells({ A1: distinctCjk, B1: `${distinctCjk}I` });
   expect(sheetFindMatches(cjkCells, 'i')).toEqual(['B1']);
   expect(sheetFindMatches(cjkCells, 'i')).toEqual(['B1']);
+  const distinctAstral = Array.from({ length: 5000 }, (_, index) =>
+    String.fromCodePoint(0x20000 + index)
+  ).join('');
+  const astralCells = cells({ A1: distinctAstral, B1: `${distinctAstral}I` });
+  expect(sheetFindMatches(astralCells, 'i')).toEqual(['B1']);
+  expect(sheetFindMatches(astralCells, 'i')).toEqual(['B1']);
   const largeRepetitiveIMisses = new Map(
     Array.from({ length: 100 }, (_, index) => [`A${index + 1}`, { value: 'i'.repeat(32767) }])
   );

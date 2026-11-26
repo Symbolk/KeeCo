@@ -385,6 +385,8 @@ const SPECIAL_UNICODE_FOLDS: Readonly<Record<number, number>> = {
 
 const bmpNonAsciiFolds = new Uint32Array(0x10000);
 const nonAsciiAstralFoldCache = new Map<number, number>();
+const nonAsciiAstralRing = new Uint32Array(4096);
+let nonAsciiAstralCursor = 0;
 
 function foldNonAsciiCodePoint(code: number): number {
   if (code <= 0xffff) {
@@ -408,9 +410,11 @@ function foldNonAsciiCodePoint(code: number): number {
     bmpNonAsciiFolds[code] = folded;
   } else {
     if (nonAsciiAstralFoldCache.size >= 4096) {
-      const oldest = nonAsciiAstralFoldCache.keys().next().value;
-      if (oldest !== undefined) nonAsciiAstralFoldCache.delete(oldest);
+      const evict = nonAsciiAstralRing[nonAsciiAstralCursor]!;
+      if (evict) nonAsciiAstralFoldCache.delete(evict);
     }
+    nonAsciiAstralRing[nonAsciiAstralCursor] = code;
+    nonAsciiAstralCursor = (nonAsciiAstralCursor + 1) & 4095;
     nonAsciiAstralFoldCache.set(code, folded);
   }
   return folded;

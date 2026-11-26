@@ -30,16 +30,26 @@ it('reads the pinned revision through document authorization, including subseque
     digest: 'a'.repeat(64)
   });
   await readProjectReference('project', 'reference', 'inspect');
-  expect(invokeOffice).toHaveBeenLastCalledWith('inspect', {
-    documentId: 'document',
-    targetVersion: 2
-  });
+  expect(invokeOffice).toHaveBeenLastCalledWith(
+    'inspect',
+    {
+      documentId: 'document',
+      targetVersion: 2
+    },
+    undefined,
+    undefined
+  );
   await readProjectReference('project', 'reference', 'render', { slideId: 's1' });
-  expect(invokeOffice).toHaveBeenLastCalledWith('render', {
-    documentId: 'document',
-    targetVersion: 2,
-    slideId: 's1'
-  });
+  expect(invokeOffice).toHaveBeenLastCalledWith(
+    'render',
+    {
+      documentId: 'document',
+      targetVersion: 2,
+      slideId: 's1'
+    },
+    undefined,
+    undefined
+  );
   expect(listProjectMaterials).toHaveBeenCalledTimes(2);
 });
 it.each(['removed', 'missing', 'denied'] as const)(
@@ -77,3 +87,18 @@ it.each([{ version: 3 }, { digest: 'b'.repeat(64) }, { documentId: 'other' }])(
     );
   }
 );
+
+it('cancels the authorized snapshot request when its reference view closes', async () => {
+  const controller = new AbortController();
+  vi.mocked(listProjectMaterials).mockResolvedValue({ materials: [material] });
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, _input, _key, signal) => {
+    expect(signal).toBe(controller.signal);
+    controller.abort();
+    signal?.throwIfAborted();
+    throw new Error('expected the request to abort');
+  });
+  await expect(
+    readProjectReference('project', 'reference', 'render', undefined, controller.signal)
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(listProjectMaterials).toHaveBeenCalledWith('project', controller.signal);
+});

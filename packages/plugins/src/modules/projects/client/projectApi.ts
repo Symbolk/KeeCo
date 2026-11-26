@@ -116,9 +116,10 @@ export const listProjectSessions = (id: string) =>
     }[];
   }>('/api/v1/projects/' + encodeURIComponent(id) + '/sessions');
 /** Version-pinned materials explicitly added to an owned project. */
-export const listProjectMaterials = (id: string) =>
+export const listProjectMaterials = (id: string, signal?: AbortSignal) =>
   apiGet<{ materials: ProjectMaterialView[] }>(
-    '/api/v1/projects/' + encodeURIComponent(id) + '/materials'
+    '/api/v1/projects/' + encodeURIComponent(id) + '/materials',
+    { signal }
   );
 export const addProjectMaterial = (id: string, documentId: string, commandKey: string) =>
   apiCommand<{ material: ProjectMaterialView }>(

@@ -173,6 +173,15 @@ it('projects translated declarations into scalar catalog text and locale metadat
   expect(assetLocalization(display).i18n?.translations.en?.name).toBe('Text tools');
 });
 
+it('keeps full-locale plugin display maps readable by assetLocalization', () => {
+  // Some catalog producers and persisted displays still emit { 'zh-CN', en } maps
+  // for name/summary; assetLocalization must canonicalize them instead of throwing.
+  const asset = assetLocalization({ name: { 'zh-CN': '历史名', en: 'Legacy' } });
+  expect(asset.name).toBe('历史名');
+  expect(asset.i18n?.translations.en?.name).toBe('Legacy');
+  expect(asset.i18n?.translations['zh-CN']?.name).toBe('历史名');
+});
+
 it('keeps an existing LinkeeMem installation pinned when another user imports the manifest release', async () => {
   const root = import.meta.resolve('@keeco/plugins/memory/plugin.json');
   const files = await Promise.all(

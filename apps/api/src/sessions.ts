@@ -818,7 +818,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           body.externalAgent ||
           body.runtimeMode ||
           body.reviewedPlan ||
-          body.plugins.length ||
+          body.plugins?.length ||
           body.connectors.length ||
           body.skills?.length ||
           body.knowledgeBaseIds?.length ||

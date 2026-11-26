@@ -70,6 +70,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  Check,
   X
 } from 'lucide-react';
 import {
@@ -77,6 +78,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties
@@ -106,10 +108,12 @@ import {
 } from './OfficeInlineProposalReview';
 import {
   officeSheetTabs,
+  sheetCellInputValue,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
   sheetFindMatches,
+  sheetNumberFormat,
   sheetNumberFormatOptions,
   sheetReplaceValues,
   sheetPaste,
@@ -154,6 +158,16 @@ import {
   useOfficeScrollRestore,
   useOfficeViewState
 } from './officeViewState';
+
+/** Excel's tab-color palette: the standard colors offered in the tab menu. */
+const SHEET_TAB_COLORS = [
+  { value: '#DE3C36', label: '红色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#F88825', label: '橙色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#F5C400', label: '黄色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#319B62', label: '绿色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#00A3F5', label: '蓝色' }, // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+  { value: '#9A38D7', label: '紫色' } // token-exempt: Excel tab colors are document-model values written to sheetPr/tabColor
+] as const;
 
 const sheetViewportSchema = z.object({
   start: z
@@ -683,7 +697,7 @@ export function OfficeTextEditor({
       const value = (format: WordFormat) =>
         ['bold', 'italic', 'underline', 'strike'].includes(key)
           ? Boolean(format[key])
-          : key === 'highlight'
+          : key === 'highlight' || key === 'shading'
             ? (format[key] ?? 'none')
             : key === 'verticalAlign'
               ? (format[key] ?? 'baseline')
@@ -1579,7 +1593,11 @@ export function OfficeTextEditor({
             textDecoration:
               style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
             ...wordParagraphStyle(style),
-            color: style.textColor as string | undefined,
+            color: (block.textBaseFormat
+              ? block.textBaseFormat.textColor
+              : style.textColor === 'none'
+                ? undefined
+                : style.textColor) as string | undefined,
             fontFamily: wordFontFamily(style)
           }}
           disabled={textLocked || Boolean(block.truncated) || block.editable === false}
@@ -1804,12 +1822,14 @@ export function OfficeTextEditor({
         recent={recentWordColors}
         disabled={Boolean(formatLocked)}
         onChange={(color) => {
-          setRecentWordColors((previous) =>
-            [color.toUpperCase(), ...previous.filter((item) => item !== color.toUpperCase())].slice(
-              0,
-              10
-            )
-          );
+          // `none` restores the inherited color; it is not a recent swatch.
+          if (color !== 'none')
+            setRecentWordColors((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
           setFormat({ textColor: color });
         }}
       />
@@ -2939,10 +2959,11 @@ export function OfficeSheetEditor({
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
+  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
+  const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
-  const sheet =
-    visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0];
+  const sheet = visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0];
   const clipboard = useOfficeSheetClipboard(
     session.document,
     sheet?.sheetId,
@@ -3025,10 +3046,7 @@ export function OfficeSheetEditor({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const locked = Boolean(
-    workbookBusy ||
-    inspect?.editable === false ||
-    sheet?.editable === false ||
-    !sheetWindow.sheet
+    workbookBusy || inspect?.editable === false || sheet?.editable === false || !sheetWindow.sheet
   );
   const cellLocked = Boolean(
     (session.busy && session.busy !== 'transact') ||
@@ -3148,6 +3166,19 @@ export function OfficeSheetEditor({
     setSheetPainter(undefined);
     setEditingCell(undefined);
   }, [active, sheet?.sheetId]);
+  const cells = useMemo(
+    () => new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell])),
+    [sheetWindow.sheet?.cells]
+  );
+  const findMatches = useMemo(
+    () => (findOpen && findText.trim() ? sheetFindMatches(cells, findText) : []),
+    [findOpen, cells, findText]
+  );
+  const findCount = findMatches.length;
+  const truncatedFindCount = useMemo(
+    () => findMatches.filter((address) => cells.get(address)?.truncated).length,
+    [findMatches, cells]
+  );
   if (!sheet)
     return (
       <StatusNotice as="p" tone="neutral">
@@ -3177,7 +3208,6 @@ export function OfficeSheetEditor({
     if (onReferenceSelections) onReferenceSelections([reference]);
     else onReferenceSelection?.(reference, []);
   };
-  const cells = new Map((sheetWindow.sheet?.cells ?? []).map((cell) => [cell.cell, cell]));
   const navigate = (
     row: number,
     column: number,
@@ -3278,12 +3308,7 @@ export function OfficeSheetEditor({
     const patch = sheetFormatPatch(cellFormat(activeCell)) as XlsxCellFormat;
     setSheetPainter(Object.keys(patch).length ? patch : undefined);
   };
-  const numberFormat =
-    format.numberFormat ??
-    ({ 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' }[
-      format.numberFormatId ?? 0
-    ] ||
-      '');
+  const numberFormat = format.numberFormat ?? sheetNumberFormat(format.numberFormatId ?? 0);
   const valueOf = (cell: string) =>
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula
@@ -3294,6 +3319,7 @@ export function OfficeSheetEditor({
     const before = original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
+    const typed = sheetCellInputValue(value);
     const command: OfficeCommand =
       value === ''
         ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
@@ -3303,9 +3329,7 @@ export function OfficeSheetEditor({
               type: 'setTableCell',
               sheetId: sheet.sheetId,
               cell,
-              ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
-                ? { number: Number(value) }
-                : { value })
+              ...(typeof typed === 'number' ? { number: typed } : { value: typed })
             };
     session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
@@ -3352,12 +3376,27 @@ export function OfficeSheetEditor({
     if (locked || !xlsxCommands?.includes('setRangeValues')) return;
     const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
     if (!replaced) {
-      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      setFindMessage(
+        truncatedFindCount > 0
+          ? interfaceCopy('已跳过 {{v0}} 个未完整读取的单元格，未执行替换', {
+              v0: truncatedFindCount
+            })
+          : interfaceCopy('未找到匹配的单元格')
+      );
       return;
     }
     setFindMessage('');
     const saved = await session.run('transact', { commands: replaced.commands });
-    if (saved) setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
+    if (saved) {
+      setFindMessage(
+        replaced.skippedTruncated > 0
+          ? interfaceCopy('已替换 {{v0}} 个单元格，已跳过 {{v1}} 个未完整读取的单元格', {
+              v0: replaced.replaced,
+              v1: replaced.skippedTruncated
+            })
+          : interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced })
+      );
+    }
   };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
@@ -3437,7 +3476,6 @@ export function OfficeSheetEditor({
     if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
-  const findCount = sheetFindMatches(cells, findText).length;
   const findAction = (
     <Popover
       classNames={{ root: 'office-sheet-find-popover' }}
@@ -3543,7 +3581,15 @@ export function OfficeSheetEditor({
                 onClick: () => {
                   if (position === 0) return;
                   void session.run('transact', {
-                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: sheets.findIndex(({ sheetId }) => sheetId === visibleSheets[position - 1]?.sheetId) }]
+                    commands: [
+                      {
+                        type: 'moveSheet',
+                        sheetId: item.sheetId,
+                        toIndex: sheets.findIndex(
+                          ({ sheetId }) => sheetId === visibleSheets[position - 1]?.sheetId
+                        )
+                      }
+                    ]
                   });
                 }
               },
@@ -3554,7 +3600,15 @@ export function OfficeSheetEditor({
                 onClick: () => {
                   if (position >= visibleSheets.length - 1) return;
                   void session.run('transact', {
-                    commands: [{ type: 'moveSheet', sheetId: item.sheetId, toIndex: sheets.findIndex(({ sheetId }) => sheetId === visibleSheets[position + 1]?.sheetId) }]
+                    commands: [
+                      {
+                        type: 'moveSheet',
+                        sheetId: item.sheetId,
+                        toIndex: sheets.findIndex(
+                          ({ sheetId }) => sheetId === visibleSheets[position + 1]?.sheetId
+                        )
+                      }
+                    ]
                   });
                 }
               },
@@ -3585,7 +3639,9 @@ export function OfficeSheetEditor({
                       ]
                     })
                     .then((saved) => {
-                      const next = visibleSheets.find((visible) => visible.sheetId !== item.sheetId);
+                      const next = visibleSheets.find(
+                        (visible) => visible.sheetId !== item.sheetId
+                      );
                       if (saved && next && sheet.sheetId === item.sheetId)
                         setReading((current) =>
                           current.sheetId && current.sheetId !== item.sheetId
@@ -3620,6 +3676,53 @@ export function OfficeSheetEditor({
                   ]
                 : []),
               {
+                key: 'tab-color',
+                label: interfaceCopy('标签颜色'),
+                disabled: tabsLocked || tabColorLocked,
+                children: [
+                  ...SHEET_TAB_COLORS.map((color) => ({
+                    key: `tab-color:${color.value}`,
+                    label: (
+                      <span className="office-sheet-tab-color-option">
+                        <i style={{ background: color.value }} aria-hidden />
+                        {interfaceCopy(color.label)}
+                        {item.tabColor === color.value ? (
+                          <Check size={12} aria-hidden className="office-sheet-tab-color-check" />
+                        ) : null}
+                      </span>
+                    ),
+                    onClick: () => {
+                      // Re-picking the current color would only mint an empty
+                      // revision, so leave the document untouched.
+                      if (item.tabColor === color.value) return;
+                      void session.run('transact', {
+                        commands: [
+                          { type: 'setSheetTabColor', sheetId: item.sheetId, color: color.value }
+                        ]
+                      });
+                    }
+                  })),
+                  {
+                    key: 'tab-color:none',
+                    label: (
+                      <span className="office-sheet-tab-color-option">
+                        {interfaceCopy('无颜色')}
+                        {!item.tabColored ? (
+                          <Check size={12} aria-hidden className="office-sheet-tab-color-check" />
+                        ) : null}
+                      </span>
+                    ),
+                    disabled: !item.tabColored,
+                    onClick: () => {
+                      if (!item.tabColored) return;
+                      void session.run('transact', {
+                        commands: [{ type: 'setSheetTabColor', sheetId: item.sheetId }]
+                      });
+                    }
+                  }
+                ]
+              },
+              {
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
@@ -3648,6 +3751,12 @@ export function OfficeSheetEditor({
               onSelection({ sheetId: item.sheetId, label: item.name });
             }}
             type="text"
+            className={item.tabColor ? 'office-sheet-tab-colored' : undefined}
+            style={
+              item.tabColor
+                ? ({ '--office-sheet-tab-color': item.tabColor } as CSSProperties)
+                : undefined
+            }
           >
             {item.name}
           </TextButton>
@@ -4142,7 +4251,7 @@ export function OfficeSheetEditor({
           if (cellLocked || editingCell) return;
           const text = event.clipboardData.getData('text/plain');
           if (!text && !event.clipboardData.types?.includes('text/plain')) return;
-          if (!text.includes('\t') && !text.includes('\n')) {
+          if (!text.includes('\t') && !text.includes('\n') && !text.includes('\r')) {
             event.preventDefault();
             change(activeCell, text);
             return;
@@ -4150,6 +4259,17 @@ export function OfficeSheetEditor({
           event.preventDefault();
           try {
             const paste = sheetPaste(sheet.sheetId, activeCell, text);
+            const singleValue = paste.values[`cell:${sheet.sheetId}:${activeCell}`];
+            if (
+              singleValue !== undefined &&
+              paste.range === `${activeCell}:${activeCell}` &&
+              Object.keys(paste.values).length === 1
+            ) {
+              change(activeCell, singleValue);
+              setSelectedRange(activeCell);
+              setAddressError('');
+              return;
+            }
             session.stage(`paste:${sheet.sheetId}:${paste.range}`, [paste.command], paste.values);
             setSelectedRange(paste.range);
             setAddressError('');

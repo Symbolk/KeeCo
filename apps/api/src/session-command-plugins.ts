@@ -123,7 +123,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     return this.ready.has(id);
   }
   private readonly released = new Set<string>();
-  private readonly preparing = new Map<string, Promise<void>>();
+  private readonly preparing = new Map<string, Promise<Row[]>>();
   setService(service: StandardPluginService) {
     this.service = service;
   }
@@ -187,20 +187,21 @@ export class SessionCommandPlugins implements StandardResourceOwner {
       this.mounts.delete(context.acquisitionKey);
     }
   }
-  /** Seed each account once. Existing disabled/revoked installations are never re-enabled. */
-  async ensure(actor: StandardActor) {
-    const key = JSON.stringify([actor.tenantId, actor.subjectId]);
+  /** Seed each account once. Existing disabled/revoked installations are never re-enabled.
+   * Returns the account's installation rows so callers reuse the listing that seeding already read. */
+  async ensure(actor: StandardActor): Promise<Row[]> {
+    const key = JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId]);
     const existing = this.preparing.get(key);
     if (existing) return existing;
     const pending = this.seed(actor);
     this.preparing.set(key, pending);
     try {
-      await pending;
+      return await pending;
     } finally {
       this.preparing.delete(key);
     }
   }
-  private async seed(actor: StandardActor) {
+  private async seed(actor: StandardActor): Promise<Row[]> {
     const service = this.platform();
     const rows = await service.listInstallations(actor);
     const missing = commands.filter(
@@ -212,7 +213,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
             row.installation.scopeId === actor.subjectId
         )
     );
-    if (!missing.length) return;
+    if (!missing.length) return rows;
     const revisions = await service.listRevisions(actor);
     for (const { current: supply, previous } of missing) {
       try {
@@ -240,10 +241,10 @@ export class SessionCommandPlugins implements StandardResourceOwner {
         if (!(error instanceof StandardPluginError) || error.code !== 'unauthorized') throw error;
       }
     }
+    return service.listInstallations(actor);
   }
   private async rows(actor: StandardActor) {
-    await this.ensure(actor);
-    return (await this.platform().listInstallations(actor)).filter(
+    return (await this.ensure(actor)).filter(
       (row) =>
         row.installation.scopeKind === 'user' &&
         row.installation.scopeId === actor.subjectId &&

@@ -23,7 +23,8 @@ function formatInstallerSize(bytes: number) {
 /** Badges the visitor's own platform; the badge repeats the card title, so it stays aria-hidden. */
 function detectDesktopPlatform(): 'win32' | 'darwin' | 'linux' | null {
   const ua = navigator.userAgent;
-  if (/Mac/i.test(ua)) return 'darwin';
+  if (/iPhone|iPad|iPod/i.test(ua)) return null;
+  if (/Mac/i.test(ua)) return navigator.maxTouchPoints > 1 ? null : 'darwin';
   if (/Win/i.test(ua)) return 'win32';
   if (/Linux|X11/i.test(ua) && !/Android/i.test(ua)) return 'linux';
   return null;

@@ -36,7 +36,7 @@ function SplitMenu({
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}
           >
-            <ChevronDown size={10} aria-hidden />
+            <ChevronDown size={12} aria-hidden />
           </Button>
         )}
       >

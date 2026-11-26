@@ -1509,9 +1509,40 @@ describe('Word operations over the Document authority', () => {
       'confirm',
       JSON.stringify({ documentId: opened.documentId, proposalId: proposed.proposalId }),
       'word-confirm'
-    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    )) as { version: number; digest: string; metadata: { blocks: Array<{ text: string }> } };
     expect(confirmed.version).toBe(2);
     expect(confirmed.metadata.blocks[0]?.text).toBe('Reviewed Word');
+
+    const resized = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: opened.documentId,
+        baseVersion: confirmed.version,
+        baseDigest: confirmed.digest,
+        commands: [
+          {
+            type: 'setPageLayout',
+            pageLayout: {
+              widthPt: 841.9,
+              heightPt: 1190.25,
+              orientation: 'portrait'
+            }
+          }
+        ]
+      }),
+      'word-explicit-page-size'
+    )) as {
+      metadata: {
+        pageLayout: { pageSize: string; widthPt: number; heightPt: number; orientation: string };
+      };
+    };
+    expect(resized.metadata.pageLayout).toMatchObject({
+      pageSize: 'custom',
+      orientation: 'portrait'
+    });
+    expect(resized.metadata.pageLayout.widthPt).toBeCloseTo(841.9, 1);
+    expect(resized.metadata.pageLayout.heightPt).toBeCloseTo(1190.25, 1);
   });
 
   test('keeps remaining Word commands in a partial-confirm continuation', async () => {

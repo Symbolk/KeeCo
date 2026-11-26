@@ -199,15 +199,30 @@ async function world() {
     ).rows[0];
     return row as { status: string; output: unknown } | undefined;
   };
-  /** Sealed plugin tools on a session input's authority ceiling. */
-  const sealedPluginTools = async (inputId: string) => {
+  type SealedBinding = {
+    tools?: {
+      capability?: string;
+      plugin?: unknown;
+      cordis?: unknown;
+      sessionPlugin?: unknown;
+    }[];
+    sessionPreset?: { id?: string };
+  };
+  const sealedBinding = async (inputId: string): Promise<SealedBinding | undefined> => {
     const row = (
       await pool.query('SELECT authority_ceiling FROM session_inputs WHERE id=$1', [inputId])
     ).rows[0];
-    const tools =
-      (row?.authority_ceiling as { executionBinding?: { tools?: { plugin?: unknown }[] } })
-        ?.executionBinding?.tools ?? [];
-    return tools.filter((tool) => tool.plugin);
+    return (row?.authority_ceiling as { executionBinding?: SealedBinding } | undefined)
+      ?.executionBinding;
+  };
+  /**
+   * Sealed plugin tools on a session input's authority ceiling. Session plugin
+   * tools ride any of the plugin, cordis or sessionPlugin keys — each is a
+   * plugin grant, so the queue assertion must see all three.
+   */
+  const sealedPluginTools = async (inputId: string) => {
+    const tools = (await sealedBinding(inputId))?.tools ?? [];
+    return tools.filter((tool) => tool.plugin || tool.cordis || tool.sessionPlugin);
   };
   return {
     get app() {
@@ -221,6 +236,7 @@ async function world() {
     newDraft,
     send,
     lastRunOf,
+    sealedBinding,
     sealedPluginTools
   };
 }
@@ -303,6 +319,11 @@ describePg('authenticated Cordis business acceptance', () => {
     const queueGate = new Promise<void>((resolve) => {
       releaseQueue = resolve;
     });
+    let restrictedHeadAtProvider = false;
+    let releaseRestricted!: () => void;
+    const restrictedGate = new Promise<void>((resolve) => {
+      releaseRestricted = resolve;
+    });
     const provider = createServer(async (req, res) => {
       let raw = '';
       for await (const chunk of req) raw += String(chunk);
@@ -320,6 +341,13 @@ describePg('authenticated Cordis business acceptance', () => {
       if (body.tools?.length && String(body.messages[lastUser]?.content).includes('QUEUE_HEAD')) {
         queueHeadAtProvider = true;
         await queueGate;
+      }
+      if (
+        body.tools?.length &&
+        String(body.messages[lastUser]?.content).includes('RESTRICTED_HEAD')
+      ) {
+        restrictedHeadAtProvider = true;
+        await restrictedGate;
       }
       const results = body.messages
         .slice(lastUser + 1)
@@ -407,6 +435,7 @@ describePg('authenticated Cordis business acceptance', () => {
     const baseUrl = await listen(provider);
     closeFixture(provider);
     cleanup.push(async () => releaseQueue());
+    cleanup.push(async () => releaseRestricted());
     const model = await w.seedModel(person, baseUrl);
     const headers = { cookie: person.cookie };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
@@ -618,8 +647,8 @@ describePg('authenticated Cordis business acceptance', () => {
       ).toBe(true);
       expect(await w.sealedPluginTools(response.json().inputId)).toHaveLength(first.length);
     }
-    // Queue admission freezes each input independently. Use a scoped preset to
-    // exclude ordinary automatic plugin defaults as well as the prior selection.
+    // Queue admission freezes each input independently. An explicit empty
+    // selection must suppress both the prior binding and ordinary defaults.
     const queueFirst = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       text: 'QUEUE_HEAD',
@@ -627,15 +656,19 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(queueFirst.statusCode, queueFirst.body).toBe(202);
     const queueSession = queueFirst.json().sessionId;
+    // The head seals the real admission product the queued turn inherits from;
+    // an empty ceiling here would make the queued assertions vacuous.
+    const headBinding = await w.sealedBinding(queueFirst.json().inputId);
+    expect(headBinding?.tools?.map((tool) => tool.capability)).toContain(toolCapability);
     // The head must reach tool execution before submitting the next input.
     // Use the same dispatch budget as the other model-backed turns above.
     await expect.poll(() => queueHeadAtProvider, { timeout: 20000 }).toBe(true);
+    const requestsBeforeQueue = requests.length;
     const queueNext = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       sessionId: queueSession,
       text: 'QUEUE_NEXT',
       plugins: [],
-      executionOptions: { preset: 'code-review' },
       queued: true
     });
     // A queued input is durably attached, not scheduled: the surface answers
@@ -675,7 +708,57 @@ describePg('authenticated Cordis business acceptance', () => {
         })
       ])
     );
-    expect(await boundConsultOperations(queueNext.json().inputId)).toHaveLength(0);
+    // The queued turn seals no plugin tools at all — not just the consult
+    // capability exercised above.
+    expect(await w.sealedPluginTools(queueNext.json().inputId)).toEqual([]);
+    // ...and the sealed admission is what actually reached the provider: the
+    // continuation really ran, without ever discovering the plugin tool.
+    const queueRequests = requests
+      .slice(requestsBeforeQueue)
+      .filter((body) => JSON.stringify(body.messages).includes('QUEUE_NEXT'));
+    expect(queueRequests.length).toBeGreaterThan(0);
+    // The provider never receives the plugin capability for the queued turn,
+    // so the run cannot invoke it even though it still discovers host tools.
+    expect(
+      queueRequests.some((body) =>
+        ((body.tools as { function?: { name?: string } }[] | undefined) ?? []).some((entry) =>
+          entry.function?.name?.includes('native')
+        )
+      )
+    ).toBe(false);
+
+    // A restricted capability preset keeps its ceiling on a queued turn that
+    // clears the plugin selection: the sealed binding still pins the preset
+    // instead of widening to every host tool.
+    const restrictedHead = await w.send(person.cookie, {
+      submissionToken: await w.newDraft(person.cookie),
+      text: 'RESTRICTED_HEAD',
+      plugins: [],
+      executionOptions: { preset: 'code-review' }
+    });
+    expect(restrictedHead.statusCode, restrictedHead.body).toBe(202);
+    // The restricted head must still be live when the next turn is queued;
+    // otherwise the surface would schedule it instead of queueing it.
+    await expect.poll(() => restrictedHeadAtProvider, { timeout: 20000 }).toBe(true);
+    const restrictedQueue = await w.send(person.cookie, {
+      submissionToken: await w.newDraft(person.cookie),
+      sessionId: restrictedHead.json().sessionId,
+      text: 'RESTRICTED_QUEUE',
+      plugins: [],
+      queued: true
+    });
+    expect(restrictedQueue.statusCode, restrictedQueue.body).toBe(200);
+    expect(restrictedQueue.json().disposition).toBe('queued');
+    const restrictedHeadBinding = await w.sealedBinding(restrictedHead.json().inputId);
+    const restrictedQueuedBinding = await w.sealedBinding(restrictedQueue.json().inputId);
+    expect(restrictedHeadBinding?.sessionPreset?.id).toBe('code-review');
+    expect(restrictedQueuedBinding?.sessionPreset?.id).toBe('code-review');
+    expect(restrictedQueuedBinding?.tools?.length).toBeGreaterThan(0);
+    const restrictedTools = restrictedQueuedBinding?.tools?.map((tool) => tool.capability);
+    expect(restrictedTools).not.toContain('project.files.edit');
+    expect(restrictedTools).not.toContain('project.process.run');
+    expect(await w.sealedPluginTools(restrictedQueue.json().inputId)).toEqual([]);
+    releaseRestricted();
 
     // Publish and trigger an Agent via the authenticated production launch surface.
     const plugin = (await call('GET', '/api/self/v1/plugins')).data.find(

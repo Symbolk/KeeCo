@@ -557,16 +557,18 @@ it.skipIf(!workflowRoot)(
             [consumer.sessionId]
           );
           expect(rows.rows[0]?.status).toBe('completed');
+          const returns = await runtime.runtime.context.sqliteDatabase.query(
+            'SELECT status,receipt FROM klein_workflow_returns'
+          );
+          expect(returns.rows).toHaveLength(1);
+          expect(returns.rows[0]?.status).toBe('settled');
+          expect(JSON.parse(String(returns.rows[0]?.receipt))).toMatchObject({
+            status: 'completed'
+          });
         },
         { timeout: 15000 }
       );
       expect(records).toHaveLength(2);
-      const returns = await runtime.runtime.context.sqliteDatabase.query(
-        'SELECT status,receipt FROM klein_workflow_returns'
-      );
-      expect(returns.rows).toHaveLength(1);
-      expect(returns.rows[0]?.status).toBe('settled');
-      expect(JSON.parse(String(returns.rows[0]?.receipt))).toMatchObject({ status: 'completed' });
       expect(await api(target + '/workflow-form', locateBody)).toEqual({ located: false });
       expect(await run({ action: 'resume' })).toMatchObject({
         status: 'completed',

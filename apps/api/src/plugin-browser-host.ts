@@ -308,6 +308,9 @@ export class PluginBrowserHost {
           throw Error('plugin_browser_origin_changed');
       };
       await checkPage();
+      // A portable workflow borrows the explicitly selected tab on its first
+      // call. Pin the admitted origin for continuations of this call as well.
+      call.browserOrigin = target.origin;
       const value = await work(call, page, checkPage);
       await checkPage();
       return value;

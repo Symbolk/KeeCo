@@ -29,7 +29,11 @@ import {
   OfficePptCompactTools,
   type OfficePptToolbarMode
 } from './OfficePptToolbarMode';
-import { OfficePptToolbarFrame, OfficePptStandaloneInsert } from './OfficePptToolbarLayout';
+import {
+  OfficePptToolbarFrame,
+  OfficePptStandaloneInsert,
+  OfficePptStartToolbar
+} from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
@@ -267,11 +271,7 @@ export function OfficePptAdvancedTools({
             label={interfaceCopy('PPT 工具栏')}
           >
             {activeTab === '开始' && !toolbarHidden ? (
-              <div
-                className="office-ppt-start-toolbar"
-                role="toolbar"
-                aria-label={interfaceCopy('幻灯片版式与排布')}
-              >
+              <OfficePptStartToolbar>
                 <div className="office-ppt-history-tools">
                   {leadingActions}
                   {formatPainterAction ?? (
@@ -324,7 +324,7 @@ export function OfficePptAdvancedTools({
                   />
                 ) : null}
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
-              </div>
+              </OfficePptStartToolbar>
             ) : null}
             {activeTab !== '开始' && !toolbarHidden ? (
               <OfficePptRibbonPanels

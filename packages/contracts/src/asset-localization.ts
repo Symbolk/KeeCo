@@ -20,6 +20,30 @@ const grandfatheredLocales = new Map([
   ['sgn-be-nl', 'sgn-BE-NL'],
   ['sgn-ch-de', 'sgn-CH-DE']
 ]);
+const extlangMacrolanguages = new Set(['zh', 'ar', 'ms', 'sw', 'uz', 'kok', 'lv', 'sgn']);
+
+function canonicalizeBcp47(normalized: string): string | undefined {
+  const grandfathered = grandfatheredLocales.get(normalized.toLowerCase());
+  if (grandfathered) return grandfathered;
+  try {
+    return Intl.getCanonicalLocales(normalized)[0];
+  } catch {
+    // BCP-47 extended-language tags (e.g. zh-yue-Hant-HK) canonicalize by dropping the macrolanguage prefix.
+    const parts = normalized.split('-');
+    if (
+      parts.length >= 2 &&
+      extlangMacrolanguages.has(parts[0]!.toLowerCase()) &&
+      /^[A-Za-z]{3}$/.test(parts[1]!)
+    ) {
+      try {
+        return Intl.getCanonicalLocales(parts.slice(1).join('-'))[0];
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+}
 
 // Canonicalizing a language code is pure and independent of asset/permission state.
 // Bound both key length and count; never cache mutable metadata or translated fields.
@@ -29,14 +53,8 @@ export function assetLocale(language: string): string {
   const cacheable = language.length <= 64;
   const cached = cacheable ? canonicalLocales.get(language) : undefined;
   if (cached !== undefined) return cached;
-  let locale: string;
   const normalized = language.replaceAll('_', '-');
-  try {
-    locale = Intl.getCanonicalLocales(normalized)[0] ?? language;
-  } catch {
-    // Preserve grandfathered BCP-47 canonical casing; invalid codes retain fallback semantics.
-    locale = grandfatheredLocales.get(normalized.toLowerCase()) ?? language;
-  }
+  const locale = canonicalizeBcp47(normalized) ?? language;
   if (cacheable) {
     if (canonicalLocales.size >= canonicalLocaleLimit)
       canonicalLocales.delete(canonicalLocales.keys().next().value!);
@@ -251,14 +269,8 @@ function parseLegacyLocaleKey(rawKey: string): string | undefined {
   const normalized = rawKey.replaceAll('_', '-');
   if (!legacyLocaleTag.test(normalized) || !localeSchema.safeParse(normalized).success)
     return undefined;
-  const grandfathered = grandfatheredLocales.get(normalized.toLowerCase());
-  if (grandfathered) return grandfathered;
-  try {
-    const canonical = Intl.getCanonicalLocales(normalized)[0];
-    return canonical && localeSchema.safeParse(canonical).success ? canonical : undefined;
-  } catch {
-    return undefined;
-  }
+  const canonical = canonicalizeBcp47(normalized);
+  return canonical && localeSchema.safeParse(canonical).success ? canonical : undefined;
 }
 
 /** Catalog and legacy field maps may carry full locale tags (zh-CN, en-US, en-GB, fr-FR);
@@ -373,9 +385,13 @@ export function assetLocalization(value: unknown): AssetLocalization {
       const explicitText = typeof explicit === 'string' && explicit.trim() ? explicit : undefined;
       const exactText = old?.[exactKey];
       const text =
-        exactText !== undefined && (exactText.trim() !== '' || explicitText === undefined)
+        exactText !== undefined && exactText.trim() !== ''
           ? exactText
-          : (explicitText ?? old?.[fallbackKey] ?? explicit);
+          : (explicitText ??
+            old?.[fallbackKey] ??
+            exactText ??
+            (typeof explicit === 'string' ? explicit : undefined) ??
+            explicit);
       if (text !== undefined) {
         if (typeof text !== 'string') throw new TypeError('Invalid localized text');
         (legacy.translations[locale] ??= {})[field] = text;

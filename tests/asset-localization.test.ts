@@ -146,6 +146,23 @@ describe('asset localization', () => {
       assetLocalization({ name: { 'en-GB': 'British' }, nameEn: '' }).i18n?.translations.en?.name
     ).toBe('British');
 
+    const yueAsset = assetLocalization({
+      name: { 'zh-CN': '中文', 'zh-yue-Hant-HK': '粵語' }
+    });
+    expect(localizedAsset(yueAsset, 'zh-yue-Hant-HK').name).toBe('粵語');
+    expect(localizedAsset(yueAsset, 'yue-Hant-HK').name).toBe('粵語');
+    expect(
+      assetLocalization({ name: { 'zh-cmn-Hans-CN': '普通话' } }).i18n?.translations['zh-Hans-CN']
+        ?.name
+    ).toBe('普通话');
+    expect(() => assetLocalization({ name: { 'zh-foo-bar': 'Bad' } })).toThrow();
+
+    const blankExactWithRegional = assetLocalization({
+      name: { 'zh-CN': '中文', en: '', 'en-GB': 'British' },
+      nameEn: ''
+    });
+    expect(localizedAsset(blankExactWithRegional, 'en-US').name).toBe('British');
+
     const explicitEnOverRegional = assetLocalization({
       name: { 'en-GB': 'British' },
       nameEn: 'English'

@@ -63,24 +63,32 @@ export function parseSheetClipboard(text: string): string[][] {
     columns = Math.max(columns, row.length);
     if (rows.length * columns > 5000) throw new Error('一次最多粘贴 5000 个单元格。');
   };
-  let field = '',
-    quoted = false;
-  const source = text.replace(/\r\n?/g, '\n');
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index]!;
-    if (char === '"' && (quoted || field === '')) {
-      if (quoted && source[index + 1] === '"') {
+  let field = '';
+  let fieldStarted = false;
+  let quoted = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]!;
+    if (char === '"' && (quoted || !fieldStarted)) {
+      fieldStarted = true;
+      if (quoted && text[index + 1] === '"') {
         field += '"';
         index++;
       } else quoted = !quoted;
-    } else if (!quoted && (char === '\t' || char === '\n')) {
+    } else if (!quoted && (char === '\t' || char === '\n' || char === '\r')) {
       appendField(field);
       field = '';
-      if (char === '\n') rows.push([]);
-    } else field += char;
+      fieldStarted = false;
+      if (char !== '\t') {
+        if (char === '\r' && text[index + 1] === '\n') index++;
+        rows.push([]);
+      }
+    } else {
+      field += char;
+      fieldStarted = true;
+    }
   }
   if (quoted) throw new Error('粘贴内容的引号没有闭合。');
-  if (source.endsWith('\n') && rows.at(-1)?.length === 0 && field === '') rows.pop();
+  if (rows.length > 1 && !rows.at(-1)!.length && !fieldStarted) rows.pop();
   else appendField(field);
   return rows.map((row) => Array.from({ length: columns }, (_, index) => row[index] ?? ''));
 }
@@ -247,7 +255,10 @@ export function sheetAutoRowHeights(
       }
       height = Math.max(height, lines * defaultHeight * fontScale);
     }
-    heights.push({ row, height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height) });
+    heights.push({
+      row,
+      height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height)
+    });
   }
   return heights;
 }

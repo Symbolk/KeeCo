@@ -143,3 +143,10 @@ it('rejects truncated cell contents and oversize copies before touching the clip
     prepareSheetClipboard(document, 's1', 'A1', { 'cell:s1:A1': 'x'.repeat(8 * 1024 * 1024) })
   ).toThrow('8 MB');
 });
+
+it('preserves line endings inside quoted cells and a final quoted empty row', () => {
+  expect(parseSheetClipboard('"line 1\r\nline 2\rline 3"\tcell\r\n""')).toEqual([
+    ['line 1\r\nline 2\rline 3', 'cell'],
+    ['', '']
+  ]);
+});

@@ -54,3 +54,16 @@ it('marks a match that starts inside a ZWJ emoji sequence unsafe', () => {
   expect(countMatches([slideWith(family)], '\u{1F469}').unsafe).toBe(true);
   expect(countMatches([slideWith(family)], 'b')).toEqual({ matchCount: 1, unsafe: false });
 });
+
+it('counts dense matches across supplementary and combining characters', () => {
+  const fragment = '\u{1F600}e\u0301';
+  const text = fragment.repeat(10_000);
+  expect(countMatches([slideWith(text)], fragment)).toEqual({
+    matchCount: 10_000,
+    unsafe: false
+  });
+  expect(countMatches([slideWith(text)], 'e')).toEqual({
+    matchCount: 10_000,
+    unsafe: true
+  });
+});

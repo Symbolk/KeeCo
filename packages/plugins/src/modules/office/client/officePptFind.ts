@@ -5,24 +5,15 @@ export interface DeckSearch {
   unsafe: boolean;
 }
 
-const scalars = (text: string) => [...text];
-
-/**
- * True when `offset` falls inside a grapheme cluster. The kernel runs the same
- * check (assertGraphemeBoundary in kernel/src/model.ts) and marks such a match
- * non-replaceable, which fails the whole replace-all transaction.
- */
-function splitsGrapheme(text: string, offset: number): boolean {
-  if (offset <= 0 || offset >= scalars(text).length) return false;
-  let consumed = 0;
-  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
+/** Collect UTF-16 boundaries so indexOf matches need no scalar conversion. */
+function graphemeBoundaries(text: string): Set<number> {
+  const boundaries = new Set<number>([0, text.length]);
+  for (const { index } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
     text
   )) {
-    consumed += scalars(segment).length;
-    if (consumed === offset) return false;
-    if (consumed > offset) return true;
+    boundaries.add(index);
   }
-  return false;
+  return boundaries;
 }
 
 /**
@@ -34,13 +25,13 @@ function splitsGrapheme(text: string, offset: number): boolean {
  */
 export function countMatches(slides: readonly OfficeSlide[], find: string): DeckSearch {
   if (!find || /[\r\n]/u.test(find)) return { matchCount: 0, unsafe: false };
-  const findScalars = scalars(find).length;
   let matchCount = 0;
   let unsafe = false;
   for (const slide of slides) {
     for (const element of slide.elements) {
       const editable = element.kind === 'shape' && element.capability === 'editableVerified';
       for (const paragraph of element.paragraphs) {
+        let boundaries: Set<number> | undefined;
         let cursor = 0;
         while (cursor <= paragraph.text.length - find.length) {
           const index = paragraph.text.indexOf(find, cursor);
@@ -48,12 +39,8 @@ export function countMatches(slides: readonly OfficeSlide[], find: string): Deck
           matchCount += 1;
           if (editable) {
             // A match that starts or ends inside a grapheme cluster cannot be replaced.
-            const startScalar = scalars(paragraph.text.slice(0, index)).length;
-            if (
-              splitsGrapheme(paragraph.text, startScalar) ||
-              splitsGrapheme(paragraph.text, startScalar + findScalars)
-            )
-              unsafe = true;
+            boundaries ??= graphemeBoundaries(paragraph.text);
+            if (!boundaries.has(index) || !boundaries.has(index + find.length)) unsafe = true;
           } else unsafe = true;
           cursor = index + find.length;
         }

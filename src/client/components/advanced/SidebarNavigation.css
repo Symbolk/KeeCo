@@ -198,6 +198,22 @@
   flex-shrink: 0;
   color: inherit;
 }
+.keeco-sidebar-popup-menu {
+  display: grid;
+  width: min(280px, calc(100vw - var(--keeco-space-8)));
+  gap: var(--keeco-space-1);
+}
+.keeco-sidebar-popup-menu > .keeco-sidebar-menu-identity {
+  margin-bottom: var(--keeco-space-2);
+}
+.keeco-sidebar-menu-identity strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--keeco-weight-medium);
+}
+
 .keeco-sidebar-link.keeco-sidebar-link--menu,
 .keeco-sidebar-menu-button.keeco-button.ant-btn {
   display: flex;

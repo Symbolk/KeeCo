@@ -1,6 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ColorInput, Input, Select, Switch } from '@keeco/components/basic';
-import { Check, Monitor, Moon, Sun } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useEffect, useState, useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -159,13 +160,7 @@ export function AppearanceSettings({
                   onClick={() => onThemeModeChange(option.value)}
                 >
                   <span className="keeco-appearance-theme-tone" aria-hidden="true">
-                    {option.value === 'dark' ? (
-                      <Moon size={20} />
-                    ) : option.value === 'light' ? (
-                      <Sun size={20} />
-                    ) : (
-                      <Monitor size={20} />
-                    )}
+                    <NavigationIcon name={option.value} active={themeMode === option.value} />
                   </span>
                   <span>
                     <strong>{t(option.labelKey)}</strong>

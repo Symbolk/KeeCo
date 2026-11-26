@@ -604,6 +604,9 @@ export function WorkspaceTabs({
                 <PageErrorBoundary
                   pageLabel={workspaceTabLabel(tab, tabs).label}
                   resetKey={tab.key}
+                  collectLoadFailures={
+                    compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
+                  }
                 >
                   <FileEditingTab tabKey={tab.key}>
                     <WorkspaceTabVisibility

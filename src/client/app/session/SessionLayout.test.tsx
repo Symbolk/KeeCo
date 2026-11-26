@@ -12,6 +12,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
 import { ApiError } from '@keeco/shared/api';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
   resetNativeRouteBackBaselineForTest,
   useNativeBackIntentController
@@ -107,13 +108,22 @@ function Content() {
     </>
   );
 }
-function Fixture({ initialEntry = '/session' }: { initialEntry?: string } = {}) {
+function Fixture({
+  initialEntry = '/session',
+  reconnect
+}: { initialEntry?: string; reconnect?: () => void } = {}) {
+  const content = (
+    <>
+      {reconnect && <LoadFailure primary title="会话连接已中断" onRetry={reconnect} />}
+      <Content />
+    </>
+  );
   return (
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route element={<SessionLayout />}>
-          <Route path="/session" element={<Content />} />
-          <Route path="/session/:id" element={<Content />} />
+          <Route path="/session" element={content} />
+          <Route path="/session/:id" element={content} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -147,26 +157,33 @@ afterEach(() => {
 });
 
 it.each([false, true])(
-  'groups project and history failures in the sidebar (compact=%s)',
+  'shows one workspace notice and retries connection, history and projects together (compact=%s)',
   async (compact) => {
     appearance.compact = compact;
     historyData.error = new ApiError(503, 'unavailable');
-    render(<Fixture initialEntry="/session/one" />);
+    const reconnect = vi.fn();
+    const view = render(<Fixture initialEntry="/session/one" />);
+    const notice = await screen.findByRole('alert');
+    expect(within(notice).getByText('部分内容暂时无法加载')).toBeTruthy();
+    view.rerender(<Fixture initialEntry="/session/one" reconnect={reconnect} />);
     if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
     const sidebar = within(await screen.findByRole('navigation', { name: '会话历史' }));
-    await sidebar.findByText('有 2 项内容加载失败');
-    expect(sidebar.getAllByRole('alert')).toHaveLength(1);
-    expect(sidebar.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+    expect(screen.getAllByRole('alert')).toEqual([notice]);
+    expect(sidebar.queryByRole('alert')).toBeNull();
+    expect(within(notice).getByText('会话连接已中断')).toBeTruthy();
+    expect(notice.querySelector('details')).toBeNull();
     expect(historyData.directoryReads).toBe(1);
     historyData.error = null;
-    fireEvent.click(sidebar.getByRole('button', { name: '重试' }));
+    fireEvent.click(within(notice).getByRole('button', { name: '重试' }));
+    expect(reconnect).toHaveBeenCalledOnce();
     const active = await sidebar.findByRole('link', { name: '测试会话' });
     expect(active.getAttribute('aria-current')).toBe('page');
-    await sidebar.findByText('项目暂不可用，请重试。');
+    view.rerender(<Fixture initialEntry="/session/one" />);
+    await within(notice).findByText('项目暂不可用，请重试。');
     historyData.directoryAvailable = true;
-    fireEvent.click(sidebar.getByRole('button', { name: '重试' }));
+    fireEvent.click(within(notice).getByRole('button', { name: '重试' }));
     await sidebar.findByText('暂无项目');
-    expect(sidebar.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(sidebar.getByRole('link', { name: '测试会话' })).toBe(active);
     expect(historyData.reads).toBe(2);
     expect(historyData.directoryReads).toBe(3);
@@ -193,6 +210,7 @@ it('retries history pagination at its failed cursor without refreshing the proje
 
 it('removes protected history on denial and restores it after a successful reload', async () => {
   appearance.compact = false;
+  historyData.directoryAvailable = true;
   render(<Fixture />);
   await screen.findByText('测试会话');
   historyData.error = new ApiError(403, 'forbidden');
@@ -206,6 +224,7 @@ it('removes protected history on denial and restores it after a successful reloa
 
 it('retains authorized history through a transient network failure', async () => {
   appearance.compact = false;
+  historyData.directoryAvailable = true;
   render(<Fixture />);
   await screen.findByText('测试会话');
   historyData.error = new ApiError(503, 'unavailable');

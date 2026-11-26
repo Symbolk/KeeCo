@@ -112,7 +112,20 @@ export default function SessionLayout(props: SessionLayoutProps) {
   const shared = useSharedSessionLayout();
   const { user } = useAuth();
   if (shared) return <Outlet context={shared} />;
-  return <SessionLayoutHost key={JSON.stringify([user?.tenantId, user?.id])} {...props} />;
+  return (
+    <div
+      key={JSON.stringify([user?.tenantId, user?.id])}
+      className={`sess-frame${props.navigation ? ' unified-workspace-frame' : ''}`}
+    >
+      <LoadFailureScope
+        dismissible
+        summary={interfaceCopy('部分内容暂时无法加载')}
+        visible={props.historyAvailable}
+      >
+        <SessionLayoutHost {...props} />
+      </LoadFailureScope>
+    </div>
+  );
 }
 
 function SessionLayoutHost({
@@ -575,7 +588,7 @@ function SessionLayoutHost({
       {cursor && !historyCollapsed && !failedPage ? (
         <ControlButton
           htmlType="button"
-          className="sess-text-button"
+          className="sess-text-button sess-history-pagination"
           disabled={loading}
           onClick={() => void loadMore()}
         >
@@ -591,85 +604,84 @@ function SessionLayoutHost({
       ) : null;
     return (
       <div className="sess-history-content">
-        <LoadFailureScope>
-          {mobile ? deviceSwitcher : null}
-          {devicePicker && (!mobile || !navigation || !historyDevice) && (
-            <div className="sess-history-tools">
-              {!historyDevice && (
-                <SidebarLink
-                  kind="create"
-                  to={navigation ? '/' : '/session'}
-                  state={navigation ? { newConversation: true } : undefined}
-                  className="sess-new-session"
-                  onClick={() => {
-                    if (mobile) closeHistory();
-                  }}
-                >
-                  <Plus size={15} />
-                  {interfaceCopy('新会话')}
-                </SidebarLink>
-              )}
-              {(!mobile || !navigation) && (
-                <SidebarIconButton
-                  htmlType="button"
-                  className="sess-icon-button"
-                  aria-label={interfaceCopy('收起会话历史')}
-                  style={historyDevice ? { marginInlineStart: 'auto' } : undefined}
-                  onClick={() => closeHistory()}
-                >
-                  <PanelLeft size={16} />
-                </SidebarIconButton>
-              )}
-            </div>
-          )}
-          <div className="sess-history-scroll">
-            {devicePicker && historyDevice ? (
-              <RemoteSessionNavigation
-                showDirectoryError={false}
-                deviceId={historyDevice}
-                refresh={reload}
-                beforeNavigate={() => navigationGuard.current?.() ?? true}
-              />
-            ) : (
-              <>
-                {status === 'authenticated' ? (
-                  <PinnedSessions
-                    heading={mobile ? interfaceCopy('置顶') : undefined}
-                    key={`pins:${identity}`}
-                    activeId={activeId}
-                    reload={reload}
-                    onOpen={() => {
-                      if (mobile) closeHistory();
-                    }}
-                  />
-                ) : null}
-                {status === 'authenticated' && displayMode === 'recent' ? historyList : null}
-                {status === 'authenticated' ? (
-                  <SidebarProjects
-                    catalog={catalog}
-                    key={identity}
-                    compactEmpty={Boolean(navigation)}
-                    activeId={activeId}
-                    activeProjectId={
-                      activeSession?.id === activeId
-                        ? activeSession.projectId
-                        : sessions.find((session) => session.id === activeId)?.projectId
-                    }
-                    knownSessions={sessions}
-                    reload={reload}
-                    onModeChange={setDisplayMode}
-                    beforeNavigate={() => navigationGuard.current?.() ?? true}
-                    onOpen={() => {
-                      if (mobile) closeHistory();
-                    }}
-                  />
-                ) : null}
-                {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
-              </>
+        {mobile ? deviceSwitcher : null}
+        {devicePicker && (!mobile || !navigation || !historyDevice) && (
+          <div className="sess-history-tools">
+            {!historyDevice && (
+              <SidebarLink
+                kind="create"
+                to={navigation ? '/' : '/session'}
+                state={navigation ? { newConversation: true } : undefined}
+                className="sess-new-session"
+                onClick={() => {
+                  if (mobile) closeHistory();
+                }}
+              >
+                <Plus size={15} />
+                {interfaceCopy('新会话')}
+              </SidebarLink>
+            )}
+            {/* The unified workspace collapses history from the rail toggle. */}
+            {!navigation && (
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label={interfaceCopy('收起会话历史')}
+                style={historyDevice ? { marginInlineStart: 'auto' } : undefined}
+                onClick={() => closeHistory()}
+              >
+                <PanelLeft size={16} />
+              </SidebarIconButton>
             )}
           </div>
-          {mobile ? null : deviceSwitcher}
-        </LoadFailureScope>
+        )}
+        <div className="sess-history-scroll">
+          {devicePicker && historyDevice ? (
+            <RemoteSessionNavigation
+              showDirectoryError={false}
+              deviceId={historyDevice}
+              refresh={reload}
+              beforeNavigate={() => navigationGuard.current?.() ?? true}
+            />
+          ) : (
+            <>
+              {status === 'authenticated' ? (
+                <PinnedSessions
+                  heading={mobile ? interfaceCopy('置顶') : undefined}
+                  key={`pins:${identity}`}
+                  activeId={activeId}
+                  reload={reload}
+                  onOpen={() => {
+                    if (mobile) closeHistory();
+                  }}
+                />
+              ) : null}
+              {status === 'authenticated' && displayMode === 'recent' ? historyList : null}
+              {status === 'authenticated' ? (
+                <SidebarProjects
+                  catalog={catalog}
+                  key={identity}
+                  compactEmpty={Boolean(navigation)}
+                  activeId={activeId}
+                  activeProjectId={
+                    activeSession?.id === activeId
+                      ? activeSession.projectId
+                      : sessions.find((session) => session.id === activeId)?.projectId
+                  }
+                  knownSessions={sessions}
+                  reload={reload}
+                  onModeChange={setDisplayMode}
+                  beforeNavigate={() => navigationGuard.current?.() ?? true}
+                  onOpen={() => {
+                    if (mobile) closeHistory();
+                  }}
+                />
+              ) : null}
+              {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
+            </>
+          )}
+        </div>
+        {mobile ? null : deviceSwitcher}
       </div>
     );
   };

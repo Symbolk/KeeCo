@@ -161,6 +161,106 @@ describe('empty completion classification', () => {
     }).generate(request());
     expect(turn.content).toBe('你好');
   });
+
+  it('preserves accumulated Gemini SSE chunks and trailing usage on MAX_TOKENS truncation', async () => {
+    const baseUrl = await sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'part one ' }], role: 'model' }, index: 0 }],
+        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 3, totalTokenCount: 7 }
+      }),
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: 'part two' }], role: 'model' },
+            finishReason: 'MAX_TOKENS',
+            index: 0
+          }
+        ]
+      }),
+      JSON.stringify({
+        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 100, totalTokenCount: 104 }
+      })
+    ]);
+    const adapter = new GeminiGenerateContentModelAdapter({ baseUrl, model: 'g', apiKey: 'k' });
+
+    const acceptedDeltas: ModelStreamDelta[] = [];
+    const accepted = await adapter.generate(
+      request({
+        acceptTruncatedOutput: true,
+        onDelta: (delta) => acceptedDeltas.push(delta)
+      })
+    );
+    expect(acceptedDeltas.map((delta) => delta.text).filter(Boolean)).toEqual([
+      'part one ',
+      'part two'
+    ]);
+    expect(accepted).toMatchObject({
+      content: 'part one part two',
+      finishReason: 'length',
+      termination: 'max-tokens',
+      usage: { promptTokens: 4, completionTokens: 100, totalTokens: 104 }
+    });
+
+    const rejectedDeltas: ModelStreamDelta[] = [];
+    await expect(
+      adapter.generate(
+        request({
+          onDelta: (delta) => rejectedDeltas.push(delta)
+        })
+      )
+    ).rejects.toMatchObject({
+      code: 'provider_truncated',
+      usage: { promptTokens: 4, completionTokens: 100, totalTokens: 104 }
+    });
+    expect(rejectedDeltas.map((delta) => delta.text).filter(Boolean)).toEqual([
+      'part one ',
+      'part two'
+    ]);
+  });
+
+  it('preserves streamed Gemini text and usage when terminal MAX_TOKENS or SAFETY frame carries empty parts', async () => {
+    const truncatedBaseUrl = await sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'streamed prefix' }], role: 'model' } }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 }
+      }),
+      JSON.stringify({
+        candidates: [{ content: { parts: [], role: 'model' }, finishReason: 'MAX_TOKENS' }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 256, totalTokenCount: 266 }
+      })
+    ]);
+    const truncated = await new GeminiGenerateContentModelAdapter({
+      baseUrl: truncatedBaseUrl,
+      model: 'g',
+      apiKey: 'k'
+    }).generate(request({ acceptTruncatedOutput: true }));
+    expect(truncated).toMatchObject({
+      content: 'streamed prefix',
+      finishReason: 'length',
+      termination: 'max-tokens',
+      usage: { promptTokens: 10, completionTokens: 256, totalTokens: 266 }
+    });
+
+    const refusedBaseUrl = await sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'safe prefix' }], role: 'model' } }],
+        usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 2, totalTokenCount: 10 }
+      }),
+      JSON.stringify({
+        candidates: [{ content: { parts: [], role: 'model' }, finishReason: 'SAFETY' }]
+      })
+    ]);
+    await expect(
+      new GeminiGenerateContentModelAdapter({
+        baseUrl: refusedBaseUrl,
+        model: 'g',
+        apiKey: 'k'
+      }).generate(request())
+    ).rejects.toMatchObject({
+      code: 'provider_refused',
+      usage: { promptTokens: 8, completionTokens: 2, totalTokens: 10 }
+    });
+  });
 });
 
 const empty = (usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 }) =>

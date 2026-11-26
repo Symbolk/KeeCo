@@ -551,3 +551,12 @@ it('splits the workbook tabs into the visible strip and the unhide menu', () => 
   expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
   expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
 });
+
+it('finds and replaces the same Unicode case variants', () => {
+  const source = cells({ A1: 'Σ', B1: 'ς', C1: 'unrelated' });
+  expect(sheetFindMatches(source, ' ς ')).toEqual(['A1', 'B1']);
+  expect(sheetReplaceValues(source, 's1', ' ς ', 'x')?.values).toEqual({
+    'cell:s1:A1': 'x',
+    'cell:s1:B1': 'x'
+  });
+});

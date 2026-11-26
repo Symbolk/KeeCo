@@ -247,7 +247,10 @@ export function sheetAutoRowHeights(
       }
       height = Math.max(height, lines * defaultHeight * fontScale);
     }
-    heights.push({ row, height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height) });
+    heights.push({
+      row,
+      height: Math.min(409, height > defaultHeight ? Math.ceil(height) : height)
+    });
   }
   return heights;
 }
@@ -258,13 +261,11 @@ export function sheetAutoRowHeights(
  * Matching ignores case and trims the query, as replacement does.
  */
 export function sheetFindMatches(cells: Map<string, SortableCell>, needle: string): string[] {
-  const query = needle.trim().toLowerCase();
+  const query = needle.trim();
   if (!query) return [];
+  const pattern = sheetSearchPattern(query);
   return [...cells.entries()]
-    .filter(
-      ([, cell]) =>
-        !cell.formula && (cell.value ?? cell.rawValue ?? '').toLowerCase().includes(query)
-    )
+    .filter(([, cell]) => !cell.formula && pattern.test(cell.value ?? cell.rawValue ?? ''))
     .map(([address]) => ({ address, position: sheetCellPosition(address) }))
     .filter(
       (entry): entry is { address: string; position: { row: number; column: number } } =>
@@ -313,19 +314,16 @@ export function sheetReplaceValues(
   find: string,
   replacement: string
 ): { commands: OfficeCommand[]; values: Record<string, string>; replaced: number } | undefined {
-  const needle = find.trim().toLowerCase();
+  const needle = find.trim();
   if (!needle) return;
+  const pattern = sheetSearchPattern(needle, true);
   const changed: Record<string, string> = {};
   const commands: OfficeCommand[] = [];
   let replaced = 0;
   for (const [address, cell] of cells) {
     if (cell.formula) continue;
     const text = cell.value ?? cell.rawValue ?? '';
-    if (!text.toLowerCase().includes(needle)) continue;
-    // Escape the needle so a search for "." or "*" is literal, then replace
-    // every hit at once; a loop over split/join keeps the original casing of
-    // the surrounding text.
-    const next = text.replaceAll(new RegExp(escapeRegExp(needle), 'giu'), () => replacement);
+    const next = text.replaceAll(pattern, () => replacement);
     if (next === text || [...next].length > 32767) continue;
     changed[`cell:${sheetId}:${address}`] = next;
     commands.push({ type: 'setRangeValues', sheetId, range: address, values: [[next]] });
@@ -335,8 +333,8 @@ export function sheetReplaceValues(
   return { commands, values: changed, replaced };
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function sheetSearchPattern(value: string, global = false): RegExp {
+  return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), global ? 'giu' : 'iu');
 }
 
 /**

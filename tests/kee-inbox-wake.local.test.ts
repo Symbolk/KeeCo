@@ -165,25 +165,21 @@ it('drains a correction committed inside an admitting plugin scope without expir
     // Hold a drain through shutdown. Its final query must still have a live
     // database when its subscription is removed, before storage disposal.
     let release!: () => void;
-    let entered!: () => void;
     const pending = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const draining = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
     let readDuringShutdown: Promise<unknown> | undefined;
-    vi.spyOn(KeeStore.prototype, 'next').mockImplementationOnce(async () => {
-      entered();
+    const next = vi.spyOn(KeeStore.prototype, 'next').mockImplementationOnce(async () => {
       await pending;
       readDuringShutdown = database.query('SELECT 1');
       await readDuringShutdown;
       return undefined;
     });
-    await database.query('UPDATE kee_inbox SET state=state');
-    await draining;
-    const closing = fixture.close();
+    let closing: Promise<void> | undefined;
     try {
+      await database.query('UPDATE kee_inbox SET state=state');
+      await vi.waitFor(() => expect(next).toHaveBeenCalledOnce(), { timeout: 20_000 });
+      closing = fixture.close();
       await vi.waitFor(() => expect(unsubscribed).toHaveBeenCalledOnce(), { timeout: 20_000 });
     } finally {
       release();

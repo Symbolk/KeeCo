@@ -765,7 +765,10 @@ function sheetSearchMatcher(
     const pattern = compileCheckedPattern(query, global);
     if (pattern) {
       return {
-        test: (text) => pattern.test(text),
+        test: (text) => {
+          pattern.lastIndex = 0;
+          return pattern.test(text);
+        },
         replace: (text, replacement, replacementCps) =>
           replaceWithPattern(text, pattern, replacement, replacementCps)
       };

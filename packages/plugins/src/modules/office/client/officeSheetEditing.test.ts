@@ -481,18 +481,36 @@ it('replaces complete cells without overwriting truncated cell content', () => {
   expect(
     sheetReplaceValues(
       new Map([
+        ['A1', { value: 'foo', truncated: true }],
+        ['A2', { value: 'foo', truncated: true }],
+        ['A3', { value: 'foo' }]
+      ]),
+      's1',
+      'foo',
+      'bar'
+    )
+  ).toEqual({
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A3', values: [['bar']] }],
+    values: { 'cell:s1:A3': 'bar' },
+    replaced: 1,
+    skippedTruncated: 2
+  });
+  expect(
+    sheetReplaceValues(
+      new Map([
         ['A1', { value: 'Σ', truncated: true }],
-        ['A2', { value: 'Σ' }]
+        ['A2', { value: 'Σ', truncated: true }],
+        ['A3', { value: 'Σ' }]
       ]),
       's1',
       'ς',
       'x'
     )
   ).toEqual({
-    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A2', values: [['x']] }],
-    values: { 'cell:s1:A2': 'x' },
+    commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A3', values: [['x']] }],
+    values: { 'cell:s1:A3': 'x' },
     replaced: 1,
-    skippedTruncated: 1
+    skippedTruncated: 2
   });
 });
 

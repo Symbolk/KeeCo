@@ -20,6 +20,7 @@ import { useEditorDraft } from './editorDraftStorage';
 import { pptTextCommands } from './officeTextEdit';
 import { officeFailureMessage } from './officeFailureMessage';
 import { stageWordCommands, wordSegmentCommand } from './officeWordEditing';
+import { sheetCellInputValue, stageSheetCommands } from './officeSheetEditing';
 
 export interface OfficeSource {
   attachmentId?: string;
@@ -77,13 +78,12 @@ function cellValueCommand(key: string, value: string): OfficeCommand {
   if (value === '') return { type: 'setRangeValues', sheetId, range: cell, values: [[null]] };
   if (value.startsWith('='))
     return { type: 'setCellFormula', sheetId, cell, formula: value.slice(1) };
+  const typed = sheetCellInputValue(value);
   return {
     type: 'setTableCell',
     sheetId,
     cell,
-    ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
-      ? { number: Number(value) }
-      : { value })
+    ...(typeof typed === 'number' ? { number: typed } : { value: typed })
   };
 }
 
@@ -522,18 +522,26 @@ export function useOfficeSession(source: OfficeSource) {
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
     draftFuture.current = [];
     redoVersions.current = [];
-    const ordered = { ...draft.current.staged };
-    delete ordered[key];
+    const mergeStaged = (
+      previous: Record<string, OfficeCommand[]>
+    ): Record<string, OfficeCommand[]> => {
+      if (current.current?.format === 'docx') {
+        return stageWordCommands(
+          previous,
+          key,
+          effectiveCommands,
+          typeof value === 'string' ? value : undefined
+        );
+      }
+      if (current.current?.format === 'xlsx') {
+        return stageSheetCommands(previous, key, effectiveCommands);
+      }
+      const ordered = { ...previous };
+      delete ordered[key];
+      return { ...ordered, [key]: effectiveCommands };
+    };
     const next = {
-      staged:
-        current.current?.format === 'docx'
-          ? stageWordCommands(
-              draft.current.staged,
-              key,
-              effectiveCommands,
-              typeof value === 'string' ? value : undefined
-            )
-          : { ...ordered, [key]: effectiveCommands },
+      staged: mergeStaged(draft.current.staged),
       values: {
         ...draft.current.values,
         ...(typeof value === 'string' ? { [key]: value } : (value ?? {}))
@@ -553,15 +561,7 @@ export function useOfficeSession(source: OfficeSource) {
     setStaged(next.staged);
     setValues(next.values);
     if (editingDuringSave) {
-      inFlightEdits.current.staged =
-        current.current?.format === 'docx'
-          ? stageWordCommands(
-              inFlightEdits.current.staged,
-              key,
-              effectiveCommands,
-              typeof value === 'string' ? value : undefined
-            )
-          : { ...inFlightEdits.current.staged, [key]: effectiveCommands };
+      inFlightEdits.current.staged = mergeStaged(inFlightEdits.current.staged);
       if (typeof value === 'string') inFlightEdits.current.values[key] = value;
       else if (value) Object.assign(inFlightEdits.current.values, value);
     }

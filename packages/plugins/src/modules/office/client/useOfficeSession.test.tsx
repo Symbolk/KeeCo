@@ -1556,3 +1556,98 @@ it.each(['pagehide', 'unmount'] as const)(
     if (event !== 'unmount') hook.unmount();
   }
 );
+
+it('keeps in-flight sheet key re-insertion order and range reconciliation across consecutive saves', async () => {
+  latest = sheetVersion(4);
+  let finishSave!: (value: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'open') return sheetVersion(1);
+    if (operation === 'transact') {
+      return await new Promise<OfficeDocument>((resolve) => {
+        finishSave = resolve;
+      });
+    }
+    return latest;
+  });
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '账本.xlsx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'cell:sheet-1:B1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'B1', value: '触发保存' }],
+      '触发保存'
+    )
+  );
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.run('transact', {});
+  });
+  await waitFor(() => expect(typeof finishSave).toBe('function'));
+  act(() => {
+    result.current.stage(
+      'cell:sheet-1:A1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: 'plain' }],
+      'plain'
+    );
+    result.current.stage(
+      'paste:sheet-1:A1:A2',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'A1:A2',
+          values: [['r1'], ['r2']],
+          parseFormulas: true
+        }
+      ],
+      { 'cell:sheet-1:A1': 'r1', 'cell:sheet-1:A2': 'r2' }
+    );
+    result.current.stage(
+      'cell:sheet-1:A1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: 'quoted\rline' }],
+      'quoted\rline'
+    );
+  });
+  latest = sheetVersion(5);
+  await act(async () => {
+    finishSave(latest);
+    await firstSave;
+  });
+  expect(Object.entries(result.current.staged)).toEqual([
+    [
+      'paste:sheet-1:A1:A2',
+      [
+        {
+          type: 'setRangeValues',
+          sheetId: 'sheet-1',
+          range: 'A2:A2',
+          values: [['r2']],
+          parseFormulas: true
+        }
+      ]
+    ],
+    [
+      'cell:sheet-1:A1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: 'quoted\rline' }]
+    ]
+  ]);
+  let secondSave!: Promise<boolean>;
+  act(() => {
+    secondSave = result.current.run('transact', {});
+  });
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(2)
+  );
+  const secondTransact = vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')[1]!;
+  expect(secondTransact[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 'sheet-1', range: 'A2:A2', values: [['r2']] },
+      { type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: 'quoted\rline' }
+    ]
+  });
+  latest = sheetVersion(6);
+  await act(async () => {
+    finishSave(latest);
+    await secondSave;
+  });
+});

@@ -106,6 +106,7 @@ import {
 } from './OfficeInlineProposalReview';
 import {
   officeSheetTabs,
+  sheetCellInputValue,
   sheetColumnName,
   sheetFormatPatch,
   sheetFindCell,
@@ -3290,17 +3291,7 @@ export function OfficeSheetEditor({
     const before = original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
-    const cellKey = `cell:${sheet.sheetId}:${cell}`;
-    const coveredByStagedRange = Object.entries(session.staged).some(
-      ([stagedKey, stagedCommands]) =>
-        stagedKey !== cellKey &&
-        stagedCommands.some(
-          (stagedCommand) =>
-            stagedCommand.type === 'setRangeValues' &&
-            stagedCommand.sheetId === sheet.sheetId &&
-            inRange(cell, sheetReferenceRange(String(stagedCommand.range)))
-        )
-    );
+    const typed = sheetCellInputValue(value);
     const command: OfficeCommand =
       value === ''
         ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
@@ -3310,11 +3301,9 @@ export function OfficeSheetEditor({
               type: 'setTableCell',
               sheetId: sheet.sheetId,
               cell,
-              ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
-                ? { number: Number(value) }
-                : { value })
+              ...(typeof typed === 'number' ? { number: typed } : { value: typed })
             };
-    session.stage(cellKey, before === value && !coveredByStagedRange ? [] : [command], value);
+    session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
   const selectCell = (cell: string, extend = false, anchor = activeCell, focus = true) => {
     const merge = merged.find((area) => inRange(cell, area));

@@ -160,4 +160,8 @@ it('preserves line endings inside quoted cells, handles CRLF/CR row terminators,
     range: 'A1:A2',
     values: [['line 1\r\nline 2\rline 3'], ['']]
   });
+  expect(sheetPaste('s1', 'A1', '12345678901234.5\r\n1').command).toMatchObject({
+    range: 'A1:A2',
+    values: [[12345678901234.5], [1]]
+  });
 });

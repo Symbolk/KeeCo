@@ -9,7 +9,9 @@ import {
   sheetSortValues,
   sheetNumberFormatOptions,
   sheetReplaceValues,
-  officeSheetTabs
+  officeSheetTabs,
+  sheetCellInputValue,
+  stageSheetCommands
 } from './officeSheetEditing';
 
 it('fits wrapped rows and emits the sheet default again after the text shrinks', () => {
@@ -550,4 +552,55 @@ it('splits the workbook tabs into the visible strip and the unhide menu', () => 
   // Hidden tabs keep workbook order so unhiding restores the original strip.
   expect(hidden.map((sheet) => sheet.name)).toEqual(['明细']);
   expect(officeSheetTabs([])).toEqual({ visible: [], hidden: [] });
+});
+
+it('normalizes 15-significant-digit decimals identically and reconciles staged sheet ranges', () => {
+  expect(sheetCellInputValue('12345678901234.5')).toBe(12345678901234.5);
+  expect(sheetCellInputValue('1234567890123456')).toBe('1234567890123456');
+  expect(sheetCellInputValue('00123')).toBe('00123');
+
+  let staged = stageSheetCommands({}, 'paste:s1:A1:C3', [
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:C3',
+      values: [
+        ['1', '2', '3'],
+        ['4', '=1+1', '6'],
+        ['7', '8', '9']
+      ],
+      parseFormulas: true
+    }
+  ]);
+  staged = stageSheetCommands(staged, 'cell:s1:B2', []);
+  expect(staged['paste:s1:A1:C3']).toEqual([
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:C1',
+      values: [['1', '2', '3']],
+      parseFormulas: true
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A2:A2',
+      values: [['4']],
+      parseFormulas: true
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'C2:C2',
+      values: [['6']],
+      parseFormulas: true
+    },
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A3:C3',
+      values: [['7', '8', '9']],
+      parseFormulas: true
+    }
+  ]);
 });

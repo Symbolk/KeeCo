@@ -3631,12 +3631,12 @@ it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR
     ]
   });
 });
-it('does not write a stale staged paste when a pasted cell is restored to its original value', async () => {
+it('excludes restored cells from earlier staged pastes without rewriting their original type', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
   await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
   pointCell('A1');
-  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"new\rline"\r""' } });
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '=1+1\r""' } });
   fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '原值' } });
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -3653,14 +3653,35 @@ it('does not write a stale staged paste when a pasted cell is restored to its or
       {
         type: 'setRangeValues',
         sheetId: 's1',
-        range: 'A1:A2',
-        values: [['new\rline'], ['']]
-      },
+        range: 'A2:A2',
+        values: [['']],
+        parseFormulas: true
+      }
+    ]
+  });
+});
+it('saves 15-significant-digit decimals as numbers in 1x1 pastes just like multi-cell pastes', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '12345678901234.5\n' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
       {
         type: 'setTableCell',
         sheetId: 's1',
         cell: 'A1',
-        value: '原值'
+        number: 12345678901234.5
       }
     ]
   });

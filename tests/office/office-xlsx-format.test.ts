@@ -2031,7 +2031,9 @@ describe('XLSX worksheet structure edits', () => {
   test('copies scoped names and remaps workbook indexes without changing the original sheets', () => {
     const engine = new XlsxFormatEngine();
     const added = engine.apply(
-      fixture(`<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><f>LocalInput*2</f><v>14</v></c></row></sheetData></worksheet>`),
+      fixture(
+        `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><f>LocalInput*2</f><v>14</v></c></row></sheetData></worksheet>`
+      ),
       [{ type: 'addSheet', name: 'Summary' }]
     );
     const source = new OoxmlPackage(added.document);
@@ -2039,7 +2041,10 @@ describe('XLSX worksheet structure edits', () => {
     const named = source.replaceParts({
       'xl/workbook.xml': bytes(
         before
-          .replace('<sheets>', '<bookViews><workbookView activeTab="1" firstSheet="1"/></bookViews><sheets>')
+          .replace(
+            '<sheets>',
+            '<bookViews><workbookView activeTab="1" firstSheet="1"/></bookViews><sheets>'
+          )
           .replace(
             '</sheets>',
             '</sheets><definedNames><definedName name="GlobalInput">Data!$A$1</definedName><definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName><definedName name="OtherLocal" localSheetId="1">Summary!$A$1</definedName></definedNames>'
@@ -2059,12 +2064,20 @@ describe('XLSX worksheet structure edits', () => {
     const workbook = decode('xl/workbook.xml');
     expect(workbook).toContain('activeTab="2" firstSheet="2"');
     expect(workbook).toContain('<definedName name="GlobalInput">Data!$A$1</definedName>');
-    expect(workbook).toContain('<definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName>');
-    expect(workbook).toContain('<definedName name="LocalInput" localSheetId="1">\'Data (2)\'!$A$1</definedName>');
-    expect(workbook).toContain('<definedName name="OtherLocal" localSheetId="2">Summary!$A$1</definedName>');
+    expect(workbook).toContain(
+      '<definedName name="LocalInput" localSheetId="0">Data!$A$1</definedName>'
+    );
+    expect(workbook).toContain(
+      '<definedName name="LocalInput" localSheetId="1">\'Data (2)\'!$A$1</definedName>'
+    );
+    expect(workbook).toContain(
+      '<definedName name="OtherLocal" localSheetId="2">Summary!$A$1</definedName>'
+    );
     expect(decode('xl/worksheets/sheet2.xml')).toContain('<f>LocalInput*2</f><v>14</v>');
     expect(decode('xl/worksheets/sheet2.xml')).toContain('tabSelected="0"');
-    expect(archive.part('xl/worksheets/sheet9.xml')).toEqual(source.part('xl/worksheets/sheet9.xml'));
+    expect(archive.part('xl/worksheets/sheet9.xml')).toEqual(
+      source.part('xl/worksheets/sheet9.xml')
+    );
   });
 
   test.each([
@@ -2074,21 +2087,34 @@ describe('XLSX worksheet structure edits', () => {
   ])('selects a visible workbook tab when hiding the active one (%j)', (views) => {
     const engine = new XlsxFormatEngine();
     const added = engine.apply(
-      fixture(`<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData/></worksheet>`),
+      fixture(
+        `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0" tabSelected="1"/></sheetViews><sheetData/></worksheet>`
+      ),
       [{ type: 'addSheet', name: 'Summary' }]
     );
     const source = new OoxmlPackage(added.document);
     const original = new TextDecoder().decode(source.part('xl/workbook.xml'));
-    const content = source.replace('xl/workbook.xml', bytes(original.replace('<sheets>', views + '<sheets>')));
-    const hidden = engine.apply(content, [{ type: 'setSheetVisibility', sheetId: 's5', visibility: 'hidden' }]);
+    const content = source.replace(
+      'xl/workbook.xml',
+      bytes(original.replace('<sheets>', views + '<sheets>'))
+    );
+    const hidden = engine.apply(content, [
+      { type: 'setSheetVisibility', sheetId: 's5', visibility: 'hidden' }
+    ]);
     expect(hidden.metadata).toMatchObject({
       sheets: [{ sheetId: 's5', visibility: 'hidden' }, { sheetId: 's6' }]
     });
     const archive = new OoxmlPackage(hidden.document);
-    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain('activeTab="1" firstSheet="1"');
-    expect(new TextDecoder().decode(archive.part('xl/worksheets/sheet9.xml'))).toContain('tabSelected="0"');
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain(
+      'activeTab="1" firstSheet="1"'
+    );
+    expect(new TextDecoder().decode(archive.part('xl/worksheets/sheet9.xml'))).toContain(
+      'tabSelected="0"'
+    );
     expect(() =>
-      engine.apply(hidden.document, [{ type: 'setSheetVisibility', sheetId: 's6', visibility: 'hidden' }])
+      engine.apply(hidden.document, [
+        { type: 'setSheetVisibility', sheetId: 's6', visibility: 'hidden' }
+      ])
     ).toThrow(/one visible worksheet/);
     const restored = engine.apply(hidden.document, [
       { type: 'setSheetVisibility', sheetId: 's5', visibility: 'visible' }
@@ -2239,9 +2265,7 @@ describe('XLSX worksheet structure edits', () => {
     expect(() =>
       engine.apply(charted, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
     ).toThrow(/charts/);
-    expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /charts/
-    );
+    expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/charts/);
     const protectedBook = fixture(
       `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
     );
@@ -2729,7 +2753,6 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
-
   test('copies a worksheet beside its source with the cells intact', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>
@@ -2751,7 +2774,11 @@ describe('XLSX worksheet structure edits', () => {
     ]).document;
 
     const copied = engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's1' }]);
-    const sheets = (copied.metadata as { sheets: { sheetId: string; name: string; cells: { cell: string; value: string }[] }[] }).sheets;
+    const sheets = (
+      copied.metadata as {
+        sheets: { sheetId: string; name: string; cells: { cell: string; value: string }[] }[];
+      }
+    ).sheets;
     expect(sheets.map((sheet) => sheet.name)).toEqual(['数据', '数据 (2)']);
     // The copy sits right after its source, not at the end of the workbook.
     expect(sheets[1]!.sheetId).toBe('s2');
@@ -2775,9 +2802,9 @@ describe('XLSX worksheet structure edits', () => {
     expect(() =>
       engine.apply(named, [{ type: 'duplicateSheet', sheetId: 's1', name: '副本' }])
     ).toThrow(/name already exists/);
-    expect(() =>
-      engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's9' }])
-    ).toThrow(/Worksheet not found/);
+    expect(() => engine.apply(styled, [{ type: 'duplicateSheet', sheetId: 's9' }])).toThrow(
+      /Worksheet not found/
+    );
   });
 
   test('hides and unhides a worksheet tab without touching its cells', () => {
@@ -2817,17 +2844,13 @@ describe('XLSX worksheet structure edits', () => {
       ])
     ).toThrow(/At least one visible worksheet must remain/);
     expect(() =>
-      engine.apply(created, [
-        { type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }
-      ])
+      engine.apply(created, [{ type: 'setSheetVisibility', sheetId: 's1', visibility: 'hidden' }])
     ).toThrow(/At least one visible worksheet must remain/);
     expect(() =>
       engine.apply(created, [{ type: 'setSheetVisibility', sheetId: 's1', visibility: 'visible' }])
     ).not.toThrow();
     expect(() =>
-      engine.apply(twoSheets, [
-        { type: 'setSheetVisibility', sheetId: 's9', visibility: 'hidden' }
-      ])
+      engine.apply(twoSheets, [{ type: 'setSheetVisibility', sheetId: 's9', visibility: 'hidden' }])
     ).toThrow(/Worksheet not found/);
   });
 
@@ -3175,4 +3198,40 @@ test('hides rows on an empty worksheet inside its sheet data', () => {
   expect(
     (shown.metadata as { sheets: Array<{ hiddenRows?: number[] }> }).sheets[0]!.hiddenRows ?? []
   ).toEqual([]);
+});
+
+test('encodes carriage returns as &#13; in cell XML so CRLF and CR survive XML 1.0 line normalization', () => {
+  const engine = new XlsxFormatEngine();
+  const value = 'line 1\r\nline 2\rline 3';
+  const saved = engine.apply(fixture(), [
+    { type: 'setTableCell', sheetId: 's5', cell: 'A1', value },
+    { type: 'setRangeValues', sheetId: 's5', range: 'A2:A2', values: [[value]] }
+  ]);
+  const rawXml = new TextDecoder().decode(
+    new OoxmlPackage(saved.document).part('xl/worksheets/sheet9.xml')
+  );
+  expect(rawXml).not.toContain('\r');
+  expect(rawXml).toContain('&#13;\nline 2&#13;line 3');
+  // Simulate standard XML 1.0 end-of-line normalization before parsing.
+  const xml10Normalized = new OoxmlPackage(saved.document).replace(
+    'xl/worksheets/sheet9.xml',
+    bytes(rawXml.replace(/\r\n?/g, '\n'))
+  );
+  const inspected = engine.inspect(xml10Normalized, {
+    sheetId: 's5',
+    rowStart: 1,
+    rowCount: 2,
+    columnStart: 1,
+    columnCount: 1
+  }).metadata;
+  expect(inspected).toMatchObject({
+    sheets: [
+      {
+        cells: expect.arrayContaining([
+          expect.objectContaining({ cell: 'A1', value }),
+          expect.objectContaining({ cell: 'A2', value })
+        ])
+      }
+    ]
+  });
 });

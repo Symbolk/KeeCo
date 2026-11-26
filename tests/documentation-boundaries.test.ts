@@ -60,6 +60,27 @@ describe('public documentation boundary', () => {
     expect(repo.check().stderr).toContain('docs/runtime/session.md: unresolved-public-design-link');
     expect(repo.check('--staged').status).toBe(0);
   });
+  it('resolves relative Markdown destinations independently of their link titles', () => {
+    const repo = repository();
+    repo.write('docs/design.md', '# Design');
+    repo.write('docs/draft design.md', '# Draft design');
+    repo.write(
+      'docs/README.md',
+      '[Design](./design.md "Design guide")\n' +
+        "[Overview](./design.md#design 'Read the overview')\n" +
+        '[Draft](<./draft design.md> (Draft design))\n'
+    );
+    repo.git('add', 'docs');
+    expect(repo.check().status).toBe(0);
+    expect(repo.check('--staged').status).toBe(0);
+    repo.write('docs/README.md', '[Missing](./missing.md "Missing guide")');
+    expect(repo.check().stderr).toContain('unresolved-public-design-link (./missing.md)');
+  });
+  it('ignores an empty angle-bracket destination', () => {
+    const repo = repository();
+    repo.write('docs/README.md', '[Current document](<>)');
+    expect(repo.check().status).toBe(0);
+  });
   it('checks document symlink content and rejects links into private directories', () => {
     const repo = repository();
     repo.write('payload.json', 'http://10.23.45.67/service');

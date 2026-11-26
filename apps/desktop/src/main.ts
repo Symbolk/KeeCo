@@ -98,6 +98,7 @@ import {
 } from './protocol.js';
 import { OsKeyVault, VaultError } from './vault.js';
 import { confirmLocalFolder } from './local-folder-trust.js';
+import { NativeDialogPresenter } from './native-dialog-presenter.js';
 import { LocalFiles } from './local-files.js';
 import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
@@ -198,8 +199,6 @@ class DesktopHost {
   private nextCacheMaintenanceAtMs = 0;
   private hiddenSyncTimer: ReturnType<typeof setImmediate> | null = null;
   private window: BrowserWindow | null = null;
-  /** Hidden owner for native dialogs when the host has no visible window. */
-  private dialogOwner: BrowserWindow | null = null;
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
@@ -974,44 +973,49 @@ class DesktopHost {
     }
   }
 
-  /**
-   * A dev-browser host owns no visible window, so a parentless native dialog is
-   * not raised on Windows: the request arrives from an async chain (HTTP → API →
-   * socket → main) that no longer carries a foreground activation gesture, and
-   * the OS leaves an ownerless dialog behind the browser. Give the dialog a
-   * tiny hidden owner and focus it, which puts the dialog into that owner's
-   * z-order; with a real desktop window present, use it as the owner as before.
+  /** Native dialogs route through a hidden owner when the host is windowless;
+   * see native-dialog-presenter.ts for the lifecycle and why it never destroys.
    *
-   * The owner is created once and hidden between dialogs rather than destroyed:
-   * in dev-browser mode it is the only window, so destroying it would emit
-   * `window-all-closed` and quit the host.
-   */
-  private async showNativeDialog<T>(
-    show: (owner: BrowserWindow | undefined) => Promise<T>
-  ): Promise<T> {
-    if (this.window) return show(this.window);
-    const owner = this.dialogOwnerWindow();
-    try {
-      owner.show();
-      owner.focus();
-      return await show(owner);
-    } finally {
-      if (!owner.isDestroyed()) owner.hide();
-    }
+   * Why an owner window rather than `app.focus({ steal: true })` (#506's other
+   * suggestion): focus-stealing only asks the OS to activate our process, and
+   * Windows' foreground lock can deny that request — the same restriction that
+   * stranded the dialog to begin with. A modal dialog shown against an owner
+   * window is drawn in that owner's z-order regardless of whether the process
+   * is foreground, so it does not depend on the steal being granted. */
+  private readonly nativeDialogs = new NativeDialogPresenter<BrowserWindow>({
+    mainWindow: () => this.window,
+    createOwner: () => this.dialogOwnerWindow()
+  });
+
+  private showNativeDialog<T>(show: (owner: BrowserWindow | undefined) => Promise<T>): Promise<T> {
+    return this.nativeDialogs.show(show);
   }
 
   private dialogOwnerWindow(): BrowserWindow {
-    if (this.dialogOwner && !this.dialogOwner.isDestroyed()) return this.dialogOwner;
-    const owner = new BrowserWindow({
+    // Invisible to the user: fully transparent, shadowless and 1×1, so it never
+    // paints a pixel on screen. It stays focusable because `focus()` is what
+    // lifts the dialog into its z-order. Explicit webPreferences keep it the
+    // same hardened surface as every other window.
+    return new BrowserWindow({
       show: false,
       skipTaskbar: true,
       frame: false,
+      transparent: true,
+      hasShadow: false,
+      opacity: 0,
       focusable: true,
       width: 1,
-      height: 1
+      height: 1,
+      webPreferences: {
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        nodeIntegrationInWorker: false,
+        webviewTag: false,
+        webSecurity: true,
+        devTools: false
+      }
     });
-    this.dialogOwner = owner;
-    return owner;
   }
 
   private async showNativeMessageBox(options: MessageBoxOptions) {

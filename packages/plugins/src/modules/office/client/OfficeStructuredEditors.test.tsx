@@ -15,6 +15,7 @@ import {
   type OfficeSelection
 } from '@keeco/shared/api/types/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
@@ -188,6 +189,56 @@ it('applies a Word palette color to the preserved text range and retains it acro
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, textColor: '#2972F4' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('resets a selected run to the inherited color through 默认文字颜色 without adding none to recent colors', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: '重点结束',
+      editable: true,
+      textBaseFormat: { textColor: '#1450B8' },
+      format: { textColor: '#FF0000' },
+      runs: [
+        { text: '重点', format: { textColor: '#FF0000' } },
+        { text: '结束', format: { textColor: '#224466' } }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="重置颜色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const secondRun = editor.querySelectorAll('span')[1]!;
+  const range = document.createRange();
+  range.setStart(secondRun.firstChild!, 0);
+  range.setEnd(secondRun.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(editor);
+
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字颜色 更多选项' }));
+  fireEvent.click(await screen.findByRole('button', { name: '默认文字颜色' }));
+
+  expect(editor.querySelectorAll('span')[1]?.style.color).toBe('rgb(20, 80, 184)');
+
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const recent = await screen.findByRole('listbox', { name: '文字颜色最近使用' });
+  expect(within(recent).queryAllByRole('option')).toHaveLength(0);
+
+  const save = screen.getByRole('button', { name: '保存' });
+  if (!save.hasAttribute('disabled')) fireEvent.click(save);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, textColor: 'none' }]
       }),
       expect.any(String)
     )
@@ -3742,6 +3793,147 @@ it('does not erase selected Excel cells when an image-only clipboard is pasted',
   ).toBe(true);
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
 });
+it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR values', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"\r""' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:A2'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLTextAreaElement).value).toBe(
+    'first\nsecond'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A2' }) as HTMLInputElement).value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A2',
+        values: [['first\rsecond'], ['']]
+      }
+    ]
+  });
+});
+it('excludes restored cells from earlier staged pastes without rewriting their original type', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '=1+1\r""' } });
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '原值' } });
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:A2',
+        values: [['']],
+        parseFormulas: true
+      }
+    ]
+  });
+});
+it('saves 15-significant-digit decimals as numbers in 1x1 pastes just like multi-cell pastes', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '12345678901234.5\n' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        number: 12345678901234.5
+      }
+    ]
+  });
+});
+it('routes 1x1 quoted CR clipboard payloads through single-cell change so merged anchors save cleanly', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0].mergedCells = ['A1:B1'];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        value: 'first\rsecond'
+      }
+    ]
+  });
+});
+it('preserves staged clear commands ahead of pasted values so cleared formulas can be overwritten', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="公式清除.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
+  pointCell('B1');
+  fireEvent.keyDown(gridCell('B1'), { key: 'Delete' });
+  fireEvent.paste(gridCell('B1'), { clipboardData: { getData: () => 'plain' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 's1', range: 'B1:B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: 'plain' }
+    ]
+  });
+});
 
 function painterFixture() {
   view.result!.inspect!.blocks = [
@@ -4242,4 +4434,62 @@ it('keeps nested Word table settings mounted while editing dimensions from the r
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );
+});
+
+it('keeps OfficeSheetEditor hook order stable when transitioning between zero and loaded sheets', () => {
+  type SheetEntry = {
+    sheetId: string;
+    name: string;
+    rowCount: number;
+    cells: Array<{ cell: string; value: string }>;
+  };
+  const sessionFor = (sheets: SheetEntry[]) =>
+    ({
+      document: {
+        documentId: 'sheet-hooks',
+        version: 1,
+        digest: 'sheet-1',
+        format: 'xlsx',
+        result: { inspect: { kind: 'xlsx', sheets } }
+      },
+      values: {},
+      staged: {},
+      dirty: false,
+      busy: false,
+      conflict: false,
+      uncertain: false,
+      awaitingRefresh: false,
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+      stage: vi.fn(),
+      run: vi.fn(async () => true)
+    }) as unknown as Parameters<typeof OfficeSheetEditor>[0]['session'];
+
+  const renderSheet = (sheets: SheetEntry[]) => (
+    <OfficeSheetEditor
+      session={sessionFor(sheets)}
+      onSelection={vi.fn()}
+      annotations={[]}
+      submittedAnnotationIds={[]}
+      proposalReviewScopes={[]}
+      selectionForTarget={() => undefined}
+      onAddAnnotation={vi.fn()}
+      onUpdateAnnotation={vi.fn()}
+      onRebindAnnotation={vi.fn()}
+      onDeleteAnnotation={vi.fn()}
+    />
+  );
+
+  const { rerender } = render(renderSheet([]));
+  expect(screen.getByText('暂无工作表')).toBeTruthy();
+  rerender(
+    renderSheet([
+      { sheetId: 's1', name: 'Sheet1', rowCount: 1, cells: [{ cell: 'A1', value: 'Σ' }] }
+    ])
+  );
+  expect(screen.getByRole('gridcell', { name: 'Sheet1 A1 单元格' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), { target: { value: 'ς' } });
+  expect(screen.getByText('找到 1 个单元格')).toBeTruthy();
+  rerender(renderSheet([]));
+  expect(screen.getByText('暂无工作表')).toBeTruthy();
 });

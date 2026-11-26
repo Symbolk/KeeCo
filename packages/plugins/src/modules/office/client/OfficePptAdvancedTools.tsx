@@ -1,3 +1,4 @@
+import { useOfficePptToolbarPreference } from './officePptToolbarPreference';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -26,10 +27,13 @@ import {
 import {
   OfficePptToolbarModeMenu,
   OfficePptToolbarRestore,
-  OfficePptCompactTools,
-  type OfficePptToolbarMode
+  OfficePptCompactTools
 } from './OfficePptToolbarMode';
-import { OfficePptToolbarFrame, OfficePptStandaloneInsert } from './OfficePptToolbarLayout';
+import {
+  OfficePptToolbarFrame,
+  OfficePptStandaloneInsert,
+  OfficePptStartToolbar
+} from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
@@ -188,8 +192,8 @@ export function OfficePptAdvancedTools({
   useInterfaceLanguage();
   const [activeTab, setActiveTab] = useState('开始');
   const [notesOpen, setNotesOpen] = useState(false);
-  const [toolbarHidden, setToolbarHidden] = useState(false);
-  const [toolbarMode, setToolbarMode] = useState<OfficePptToolbarMode>('professional');
+  const { toolbarHidden, setToolbarHidden, toolbarMode, setToolbarMode } =
+    useOfficePptToolbarPreference();
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
@@ -267,11 +271,7 @@ export function OfficePptAdvancedTools({
             label={interfaceCopy('PPT 工具栏')}
           >
             {activeTab === '开始' && !toolbarHidden ? (
-              <div
-                className="office-ppt-start-toolbar"
-                role="toolbar"
-                aria-label={interfaceCopy('幻灯片版式与排布')}
-              >
+              <OfficePptStartToolbar>
                 <div className="office-ppt-history-tools">
                   {leadingActions}
                   {formatPainterAction ?? (
@@ -324,7 +324,7 @@ export function OfficePptAdvancedTools({
                   />
                 ) : null}
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
-              </div>
+              </OfficePptStartToolbar>
             ) : null}
             {activeTab !== '开始' && !toolbarHidden ? (
               <OfficePptRibbonPanels

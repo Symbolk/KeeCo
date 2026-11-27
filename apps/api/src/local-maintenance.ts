@@ -340,6 +340,7 @@ export class LocalMaintenanceSweep {
     this.nextCheckAt = this.now() + TICK_MS;
     try {
       const before = await this.scan();
+      this.snapshots = before;
       if (this.due(before)) {
         const token = await this.database.changeToken?.();
         const newest = before[0];
@@ -379,7 +380,9 @@ export class LocalMaintenanceSweep {
       const manifest = await this.verifiedManifest(join(this.backupsDir, manifestName));
       if (!manifest) continue;
       const facts = await stat(path);
-      if (!facts.isFile() || facts.size <= 0) continue;
+      // Truncation can make a broken file look newest by mtime. Only a file
+      // matching its verified byte count can displace an older recovery point.
+      if (!facts.isFile() || facts.size <= 0 || facts.size !== manifest.bytes) continue;
       snapshots.push({
         path,
         at: facts.mtimeMs,

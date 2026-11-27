@@ -193,8 +193,21 @@ it('orders listRuns by createdAt DESC, id DESC across limit and task filters inc
       actor.tenantId,
       actor.userId
     ]);
+    // Deep-JSON row owned in SQL by another user must stay excluded even if embedded JSON claims actor.
+    const otherUserId = newEntityId();
+    await db.query("INSERT INTO automation_runs VALUES('other-owner-deep',?,?,?,'2026-10-05',?)", [
+      t1.id,
+      actor.tenantId,
+      otherUserId,
+      JSON.stringify({
+        ...rawFacts,
+        run: { ...rawFacts.run, id: 'other-owner-deep', createdAt: '2026-10-05T00:00:00.000Z' },
+        deep: nested
+      })
+    ]);
     const limitedAfterDeep = await store.listRuns(actor, undefined, 2);
     expect(limitedAfterDeep.map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
+    expect((await store.listRuns(actor, '', 2)).map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

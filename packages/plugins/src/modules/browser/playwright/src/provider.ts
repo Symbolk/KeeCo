@@ -111,7 +111,7 @@ interface DriverSession {
   viewportCdp?: Promise<CDPSession>;
   wheelAnchor?: { x: number; y: number; page: Page; transform: number; fence: number };
   screencast?: ScreencastHandle;
-  inFlightCapture?: Promise<void>;
+  readonly inFlightCaptures: Set<Promise<void>>;
   activeInputs: number;
   viewport?: BrowserViewport;
   requestedViewport?: BrowserViewport;
@@ -269,6 +269,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       binding: null,
       lastObservationRevision: 0,
       inputObservations: new Map(),
+      inFlightCaptures: new Set(),
       activeInputs: 0,
       downloadQueue: []
     };
@@ -1083,9 +1084,9 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         page.off('framenavigated', onNav);
         page.off('domcontentloaded', onDoc);
         page.off('close', releaseDoc);
-        if (driver.inFlightCapture === barrier) delete driver.inFlightCapture;
+        driver.inFlightCaptures.delete(barrier);
       });
-      driver.inFlightCapture = barrier;
+      driver.inFlightCaptures.add(barrier);
     };
     const bind = async (version: number) => {
       if (stopped || version !== generation) return;
@@ -1135,19 +1136,41 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     };
     const stream: ScreencastHandle = {
       beginInput: (kind) => {
-        const active = current?.beginInput?.(kind);
-        if (active) return active;
+        const activeHandle = current;
+        const active = activeHandle?.beginInput?.(kind);
+        if (active) {
+          return {
+            ready: active.ready,
+            finish: (immediate) => {
+              active.finish(immediate);
+              if (!stopped && driver.activeInputs === 0 && current !== activeHandle) {
+                void stream.refresh?.().catch(() => undefined);
+              }
+            }
+          };
+        }
+        let boundHandle: ScreencastHandle | undefined;
         let pending: CaptureInput | undefined;
         let finished = false;
         return {
-          ready: binding.then(async () => {
-            if (finished || stopped) return;
-            pending = current?.beginInput?.(kind);
-            await pending?.ready;
-          }),
+          ready: binding
+            .catch(() => undefined)
+            .then(async () => {
+              if (finished || stopped) return;
+              boundHandle = current;
+              pending = boundHandle?.beginInput?.(kind);
+              await pending?.ready;
+            }),
           finish: (immediate) => {
             finished = true;
             pending?.finish(immediate);
+            if (
+              !stopped &&
+              driver.activeInputs === 0 &&
+              (!boundHandle || boundHandle !== current)
+            ) {
+              void stream.refresh?.().catch(() => undefined);
+            }
           }
         };
       },
@@ -1256,13 +1279,13 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     driver.activeInputs += 1;
     const startStream = driver.screencast;
     const inner = startStream?.beginInput?.(kind);
-    const initialCapture = driver.inFlightCapture;
     let released = false;
     return {
       ready: (async () => {
         await inner?.ready;
-        await initialCapture;
-        await driver.inFlightCapture;
+        while (driver.inFlightCaptures.size > 0) {
+          await Promise.all([...driver.inFlightCaptures]);
+        }
       })(),
       finish: (settleImmediately) => {
         if (released) return;

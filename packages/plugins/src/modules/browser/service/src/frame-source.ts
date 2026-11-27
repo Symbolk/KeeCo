@@ -141,6 +141,8 @@ export class BrowserFrameSource {
   private readonly revocationInFlight = new Set<string>();
   private readonly pendingRevocations = new Map<string, string>();
   private readonly transitions = new Map<string, Promise<void>>();
+  private readonly teardowns = new Set<Promise<void>>();
+  private stopAbort: AbortController | null = null;
   private guardTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private unsubscribe: (() => void) | null = null;
@@ -189,6 +191,24 @@ export class BrowserFrameSource {
     });
   }
 
+  private trackTeardown(promise: Promise<void>): Promise<void> {
+    const tracked = promise
+      .catch(() => undefined)
+      .finally(() => {
+        this.teardowns.delete(tracked);
+      });
+    this.teardowns.add(tracked);
+    return tracked;
+  }
+
+  private rotateNamespaceOnDrainTimeout(resourceId: string, entry: ResourceCast): void {
+    const meta = this.sessionMeta.get(resourceId);
+    if (meta && meta.frameSessionId === entry.frameSessionId) {
+      meta.frameSessionId = newEntityId();
+      meta.liveAttachmentIds = [];
+    }
+  }
+
   private updateGuardTimer(): void {
     if (this.stopped || (!this.deps.useGuard && this.pendingRevocations.size === 0)) {
       if (this.guardTimer) {
@@ -197,10 +217,29 @@ export class BrowserFrameSource {
       }
       return;
     }
-    const hasPendingWork =
-      [...this.liveSessions].some((id) => !this.casts.has(id) && !this.guardInFlight.has(id)) ||
-      [...this.pendingRevocations.keys()].some((id) => !this.revocationInFlight.has(id));
-    if (!hasPendingWork) {
+    const now = Date.now();
+    let minDelayMs: number | undefined;
+    for (const id of this.pendingRevocations.keys()) {
+      if (!this.revocationInFlight.has(id)) {
+        const wait = Math.max(10, this.guardRecheckIntervalMs);
+        minDelayMs = minDelayMs === undefined ? wait : Math.min(minDelayMs, wait);
+      }
+    }
+    if (this.deps.useGuard) {
+      for (const id of this.liveSessions) {
+        if (this.casts.has(id) || this.guardInFlight.has(id) || this.pendingRevocations.has(id)) {
+          continue;
+        }
+        const last = this.unwatchedGuardCheckedAt.get(id) ?? 0;
+        const nextDue = last > 0 ? last + this.guardRecheckIntervalMs : 0;
+        const wait =
+          nextDue > now
+            ? Math.max(10, nextDue - now + 1)
+            : Math.max(10, this.guardRecheckIntervalMs);
+        minDelayMs = minDelayMs === undefined ? wait : Math.min(minDelayMs, wait);
+      }
+    }
+    if (minDelayMs === undefined) {
       if (this.guardTimer) {
         clearTimeout(this.guardTimer);
         this.guardTimer = undefined;
@@ -208,13 +247,11 @@ export class BrowserFrameSource {
       return;
     }
     if (this.guardTimer) return;
-    const delayMs = Math.max(10, this.guardRecheckIntervalMs);
     this.guardTimer = setTimeout(() => {
       this.guardTimer = undefined;
-      void this.recheckUnwatchedGuards().finally(() => {
-        this.updateGuardTimer();
-      });
-    }, delayMs);
+      this.recheckUnwatchedGuards();
+      this.updateGuardTimer();
+    }, minDelayMs);
     this.guardTimer.unref?.();
   }
 
@@ -223,7 +260,9 @@ export class BrowserFrameSource {
     this.revocationInFlight.add(resourceId);
     try {
       await Promise.resolve().then(() => this.deps.onUnauthorized?.(resourceId, code));
-      this.pendingRevocations.delete(resourceId);
+      if (this.pendingRevocations.get(resourceId) === code) {
+        this.pendingRevocations.delete(resourceId);
+      }
     } catch (error) {
       this.deps.onDropped?.(
         'unauthorized-sweep-error:' +
@@ -259,7 +298,7 @@ export class BrowserFrameSource {
         subjectId: resource.ownerSubjectId,
         resourceId
       });
-      if ('refused' in verdict && this.liveSessions.has(resourceId)) {
+      if ('refused' in verdict && !this.stopped && this.liveSessions.has(resourceId)) {
         this.deps.onDropped?.('use-unauthorized:' + resourceId + ':' + verdict.refused.code);
         refusedCode = verdict.refused.code;
       }
@@ -272,35 +311,47 @@ export class BrowserFrameSource {
       );
     } finally {
       this.guardInFlight.delete(resourceId);
+      this.updateGuardTimer();
     }
     if (refusedCode) {
       this.revokeSession(resourceId, refusedCode);
     }
   }
 
-  private async recheckUnwatchedGuards(): Promise<void> {
+  private recheckUnwatchedGuards(): void {
     if (this.stopped) return;
-    const tasks: Promise<void>[] = [];
     for (const [resourceId, code] of [...this.pendingRevocations]) {
-      tasks.push(this.runRevocationSweep(resourceId, code));
+      void this.runRevocationSweep(resourceId, code);
     }
     if (this.deps.useGuard) {
       for (const resourceId of [...this.liveSessions]) {
         if (!this.pendingRevocations.has(resourceId)) {
-          tasks.push(this.recheckUnwatchedResource(resourceId));
+          void this.recheckUnwatchedResource(resourceId);
         }
       }
     }
-    await Promise.allSettled(tasks);
   }
 
   private revokeSession(resourceId: string, code: string): void {
+    if (this.stopped) return;
+    const evicted = this.casts.get(resourceId);
+    if (evicted) this.casts.delete(resourceId);
     this.liveSessions.delete(resourceId);
     this.clearIdleStopTimer(resourceId);
     this.sessionMeta.delete(resourceId);
     this.unwatchedGuardCheckedAt.delete(resourceId);
     this.pendingRevocations.set(resourceId, code);
-    void this.detach(resourceId).catch(() => undefined);
+    if (evicted) {
+      this.trackTeardown(
+        (async () => {
+          if (!evicted.attaching) {
+            await evicted.handle.stop().catch(() => undefined);
+          }
+          await this.drainCastChain(resourceId, evicted);
+        })()
+      );
+    }
+    this.trackTeardown(this.detach(resourceId));
     void this.runRevocationSweep(resourceId, code);
     this.updateGuardTimer();
   }
@@ -342,6 +393,7 @@ export class BrowserFrameSource {
   start(): void {
     if (this.unsubscribe) return;
     this.stopped = false;
+    this.stopAbort = new AbortController();
     this.unsubscribe = this.deps.provider.onSessionChange((change) => {
       if (change.kind === 'started') {
         this.pendingRevocations.delete(change.resourceId);
@@ -398,6 +450,8 @@ export class BrowserFrameSource {
   /** Stop every cast (process shutdown); the provider disposes its sessions. */
   async stop(): Promise<void> {
     this.stopped = true;
+    this.stopAbort?.abort();
+    this.stopAbort = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeViewers?.();
@@ -408,18 +462,25 @@ export class BrowserFrameSource {
     }
     for (const timer of this.idleStopTimers.values()) clearTimeout(timer);
     this.idleStopTimers.clear();
+    const activeCasts = [...this.casts.entries()];
+    this.casts.clear();
     this.liveSessions.clear();
     this.sessionMeta.clear();
     this.lastViewerCounts.clear();
     this.unwatchedGuardCheckedAt.clear();
     this.pendingRevocations.clear();
     await Promise.allSettled([
-      ...[...this.casts.keys()].map((resourceId) => this.detach(resourceId)),
-      ...this.transitions.values()
+      ...this.teardowns,
+      ...activeCasts.map(async ([resourceId, entry]) => {
+        if (!entry.attaching) {
+          await entry.handle.stop().catch(() => undefined);
+        }
+        await this.drainCastChain(resourceId, entry);
+      })
     ]);
   }
 
-  private async drainCastChain(resourceId: string, entry: ResourceCast): Promise<void> {
+  private async drainCastChain(resourceId: string, entry: ResourceCast): Promise<boolean> {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
     await Promise.race([
@@ -435,8 +496,10 @@ export class BrowserFrameSource {
       if (timeoutId) clearTimeout(timeoutId);
     });
     if (timedOut) {
+      this.rotateNamespaceOnDrainTimeout(resourceId, entry);
       this.deps.onDropped?.('drain-timeout:' + resourceId);
     }
+    return timedOut;
   }
 
   private async attach(resourceId: string): Promise<void> {
@@ -500,7 +563,21 @@ export class BrowserFrameSource {
         failure = error instanceof Error ? error.message : String(error);
         if (attempt < ATTACH_RETRY_LIMIT - 1) {
           this.deps.onDropped?.('attach-retry:' + resourceId + ':' + failure);
-          await new Promise((done) => setTimeout(done, ATTACH_RETRY_DELAY_MS));
+          const signal = this.stopAbort?.signal;
+          if (!signal?.aborted) {
+            await new Promise<void>((done) => {
+              const onAbort = () => {
+                clearTimeout(timer);
+                done();
+              };
+              const timer = setTimeout(() => {
+                signal?.removeEventListener('abort', onAbort);
+                done();
+              }, ATTACH_RETRY_DELAY_MS);
+              timer.unref?.();
+              signal?.addEventListener('abort', onAbort, { once: true });
+            });
+          }
         }
       }
     }
@@ -522,6 +599,7 @@ export class BrowserFrameSource {
     if (
       this.stopped ||
       this.casts.get(resourceId) !== entry ||
+      this.sessionMeta.get(resourceId) !== meta ||
       !this.liveSessions.has(resourceId) ||
       this.pendingRevocations.has(resourceId) ||
       (this.deps.viewerDemand &&
@@ -535,6 +613,10 @@ export class BrowserFrameSource {
       await this.drainCastChain(resourceId, entry);
       return;
     }
+    // Re-sync namespace/ids in case drainCastChain timed out and rotated sessionMeta.
+    entry.frameSessionId = meta.frameSessionId;
+    entry.sequence = meta.sequence;
+    entry.liveAttachmentIds = meta.liveAttachmentIds;
     entry.handle = handle;
     entry.attaching = false;
     if (this.deps.viewerDemand && this.deps.viewerDemand.viewerCount(resourceId) === 0) {
@@ -551,10 +633,11 @@ export class BrowserFrameSource {
   }
 
   private detach(resourceId: string): Promise<void> {
-    return this.runTransition(resourceId, () => this.detachNow(resourceId));
+    return this.trackTeardown(this.runTransition(resourceId, () => this.detachNow(resourceId)));
   }
 
   private async detachNow(resourceId: string): Promise<void> {
+    this.clearIdleStopTimer(resourceId);
     const entry = this.casts.get(resourceId);
     if (!entry) return;
     this.casts.delete(resourceId);
@@ -631,6 +714,13 @@ export class BrowserFrameSource {
           return;
         }
         if ('refused' in verdict) {
+          if (
+            this.stopped ||
+            !this.liveSessions.has(resourceId) ||
+            this.casts.get(resourceId) !== entry
+          ) {
+            return;
+          }
           // Stop THIS cast, then invalidate the resource through the callback
           // (tombstone + lease revoke + fence move): established watchers are
           // cut by the fence, and future negotiations refuse at viewFacts —

@@ -776,7 +776,7 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
       {
         store,
         provider: {
-          onSessionChange: (l) => {
+          onSessionChange: (l: (change: SessionChange) => void) => {
             listeners.add(l);
             return () => listeners.delete(l);
           },
@@ -805,7 +805,7 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
             }
             return { attachmentId: id };
           },
-          remove: async ({ attachmentId }) => {
+          remove: async ({ attachmentId }: { attachmentId: string }) => {
             removedIds.push(attachmentId);
             events.push(`remove:${attachmentId}`);
           }
@@ -879,7 +879,7 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
       {
         store,
         provider: {
-          onSessionChange: (l) => {
+          onSessionChange: (l: (change: SessionChange) => void) => {
             listeners.add(l);
             return () => listeners.delete(l);
           },
@@ -920,13 +920,15 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(stops).toEqual([]);
     capturedCb(captureOf(100, 100, 800, 600));
-    await until(() => hub.ring(resourceId)?.latest() !== null);
+    await until(() => Boolean(hub.ring(resourceId)?.latest()));
     await source.stop();
   });
 
-  it('isolates slow guard checks per resource and retries failed revocation sweeps', async () => {
+  it('isolates slow guard checks per resource across ticks and retries failed revocation sweeps', async () => {
     const hub = new FrameHub();
     const revoked: string[] = [];
+    let fastAllowed = true;
+    let fastChecks = 0;
     let rejectFirstSweep = true;
     let sweepCalls = 0;
     const h = await harness({
@@ -938,6 +940,11 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
       useGuard: async ({ resourceId }) => {
         if (resourceId === slowRes) {
           return new Promise(() => undefined);
+        }
+        fastChecks += 1;
+        if (fastAllowed) {
+          if (fastChecks >= 2) fastAllowed = false;
+          return { allowed: true };
         }
         return { refused: { code: 'member_removed' } };
       },
@@ -958,6 +965,7 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
     h.provider.emit({ resourceId: fastRes, kind: 'started' });
 
     await until(() => revoked.includes(fastRes));
+    expect(fastChecks).toBeGreaterThanOrEqual(3);
     expect(sweepCalls).toBeGreaterThanOrEqual(2);
     expect(revoked).toEqual([fastRes]);
     await h.source.stop();
@@ -978,7 +986,7 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
       {
         store,
         provider: {
-          onSessionChange: (l) => {
+          onSessionChange: (l: (change: SessionChange) => void) => {
             listeners.add(l);
             return () => listeners.delete(l);
           },
@@ -1038,5 +1046,88 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
     await until(() => attachCount === 2 && events.includes('remove-att'));
     expect(events.indexOf('remove-att')).toBeLessThan(events.indexOf('start-2'));
     await source.stop();
+  });
+
+  it('evicts an attaching cast on unwatched revocation and does not block stop() on unresolved attach', async () => {
+    const hub = new FrameHub();
+    const listeners = new Set<(c: SessionChange) => void>();
+    const dropped: string[] = [];
+    let captureCb: ((c: ScreencastCapture) => void) | undefined;
+    let releaseAttach!: (h: { stop: () => Promise<void> }) => void;
+    let releaseGuard!: (verdict: { allowed: true } | { refused: { code: string } }) => void;
+    let stopCalled = 0;
+    let blockGuard = true;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+    const resourceId2 = await seedResource(store);
+
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l: (change: SessionChange) => void) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            captureCb = cb;
+            return new Promise((resolve) => {
+              releaseAttach = resolve;
+            });
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => ({ attachmentId: 'att-revoked' })
+        } as never,
+        useGuard: async () => {
+          if (blockGuard) {
+            return new Promise((resolve) => {
+              releaseGuard = resolve;
+            });
+          }
+          return { allowed: true };
+        },
+        guardRecheckIntervalMs: 15,
+        viewerDemand: hub,
+        onDropped: (reason) => dropped.push(reason),
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    // Wait for unwatched guard check to enter flight, then start viewer attach before it refuses.
+    await until(() => releaseGuard !== undefined);
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => captureCb !== undefined);
+
+    releaseGuard({ refused: { code: 'revoked' } });
+    await until(() => dropped.some((r) => r.startsWith('use-unauthorized:')));
+    captureCb!(captureOf(100, 100, 800, 600));
+    await new Promise((r) => setTimeout(r, 25));
+    expect(hub.ring(resourceId)?.latest()).toBeUndefined();
+    releaseAttach({ stop: async () => undefined });
+
+    // Start a fresh session with a never-resolving attach and verify stop() does not hang.
+    blockGuard = false;
+    captureCb = undefined;
+    for (const l of listeners) l({ resourceId: resourceId2, kind: 'started' });
+    hub.register(s1, resourceId2);
+    await until(() => captureCb !== undefined);
+    await Promise.race([
+      source.stop(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('stop timed out')), 500))
+    ]);
+    releaseAttach({
+      stop: async () => {
+        stopCalled += 1;
+      }
+    });
+    await until(() => stopCalled === 1);
   });
 });

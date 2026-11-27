@@ -3357,11 +3357,12 @@ export function OfficeSheetEditor({
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const cellStyles = inspect?.cellStyles ?? [];
   // Rename follows charts, tables, pivots and external links, so it is blocked
-  // per sheet only by protection; delete and duplicate still need those
-  // objects' lifecycle and stay workbook-locked, each with its own reason.
+  // per sheet only by protection. Delete is per sheet too: the objects the
+  // sheet owns, and the charts or pivot caches that name it, state their own
+  // reason, while unrelated objects never lock the tab. Duplicate still needs
+  // the objects' lifecycle and keeps the workbook-level lock.
   const renameLocked = !xlsxCommands?.includes('renameSheet');
-  const deleteLocked =
-    !xlsxCommands?.includes('deleteSheet') || inspect?.sheetStructureEditable === false;
+  const deleteLocked = !xlsxCommands?.includes('deleteSheet');
   // Tab order is independent of the reference checks that guard rename/delete,
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
@@ -4139,12 +4140,16 @@ export function OfficeSheetEditor({
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
-                disabled: locked || deleteLocked || visibleSheets.length <= 1,
+                disabled:
+                  locked ||
+                  deleteLocked ||
+                  item.deleteBlocked === true ||
+                  visibleSheets.length <= 1,
                 title:
                   visibleSheets.length <= 1
                     ? interfaceCopy('删除工作表 · 至少保留一张工作表')
-                    : deleteLocked
-                      ? inspect?.sheetStructureReason
+                    : item.deleteBlocked
+                      ? item.deleteReason
                       : undefined,
                 onClick: () => {
                   if (visibleSheets.length <= 1) return;

@@ -1970,13 +1970,124 @@ function workbookStructureSafety(
   // rename: renameSheet rewrites every sheet reference it finds, including
   // the ones inside charts, tables and pivot caches, and deleteSheet turns
   // single-sheet references into #REF! while 3D spans shrink toward the
-  // surviving neighbour, the same way Excel does. Deleting or duplicating a
-  // sheet still needs the chart/table/pivot objects' lifecycle, so
-  // `structureSafe` only governs delete and duplicate.
+  // surviving neighbour, the same way Excel does. Deleting a worksheet is a
+  // per-sheet decision now: the objects it owns and the charts or pivot caches
+  // that name it state their blocker, while unrelated objects never lock the
+  // tab. Duplicating still needs the chart/table/pivot objects' lifecycle, so
+  // `structureSafe` governs duplicate alone.
   return {
     protected: protectedWorkbook,
     structureSafe: !protectedWorkbook && !safety.packageConstraint
   };
+}
+
+/** The exact reason one worksheet cannot be deleted yet: the objects it owns
+ * (charts, tables, comments) need their parts' lifecycle, and a chart or a
+ * pivot cache on another tab that names this sheet would dangle. Unrelated
+ * objects no longer lock the whole workbook (#378). */
+type SheetDeleteBlocker =
+  | 'protected'
+  | 'last_visible_sheet'
+  | 'shared_part'
+  | 'owns_related_parts'
+  | 'referenced_by_chart'
+  | 'referenced_by_pivot';
+
+const SHEET_DELETE_BLOCKERS: Record<SheetDeleteBlocker, { reason: string; message: string }> = {
+  protected: {
+    reason: '工作簿或工作表受保护，不能删除工作表',
+    message: 'Workbook is protected and read-only.'
+  },
+  last_visible_sheet: {
+    reason: '至少保留一张可见工作表',
+    message: 'At least one visible worksheet must remain.'
+  },
+  shared_part: {
+    reason: '该工作表与另一张工作表共享同一个部件，不能安全删除',
+    message: 'Worksheet package part is shared.'
+  },
+  owns_related_parts: {
+    reason: '该工作表拥有图表、表格或批注等对象，暂不支持随删除清理',
+    message: 'Worksheet has related parts that cannot be safely removed.'
+  },
+  referenced_by_chart: {
+    reason: '其他工作表的图表引用了该工作表，暂不支持删除',
+    message: "Another worksheet's chart references this worksheet."
+  },
+  referenced_by_pivot: {
+    reason: '透视表缓存的数据源是该工作表，暂不支持删除',
+    message: 'A pivot cache sources this worksheet.'
+  }
+};
+
+/** Sheet names chart formulas reference, lower-cased. External workbook
+ * references (`[1]Data!`) are consumed verbatim by the scanner, so only local
+ * names reach the collector. Orphan chart parts are scanned too: their
+ * formulas would dangle just the same. */
+function chartReferencedSheetNames(archive: OoxmlPackage): Set<string> {
+  const names = new Set<string>();
+  for (const part of archive.names()) {
+    if (!part.startsWith('xl/charts/') || !part.endsWith('.xml')) continue;
+    walkElements(parseXml(archive.part(part)), (element) => {
+      if (element.ns !== CHART || element.localName !== 'f' || element.end === element.openEnd)
+        return;
+      // A formula with child elements cannot be read here; it reports no
+      // reference, matching the rewrite path that would reject it when asked
+      // to actually change the chart.
+      if (element.children.some((node) => node.kind === 'element' || node.kind === 'other')) return;
+      const formula = text(element);
+      if (formula.length > 8192) return;
+      rewriteFormulaSheetReferences(formula, (name) => {
+        names.add(name.toLocaleLowerCase('en-US'));
+        return undefined;
+      });
+    });
+  }
+  return names;
+}
+
+/** Sheet names the pivot caches source from, lower-cased. A `worksheetSource`
+ * backed by a relationship belongs to another workbook and never names a
+ * local sheet. */
+function pivotCacheSourceSheetNames(archive: OoxmlPackage): Set<string> {
+  const names = new Set<string>();
+  for (const part of archive.names()) {
+    if (!part.startsWith('xl/pivot') || !part.endsWith('.xml')) continue;
+    walkElements(parseXml(archive.part(part)), (element) => {
+      if (element.ns !== SHEET || element.localName !== 'worksheetSource') return;
+      if (attr(element, 'id', REL)) return;
+      const sheet = attr(element, 'sheet');
+      if (sheet) names.add(sheet.toLocaleLowerCase('en-US'));
+    });
+  }
+  return names;
+}
+
+/** Why this worksheet cannot be deleted yet, or undefined when it can. The
+ * order is stable, so inspect and apply always agree on the reason. */
+function sheetDeleteBlocker(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  index: number,
+  protectedWorkbook: boolean,
+  chartNames: ReadonlySet<string>,
+  pivotNames: ReadonlySet<string>
+): SheetDeleteBlocker | undefined {
+  const entry = catalog[index]!;
+  if (protectedWorkbook) return 'protected';
+  if (
+    catalog.filter((sheet) => sheet.visibility === 'visible').length === 1 &&
+    entry.visibility === 'visible'
+  )
+    return 'last_visible_sheet';
+  if (catalog.some((sheet) => sheet.id !== entry.id && sheet.part === entry.part))
+    return 'shared_part';
+  if (archive.has(posix.join('xl/worksheets/_rels', `${posix.basename(entry.part)}.rels`)))
+    return 'owns_related_parts';
+  const name = entry.name.toLocaleLowerCase('en-US');
+  if (chartNames.has(name)) return 'referenced_by_chart';
+  if (pivotNames.has(name)) return 'referenced_by_pivot';
+  return undefined;
 }
 
 /** Excel forbids sheet names that read like cell addresses, so those are always
@@ -5054,8 +5165,8 @@ export class XlsxFormatEngine {
     // Reuse the scan above: do not parse all worksheets a second time just
     // to derive workbook-level editability. Formulas, defined names and the
     // calculation chain are rewritable; a rename now follows charts, tables,
-    // pivots and external links too, so only protection blocks it. Delete and
-    // duplicate still need those objects' lifecycle and stay locked.
+    // pivots and external links too, so only protection blocks it. Duplicate
+    // still needs those objects' lifecycle and stays locked.
     const structure = {
       structureSafe: !protectedWorkbook && !safety.packageConstraint
     };
@@ -5068,6 +5179,27 @@ export class XlsxFormatEngine {
         view['renameBlocked'] = true;
         view['renameReason'] = '工作簿受保护，不能重命名工作表';
       }
+    // Delete capability is per sheet as well, and independent from rename:
+    // the objects the sheet owns, and the charts or pivot caches on other
+    // tabs that name it, state their exact blocker instead of locking the
+    // whole workbook. The two scans parse only chart and pivot parts, which a
+    // plain workbook without those objects does not even have.
+    const chartNames = chartReferencedSheetNames(archive);
+    const pivotNames = pivotCacheSourceSheetNames(archive);
+    for (const [index, view] of sheets.entries()) {
+      const blocker = sheetDeleteBlocker(
+        archive,
+        catalog,
+        index,
+        protectedWorkbook,
+        chartNames,
+        pivotNames
+      );
+      if (blocker) {
+        view['deleteBlocked'] = true;
+        view['deleteReason'] = SHEET_DELETE_BLOCKERS[blocker].reason;
+      }
+    }
     return {
       document: content,
       metadata: {
@@ -5081,7 +5213,7 @@ export class XlsxFormatEngine {
         ...(!structure.structureSafe
           ? {
               sheetStructureReason:
-                '当前文件受保护或含图表、透视表、外部链接，不能安全删除或复制工作表',
+                '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
               sheetStructureConstraint: protectedWorkbook
                 ? 'protected_workbook'
                 : 'external_or_structured_references'
@@ -5329,10 +5461,12 @@ export class XlsxFormatEngine {
         if (safety.protected)
           throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
         // Charts, tables, pivots and external links no longer lock a rename:
-        // the rename rewrites their formulas and source attributes too. They
-        // still lock delete and duplicate, whose object lifecycle (#378) the
-        // engine does not model yet.
-        if (command.type !== 'addSheet' && command.type !== 'renameSheet' && !safety.structureSafe)
+        // the rename rewrites their formulas and source attributes too. Delete
+        // is a per-sheet decision (#378): only the objects the sheet owns and
+        // the charts or pivot caches that name it block it, each with its own
+        // reason. Duplicate keeps the whole-workbook lock, its object
+        // lifecycle is not modelled yet.
+        if (command.type === 'duplicateSheet' && !safety.structureSafe)
           throw new OfficeError(
             'operationUnsupported',
             'Workbook has charts, tables, pivot caches, or external links.'
@@ -5341,16 +5475,18 @@ export class XlsxFormatEngine {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
           if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
           const entry = catalog[index]!;
-          if (catalog.some((sheet) => sheet.id !== entry.id && sheet.part === entry.part))
-            throw new OfficeError('operationUnsupported', 'Worksheet package part is shared.');
-          const relationPart = posix.join(
-            'xl/worksheets/_rels',
-            `${posix.basename(entry.part)}.rels`
+          const blocker = sheetDeleteBlocker(
+            archive,
+            catalog,
+            index,
+            safety.protected,
+            chartReferencedSheetNames(archive),
+            pivotCacheSourceSheetNames(archive)
           );
-          if (archive.has(relationPart))
+          if (blocker)
             throw new OfficeError(
               'operationUnsupported',
-              'Worksheet has related parts that cannot be safely removed.'
+              SHEET_DELETE_BLOCKERS[blocker].message
             );
           const workbook = deleteWorkbookSheet(archive.part('xl/workbook.xml'), index, entry);
           // References to the deleted sheet become #REF! and 3D spans shrink

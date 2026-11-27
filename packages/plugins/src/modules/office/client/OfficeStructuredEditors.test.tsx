@@ -1774,6 +1774,69 @@ it('disables worksheet tab coloring when the workbook is protected', async () =>
   expect(transacted).toEqual([]);
 });
 
+it('states why a blocked worksheet cannot be deleted and keeps the plain tab deletable', async () => {
+  const transacted: unknown[] = [];
+  const sheets = [
+    { sheetId: 's1', name: '数据', rowCount: 1, columnCount: 1, cells: [] },
+    {
+      sheetId: 's2',
+      name: '汇总',
+      rowCount: 1,
+      columnCount: 1,
+      cells: [],
+      deleteBlocked: true,
+      deleteReason: '该工作表拥有图表、表格或批注等对象，暂不支持随删除清理'
+    }
+  ];
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheetStructureEditable: false,
+        sheetStructureReason: '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
+        sheets
+      }
+    }
+  };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['renameSheet', 'deleteSheet', 'duplicateSheet'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') transacted.push((input as { commands: unknown[] }).commands);
+    return view;
+  });
+
+  // The tab that owns the objects states its own blocker instead of the
+  // workbook-level duplicate reason.
+  const blocked = render(
+    <OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />
+  );
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '汇总' }));
+  const blockedItem = await screen.findByRole('menuitem', { name: '删除工作表' });
+  expect(blockedItem.getAttribute('aria-disabled')).toBe('true');
+  expect(blockedItem.getAttribute('title')).toBe(sheets[1]!.deleteReason);
+  const duplicateItem = screen.getByRole('menuitem', { name: '复制工作表' });
+  expect(duplicateItem.getAttribute('aria-disabled')).toBe('true');
+  expect(duplicateItem.getAttribute('title')).toBe(
+    '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表'
+  );
+  blocked.unmount();
+
+  // The plain tab deletes even though the workbook still carries charts,
+  // tables and pivots that belong to other sheets.
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const openItem = await screen.findByRole('menuitem', { name: '删除工作表' });
+  expect(openItem.getAttribute('aria-disabled')).not.toBe('true');
+  expect(openItem.getAttribute('title') ?? '').toBe('');
+  fireEvent.click(openItem);
+  await waitFor(() => expect(transacted).toEqual([[{ type: 'deleteSheet', sheetId: 's1' }]]));
+});
+
 it('clears a colored worksheet tab and marks the active color', async () => {
   const transacted = mockTabColorSheets();
   // Start from an already colored tab, as if loaded from the document.

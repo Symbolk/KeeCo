@@ -535,10 +535,15 @@ describe('versioned resource package assembly', () => {
       read('packages/plugins/src/modules/feishu', 'keeco.yaml').content.toString()
     );
     expect(declaration.connections).toEqual([{ id: 'feishu', ...source.spec.connections.feishu }]);
-    expect(Object.keys(source.spec.connections.feishu.scopes)).toHaveLength(39);
-    expect(declaration.capabilities).toHaveLength(38);
-    expect(declaration.publicActions).toHaveLength(16);
-    expect(declaration.capabilityGroups).toHaveLength(6);
+    expect(declaration.capabilities.map(({ id }) => id).sort()).toEqual(
+      Object.keys(source.spec.operations).sort()
+    );
+    expect((declaration.publicActions ?? []).map(({ id }) => id).sort()).toEqual(
+      Object.keys(source.spec.publicActions).sort()
+    );
+    expect((declaration.capabilityGroups ?? []).map(({ id }) => id).sort()).toEqual(
+      Object.keys(source.spec.operationGroups).sort()
+    );
     expect(
       declaration.capabilities.find(
         (c) => c.id === 'feishu-application-calendar-write.update-event'

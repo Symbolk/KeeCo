@@ -179,6 +179,7 @@ export function registerSessionCreatorRoutes(
   app: FastifyInstance,
   options: {
     registry: CreatorRegistry;
+    advertiseRegistryCommands?: boolean;
     additionalCommands?: () => SessionCreatorCommand[];
     service: CreatorService;
     resolveActor(request: FastifyRequest): { tenantId: string; userId: string } | null;
@@ -214,21 +215,23 @@ export function registerSessionCreatorRoutes(
       await options.authorizeCommands(actor);
       return {
         commands: [
-          ...options.registry.commands().map((command) => ({
-            id: command.name,
-            command: `/${command.name}`,
-            ...assetLocalization({
-              name: command.title,
-              description: command.description,
-              i18n: {
-                defaultLocale: 'zh-CN',
-                translations: {
-                  'zh-CN': { name: command.title, description: command.description },
-                  en: { name: command.titleEn ?? command.name }
+          ...(options.advertiseRegistryCommands === false ? [] : options.registry.commands()).map(
+            (command) => ({
+              id: command.name,
+              command: `/${command.name}`,
+              ...assetLocalization({
+                name: command.title,
+                description: command.description,
+                i18n: {
+                  defaultLocale: 'zh-CN',
+                  translations: {
+                    'zh-CN': { name: command.title, description: command.description },
+                    en: { name: command.titleEn ?? command.name }
+                  }
                 }
-              }
+              })
             })
-          })),
+          ),
           ...(options.additionalCommands?.() ?? [])
         ]
       };

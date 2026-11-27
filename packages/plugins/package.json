@@ -27,6 +27,11 @@
       "import": "./src/modules/appweave/icon.svg"
     },
     "./authoring": "./dist/modules/authoring/index.js",
+    "./authoring/client/creation": {
+      "types": "./src/modules/authoring/client/creation/index.tsx",
+      "browser": "./src/modules/authoring/client/creation/index.tsx",
+      "default": "./src/modules/authoring/client/creation/index.tsx"
+    },
     "./browser": "./dist/modules/browser/index.js",
     "./coding": "./dist/modules/coding/index.js",
     "./command-ask/icon.svg": "./src/modules/command-ask/icon.svg",
@@ -3079,6 +3084,8 @@
     "src/modules/connections/client",
     "src/modules/projects/client",
     "src/modules/authoring/client",
+    "src/modules/authoring/keeco.yaml",
+    "src/modules/authoring/skills",
     "src/modules/data/client",
     "src/modules/personal-todos/client",
     "src/modules/knowledge/client",

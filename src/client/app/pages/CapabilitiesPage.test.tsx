@@ -2279,9 +2279,9 @@ it('finds skills installed in a session by repository and counts each usable loc
 });
 
 it.each([
-  ['agents', '添加智能体', ['手工创建', '使用 KeeCo 创建', 'A2A 接入', 'ACP 接入', '关联社区账号']],
-  ['skills', '添加技能', ['本地导入', '外部导入', '发现技能', '关联社区账号', '使用 KeeCo 创建']],
-  ['plugins', '添加插件', ['本地导入', 'DSH 插件市场', '关联社区账号', '使用 KeeCo 创建']],
+  ['agents', '添加智能体', ['手工创建', 'A2A 接入', 'ACP 接入', '关联社区账号']],
+  ['skills', '添加技能', ['本地导入', '外部导入', '发现技能', '关联社区账号']],
+  ['plugins', '添加插件', ['本地导入', 'DSH 插件市场', '关联社区账号']],
   ['mcp', '添加 MCP', ['连接服务地址', '连接本机程序', '从本机客户端发现']]
 ] as const)(
   'offers only the add actions for the %s directory',
@@ -2396,19 +2396,6 @@ it('reviews an external skill before installing it in the registry', async () =>
     acquisitionIds: [id(901)]
   });
   expect(screen.getByLabelText('location').textContent).toBe('/market/skills');
-});
-
-it('opens skill creation from the registry even without plugin import permission', async () => {
-  memberCatalog();
-  mount('/market/skills');
-  fireEvent.click(await screen.findByRole('button', { name: '添加技能' }));
-  expect(screen.queryByRole('menuitem', { name: '本地导入' })).toBeNull();
-  fireEvent.click(await screen.findByRole('menuitem', { name: '使用 KeeCo 创建' }));
-  expect(screen.getByLabelText('location').textContent).toBe('/session');
-  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toEqual({
-    launchPrompt: '/skill-creator '
-  });
-  expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
 it('does not find plugin skills by slug or show them in installed shortcuts', async () => {

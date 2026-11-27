@@ -28,6 +28,7 @@ import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { bundledPluginEnglish } from './bundled-plugin-translations.js';
 import { isShippedSessionCommand, shippedSessionCommand } from './session-command-plugins.js';
+import { creationPackage } from './keeco-creation-materials.js';
 
 function skillPresentation(
   skill: (typeof officeSkillDefinitions)[number] | (typeof meetingSkillDefinitions)[number]
@@ -393,3 +394,19 @@ function buildStandardPluginCatalogEntry(
     })
   };
 }
+
+/** The host owns the workbench lifecycle and its four release destinations. */
+export const keecoCreationCatalogProduct = {
+  entries: [{ id: 'keeco-creation', name: '@keeco/plugins/authoring' }],
+  inactiveState: 'unavailable' as const,
+  product: {
+    ...standardPluginCatalogEntry(creationPackage, [], creationPackage),
+    key: 'keeco-creation',
+    packageKey: '@keeco/plugins/authoring',
+    digest: creationPackage.digest,
+    version: creationPackage.originalVersion,
+    publisher: 'KeeCo',
+    developer: 'KeeCo',
+    purpose: 'agents' as const
+  }
+};

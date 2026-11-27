@@ -7579,6 +7579,14 @@ export async function startPersonalLocal(
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
         composition: runtime.composition,
+        creationWorkspace: {
+          workspaceId: config.runtime.workspaceId,
+          connectedModels,
+          plugins: () => {
+            if (!pluginPlatform) throw new Error('plugin_platform_unavailable');
+            return pluginPlatform.service;
+          }
+        },
         creationProofActive: connectionActorActive,
         ...(connectorRuns
           ? {
@@ -8617,6 +8625,16 @@ export async function startPersonalLocal(
   });
   registerSessionPluginRoutes(app, {
     catalog: null,
+    ...(localAuthoring
+      ? {
+          hideBundledPackages: [
+            'skill-creator',
+            'agent-creator',
+            'skill-optimizer',
+            'agent-optimizer'
+          ]
+        }
+      : {}),
     cordis: readLocalCordisCatalog,
     search: localCatalog,
     workspaceId: config.runtime.workspaceId,

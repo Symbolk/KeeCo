@@ -7,13 +7,15 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity';
+import type { KeeCoCreationCandidate, KeeCoCreationRelease } from '@keeco/contracts';
+import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SecretsAccessOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
 import { connectedAuthoringModels } from '../apps/api/src/local-authoring-models.js';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 
 it(
-  'discovers and tests a Skill with the conversation connection, an empty local catalog and restart recovery',
+  'creates and optimizes a Skill through the authorized connection with an empty local model catalog',
   async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-creator-connected-'));
     const key = randomBytes(32);
@@ -29,23 +31,28 @@ it(
           >
         >
       | undefined;
-    let phase: 'create' | 'test' = 'create';
-    let testReference: { jobId: string; expectedVersion: number } | undefined;
-    let catalogReceipt: Record<string, unknown> | undefined;
     let capacity = 32768;
     let candidateCalls = 0;
-    const turns: unknown[] = [];
     const report = {
       passed: false,
       cleaned: false,
       model: '',
       candidateCalls: 0,
       providerCalls: [] as unknown[],
-      results: [] as unknown[]
+      results: [] as { version: string; digest: string }[]
     };
     const config = configSchema.parse({
       identity: { mode: 'local-default', localOrigin: 'http://127.0.0.1', cookieName },
-      personal: { dataRoot: join(root, 'data') },
+      personal: {
+        dataRoot: join(root, 'data'),
+        externalAgents: {
+          codex: null,
+          claudeCode: null,
+          opencode: null,
+          zcode: null,
+          workbuddy: null
+        }
+      },
       artifacts: { directory: join(root, 'attachments') },
       logging: { level: 'silent' }
     });
@@ -71,118 +78,61 @@ it(
       expect(String(url)).toMatch(/\/conversation$/);
       const body = JSON.parse(String(init?.body));
       expect(body.resourceId).toBe(resourceId);
-      if (!body.tools?.length) {
-        if (
-          !JSON.stringify(body.instructions).match(
-            /tool-free Skill instruction test|严格包含 passed/
-          )
-        )
-          return Response.json({
-            response: {
-              content: '隔离技能',
-              toolCalls: [],
-              usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 }
-            }
-          });
+      expect(body.tools).toEqual([]);
+      expect(body.responseFormat).toBe('json_object');
+      expect(body.instructions.join(' ')).toContain('KeeCo-Creation');
+      const prompt = JSON.parse(body.transcript[0].content);
+      if (prompt.kind === 'Plugin') {
+        expect(prompt.example.agent).toBeUndefined();
         candidateCalls++;
-        if (real) {
-          const result = await fetch(real.baseUrl + '/chat/completions', {
-            method: 'POST',
-            ...(init?.signal ? { signal: init.signal } : {}),
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${real.apiKey}` },
-            body: JSON.stringify({
-              model: real.model.modelId,
-              stream: false,
-              messages: [
-                ...(body.instructions ?? []).map((content: string) => ({
-                  role: 'system',
-                  content
-                })),
-                ...body.transcript
-              ]
-            })
-          });
-          const output = await result.json();
-          expect(result.status, output.error?.code ?? 'connected provider response').toBe(200);
-          return Response.json({
-            response: {
-              content: output.choices[0].message.content,
-              toolCalls: [],
-              usage: {
-                promptTokens: output.usage.prompt_tokens,
-                completionTokens: output.usage.completion_tokens,
-                totalTokens: output.usage.total_tokens
-              }
-            }
-          });
-        }
         return Response.json({
           response: {
-            content: JSON.stringify(body.instructions).includes('严格包含 passed')
-              ? JSON.stringify({ passed: true, detail: 'Output matches the supplied text.' })
-              : 'hello',
-            toolCalls: [],
-            usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 }
+            content: JSON.stringify({
+              files: [
+                {
+                  path: 'keeco.yaml',
+                  text: 'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata:\n  name: connected-package\n  version: 1.0.0\nspec: {}\n'
+                }
+              ]
+            })
           }
         });
       }
-      const receipts = body.transcript.filter(
-        (message: { role: string }) => message.role === 'tool'
-      );
-      turns.push({
-        phase,
-        tail: receipts.slice(-3).map((r: { toolCallId?: string; content: string }) => ({
-          id: r.toolCallId,
-          content: r.content.slice(0, 300)
-        })),
-        tools: body.tools.map((item: { id: string }) => item.id)
-      });
-      if (turns.length > 50) throw new Error('isolated_creator_turn_budget_exceeded');
-      const catalog = receipts.find(
-        (message: { toolCallId?: string }) => message.toolCallId === 'creator-catalog'
-      );
-      if (catalog && !catalogReceipt) catalogReceipt = JSON.parse(catalog.content);
-      const done = receipts.some(
-        (message: { toolCallId?: string }) => message.toolCallId === 'creator-' + phase
-      );
-      const tool = done
-        ? null
-        : phase === 'create' && !catalog
-          ? 'skill_creator_catalog'
-          : 'skill_creator_' + phase;
-      const available = body.tools.some((item: { id: string }) => item.id === tool);
-      const args =
-        tool === 'skill_creator_catalog'
-          ? {}
-          : phase === 'test'
-            ? testReference
-            : {
-                requestKey: 'isolated-connected-skill',
-                input: {
-                  key: 'repeat',
-                  name: '隔离复述技能',
-                  description: '按输入复述',
-                  instruction: 'Return the supplied text exactly. Do not add any other text.',
-                  examples: [{ input: 'hello', expectation: 'The output is exactly hello.' }]
-                }
-              };
+      const optimize = prompt.skill === 'Skill/optimize-skill';
+      if (optimize)
+        expect(prompt.files).toContainEqual(expect.objectContaining({ path: 'keeco.yaml' }));
+      else expect(prompt.skill).toBe('Skill/create-skill');
+      candidateCalls++;
+      if (real) {
+        const response = await fetch(real.baseUrl + '/chat/completions', {
+          method: 'POST',
+          signal: init?.signal ?? null,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${real.apiKey}` },
+          body: JSON.stringify({
+            model: real.model.modelId,
+            stream: false,
+            messages: [
+              ...body.instructions.map((content: string) => ({ role: 'system', content })),
+              ...body.transcript
+            ]
+          })
+        });
+        const result = await response.json();
+        expect(response.status, result.error?.code ?? 'connected provider response').toBe(200);
+        return Response.json({ response: { content: result.choices[0].message.content } });
+      }
       return Response.json({
         response: {
-          content: done ? 'Done' : null,
-          toolCalls: tool
-            ? [
-                {
-                  id: available
-                    ? tool === 'skill_creator_catalog'
-                      ? 'creator-catalog'
-                      : 'creator-' + phase
-                    : 'discover-' + tool,
-                  name: available ? tool : 'tools.load',
-                  arguments: JSON.stringify(available ? args : { names: [tool] })
-                }
-              ]
-            : [],
-          usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 }
+          content: JSON.stringify({
+            files: nativeCreationFiles({
+              kind: 'Skill',
+              id: 'fixture',
+              key: 'connected-echo',
+              name: 'Connected echo',
+              version: optimize ? '1.0.1' : '1.0.0',
+              definition: optimize ? 'Repeat the text, preserving spaces.' : 'Repeat the text.'
+            })
+          })
         }
       });
     };
@@ -254,95 +204,75 @@ it(
           .map(encodeURIComponent)
           .join('/');
       await call('POST', '/api/self/v1/models/default', { defaultModelId: identifier });
-      const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-        .capabilities;
-      const required = ['skill_creator_catalog', 'skill_creator_create', 'skill_creator_test'];
-      const enabled = capabilities.filter((item: { id: string }) => required.includes(item.id));
-      expect(enabled).toHaveLength(required.length);
-      await call('POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: enabled.map(
-          (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: item.id,
-            revision: item.settingsRevision,
-            definitionDigest: item.definitionDigest
-          })
-        )
-      });
-      const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
-      const turn = await call(
+      const { sessionId } = await call(
         'POST',
-        '/api/v1/session-inputs',
+        '/api/v1/sessions',
         {
-          submissionToken: draft.submissionToken,
-          kind: 'advance',
-          text: '/skill-creator Create a private skill that repeats supplied text.'
+          commandKey: 'connected-creation',
+          title: 'Connected skill review'
         },
-        202
+        201
       );
-      await expect
-        .poll(
-          async () =>
-            (await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`)).creations.length,
-          { timeout: 20000 }
-        )
-        .toBe(1);
-      await expect
-        .poll(
-          async () => {
-            const rows = (
-              await db.query('SELECT status FROM agent_runs WHERE session_id=?', [turn.sessionId])
-            ).rows;
-            return rows.map((row) => row.status);
-          },
-          { timeout: 20000 }
-        )
-        .toEqual(['succeeded'])
-        .catch((error) => {
-          throw new Error(String(error) + JSON.stringify(turns.slice(-2)));
-        });
-      const saved = (await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`))
-        .creations[0];
-      expect(JSON.stringify(catalogReceipt)).toContain(identifier);
+      const session = '/api/v1/keeco-creation/sessions/' + sessionId;
+      const generate = (brief: string, baseId: string | null, status = 200) =>
+        call('POST', session + '/candidates', { kind: 'Skill', brief, baseId }, status);
+      const publish = (review: KeeCoCreationCandidate): Promise<KeeCoCreationRelease> =>
+        call('POST', session + '/candidates/' + review.id + '/publish', { digest: review.digest });
+
+      const unavailableAgent = await call(
+        'POST',
+        session + '/candidates',
+        { kind: 'Agent', brief: 'Create an assistant using my connected model.', baseId: null },
+        409
+      );
+      expect(unavailableAgent.error.message).toContain('本地模型');
+      expect(candidateCalls).toBe(0);
+      expect((await call('GET', session + '/candidate')).candidate).toBeNull();
+
+      const plugin = await call('POST', session + '/candidates', {
+        kind: 'Plugin',
+        brief: 'Create an empty plugin package.',
+        baseId: null
+      });
+      const unavailableMember = await call(
+        'POST',
+        session + '/candidates',
+        {
+          kind: 'Plugin',
+          brief: 'Add an assistant to the package.',
+          baseId: null,
+          previousId: plugin.id,
+          memberTarget: { mode: 'create', parentKey: 'Plugin/connected-package', kind: 'Agent' }
+        },
+        409
+      );
+      expect(unavailableMember.error.message).toContain('本地模型');
+      expect(candidateCalls).toBe(1);
+      expect((await call('GET', session + '/candidate')).candidate.id).toBe(plugin.id);
+
+      const saved: KeeCoCreationCandidate = await generate(
+        'Create connected-echo at version 1.0.0. The skill repeats supplied text.',
+        null
+      );
+      expect(saved.release).toBeNull();
       expect(
         await host.runtime.context.personalLocalModelCatalog.catalog.listModels(owner.tenantId)
       ).toEqual([]);
-      expect(candidateCalls).toBe(0);
+      const release = await publish(saved);
       await host.close();
       host = await startPersonalLocal(config, options);
-      phase = 'test';
-      testReference = { jobId: saved.id, expectedVersion: saved.version };
-      const testDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
-      await call(
-        'POST',
-        '/api/v1/session-inputs',
-        {
-          sessionId: turn.sessionId,
-          submissionToken: testDraft.submissionToken,
-          kind: 'advance',
-          text: 'Test the saved skill with the conversation model.'
-        },
-        202
+      expect((await call('GET', session + '/candidate')).candidate.release).toEqual(release);
+      const improved: KeeCoCreationCandidate = await generate(
+        'Set version 1.0.1, preserving the skill identity. Preserve whitespace in supplied text.',
+        release.id
       );
-      await expect
-        .poll(
-          async () => {
-            const current = (await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`))
-              .creations[0];
-            return ['tested', 'test_failed'].includes(current.state);
-          },
-          { timeout: real ? 180000 : 30000 }
-        )
-        .toBe(true);
-      const tested = (await call('GET', `/api/v1/sessions/${turn.sessionId}/creations`))
-        .creations[0];
-      report.results = tested.artifacts[0].examples;
-      expect(tested.state, tested.failure).toBe('tested');
-      expect(tested.id).toBe(saved.id);
-      expect(tested.artifacts[0].entityId).toBe(saved.artifacts[0].entityId);
-      expect(candidateCalls).toBe(2);
-      report.candidateCalls = candidateCalls;
-      // Recheck drift, account ownership and revocation through the same connection port.
+      expect(improved.changes.map(({ path }) => path)).toContain('keeco.yaml');
+      const released = await publish(improved);
+      expect(released.resourceId).toBe(release.resourceId);
+      expect(released.revisionId).not.toBe(release.revisionId);
+      report.results = [saved, improved].map(({ version, digest }) => ({ version, digest }));
+      expect(candidateCalls).toBeGreaterThanOrEqual(2);
+      if (!real) expect(candidateCalls).toBe(3);
       const currentDb = host.runtime.context.sqliteDatabase;
       const currentSealer = new SecretsAccessOutboundSealer(host.secrets!);
       const currentLinks = new SqliteAccountConnections(currentDb, currentSealer);
@@ -359,7 +289,7 @@ it(
         fetchImpl
       });
       const adapter = connectedAuthoringModels(connected, undefined);
-      const actor = { tenantId: owner.tenantId, userId: owner.userId, sessionId: turn.sessionId };
+      const actor = { tenantId: owner.tenantId, userId: owner.userId, sessionId };
       const pin = await adapter.models.capture(actor, identifier);
       capacity++;
       await expect(adapter.models.resolve(actor, identifier, pin.revisionDigest)).rejects.toThrow(
@@ -371,7 +301,10 @@ it(
       ).rejects.toThrow();
       await currentLinks.finish(connection);
       await expect(adapter.models.resolve(actor, identifier, pin.revisionDigest)).rejects.toThrow();
-      expect(candidateCalls).toBe(2);
+      const before = candidateCalls;
+      await generate('Try again without a current connection.', released.id, 409);
+      expect(candidateCalls).toBe(before);
+      expect((await call('GET', session + '/candidate')).candidate.release).toEqual(released);
       report.passed = true;
     } finally {
       report.candidateCalls = candidateCalls;

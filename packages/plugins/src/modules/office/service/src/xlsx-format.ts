@@ -2780,12 +2780,14 @@ function renameReferenceReplacements(
  * dependency scan skips them instead of inflating them on every inspect. */
 function renameNeutralPart(name: string): boolean {
   if (name === '[Content_Types].xml' || name.startsWith('docProps/')) return true;
+  // Binary payloads (VBA, ActiveX properties, printer settings) are out of
+  // reach for an XML rewrite — and Excel leaves VBA source alone on a rename
+  // too, so matching that behaviour is the compatible choice.
   if (name.endsWith('.bin')) return true;
   return [
     'xl/media/',
     'xl/embeddings/',
     'xl/printerSettings/',
-    'xl/activeX/',
     'xl/styles.xml',
     'xl/sharedStrings.xml',
     'xl/theme/',

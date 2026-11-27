@@ -242,16 +242,19 @@ async function runMcpOperation(
   if (resourceOperation) {
     try {
       if (toolName === MCP_RESOURCE_LIST_OPERATION) {
-        const resources = await options.owner.listResources(
-          invocation,
-          component.componentId,
-          signal ?? undefined
-        );
-        const templates = await options.owner.listResourceTemplates(
-          invocation,
-          component.componentId,
-          signal ?? undefined
-        );
+        // `resource.list` is documented as taking no arguments; refuse anything
+        // else so the runtime matches the advertised `(arguments: {})` contract.
+        if (Object.keys(args).length !== 0) refuse('mcp_resource_arguments_invalid');
+        // The two listings are independent remote calls; run them together so a
+        // slow server does not pay their latencies one after the other.
+        const [resources, templates] = await Promise.all([
+          options.owner.listResources(invocation, component.componentId, signal ?? undefined),
+          options.owner.listResourceTemplates(
+            invocation,
+            component.componentId,
+            signal ?? undefined
+          )
+        ]);
         return { result: { resources, templates } };
       }
       const uri = args['uri'];
@@ -299,15 +302,10 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
   if (!options.owner) throw new Error('mcp: executor requires the real InstalledMcpOwner');
   if (!options.pluginKey) throw new Error('mcp: executor requires the standard package key');
   const packageKey = options.packageKey ?? options.pluginKey;
+  // A tool call and a resource read are both remote calls whose completion this
+  // process cannot prove, so one operation shape serves both.
   const operationFor = (name: string): PluginOperation => ({
     name,
-    // Every remote tools/call is an external effect whose completion this process cannot prove.
-    sideEffect: 'external-unknown',
-    handler: (context) => runMcpOperation(options, name, context)
-  });
-  const resourceOperationFor = (name: string): PluginOperation => ({
-    name,
-    // A resource read is also a remote call whose completion this process cannot prove.
     sideEffect: 'external-unknown',
     handler: (context) => runMcpOperation(options, name, context)
   });
@@ -321,17 +319,15 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
     // The operation name is logical. The sealed installation, component and
     // principal select its implementation at dispatch, never global name counts.
     get operations(): readonly PluginOperation[] {
+      const components = componentsFor(options.owner, packageKey, undefined, options.componentId);
+      // No ready binding, no capability. The resource operations exist while the
+      // component they read from is served — a server can publish resources
+      // without exposing any tool, so the gate is the binding, not `tools.length`.
+      if (components.length === 0) return [];
       const tools = [
-        ...new Set(
-          componentsFor(options.owner, packageKey, undefined, options.componentId).flatMap(
-            (component) => component.tools.map((tool) => tool.name)
-          )
-        )
+        ...new Set(components.flatMap((component) => component.tools.map((tool) => tool.name)))
       ].sort();
-      // No ready binding, no capability: the resource operations only exist
-      // while the component they read from is served.
-      if (tools.length === 0) return [];
-      return [...tools.map(operationFor), ...MCP_RESOURCE_OPERATIONS.map(resourceOperationFor)];
+      return [...tools.map(operationFor), ...MCP_RESOURCE_OPERATIONS.map(operationFor)];
     }
   };
   return {

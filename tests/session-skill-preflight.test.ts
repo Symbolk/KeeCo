@@ -280,7 +280,13 @@ describe('session run port skill gates (US11 human consent surface)', () => {
       },
       {
         principal,
-        sessionContext: { sessionId, sourceInputSeq: 1 },
+        sessionContext: {
+          sessionId,
+          sourceInputSeq: 1,
+          policyRevision: 0,
+          digest: 'sealed-history',
+          sections: []
+        },
         existingBinding: sealed
       }
     );

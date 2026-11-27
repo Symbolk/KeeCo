@@ -2071,7 +2071,7 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     const sync = new LocalPeerSync({
       peer: {
         trust: h.trust,
-        async call(_pair, path) {
+        async call(_pair: unknown, path: string) {
           if (path === '/v1/hello') {
             return {
               version: 1,
@@ -2119,9 +2119,9 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
           throw new Error(`unexpected ${path}`);
         }
       } as never,
-      store: {} as never,
-      files: {} as never,
-      identity: async () => ({
+      replicas: { database: h.db } as never,
+      content: {} as never,
+      actor: async () => ({
         ownerId: h.boot.owner.ownerId,
         tenantId: newEntityId(),
         userId: newEntityId()

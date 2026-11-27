@@ -3371,35 +3371,6 @@ export function OfficeSheetEditor({
   const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
-  /** Validate the pending worksheet name and submit it. One handler for the
-   * 确定 button and for Enter in the field, so the keyboard path behaves exactly
-   * like the click and reports the same validation feedback. */
-  const submitSheetRename = (): void => {
-    if (!renamingSheet) return;
-    const name = renamingSheet.name.trim();
-    if (name === '') {
-      setRenameError(interfaceCopy('工作表名称不能为空'));
-      return;
-    }
-    if (
-      sheets.some(
-        (entry) =>
-          entry.sheetId !== renamingSheet.sheetId && entry.name.toLowerCase() === name.toLowerCase()
-      )
-    ) {
-      setRenameError(interfaceCopy('工作表名称已存在'));
-      return;
-    }
-    const { sheetId } = renamingSheet;
-    if (name === sheets.find((entry) => entry.sheetId === sheetId)?.name) {
-      setRenamingSheet(undefined);
-      setRenameError('');
-      return;
-    }
-    setRenamingSheet(undefined);
-    setRenameError('');
-    void session.run('transact', { commands: [{ type: 'renameSheet', sheetId, name }] });
-  };
   const sheet = visibleSheets.find((item) => item.sheetId === reading.sheetId) ?? visibleSheets[0];
   const clipboard = useOfficeSheetClipboard(
     session.document,
@@ -3485,6 +3456,36 @@ export function OfficeSheetEditor({
   const locked = Boolean(
     workbookBusy || inspect?.editable === false || sheet?.editable === false || !sheetWindow.sheet
   );
+  /** Validate the pending worksheet name and submit it. One handler for the
+   * 确定 button and for Enter in the field, so the keyboard path behaves exactly
+   * like the click: same validation feedback, and the same refusal while the
+   * document is locked. */
+  const submitSheetRename = (): void => {
+    if (!renamingSheet || locked) return;
+    const name = renamingSheet.name.trim();
+    if (name === '') {
+      setRenameError(interfaceCopy('工作表名称不能为空'));
+      return;
+    }
+    if (
+      sheets.some(
+        (entry) =>
+          entry.sheetId !== renamingSheet.sheetId && entry.name.toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      setRenameError(interfaceCopy('工作表名称已存在'));
+      return;
+    }
+    const { sheetId } = renamingSheet;
+    if (name === sheets.find((entry) => entry.sheetId === sheetId)?.name) {
+      setRenamingSheet(undefined);
+      setRenameError('');
+      return;
+    }
+    setRenamingSheet(undefined);
+    setRenameError('');
+    void session.run('transact', { commands: [{ type: 'renameSheet', sheetId, name }] });
+  };
   const cellLocked = Boolean(
     (session.busy && session.busy !== 'transact') ||
     session.conflict ||

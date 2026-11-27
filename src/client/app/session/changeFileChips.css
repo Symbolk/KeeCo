@@ -1,0 +1,32 @@
+/* File names in a change-only group header. Chips beyond the header's width
+   stay mounted for measurement but take no space; the list shows +N instead. */
+.sess-change-files {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sess-change-file {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.sess-change-file-hidden {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sess-change-file-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--keeco-color-text-body);
+}
+
+.sess-change-more {
+  flex-shrink: 0;
+}

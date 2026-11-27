@@ -5,12 +5,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { TemplatesSection } from './TemplatesSection';
+import { homeRecentScope } from '@keeco/shared/systemAppearance/homeRecentUsage';
 
 const invokeOffice = vi.hoisted(() => vi.fn());
 const openOfficePreview = vi.hoisted(() => vi.fn(async () => false));
 const uploadAgentAttachment = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice }));
 vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: owner, status: 'authenticated' })
+}));
 vi.mock('./OfficePreview', () => ({
   useOfficePreview: () => ({ openOfficePreview })
 }));
@@ -43,6 +47,7 @@ const theme = {
     tableStyles: [{ styleId: 'ThemeTable', name: 'ThemeTable', note: '全框线 表头填充 隔行填色' }]
   }
 };
+const owner = { id: 'owner', accountId: 'owner', name: '', email: '', roles: [] };
 
 function Opened() {
   const id = new URLSearchParams(useLocation().search).get('documentId');
@@ -146,6 +151,7 @@ it('allows confirmation of every page in a template longer than twelve pages', a
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem(homeRecentScope(owner)!);
   invokeOffice.mockReset();
   uploadAgentAttachment.mockReset();
   openOfficePreview.mockReset();
@@ -182,6 +188,9 @@ it('opens a template from the row and creates a document', async () => {
   expect(create.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '用此模板新建' }));
   expect(await screen.findByText('已打开doc-1')).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem(homeRecentScope(owner)!) ?? 'null')).toEqual([
+    { kind: 'template', id: theme.templateId, name: '商务汇报' }
+  ]);
   expect(invokeOffice).toHaveBeenCalledWith(
     'create',
     {
@@ -1005,7 +1014,11 @@ it('revokes a personal brand kit from the brand panel', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '品牌' }));
   expect(await screen.findByText('旧品牌')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '撤销品牌' }));
-  expect(invokeOffice).not.toHaveBeenCalledWith('revokebrand', expect.anything(), expect.anything());
+  expect(invokeOffice).not.toHaveBeenCalledWith(
+    'revokebrand',
+    expect.anything(),
+    expect.anything()
+  );
   fireEvent.click(await screen.findByRole('button', { name: '撤销' }));
   expect(invokeOffice).toHaveBeenCalledWith(
     'revokebrand',

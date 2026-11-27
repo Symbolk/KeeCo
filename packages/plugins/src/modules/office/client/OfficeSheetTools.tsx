@@ -134,6 +134,21 @@ export function OfficeSheetTools({
   const showExtended = toolbarWidth >= 1180;
   const selected = sheetRange(range);
   const cells = new Map((sheet.cells ?? []).map((cell) => [cell.cell, cell]));
+  const draftPrefix = `cell:${sheet.sheetId}:`;
+  for (const [key, draftValue] of Object.entries(session.values ?? {})) {
+    if (!key.startsWith(draftPrefix)) continue;
+    const address = key.slice(draftPrefix.length);
+    if (!address) continue;
+    const existing = cells.get(address);
+    const formula = draftValue.startsWith('=') ? draftValue.slice(1) : undefined;
+    cells.set(address, {
+      cell: address,
+      value: draftValue,
+      ...(formula === undefined ? { rawValue: draftValue } : { formula }),
+      ...(existing?.format ? { format: existing.format } : {}),
+      truncated: false
+    });
+  }
   // The inspect payload loads one window at a time. Sorting and Text to Columns
   // must tell a blank cell from a cell that was never loaded, so both read the
   // same description of the loaded area: the sheet window when present, the

@@ -120,7 +120,10 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
           files: [{ path: 'plugin.json', content: expect.any(Uint8Array) }]
         },
         'api-delivery',
-        null
+        null,
+        undefined,
+        // The host records how the bytes arrived; the body never names a channel of its own.
+        { channel: 'local' }
       ]);
       const malformed = {
         ...payload,
@@ -168,7 +171,9 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
           ]
         },
         'keeco-notes',
-        null
+        null,
+        undefined,
+        { channel: 'local' }
       ]);
       const missing = await app.inject({
         method: 'POST',
@@ -178,6 +183,26 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
       expect(missing.statusCode).toBe(400);
       expect(missing.body).toContain('skills/brief/SKILL.md');
       expect(calls.importPackage).toHaveBeenCalledTimes(2);
+      // Developing the package is the one thing a caller may say about where its bytes came from.
+      const authored = await app.inject({
+        method: 'POST',
+        url: path,
+        payload: {
+          format: 'keeco-manifest',
+          idempotencyKey: 'keeco-authored',
+          files,
+          authored: true
+        }
+      });
+      expect(authored.statusCode, authored.body).toBe(200);
+      expect(calls.importPackage).toHaveBeenLastCalledWith(
+        actor,
+        expect.anything(),
+        'keeco-authored',
+        null,
+        undefined,
+        { channel: 'authored' }
+      );
     } finally {
       await app.close();
     }

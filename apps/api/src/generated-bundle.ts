@@ -1,4 +1,5 @@
 import type { StandardPluginService } from '@keeco/plugin-platform';
+import { inc, maxSatisfying } from 'semver';
 import type { GeneratedBundleInput } from '@keeco/plugins/composition/generated-installation-contracts';
 import type { PluginBrowserHost } from './plugin-browser-host.js';
 
@@ -13,13 +14,40 @@ export async function installGeneratedBundle(
     (rev) => rev.packageKey === supply.packageKey
   );
   input.validateExisting?.(revisions);
+  // Native package coordinates are immutable. Refuse before importing or disabling
+  // the current installation, so a regenerated bundle cannot break a working version.
+  if (
+    supply.originalVersion &&
+    supply.components.some((component) => component.kind === 'bundle-host') &&
+    revisions.some(
+      (row) => row.originalVersion === supply.originalVersion && row.digest !== supply.digest
+    )
+  ) {
+    const latest = maxSatisfying(
+      revisions.flatMap((row) => row.originalVersion ?? []),
+      '*',
+      {
+        includePrerelease: true
+      }
+    );
+    const nextVersion = inc(latest ?? supply.originalVersion, 'patch');
+    return {
+      status: 'version_conflict' as const,
+      packageKey: supply.packageKey,
+      version: supply.originalVersion,
+      nextVersion,
+      message: `Plugin version ${supply.originalVersion} already has different content. Compile a new version, for example ${nextVersion}, then install its receipt.`
+    };
+  }
   const revision =
     revisions.find((row) => row.digest === supply.digest) ??
     (await service.importPackage(
       actor,
       supply,
       input.producer + '-import.' + input.receipt,
-      revisions[0]?.digest ?? null
+      revisions[0]?.digest ?? null,
+      undefined,
+      { channel: 'generated', source: input.producer }
     ));
   await input.assertCurrent();
   const existing = (await service.listInstallations(actor)).find(

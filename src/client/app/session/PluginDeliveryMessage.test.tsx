@@ -97,6 +97,53 @@ it('shows a standalone article link without fetching a remote cover or turning a
   expect(container.querySelector('img, video, audio, iframe')).toBeNull();
 });
 
+it('lays out a structured delivery as a publication and keeps the attachments it does not place', () => {
+  const picture = {
+    artifactId: '01900000-0000-7000-8000-000000000003',
+    mediaType: 'image/png',
+    fileName: '配图.png',
+    sizeBytes: 1
+  };
+  const document = {
+    kind: 'brief',
+    title: '科技趣闻日报',
+    items: [{ headline: '头条', body: '正文', sources: [] }]
+  };
+  const media = {
+    artifactId: '01900000-0000-7000-8000-000000000001',
+    mediaType: 'text/markdown',
+    fileName: 'brief.md',
+    name: '知识订阅',
+    attachments: [picture, { ...picture, artifactId: '01900000-0000-7000-8000-000000000004' }]
+  };
+  const placed = render(
+    <PluginDeliveryMessage
+      title="知识订阅 · 图文简报"
+      text="# 科技趣闻日报\n\n正文"
+      document={{
+        ...document,
+        items: [{ ...document.items[0], image: { artifactId: picture.artifactId } }]
+      }}
+      media={media}
+    />
+  );
+  expect(placed.container.querySelector('section.sess-pub')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '知识订阅 · 图文简报' })).toBeNull();
+  // The story shows its own picture; only the unplaced one follows the publication.
+  expect(placed.container.querySelectorAll('figure.sess-photo')).toHaveLength(2);
+  cleanup();
+  const { container } = render(
+    <PluginDeliveryMessage
+      title="知识订阅 · 图文简报"
+      text="# 科技趣闻日报\n\n正文"
+      document={{ ...document, kind: 'sheet' }}
+      media={media}
+    />
+  );
+  expect(container.querySelector('section.sess-pub')).toBeNull();
+  expect(screen.getByRole('heading', { name: '知识订阅 · 图文简报' })).toBeTruthy();
+});
+
 it('downloads authorized brief and evidence attachments while keeping article links viewable', () => {
   const briefId = '01900000-0000-7000-8000-000000000001';
   const evidenceId = '01900000-0000-7000-8000-000000000002';

@@ -91,9 +91,11 @@ describe('authenticated documentation site', () => {
       ]) {
         expect((await app.inject({ url, headers })).statusCode, url).toBe(404);
       }
-      const legacy = await app.inject({ url: '/docs/app/aaas', headers });
-      expect(legacy.statusCode).toBe(308);
-      expect(legacy.headers.location).toBe('/docs/app/agent-catalog');
+      for (const url of ['/docs/app/aaas', '/docs/app/aaas/']) {
+        const legacy = await app.inject({ url, headers });
+        expect(legacy.statusCode, url).toBe(308);
+        expect(legacy.headers.location).toBe('/docs/app/agent-catalog');
+      }
     });
   it('protects HTML and assets and rejects revoked sessions', async () => {
     const { app, identity, token, headers } = await fixture();

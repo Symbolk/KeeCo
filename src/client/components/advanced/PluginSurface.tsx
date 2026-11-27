@@ -129,7 +129,11 @@ export function SlotOutlet<N extends SlotName>({
             return false;
           if (entry.value.signal.aborted) return false;
           // Installed call views may inspect only their own receipts, including during matching.
-          if (name === 'session.call' && 'itemId' in owner && !entry.source?.bundledPluginKey) {
+          if (
+            (name === 'session.call' || name === 'session.call.status') &&
+            'itemId' in owner &&
+            !entry.source?.bundledPluginKey
+          ) {
             const source = entry.source?.installationId;
             if (
               !source ||

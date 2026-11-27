@@ -1,0 +1,205 @@
+/* A plugin in a session: its tag, its state badge and its facts.
+   The tag shares the plugin reference's look; the badge carries a breathing dot while the
+   plugin stands assembled or is running, a still dot while it waits or failed, none once released. */
+.sess-plugin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.session-plugin-reference.sess-plugin-tag {
+  max-width: min(100%, 16rem);
+  padding: 0 var(--keeco-space-2);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-content);
+  vertical-align: middle;
+}
+.session-plugin-reference.sess-plugin-tag:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--keeco-color-bg-fill);
+}
+.sess-plugin-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-control);
+  white-space: nowrap;
+}
+.sess-plugin-state[data-standing='mounted'] {
+  color: var(--keeco-color-success);
+}
+.sess-plugin-state[data-standing='running'] {
+  color: var(--keeco-color-primary);
+}
+.sess-plugin-state[data-standing='waiting'] {
+  color: var(--keeco-color-warning);
+}
+.sess-plugin-state[data-standing='failed'] {
+  color: var(--keeco-color-error);
+}
+.sess-plugin-state-dot {
+  position: relative;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--keeco-radius-round);
+  background: currentColor;
+}
+/* The ring around the dot breathes; the dot itself stays still and readable. */
+.sess-plugin-state-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+}
+.sess-plugin-state[data-standing='mounted'] .sess-plugin-state-dot::after {
+  animation: sess-plugin-breathe 3.2s ease-in-out infinite;
+}
+.sess-plugin-state[data-standing='running'] .sess-plugin-state-dot::after {
+  animation: sess-plugin-breathe 1.4s ease-in-out infinite;
+}
+@keyframes sess-plugin-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.16;
+  }
+  50% {
+    transform: scale(2);
+    opacity: 0.44;
+  }
+}
+
+/* A fact a plugin row states: its version, how many tools it brought, how it was mounted. */
+.sess-plugin-fact {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 0 var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-control);
+  white-space: nowrap;
+}
+
+/* The plugin that ran a call, named on the call's row. It keeps the row's quiet look and
+   turns into a link only where the catalog can take the name somewhere. */
+.sess-plugin-source {
+  max-width: min(100%, 12rem);
+  padding: 0 var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
+}
+a.sess-tool-provider.sess-plugin-source,
+.sess-tool-provider > .sess-plugin-source {
+  min-height: 0;
+  color: var(--keeco-color-text-secondary);
+  text-decoration: none;
+}
+a.sess-tool-provider.sess-plugin-source:is(:hover, :focus-visible),
+a.sess-tool-provider.sess-plugin-source[aria-expanded='true'] {
+  background: transparent;
+  color: var(--keeco-color-primary);
+}
+
+/* Up to three plugin marks in the capsule's icon, overlapping as the member faces do. */
+.sess-plugin-marks {
+  display: inline-flex;
+  align-items: center;
+}
+.sess-plugin-marks > .session-plugin-reference__mini {
+  border-radius: var(--keeco-radius-round);
+  outline: 2px solid var(--sess-surface, var(--keeco-color-bg-container));
+}
+.sess-plugin-marks > .session-plugin-reference__mini + .session-plugin-reference__mini {
+  margin-inline-start: -6px;
+}
+
+/* Hover details: what the plugin depends on and what it registered. */
+.sess-plugin-detail {
+  padding: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.sess-plugin-detail-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+}
+.sess-plugin-detail-identity small,
+.sess-plugin-detail-dl dd {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-plugin-detail-status {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin-block-start: var(--keeco-space-2);
+}
+.sess-plugin-detail-error {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-error);
+  font-size: var(--keeco-font-caption);
+}
+.sess-plugin-detail-dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin: var(--keeco-space-2) 0 0;
+  font-size: var(--keeco-font-caption);
+}
+.sess-plugin-detail-dl dt {
+  color: var(--keeco-color-text-tertiary);
+}
+.sess-plugin-detail-dl dd {
+  margin: 0;
+}
+.sess-plugin-dependency {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sess-plugin-dependency + .sess-plugin-dependency {
+  margin-inline-start: var(--keeco-space-2);
+}
+.sess-plugin-dependency[data-missing] {
+  color: var(--keeco-color-warning);
+}
+
+.sess-status-plugins {
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sess-status-plugin {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-2) var(--keeco-space-1);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+}
+.sess-status-plugin-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sess-plugin-state .sess-plugin-state-dot::after {
+    animation: none;
+  }
+}

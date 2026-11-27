@@ -179,6 +179,17 @@ export function InteractionView({
   const [facts, setFacts] = useState<InteractionStateFacts | null>(null);
   const [takeover, setTakeover] = useState<InteractionTakeoverResult | null>(null);
   const [handback, setHandback] = useState<{ resourceId: string; fence: number } | null>(null);
+  const [failedWorkflowReturn, setFailedWorkflowReturn] = useState<{
+    resourceId: string;
+    fence: number;
+  } | null>(null);
+  const retryWorkflowFence =
+    onWorkflowHandback &&
+    failedWorkflowReturn?.resourceId === resourceId &&
+    facts?.controlMode === 'agent' &&
+    facts.fence === failedWorkflowReturn.fence + 1
+      ? failedWorkflowReturn.fence
+      : undefined;
   const [address, setAddress] = useState(initialAddress ?? '');
   const [pageTabs, setPageTabs] = useState<BrowserPageTab[]>([]);
   const { preferences: browserPreferences, update: updateBrowserPreferences } =
@@ -1174,6 +1185,7 @@ export function InteractionView({
     transferring.current = true;
     controlHandoffInFlight.current = true;
     const generation = viewGeneration.current;
+    const expectedFence = retryWorkflowFence ?? facts?.fence;
     actionGeneration.current++;
     controlGeneration.current++;
     inputEpoch.current++;
@@ -1190,7 +1202,8 @@ export function InteractionView({
           // Drop unsent input, then let the already submitted human action finish
           // before returning the page to the agent. Never replay unknown effects.
           await inputQueue.current;
-          returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback, facts?.fence);
+          returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback, expectedFence);
+          setFailedWorkflowReturn(null);
           setHandback({ resourceId, fence: returned.fence });
           setLeaseKeepalive(false);
           if (generation === viewGeneration.current) {
@@ -1209,6 +1222,16 @@ export function InteractionView({
         if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
       })
       .catch(async (cause) => {
+        if (
+          expectedFence !== undefined &&
+          cause instanceof ApiError &&
+          apiProblemCode(cause) === 'handback_observation_failed' &&
+          generation === viewGeneration.current
+        ) {
+          setFailedWorkflowReturn({ resourceId, fence: expectedFence });
+          setControllerToken(null);
+          setLeaseKeepalive(false);
+        }
         setError(cause instanceof Error ? cause.message : String(cause));
         if (generation === viewGeneration.current) await refreshState();
       })
@@ -1226,6 +1249,7 @@ export function InteractionView({
     refreshObservation,
     onWorkflowHandback,
     browserWorkspace,
+    retryWorkflowFence,
     facts?.fence
   ]);
 
@@ -2111,13 +2135,13 @@ export function InteractionView({
           <span className="workspace-browser-handoff-label">{interfaceCopy('接管')}</span>
         </ControlButton>
       ) : null}
-      {browserWorkspace && humanMode ? (
+      {browserWorkspace && (humanMode || retryWorkflowFence !== undefined) ? (
         <ControlButton
           variant="text"
           disabled={handoffPending || transferring.current}
           className="workspace-browser-handoff"
-          aria-label={interfaceCopy('交还给智能体')}
-          title={interfaceCopy('交还给智能体')}
+          aria-label={interfaceCopy(retryWorkflowFence === undefined ? '交还给智能体' : '重试交还')}
+          title={interfaceCopy(retryWorkflowFence === undefined ? '交还给智能体' : '重试交还')}
           icon={<Bot size={18} />}
           onClick={() => void handleResume()}
         />
@@ -2127,8 +2151,16 @@ export function InteractionView({
           trigger={['click']}
           menu={{
             items: [
-              ...(humanMode
-                ? [{ key: 'release', label: interfaceCopy('结束接管'), disabled: handoffPending }]
+              ...(humanMode || retryWorkflowFence !== undefined
+                ? [
+                    {
+                      key: 'release',
+                      label: interfaceCopy(
+                        retryWorkflowFence === undefined ? '结束接管' : '重试交还'
+                      ),
+                      disabled: handoffPending
+                    }
+                  ]
                 : []),
               {
                 key: 'stop',
@@ -2680,14 +2712,14 @@ export function InteractionView({
         )}
       </section>
       <footer className="sess-ix-actions">
-        {humanMode ? (
+        {humanMode || retryWorkflowFence !== undefined ? (
           <ControlButton
             variant="text"
             size="small"
             disabled={busy}
             onClick={() => void handleResume()}
           >
-            {interfaceCopy('交还代理')}
+            {interfaceCopy(retryWorkflowFence === undefined ? '交还代理' : '重试交还')}
           </ControlButton>
         ) : (
           <ControlButton

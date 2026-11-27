@@ -53,6 +53,7 @@
     "antd-img-crop": "^4.25.0",
     "dayjs": "1.11.21",
     "echarts": "^6.1.0",
+    "fflate": "0.8.3",
     "fuzzysort": "4.0.2",
     "html-to-image": "^1.11.13",
     "i18next": "26.3.1",

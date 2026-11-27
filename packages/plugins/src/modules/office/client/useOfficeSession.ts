@@ -896,7 +896,13 @@ export function useOfficeSession(source: OfficeSource) {
     const baseline = current.current;
     if (!baseline || conflict || uncertain || awaitingRefresh || acknowledged.current)
       return undefined;
-    if (expected && (baseline.version !== expected.version || baseline.digest !== expected.digest))
+    if (
+      expected &&
+      (baseline.version !== expected.version ||
+        baseline.digest !== expected.digest ||
+        requestLock.current ||
+        pending.current)
+    )
       return Promise.resolve(false);
     draft.current = {
       staged: { ...draft.current.staged, [key]: commands },
@@ -907,7 +913,6 @@ export function useOfficeSession(source: OfficeSource) {
     setValues(draft.current.values);
     persistDraft();
     if (requestLock.current || pending.current) {
-      if (expected) return Promise.resolve(false);
       queued.current.set(key, { commands, value });
       inFlightEdits.current.staged[key] = commands;
       if (value !== undefined) inFlightEdits.current.values[key] = value;

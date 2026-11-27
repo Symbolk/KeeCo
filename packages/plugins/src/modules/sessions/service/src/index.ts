@@ -100,6 +100,8 @@ export * from './sync/index.js';
 
 export * from './activity.js';
 
+export * from './plugin-lifecycle.js';
+
 export * from './recovery/model.js';
 export * from './projects-pg.js';
 export * from './project-materials.js';

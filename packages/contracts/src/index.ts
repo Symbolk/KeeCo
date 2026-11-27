@@ -5,8 +5,9 @@ export * from './retired-application.js';
 export * from './plugin-display.js';
 export * from './plugin-references.js';
 export * from './resource-icon.js';
-export type { PluginDeliveryAttachment } from './plugin-delivery.js';
+export * from './plugin-delivery.js';
 export * from './plugin-definition.js';
+export * from './capability-origin.js';
 export type {
   NativeToolDispatchReference,
   NativeToolPreparationReference
@@ -588,7 +589,7 @@ export * from './desktop-companion.js';
 export type * from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './agent-card-link.js';
-export type { LinkeeCommunityStatus, LinkeeCommunityAuthorization } from './linkee-community.js';
+export * from './linkee-community.js';
 export * from './peer-connection-reference.js';
 export * from './node-pairing-qr.js';
 

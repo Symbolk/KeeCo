@@ -1,3 +1,10 @@
 export { CommunityHome } from './CommunityHome';
 export { CommunityPluginDirectory } from './CommunityDirectory';
-export { useCommunityConnection, hubNames } from './connection';
+export {
+  useCommunityConnection,
+  useCommunityTime,
+  canContribute,
+  hubNames,
+  type Connection
+} from './connection';
+export { CommunityCapabilityContribution } from './CommunityCapabilityContribution';

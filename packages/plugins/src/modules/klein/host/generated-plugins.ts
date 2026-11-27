@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { toBundlePackageSupply } from '@keeco/imports';
+import { importManifestPackage, toBundlePackageSupply } from '@keeco/imports';
 import type { HostBundle } from '@keeco/plugins/composition';
 import type { StandardActor } from '@keeco/plugin-platform';
 import type { GeneratedBundleInstaller } from '../../../composition/generated-installation-contracts.js';
@@ -23,7 +23,11 @@ export interface KleinToolchain {
 export class KleinPluginHost {
   private trust?: ReturnType<typeof workflowTrust>;
   private producerFiles = new Map<string, string>();
-  private layout?: (profile: Record<string, unknown>, plan: unknown) => Record<string, unknown>;
+  private layout?: (
+    profile: Record<string, unknown>,
+    plan: unknown,
+    standard: boolean
+  ) => Record<string, unknown>;
   constructor(
     private readonly options: {
       installGenerated: GeneratedBundleInstaller;
@@ -60,19 +64,22 @@ export class KleinPluginHost {
     };
   }
   private parse(upload: unknown) {
-    const supply = toBundlePackageSupply(decodePluginFiles(uploadSchema.parse(upload).files));
+    const files = decodePluginFiles(uploadSchema.parse(upload).files);
+    if (!this.trust || !this.layout) throw Error('klein_host_unavailable');
+    const { graph, profile, standard } = checkWorkflowBundle(
+      files.map((f) => ({ path: f.path, bytes: f.content })),
+      this.trust
+    );
+    const supply = standard ? importManifestPackage(files).supply : toBundlePackageSupply(files);
     const text = (path: string) => {
       const file = supply.files.find((file) => file.path === path);
       if (!file) throw Error('klein_plugin_asset_missing');
       return Buffer.from(file.content).toString('utf8');
     };
-    if (!this.trust || !this.layout) throw Error('klein_host_unavailable');
-    const { graph, profile } = checkWorkflowBundle(
-      supply.files.map((f) => ({ path: f.path, bytes: f.content })),
-      this.trust
-    );
-    for (const [path, value] of Object.entries(this.layout(profile, graph.content.plan)))
-      if (!isDeepStrictEqual(JSON.parse(text(path)), value))
+    for (const [path, value] of Object.entries(this.layout(profile, graph.content.plan, standard)))
+      if (
+        !isDeepStrictEqual(typeof value === 'string' ? text(path) : JSON.parse(text(path)), value)
+      )
         throw Error('klein_plugin_layout_changed');
     return { supply, operations: ['run_workflow'] };
   }

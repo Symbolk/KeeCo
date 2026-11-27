@@ -101,6 +101,21 @@ it('opens quick insert submenus without editing and closes nested menus one leve
   expect(insert).not.toHaveBeenCalled();
 });
 
+it('enables the bookmark entry only when a bookmark tool is wired in', async () => {
+  const bookmark = vi.fn();
+  render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({ bookmarkTool: <button onClick={bookmark}>书签</button> })}
+      />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  const panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '书签' }));
+  expect(bookmark).toHaveBeenCalledTimes(1);
+});
+
 it('puts outline under Page and limits compact Reference to the observed five commands', async () => {
   render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));

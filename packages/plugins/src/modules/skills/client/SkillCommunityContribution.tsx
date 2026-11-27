@@ -1,5 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Select, Typography } from '@keeco/components/basic';
 import { useSelfSkills } from '@keeco/plugins/skills/client/hooks/skills';
@@ -31,14 +31,28 @@ interface PublicationResult {
 
 export function SkillCommunityContribution({
   skillId,
-  attribution
+  attribution,
+  open: shown,
+  onClose
 }: {
   skillId?: string;
   attribution?: string;
+  /** A page that opens the drawer itself passes this and gets no button of the drawer's own. */
+  open?: boolean;
+  onClose?(): void;
 }) {
   const language = useInterfaceLanguage();
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const open = shown ?? opened;
+  const setOpen = (next: boolean) => {
+    setOpened(next);
+    if (!next) onClose?.();
+  };
   const [form] = Form.useForm<PublicationForm>();
+  // A drawer opened for one skill starts on that skill.
+  useEffect(() => {
+    if (open && skillId) form.setFieldValue('skillId', skillId);
+  }, [open, skillId, form]);
   const [review, setReview] = useState<{
     input: Record<string, unknown>;
     result: PublicationResult;
@@ -80,15 +94,11 @@ export function SkillCommunityContribution({
   };
   return (
     <>
-      <Button
-        type="text"
-        onClick={() => {
-          setOpen(true);
-          if (skillId) form.setFieldValue('skillId', skillId);
-        }}
-      >
-        {interfaceCopy('发布到社区')}
-      </Button>
+      {shown === undefined ? (
+        <Button type="text" onClick={() => setOpen(true)}>
+          {interfaceCopy('发布到社区')}
+        </Button>
+      ) : null}
       <Drawer
         open={open}
         onClose={close}

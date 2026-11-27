@@ -1,0 +1,45 @@
+.creator-center {
+  min-width: 0;
+  container: creator-center / inline-size;
+}
+.creator-center > .keeco-list-toolbar {
+  margin-bottom: var(--keeco-space-6);
+}
+.creator-work-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--keeco-space-8);
+  block-size: var(--keeco-space-8);
+  color: var(--keeco-color-text-secondary);
+}
+.creator-work-body {
+  display: grid;
+  flex: 1;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.creator-work-summary {
+  overflow: hidden;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creator-work-facts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  white-space: nowrap;
+}
+@container creator-center (max-width: 40rem) {
+  .creator-work-detail {
+    display: none;
+  }
+}

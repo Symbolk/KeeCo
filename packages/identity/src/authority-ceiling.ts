@@ -116,7 +116,7 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
     }
     let onBehalfOf: { userId: string } | null = null;
     if (input.onBehalfOf) {
-      const represented = await this.linkedUser(input.onBehalfOf.userId);
+      const represented = await this.linkedUser(resolved.tenantId, input.onBehalfOf.userId);
       if (!represented) {
         const refusal: AuthorityCeilingOutcome = {
           ok: false,
@@ -332,12 +332,12 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
     };
   }
 
-  private async linkedUser(userId: string): Promise<Row | null> {
+  private async linkedUser(tenantId: string, userId: string): Promise<Row | null> {
     return this.first(
       `SELECT u.id FROM identity_users u
          JOIN identity_tenants t ON t.id = u.tenant_id AND t.status='active'
-        WHERE u.id=? AND u.status='active'`,
-      [userId]
+        WHERE u.id=? AND u.tenant_id=? AND u.status='active'`,
+      [userId, tenantId]
     );
   }
 

@@ -31,7 +31,26 @@ const documentRef = z
   .max(4096)
   .describe('飞书 /docx/ 链接或文档 ID。知识库链接请先解析节点，使用 docx 类型的 obj_token。');
 const docInput = z.strictObject({ documentId: documentRef });
-const nodeRef = z.string().min(1).max(4096).describe('飞书 /wiki/ 链接或节点 token');
+// Some providers serialize an array argument as a JSON string. Accept that
+// form so a correct call is not refused for a transport-level shape difference.
+const paragraphs = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  },
+  z.array(z.string().min(1).max(2000)).min(1).max(50)
+);
+const nodeRef = z
+  .string()
+  .min(1)
+  .max(4096)
+  .describe(
+    '飞书 /wiki/ 链接或节点 token；space ID 不是节点 token，请先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token'
+  );
 const wikiNode = z.object({
   space_id: token,
   node_token: token,
@@ -42,7 +61,10 @@ const wikiNode = z.object({
   parent_node_token: z.string().optional()
 });
 
-function reference(value: string, kind: 'wiki' | 'docx' | 'drive/folder') {
+export function reference(
+  value: string,
+  kind: 'wiki' | 'docx' | 'drive/folder' | 'sheets' | 'base'
+) {
   if (token.safeParse(value).success) return value;
   const url = URL.parse(value);
   const prefix = '/' + kind + '/';
@@ -110,8 +132,17 @@ function workspaceOperation<S extends z.ZodObject>(
     async invoke(input: unknown, exec: ConnectorExec) {
       exec.signal.throwIfAborted();
       const parsed = schema.safeParse(input);
-      if (!parsed.success)
-        throw new ConnectorInvokeError('feishu_invalid_input', '请核对飞书链接和操作参数。');
+      if (!parsed.success) {
+        const fields = [
+          ...new Set(parsed.error.issues.flatMap((issue) => issue.path.map(String)).filter(Boolean))
+        ];
+        throw new ConnectorInvokeError(
+          'feishu_invalid_input',
+          fields.length
+            ? `请核对飞书参数：${fields.join('、')} 的格式不正确。`
+            : '请核对飞书链接和操作参数。'
+        );
+      }
       try {
         const result = await run(parsed.data, exec);
         exec.signal.throwIfAborted();
@@ -162,7 +193,7 @@ const operations = [
     '列出飞书知识空间',
     z.strictObject({
       pageToken: cursor.optional(),
-      pageSize: z.number().int().min(1).max(50).optional()
+      pageSize: z.coerce.number().int().min(1).max(50).optional()
     }),
     wikiScopes('wiki:space:retrieve'),
     'none',
@@ -182,15 +213,24 @@ const operations = [
     'none',
     async ({ nodeToken }, exec) => {
       const id = reference(nodeToken, 'wiki');
-      const { node } = z
-        .object({ node: wikiNode })
-        .parse(
-          await feishuDomainTransport(exec).json(
-            'wiki/v2/spaces/get_node?' + new URLSearchParams({ token: id })
-          )
-        );
-      if (node.node_token !== id) throw new Error('unexpected wiki node');
-      return node;
+      try {
+        const { node } = z
+          .object({ node: wikiNode })
+          .parse(
+            await feishuDomainTransport(exec).json(
+              'wiki/v2/spaces/get_node?' + new URLSearchParams({ token: id })
+            )
+          );
+        if (node.node_token !== id) throw new Error('unexpected wiki node');
+        return node;
+      } catch (error) {
+        if (error instanceof ConnectorInvokeError && error.code === 'feishu_folder_not_found')
+          throw new ConnectorInvokeError(
+            'feishu_wiki_node_not_found',
+            '飞书知识库节点不存在，请确认传入的是 /wiki/ 节点 token；space ID 不是节点 token，可先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token。'
+          );
+        throw error;
+      }
     }
   ),
   workspaceOperation(
@@ -292,7 +332,7 @@ const operations = [
     'append-paragraphs',
     '向飞书文档末尾追加段落',
     docInput.extend({
-      paragraphs: z.array(z.string().min(1).max(2000)).min(1).max(50)
+      paragraphs
     }),
     writeScopes,
     'external-unknown',

@@ -1,4 +1,4 @@
-import { localizedAssetField, sessionPluginSelectionKey } from '@keeco/contracts';
+import { localizedAssetField } from '@keeco/contracts';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/plugins/sessions';
 import {
@@ -9,6 +9,8 @@ import {
   type RunSettlementFacts
 } from '@keeco/plugins/sessions';
 import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
+import { boundPluginAdoption, boundPluginInstallations } from './session-plugin-adoption.js';
+import type { PluginLifecycleInstallation } from '@keeco/plugins/sessions';
 import { hasEnteredMemory } from './session-memory-event.js';
 import { SessionTaskHandoff } from './session-task-handoff.js';
 import {
@@ -72,6 +74,14 @@ export interface RunFacts {
   readonly modelName?: string;
   readonly modelEnterpriseProvided?: boolean;
   readonly modelOrigin?: import('@keeco/contracts').ModelOrigin;
+}
+
+/** The activity a tool's owner declared for it, sealed with the run's tool facts. */
+function declaredActivity(
+  run: Pick<RunFacts, 'tools'>,
+  capability: string | undefined
+): string | undefined {
+  return run.tools?.find((tool) => tool.capability === capability)?.activity;
 }
 
 export interface NativeApprovalFacts {
@@ -256,6 +266,18 @@ export interface SessionAdvanceOptions {
    * Shared/multi-worker owners must leave this unset. */
   readonly interruptedBefore?: Date;
   readonly now?: () => Date;
+  /**
+   * Closes the plugin rows of a run that ended without writing its releases, as after a host
+   * restart. Absent ⇒ such rows keep their last checkpoint.
+   */
+  readonly pluginLifecycle?: {
+    releaseInterrupted(input: {
+      tenantId: string;
+      sessionId: string;
+      runId: string;
+      installations: readonly PluginLifecycleInstallation[];
+    }): Promise<unknown>;
+  };
 }
 
 const TERMINAL = new Set(['succeeded', 'failed', 'canceled']);
@@ -435,26 +457,6 @@ export async function recordSessionSkillAdoption(
   }
 }
 
-function boundPluginAdoption(tool: BoundTool, composition: readonly BoundSessionPlugin[]) {
-  if (tool.plugin) {
-    return { ...tool.plugin, name: tool.plugin.packageKey, operations: tool.operations };
-  }
-  if (!tool.component || !tool.cordis || !tool.sessionPlugin) return;
-  const key = sessionPluginSelectionKey(tool.sessionPlugin);
-  const entry = composition.find((row) => sessionPluginSelectionKey(row.selection) === key);
-  return {
-    name:
-      entry?.sessionPluginProduct?.name ||
-      tool.sessionPluginProduct?.name ||
-      tool.cordis.packageKey,
-    packageKey: tool.component.packageKey,
-    installationId: tool.component.installationId,
-    installationControlVersion: tool.component.controlVersion,
-    packageVersion: tool.cordis.version,
-    operations: tool.cordis.selectionOperations
-  };
-}
-
 /** Earliest confirmed load or successful use. A catalog listing grants no visibility. */
 function pluginLoadTimes(calls: RunFacts['calls'], nativeCalls: RunFacts['nativeCalls']) {
   const times = new Map<string, Date>();
@@ -590,9 +592,13 @@ export class SessionAdvance {
   private readonly appendedCalls = new Map<string, Set<string>>();
   /** One activity refresh per session at a time, shared by every reader. */
   private readonly refreshes = new Map<string, { at: number; pending?: Promise<void> }>();
+  /** Runs of this process whose plugin rows were already checked for an unwritten release. */
+  private readonly releasedPlugins = new Set<string>();
+  private readonly pluginLifecycle: SessionAdvanceOptions['pluginLifecycle'];
 
   constructor(options: SessionAdvanceOptions) {
     this.goals = options.goals;
+    this.pluginLifecycle = options.pluginLifecycle;
     this.currentCodingSource = options.currentCodingSource;
     this.service = options.service;
     this.admission = options.admission;
@@ -698,6 +704,7 @@ export class SessionAdvance {
         projected = result.projected;
         if (projected && run.runRole !== 'child') this.titles?.afterTurn(scope, sessionId, run);
         settledMainline = run;
+        await this.closeReleasedPlugins(scope, sessionId, run);
       }
     }
     // 1.5 Open-evidence runs that are no longer the mainline: under burst
@@ -882,6 +889,39 @@ export class SessionAdvance {
     return pending;
   }
 
+  /**
+   * A host restart can end a run before its plugins' release was written. Once per process
+   * and run, the plugins of an ended run are checked against that end.
+   */
+  private async closeReleasedPlugins(
+    scope: { tenantId: string },
+    sessionId: string,
+    run: RunFacts
+  ): Promise<void> {
+    if (!this.pluginLifecycle) return;
+    const key = JSON.stringify([scope.tenantId, sessionId, run.runId]);
+    // Marked first: a failed check is reported once, not retried on every pass.
+    if (this.releasedPlugins.has(key)) return;
+    this.releasedPlugins.add(key);
+    if (this.releasedPlugins.size > 4096) this.releasedPlugins.clear();
+    const installations = boundPluginInstallations(
+      run.tools ?? [],
+      run.pluginComposition ?? []
+    ).map((adoption) => ({
+      installationId: adoption.installationId,
+      controlVersion: adoption.installationControlVersion,
+      pluginId: adoption.packageKey,
+      title: `载入插件 ${adoption.name}`
+    }));
+    if (installations.length)
+      await this.pluginLifecycle.releaseInterrupted({
+        tenantId: scope.tenantId,
+        sessionId,
+        runId: run.runId,
+        installations
+      });
+  }
+
   private async refreshActivityNow(scope: { tenantId: string }, sessionId: string): Promise<void> {
     const session = await this.store.getSession(scope, sessionId);
     if (!session?.mainRunId || session.lifecycle !== 'open') return;
@@ -1047,6 +1087,9 @@ export class SessionAdvance {
                     .display
                 }
               : {}),
+            ...(declaredActivity(run, call.capabilityId)
+              ? { toolActivity: declaredActivity(run, call.capabilityId) }
+              : {}),
             ...(call.kind === 'model' && run.modelName
               ? {
                   modelName: run.modelName,
@@ -1145,6 +1188,9 @@ export class SessionAdvance {
                     .display
                 }
               : {}),
+            ...(declaredActivity(run, approval.toolName)
+              ? { toolActivity: declaredActivity(run, approval.toolName) }
+              : {}),
             kind: 'tool',
             status:
               approval.status === 'rejected' || approval.status === 'cancelled'
@@ -1208,6 +1254,8 @@ export class SessionAdvance {
       const output = call.kind === 'model' ? null : JSON.stringify(call.receipt?.result ?? null);
       const parameters =
         call.kind === 'model' ? null : JSON.stringify(call.intent?.arguments ?? null);
+      const toolActivity =
+        call.kind === 'tool' ? declaredActivity(run, call.providerOrTool) : undefined;
       await this.appendCallEvent(scope, sessionId, [
         {
           eventId,
@@ -1233,6 +1281,7 @@ export class SessionAdvance {
                 }
               : {}),
             ...(call.intent?.display ? { toolDisplay: call.intent.display } : {}),
+            ...(toolActivity ? { toolActivity } : {}),
             ...(call.kind === 'model' && run.modelName
               ? {
                   modelName: run.modelName,

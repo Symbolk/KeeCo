@@ -3,6 +3,7 @@ import type { ProducerToolContext } from '../../../composition/producer-contract
 
 const operations = {
   'klein.inspect': { title: '检查项目源码', capabilities: ['projects.source'] },
+  'klein.draft': { title: '生成任务图草稿', capabilities: ['projects.source'] },
   'klein.compile': {
     title: '编译项目',
     capabilities: ['projects.source', 'ids.allocate', 'plugins.validate', 'model.chat']
@@ -17,7 +18,7 @@ const operations = {
     capabilities: ['projects.source', 'plugins.validate', 'plugins.install']
   }
 };
-const reading = new Set(['klein.inspect', 'klein.observe', 'klein.validate']);
+const reading = new Set(['klein.inspect', 'klein.draft', 'klein.observe', 'klein.validate']);
 
 export function kleinTools(options: ProducerToolContext) {
   const file = options.bundle.supply.files.find((file) => file.path === 'contracts/catalog.json');

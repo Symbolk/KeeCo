@@ -9,9 +9,9 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   WorkspaceAccess,
@@ -90,6 +90,60 @@ describe('workspace access authorization', () => {
       /revoked/
     );
     expect(readFileSync(join(outside, 'secret.txt'), 'utf8')).toBe('nope');
+  });
+
+  it('rejects parent traversal after missing segments during write containment and host write', () => {
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'p07l-traverse-')));
+    const root = join(parent, 'workspace');
+    const escapedDir = join(parent, 'escaped-outside');
+    mkdirSync(root);
+    temps.push(parent);
+
+    const access = new WorkspaceAccess(grant(root));
+    const traversalPath = `${root}/missing/../../${basename(escapedDir)}/pwned.txt`;
+    expect(() => access.contain(traversalPath, 'write')).toThrow(WorkspaceAccessError);
+    expect(() => access.contain(`${root}/missing/..`, 'write')).toThrow(WorkspaceAccessError);
+    expect(access.contain(`${root}/./nested/sub/ok.txt`, 'write')).toEqual({
+      path: join(root, 'nested', 'sub', 'ok.txt'),
+      root
+    });
+
+    const hostScript = resolve('packages/agent-runtime/dist/execution/workspace-file-host.js');
+    const hostResult = spawnSync(process.execPath, [hostScript], {
+      input: JSON.stringify({
+        op: 'write',
+        path: traversalPath,
+        roots: [root],
+        writeRoots: [root],
+        content: 'pwned',
+        maxReadBytes: 4_096,
+        maxWriteBytes: 4_096
+      }),
+      encoding: 'utf8'
+    });
+    expect(hostResult.status).toBe(0);
+    expect(JSON.parse(hostResult.stdout)).toMatchObject({ ok: false, code: 'path_denied' });
+    expect(existsSync(escapedDir)).toBe(false);
+    expect(existsSync(join(root, 'missing'))).toBe(false);
+
+    const validWrite = spawnSync(process.execPath, [hostScript], {
+      input: JSON.stringify({
+        op: 'write',
+        path: `${root}/./nested/sub/ok.txt`,
+        roots: [root],
+        writeRoots: [root],
+        content: 'inside',
+        maxReadBytes: 4_096,
+        maxWriteBytes: 4_096
+      }),
+      encoding: 'utf8'
+    });
+    expect(validWrite.status).toBe(0);
+    expect(JSON.parse(validWrite.stdout)).toMatchObject({
+      ok: true,
+      path: join(root, 'nested', 'sub', 'ok.txt')
+    });
+    expect(readFileSync(join(root, 'nested', 'sub', 'ok.txt'), 'utf8')).toBe('inside');
   });
 });
 

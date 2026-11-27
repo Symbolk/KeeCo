@@ -2481,6 +2481,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         ...(admissible.capability?.display
           ? { display: { ...admissible.capability.display } }
           : {}),
+        ...(admissible.capability?.activity ? { activity: admissible.capability.activity } : {}),
         plugin: {
           installationId: liveInstallation.id,
           installationControlVersion: liveInstallation.controlVersion,
@@ -2903,6 +2904,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         ...(admissible.capability?.display
           ? { display: { ...admissible.capability.display } }
           : {}),
+        ...(admissible.capability?.activity ? { activity: admissible.capability.activity } : {}),
         plugin: null,
         operations: []
       });

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from collections import Counter
 from hashlib import sha256
@@ -9,7 +10,7 @@ from pathlib import Path
 
 config = json.loads(sys.stdin.readline())
 sys.path.insert(0, config["compiler"])
-from fcompiler.frontend import SUFFIXES, EXCLUDED, analyze_sources
+from fcompiler.frontend import SUFFIXES, EXCLUDED, MINIFIED, analyze_sources
 from fcompiler.interfaces import compile_interfaces
 
 project = Path(config["source"]).resolve(strict=True)
@@ -33,6 +34,9 @@ def add(path):
     global size
     name = path.relative_to(project).as_posix()
     if name in sources or path.is_symlink() or not path.is_file():
+        return
+    if MINIFIED.search(path.name):
+        skipped.append({"path": name, "reason": "minified_library_file"})
         return
     length = path.stat().st_size
     if length > 2_000_000:
@@ -80,7 +84,7 @@ for name in options["sourceRoots"]:
 
 # Source locations are analysis results for the current project session only.
 # Compiled packages carry the portable runtime contract.
-def source_evidence(findings):
+def source_evidence(findings, limit=24):
     items = []
     seen = set()
     for evidence, fields in findings:
@@ -91,7 +95,7 @@ def source_evidence(findings):
         if (path, line) in seen:
             continue
         seen.add((path, line))
-        if len(items) == 24:
+        if len(items) == limit:
             return {"items": items, "truncated": True}
         lines = sources[path]["text"].splitlines()
         snippet = "\n".join(lines[max(0, line - 2):line + 1])[:2048]
@@ -104,9 +108,24 @@ def source_evidence(findings):
 
 query = options.get("query") or {}
 compiler = options.get("compiler") or {}
+targets = options.get("targets")
+
+
+def matching_targets(method, path_text):
+    path_text = re.sub(r"\$\{\s*([A-Za-z_$][\w$]*)\s*\}", r"{\1}", path_text)
+    return list(dict.fromkeys(
+        target["path"]
+        for target in targets
+        if method == target["method"]
+        and re.search(
+            r"""(?:^|['"`])""" + re.escape(target["path"]) + r"""(?:$|[?'"`\n])""", path_text
+        )
+    ))
 
 
 def wanted(method, path_text, names):
+    if targets is not None:
+        return bool(matching_targets(method, path_text))
     if query.get("method") and method != query["method"]:
         return False
     if query.get("pathContains") and query["pathContains"] not in path_text:
@@ -197,8 +216,8 @@ def endpoint(interface_id, tool):
 selected = {item["id"] for item in interfaces}
 edges = [
     edge for edge in graph["edges"]
-    if (query and (edge.get("source_interface") in selected or edge.get("target_interface") in selected))
-    or (not query and edge.get("source_tool") and edge.get("target_tool"))
+    if ((query or targets) and (edge.get("source_interface") in selected or edge.get("target_interface") in selected))
+    or (not (query or targets) and edge.get("source_tool") and edge.get("target_tool"))
 ]
 
 
@@ -213,6 +232,10 @@ def interface_view(item):
         "tools": item["tools"][:4],
         "blockers": item["blockers"][:3],
     }
+    if item.get("covered_by"):
+        view["coveredBy"] = item["covered_by"][:4]
+    if targets is not None:
+        view["matchedPaths"] = matching_targets(interface_method(item), interface_text(item))
     if candidate.get("kind") == "call":
         # The compiler keeps the call as source text: the request line and the payload.
         view["call"] = {
@@ -238,6 +261,15 @@ def interface_view(item):
     return view
 
 
+def evidence_findings():
+    if targets is not None:
+        for tool in tools[:limit]:
+            for evidence in tool.get("evidence", []):
+                yield evidence, {"method": tool["request"]["method"], "status": "callable"}
+    for entry in (interfaces[:limit] if targets is not None else inventory["interfaces"]):
+        yield entry.get("evidence") or {}, {"method": entry.get("method"), "status": entry.get("status")}
+
+
 reasons = Counter(reason for item in inventory["interfaces"] for reason in set(item["blockers"]))
 print(json.dumps({
     "coverage": inventory["coverage"],
@@ -261,8 +293,5 @@ print(json.dumps({
     "totalDependencies": len(edges),
     "blockers": [{"reason": reason, "interfaces": count} for reason, count in reasons.most_common(8)],
     "skipped": skipped[:24],
-    "sourceEvidence": source_evidence(
-        (entry.get("evidence") or {}, {"method": entry.get("method"), "status": entry.get("status")})
-        for entry in inventory["interfaces"]
-    ),
+    "sourceEvidence": source_evidence(evidence_findings(), limit=limit if targets is not None else 24),
 }))

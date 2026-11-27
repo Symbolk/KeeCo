@@ -152,6 +152,16 @@
   container: agent-config / inline-size;
 }
 
+/* The studio's back row: the same height as the debug pane's header beside it. */
+.agent-studio-config-bar {
+  display: flex;
+  flex: none;
+  min-height: 52px;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
 .agent-conversation-pane-header {
   display: flex;
   flex: none;

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
@@ -57,7 +58,9 @@ function appearanceSpec(): AgentSpec {
   };
 }
 
-function renderConsolePanel(spec: AgentSpec = appearanceSpec()) {
+type PanelProps = Partial<ComponentProps<typeof ConversationalConfigPanel>>;
+
+function renderPanel(props: PanelProps = {}) {
   const onChange = vi.fn();
   render(
     <QueryClientProvider
@@ -65,8 +68,7 @@ function renderConsolePanel(spec: AgentSpec = appearanceSpec()) {
     >
       <MemoryRouter>
         <ConversationalConfigPanel
-          presentation="console"
-          spec={spec}
+          spec={appearanceSpec()}
           agentName="研发助手"
           syncKey="test-draft"
           tenantId="tenant-1"
@@ -82,12 +84,18 @@ function renderConsolePanel(spec: AgentSpec = appearanceSpec()) {
           onModelChange={vi.fn()}
           onSave={vi.fn()}
           onPublish={vi.fn()}
+          {...props}
         />
       </MemoryRouter>
     </QueryClientProvider>
   );
-  fireEvent.click(screen.getByRole('tab', { name: '对话外观' }));
   return { onChange };
+}
+
+function renderConsolePanel(spec: AgentSpec = appearanceSpec()) {
+  const view = renderPanel({ presentation: 'console', spec });
+  fireEvent.click(screen.getByRole('tab', { name: '对话外观' }));
+  return view;
 }
 
 describe('ConversationalConfigPanel console appearance pane', () => {
@@ -134,5 +142,25 @@ describe('ConversationalConfigPanel console appearance pane', () => {
       'Analyze the troubleshooting path'
     );
     expect(next.conversation?.i18n?.translations.en?.['suggestedQuestions.1']).toBeUndefined();
+  });
+});
+
+describe('ConversationalConfigPanel studio back row', () => {
+  it('names where the back arrow leads, and goes there', () => {
+    const onBack = vi.fn();
+    renderPanel({ onBack, backLabel: '返回创作者中心' });
+    const bar = document.querySelector<HTMLElement>('.agent-studio-config-bar');
+    expect(bar).not.toBeNull();
+    // The form stays below the row, as before.
+    expect(bar!.compareDocumentPosition(screen.getByRole('textbox', { name: '名称' }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    fireEvent.click(within(bar!).getByRole('button', { name: '返回创作者中心' }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it('has no back row when the surface offers no way back', () => {
+    renderPanel();
+    expect(document.querySelector('.agent-studio-config-bar')).toBeNull();
   });
 });

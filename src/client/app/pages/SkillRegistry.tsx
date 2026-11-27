@@ -30,7 +30,7 @@ export function installedSkillRow(entry: InstalledSkillEntry, language: string) 
   const sourceName = native
     ? (source.framework ?? localizedAssetField(source.publisher, 'name', language))
     : market
-      ? [copy('技能市场'), source.publisher].filter(Boolean).join(' · ')
+      ? source.publisher
       : url?.protocol === 'https:'
         ? url.host + url.pathname
         : [source.kind === 'community' ? source.sourceKey : '', remoteAssetId]
@@ -63,11 +63,15 @@ export function installedSkillRow(entry: InstalledSkillEntry, language: string) 
     plugin,
     icon: entry.icon,
     source: sourceName,
+    // The hub and public imports are the host's community; a publication follows who published it.
+    origin:
+      entry.origin ??
+      (native ? 'user' : market ? (source.enterprise ? 'enterprise' : 'user') : 'community'),
     sourceHref,
     remoteAssetId,
     state: entry.state,
     versions: entry.versions,
-    group: market ? 'other' : 'external-skills',
+    group: market ? 'skill-market' : 'external-skills',
     slug: native ? source.slug : '',
     member: native ? source.memberKey : null,
     installation: native || market ? source.installationId : null,
@@ -93,6 +97,16 @@ export function installedSkillCanEnable(row: InstalledSkillRow) {
   return row.plugin.startsWith('resource:')
     ? ['active', 'unavailable', 'disabled', 'failed'].includes(row.state)
     : ['active', 'partially_active', 'installed_disabled'].includes(row.state);
+}
+
+/** The detail header's origin, followed by the hub, URL or publisher only when the tag cannot lead there. */
+function InstalledSkillOrigin({ row }: { row: InstalledSkillRow }) {
+  return (
+    <>
+      <CapabilitySourceTag origin={row.origin} to={row.sourceHref ?? undefined} />
+      {!row.sourceHref && row.source && <span>{row.source}</span>}
+    </>
+  );
 }
 
 export function InstalledSkillSection({
@@ -151,13 +165,6 @@ export function InstalledSkillSection({
               )}
             </>
           }
-          source={
-            row.sourceHref ? (
-              <CapabilitySourceTag source={row.source} to={row.sourceHref} />
-            ) : (
-              copy('来源 {{source}}', { source: row.source })
-            )
-          }
         />
       ))}
     </CapabilityList>
@@ -181,7 +188,7 @@ export function InstalledSkillRecord({
         name={row.name}
         icon={<CapabilityCatalogMark category="skills" src={row.icon} />}
         description={row.description}
-        publisher={copy('来源 {{source}}', { source: row.source })}
+        publisher={<InstalledSkillOrigin row={row} />}
         titleTags={<PluginCatalogStatus state={row.state} />}
         onBack={onBack}
         backLabel={copy('返回技能目录')}
@@ -302,9 +309,7 @@ export function CreatedSkills({
 }) {
   const { created: query, createdRows: rows } = registry;
   if (query.isError)
-    return (
-      <LoadFailure title={copy('无法读取 KeeCo 创建的技能')} onRetry={query.refetch} />
-    );
+    return <LoadFailure title={copy('无法读取 KeeCo 创建的技能')} onRetry={query.refetch} />;
   if (!rows.length) return null;
   return (
     <CapabilityList title={copy('KeeCo 创建的技能')}>
@@ -355,9 +360,7 @@ export function SkillLinksList({
     }
   });
   if (links.isError)
-    return (
-      <LoadFailure title={copy('无法读取技能链接')} onRetry={links.refetch} />
-    );
+    return <LoadFailure title={copy('无法读取技能链接')} onRetry={links.refetch} />;
   if (!rows.length && !remove.isError) return null;
   return (
     <CapabilityList

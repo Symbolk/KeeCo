@@ -53,6 +53,9 @@ import {
   PaintRoller,
   FileText,
   Italic,
+  List,
+  Bookmark,
+  MessageSquarePlus,
   Link2,
   Omega,
   Plus,
@@ -141,6 +144,7 @@ import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
+import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -452,6 +456,13 @@ export function OfficeTextEditor({
   useEffect(() => {
     if (!active || symbolDialog?.documentId !== session.document?.documentId)
       setSymbolDialog(undefined);
+  }, [active, session.document?.documentId]);
+  const [bookmarkDialog, setBookmarkDialog] = useState<
+    WordBookmarkSelection & { documentId: string }
+  >();
+  useEffect(() => {
+    if (!active || bookmarkDialog?.documentId !== session.document?.documentId)
+      setBookmarkDialog(undefined);
   }, [active, session.document?.documentId]);
   const cancelPainter = () => {
     painterRef.current = undefined;
@@ -854,6 +865,43 @@ export function OfficeTextEditor({
       documentId: session.document.documentId
     });
   };
+  const bookmarkUnavailable =
+    formatLocked ||
+    Boolean(selectedImage) ||
+    !active ||
+    !selectedBlock ||
+    !session.document ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    multiSelection.length > 1;
+  const openBookmark = () => {
+    if (bookmarkUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    const draft = wordDraftBlock(selectedBlock, structuralDraft.staged);
+    setBookmarkDialog({
+      blockId: selectedBlock.blockId,
+      start: textRange.start,
+      count: textRange.count,
+      paragraphText: draft.text ?? '',
+      documentId: session.document.documentId
+    });
+  };
+  const [commentRequest, setCommentRequest] = useState<object>();
+  // A comment anchors to selected text, so a bare caret is not a target.
+  const commentUnavailable =
+    formatLocked ||
+    Boolean(selectedImage) ||
+    !active ||
+    !selectedBlock ||
+    !textRange.count ||
+    multiSelection.length > 1 ||
+    selectedBlock.editable === false ||
+    Boolean(selectedBlock.truncated);
+  const insertComment = () => {
+    if (commentUnavailable) return;
+    cancelPainter();
+    setCommentRequest({});
+  };
   const splitAtSelection = (
     block: DocxBlock,
     range: WordTextRange,
@@ -960,6 +1008,46 @@ export function OfficeTextEditor({
             text: '',
             afterBlockId: selectedBlock.blockId,
             border: 'horizontal'
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A table of contents bookmarks every heading and appends one hyperlinked
+  // entry per heading. It is a whole-document command, so it needs no selection;
+  // it is disabled only while locked or without headings.
+  // Match the engine's TOC scope: body-level, editable heading paragraphs only.
+  // Table-cell headings and protected paragraphs are not TOC entries.
+  const hasHeadings = blocks.some(
+    (block) =>
+      block.type === 'paragraph' &&
+      !block.table &&
+      block.editable !== false &&
+      !block.truncated &&
+      (block.outlineLevel !== undefined
+        ? block.outlineLevel < 9
+        : /^Heading[1-6]$/i.test(block.style ?? ''))
+  );
+  const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
+  const insertToc = () => {
+    if (tocUnavailable) return;
+    cancelPainter();
+    // Place the entries after a leading title/cover paragraph when the document
+    // opens with one; otherwise insert at the very start so the TOC is not
+    // wedged between the first heading and its body text.
+    const first = blocks.find((block) => block.type === 'paragraph' && !block.table);
+    const leadingCover =
+      first && /^(title|subtitle)$/i.test(first.style ?? '') && first.editable !== false;
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertTableOfContents',
+            ...(leadingCover ? { afterBlockId: first.blockId } : { position: 'start' })
           }
         ]
       })
@@ -2396,6 +2484,22 @@ export function OfficeTextEditor({
       {interfaceCopy('分隔线')}
     </TextButton>
   );
+  const tocTool = (
+    <TextButton
+      type="text"
+      disabled={tocUnavailable}
+      title={
+        tocUnavailable
+          ? interfaceCopy('将段落设为标题样式后即可插入目录')
+          : interfaceCopy('为标题生成可点击跳转的文档目录')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertToc}
+    >
+      <List size={15} aria-hidden />
+      {interfaceCopy('文档目录')}
+    </TextButton>
+  );
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2423,6 +2527,28 @@ export function OfficeTextEditor({
             {interfaceCopy('符号')}
           </TextButton>
         ),
+        bookmarkTool: (
+          <TextButton
+            type="text"
+            disabled={bookmarkUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openBookmark}
+          >
+            <Bookmark size={15} />
+            {interfaceCopy('书签')}
+          </TextButton>
+        ),
+        commentTool: (
+          <TextButton
+            type="text"
+            disabled={commentUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertComment}
+          >
+            <MessageSquarePlus size={15} />
+            {interfaceCopy('批注')}
+          </TextButton>
+        ),
         pageBreakTool: (
           <TextButton
             type="text"
@@ -2433,7 +2559,8 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
-        dividerTool
+        dividerTool,
+        tocTool
       })}
     />
   );
@@ -2591,6 +2718,7 @@ export function OfficeTextEditor({
         revision={`${session.document?.documentId}:${session.document?.version}:${session.document?.digest}`}
         locked={locked}
         dirty={session.dirty}
+        commentRequest={commentRequest}
         annotations={annotations}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
@@ -2604,6 +2732,7 @@ export function OfficeTextEditor({
       />
       <OfficeWordTools
         dividerTool={dividerTool}
+        tocTool={tocTool}
         pageBreakTool={
           <TextButton
             type="text"
@@ -2642,6 +2771,38 @@ export function OfficeTextEditor({
           >
             <Omega size={15} />
             {interfaceCopy('符号')}
+          </TextButton>
+        }
+        bookmarkTool={
+          <TextButton
+            type="text"
+            title={
+              bookmarkUnavailable
+                ? interfaceCopy('请将光标放在可编辑的正文段落中')
+                : interfaceCopy('在光标或选区处插入书签')
+            }
+            disabled={bookmarkUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openBookmark}
+          >
+            <Bookmark size={15} />
+            {interfaceCopy('书签')}
+          </TextButton>
+        }
+        commentTool={
+          <TextButton
+            type="text"
+            title={
+              commentUnavailable
+                ? interfaceCopy('请先选中可批注的正文文字')
+                : interfaceCopy('为选中文字添加批注 · Ctrl+Alt+M')
+            }
+            disabled={commentUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={insertComment}
+          >
+            <MessageSquarePlus size={15} />
+            {interfaceCopy('批注')}
           </TextButton>
         }
         toolbarToggle={
@@ -2875,6 +3036,26 @@ export function OfficeTextEditor({
         <div
           ref={wordPages}
           className="office-word-pages"
+          onClick={(event) => {
+            // A click on an internal #bookmark link jumps to the heading that
+            // carries that bookmark, then focuses it for continued editing.
+            const anchor = (event.target as Element | null)?.closest<HTMLElement>(
+              '[data-word-anchor]'
+            );
+            const target = anchor?.dataset.wordAnchor;
+            if (!target?.startsWith('#')) return;
+            const name = target.slice(1);
+            const owner = blocks.find((block) =>
+              block.bookmarks?.some((bookmark) => bookmark.name === name)
+            );
+            if (!owner) return;
+            event.preventDefault();
+            const node = [
+              ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+            ].find((item) => item.dataset.officeBlock === owner.blockId);
+            node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            node?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+          }}
           onScroll={(event) => {
             if (!wordScrollRestored()) return;
             const { scrollTop: top, scrollLeft: left } = event.currentTarget;
@@ -3030,6 +3211,42 @@ export function OfficeTextEditor({
               );
               editor?.focus();
               const restored = target;
+              restoreWordSelection(root, [
+                {
+                  blockId: target.blockId,
+                  startCharacter: restored.start,
+                  endCharacter: restored.start + restored.count
+                }
+              ]);
+            });
+          }}
+        />
+      ) : null}
+      {bookmarkDialog && active && bookmarkDialog.documentId === session.document?.documentId ? (
+        <OfficeWordBookmarkDialog
+          session={session}
+          selection={bookmarkDialog}
+          locked={Boolean(formatLocked)}
+          onClose={(range) => {
+            const target = bookmarkDialog;
+            setBookmarkDialog(undefined);
+            requestAnimationFrame(() => {
+              const root = wordRoot.current;
+              if (
+                !root?.isConnected ||
+                root.dataset.officeDocumentId !== target.documentId ||
+                root.dataset.officeActive !== 'true'
+              )
+                return;
+              const editor = [
+                ...root.querySelectorAll<HTMLElement>('[data-office-block] [role="textbox"]')
+              ].find(
+                (node) =>
+                  node.closest<HTMLElement>('[data-office-block]')?.dataset.officeBlock ===
+                  target.blockId
+              );
+              editor?.focus();
+              const restored = range ?? target;
               restoreWordSelection(root, [
                 {
                   blockId: target.blockId,

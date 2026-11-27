@@ -61,6 +61,8 @@ import {
   type ConversationDefinition
 } from '@keeco/session/conversation';
 import { ProcessNodeContent } from './ProcessNodeContent';
+import { PluginProcessRow } from './PluginProcessRow';
+import { sessionPluginRows } from './pluginSessionModel';
 import {
   ArrowDown,
   CircleAlert,
@@ -149,6 +151,7 @@ interface SessionTimelineProps {
   renderInteraction?: (itemId: string) => ReactNode;
   /** Whether plugins may show their own view below a call row. */
   callExtensions?: boolean;
+  openBrowserResource?: (resourceId: string) => Promise<void>;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   /** Floats over the end of the transcript, just above the composer: the status capsules. */
@@ -192,6 +195,8 @@ interface ItemPayload {
   plugins?: unknown;
   pluginDelivery?: DeliveryMedia;
   applicationDelivery?: DeliveryMedia;
+  /** The structured copy a plugin delivered beside its Markdown text. */
+  document?: unknown;
   excerpt?: string;
   inputSeq?: number;
   rejected?: boolean;
@@ -777,7 +782,7 @@ function AgentMessageItem({
       {reasoning && !compactFailure ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
-          title={interfaceCopy('思考过程')}
+          title={interfaceCopy(thinking ? '正在思考' : '思考')}
           running={thinking}
           settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
@@ -1477,6 +1482,7 @@ interface SessionRoundRowProps {
     string,
     ReturnType<typeof assembleSessionConversation>['nodes'][number]
   >;
+  pluginsByItemId: ReadonlyMap<string, ReturnType<typeof sessionPluginRows>[number]>;
   failureCards: { kinds: ReadonlyMap<string, ReplyFailureKind>; runs: ReadonlySet<string> };
   memberRequests: ReadonlyMap<string, SessionItemView>;
   deliveredFilesByRun: ReadonlyMap<string, string[]>;
@@ -1492,6 +1498,7 @@ interface SessionRoundRowProps {
   hoistLivePlan: boolean;
   agentProfile?: { name: string; avatarUrl?: string } | undefined;
   callExtensions?: boolean | undefined;
+  openBrowserResource?: ((resourceId: string) => Promise<void>) | undefined;
   remoteSession: ReturnType<typeof useRemoteSession>;
   draft: boolean;
   hasOlder: boolean;
@@ -1658,6 +1665,7 @@ function areSessionRoundPropsEqual(
     prev.agentProfile?.name === next.agentProfile?.name &&
     prev.agentProfile?.avatarUrl === next.agentProfile?.avatarUrl &&
     prev.callExtensions === next.callExtensions &&
+    prev.openBrowserResource === next.openBrowserResource &&
     prev.remoteSession === next.remoteSession &&
     prev.draft === next.draft &&
     prev.hasOlder === next.hasOlder &&
@@ -1683,6 +1691,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     receivedPreviews,
     toolPreviews,
     conversationById,
+    pluginsByItemId,
     failureCards,
     memberRequests,
     deliveredFilesByRun,
@@ -1696,6 +1705,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     hoistLivePlan,
     agentProfile,
     callExtensions,
+    openBrowserResource,
     remoteSession,
     draft,
     hasOlder,
@@ -1721,10 +1731,12 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         ) : null;
       }
       const node = conversationById.get(entry.item.itemId);
+      const plugin = pluginsByItemId.get(entry.item.itemId);
+      if (plugin) return <PluginProcessRow key={plugin.itemId} row={plugin} />;
       if (
         node &&
         (record(entry.item.payload)?.lastEventType === 'process.updated' ||
-          ['plugin', 'skill', 'unavailable'].includes(node.process.kind))
+          ['skill', 'unavailable'].includes(node.process.kind))
       )
         return <ProcessNodeContent key={node.key} node={node} />;
     }
@@ -1835,6 +1847,9 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
               title={payload.title ?? interfaceCopy('插件结果')}
               text={payload.text ?? ''}
               {...(media ? { media } : {})}
+              {...(payload.lastEventType === 'plugin.delivery' && payload.document !== undefined
+                ? { document: payload.document }
+                : {})}
             />
           );
         }
@@ -1867,6 +1882,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             <RunTree
               renderInteraction={renderInteraction}
               callExtensions={callExtensions && presentation !== 'assistant'}
+              openBrowserResource={openBrowserResource}
               executionRelation
               key={item.itemId}
               item={item}
@@ -2180,6 +2196,7 @@ export default function SessionTimeline({
   processDefinitions,
   renderInteraction,
   callExtensions,
+  openBrowserResource,
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
@@ -2235,6 +2252,7 @@ export default function SessionTimeline({
     onOpenArtifact,
     onBranch,
     onContinueRead,
+    openBrowserResource,
     onRestore,
     onLoadOlder,
     collaborationOnOpen: collaboration?.onOpen
@@ -2245,6 +2263,7 @@ export default function SessionTimeline({
       onOpenArtifact,
       onBranch,
       onContinueRead,
+      openBrowserResource,
       onRestore,
       onLoadOlder,
       collaborationOnOpen: collaboration?.onOpen
@@ -2266,6 +2285,11 @@ export default function SessionTimeline({
     (callId: string) => actionHandlersRef.current.onContinueRead?.(callId) ?? Promise.resolve(),
     []
   );
+  const handleOpenBrowserResource = useCallback(async (resourceId: string) => {
+    const open = actionHandlersRef.current.openBrowserResource;
+    if (!open) throw new Error(interfaceCopy('本次运行的网页已不可用。'));
+    await open(resourceId);
+  }, []);
   const handleRestore = useCallback((inputSeq: number) => {
     actionHandlersRef.current.onRestore?.(inputSeq);
   }, []);
@@ -2331,6 +2355,10 @@ export default function SessionTimeline({
   const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const pluginsByItemId = useMemo(
+    () => new Map(sessionPluginRows(items).map((row) => [row.itemId, row] as const)),
+    [items]
+  );
   const failureCards = useMemo(() => {
     const kinds = new Map<string, ReplyFailureKind>();
     const runs = new Set<string>();
@@ -2977,6 +3005,7 @@ export default function SessionTimeline({
                       receivedPreviews={isLive ? receivedPreviews : EMPTY_RECEIVED_PREVIEWS}
                       toolPreviews={isLive ? toolPreviews : EMPTY_TOOL_PREVIEWS}
                       conversationById={conversation.byId}
+                      pluginsByItemId={pluginsByItemId}
                       failureCards={failureCards}
                       memberRequests={memberRequests}
                       deliveredFilesByRun={deliveredFilesByRun}
@@ -2994,6 +3023,9 @@ export default function SessionTimeline({
                       hoistLivePlan={hoistLivePlan}
                       agentProfile={agentProfile}
                       callExtensions={callExtensions}
+                      openBrowserResource={
+                        openBrowserResource ? handleOpenBrowserResource : undefined
+                      }
                       remoteSession={remoteSession}
                       draft={draft}
                       hasOlder={hasOlder}

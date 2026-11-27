@@ -91,6 +91,238 @@
       }
     },
     {
+      "name": "klein.draft",
+      "description": "Start a new workflow here. Internally analyzes the authorized frontend and returns workflow, catalog, evidence and exact gaps. Call first using only business step id and type (form/read); fields, operation and identity are optional and unknown values must be omitted. No prior inspect or source reads required. After delivering the draft, inspect or read source only for its reported gaps.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Authorized local project ID. Omit to use the current session project."
+          },
+          "sourceRoots": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "description": "Project-relative frontend source directories. Defaults to the project root. Narrow large workspaces to the services and their local dependencies."
+          },
+          "compiler": {
+            "type": "object",
+            "description": "Upstream interface compiler options for sources the static analyzer cannot resolve on its own.",
+            "properties": {
+              "origin": {
+                "type": "string",
+                "pattern": "^https?://[^/?#]+$",
+                "description": "Origin that absolute source URLs must match."
+              },
+              "descriptorBase": {
+                "type": "string",
+                "pattern": "^/[^/?#\\\\]*$",
+                "description": "Same-origin base path for SDK request descriptors."
+              },
+              "routeMap": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "description": "Project-relative JSON file that maps named routes to paths."
+              }
+            },
+            "additionalProperties": false
+          },
+          "requestBasePath": {
+            "type": "string",
+            "pattern": "^(?:/[A-Za-z0-9_-]+)+$",
+            "maxLength": 256,
+            "description": "Same-origin deployment prefix for the selected source paths, when confirmed by site configuration or observation."
+          },
+          "task": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Optional object JSON Schema for task inputs."
+              },
+              "identity": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "description": "Exact path template from the frontend source, without query parameters or the deployment prefix.",
+                    "pattern": "^/(?!/)[^?#\\\\\\s]*$"
+                  },
+                  "toolName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Exact tool name from Klein analysis, when method and path match multiple request variants."
+                  }
+                },
+                "required": ["method", "path"],
+                "additionalProperties": false
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^(?!(?:identity|input|fields|receipt)$)[A-Za-z][A-Za-z0-9_-]{0,127}$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["read", "form"]
+                    },
+                    "operation": {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "description": "Exact path template from the frontend source, without query parameters or the deployment prefix.",
+                          "pattern": "^/(?!/)[^?#\\\\\\s]*$"
+                        },
+                        "toolName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "description": "Exact tool name from Klein analysis, when method and path match multiple request variants."
+                        }
+                      },
+                      "required": ["method", "path"],
+                      "additionalProperties": false,
+                      "description": "Optional confirmed operation from frontend analysis. Omit when unresolved: the draft preserves the business node and reports a request gap. Never invent a path to satisfy the schema."
+                    },
+                    "dependsOn": {
+                      "type": "array",
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?!(?:identity|input|fields|receipt)$)[A-Za-z][A-Za-z0-9_-]{0,127}$"
+                      },
+                      "description": "Defaults to the preceding business step. Pass [] for an independent step."
+                    },
+                    "when": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "Optional MCPWorkflow condition."
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "Map request arguments to MCPWorkflow expressions. If omitted, a single form body argument gets the form fields by name, such as {\"id\":{\"from\":\"input\",\"path\":\"/id\"}}."
+                    },
+                    "output": {
+                      "type": "string",
+                      "description": "JSON Pointer into the raw response."
+                    },
+                    "fields": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "For form steps, map logical field names to their JSON schema and intent."
+                    },
+                    "input": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "For form steps, map non-derived fields to MCPWorkflow expression inputs."
+                    },
+                    "verify": {
+                      "type": "object",
+                      "properties": {
+                        "operation": {
+                          "type": "object",
+                          "properties": {
+                            "method": {
+                              "type": "string",
+                              "enum": ["GET"]
+                            },
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512,
+                              "description": "Exact path template from the frontend source, without query parameters or the deployment prefix.",
+                              "pattern": "^/(?!/)[^?#\\\\\\s]*$"
+                            },
+                            "toolName": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128,
+                              "description": "Exact tool name from Klein analysis, when method and path match multiple request variants."
+                            }
+                          },
+                          "required": ["method", "path"],
+                          "additionalProperties": false
+                        },
+                        "arguments": {
+                          "type": "object",
+                          "additionalProperties": true,
+                          "description": "Map request arguments to MCPWorkflow expressions. If omitted, a single form body argument gets the form fields by name, such as {\"id\":{\"from\":\"input\",\"path\":\"/id\"}}."
+                        },
+                        "pointer": {
+                          "type": "string",
+                          "description": "JSON Pointer selecting the readback record, or an empty string for the full response."
+                        },
+                        "equals": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "Map every form field to its JSON Pointer in the readback record."
+                        }
+                      },
+                      "required": ["operation", "pointer", "equals"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "type"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["id", "description", "steps"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["task"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "klein.observe",
       "description": "Collect structural MCPWorkflow page evidence for a graph node from the selected session tab.",
       "inputSchema": {
@@ -111,6 +343,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "triggers": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "Selectors for original-page buttons that submit the form through an AJAX handler. Observation verifies uniqueness without activating them."
           },
           "widgets": {
             "type": "array",
@@ -223,7 +463,7 @@
     },
     {
       "name": "klein.validate",
-      "description": "Validate catalog entries, a task graph, bindings and evidence without calling a model or building a package. Reads a project-relative workflowDirectory or inline documents and reports each stage error and every missing evidence item.",
+      "description": "Find the current project's draft or use inline documents. Check the catalog, task graph, bindings and evidence without calling a model or building a package.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -233,7 +473,7 @@
           },
           "workflowDirectory": {
             "type": "string",
-            "description": "Project-relative directory containing workflow.json, catalog.json and evidence/. Defaults to the project root."
+            "description": "Omit to find the draft in the current project. Set a project-relative directory only to select a specific draft."
           },
           "workflow": {
             "type": "object",
@@ -250,6 +490,17 @@
           "proposal": {
             "type": "object",
             "additionalProperties": true
+          },
+          "identityTool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Catalog tool for the observed identity endpoint. Supply it when the draft evidence or saved proposal does not name the identity tool."
+          },
+          "reuseProposal": {
+            "type": "boolean",
+            "default": false,
+            "description": "Explicitly replay a saved proposal. Defaults to generating bindings from current evidence."
           }
         },
         "required": [],
@@ -261,7 +512,7 @@
     },
     {
       "name": "klein.compile",
-      "description": "Validate the MCPWorkflow adaptation against source, page and network evidence and build an installable graph plugin. Supply project files or workflow, catalog and evidence together. The configured model proposes bindings when no saved proposal is supplied.",
+      "description": "Compile the current project's draft. Call directly with no arguments when using a saved draft. Check evidence, generate bindings with the KeeCo session model and build an installable keeco.yaml plugin, or report exact gaps.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -280,7 +531,7 @@
           },
           "workflowDirectory": {
             "type": "string",
-            "description": "Project-relative directory containing workflow.json, catalog.json and evidence/. Defaults to the project root."
+            "description": "Omit to find the draft in the current project. Set a project-relative directory only to select a specific draft."
           },
           "workflow": {
             "type": "object",
@@ -297,6 +548,17 @@
           "proposal": {
             "type": "object",
             "additionalProperties": true
+          },
+          "identityTool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Catalog tool for the observed identity endpoint. Supply it when the draft evidence or saved proposal does not name the identity tool."
+          },
+          "reuseProposal": {
+            "type": "boolean",
+            "default": false,
+            "description": "Explicitly replay a saved proposal. Defaults to generating bindings from current evidence."
           }
         },
         "required": [],

@@ -331,7 +331,14 @@ export class FrameworkSkills {
       );
       const revision =
         versions.find((r) => r.digest === supply.digest) ??
-        (await service.importPackage(actor, supply, newEntityId(), versions[0]?.digest ?? null));
+        (await service.importPackage(
+          actor,
+          supply,
+          newEntityId(),
+          versions[0]?.digest ?? null,
+          undefined,
+          { channel: 'framework', source: framework }
+        ));
       const previous = (await service.listInstallations(actor)).find(
         ({ installation, revision: rev }) =>
           rev.packageKey === supply.packageKey &&

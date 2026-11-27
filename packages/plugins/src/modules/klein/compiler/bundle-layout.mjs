@@ -1,5 +1,5 @@
-export function bundleLayout(profile, plan) {
-  return {
+export function bundleLayout(profile, plan, standard = true) {
+  const layout = {
     'package.json': {
       name: profile.key,
       version: profile.version,
@@ -68,5 +68,50 @@ export function bundleLayout(profile, plan) {
       },
       { insert: [{ id: 'compiled-site', name: profile.key }] }
     ]
+  };
+  if (!standard) return layout;
+  const declaration = layout['cordis.patch.yml'][0].keeco;
+  const [{ id, input, output, permissions, ...operation }] = declaration.capabilities;
+  const skill = 'use-compiled-plugin';
+  declaration.skills = [skill];
+  const apiVersion = 'keeco.dev/v1alpha1';
+  const documents = [
+    {
+      apiVersion,
+      kind: 'Plugin',
+      metadata: {
+        name: profile.key.split('/').at(-1),
+        version: profile.version,
+        title: declaration.displayName,
+        description: declaration.summary,
+        purpose: declaration.purpose,
+        section: declaration.section,
+        tags: { 'zh-CN': ['网页自动化'], en: ['Web automation'] }
+      },
+      spec: {
+        contains: { skills: [skill] },
+        operations: {
+          [id]: {
+            ...operation,
+            permissions: { browser: permissions[0] },
+            input: { $ref: 'contracts/operations.json#/input' },
+            output: { $ref: 'contracts/operations.json#/output' }
+          }
+        }
+      }
+    },
+    {
+      apiVersion,
+      kind: 'Skill',
+      metadata: { name: skill },
+      spec: { path: 'skills/' + skill + '/SKILL.md' }
+    }
+  ];
+  return {
+    ...layout,
+    'keeco.yaml': documents
+      .map((document) => '---\n' + JSON.stringify(document, null, 2) + '\n')
+      .join(''),
+    'contracts/operations.json': { input, output }
   };
 }

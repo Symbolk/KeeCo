@@ -623,7 +623,11 @@
 .agent-home-palette-options > button[aria-selected='true'] {
   background: var(--app-surface-soft, #f8fafc);
   border-color: var(--app-border-soft, #e2e8f0);
-  outline: none;
+}
+
+.agent-home-palette-options > button:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
 }
 
 .agent-home-palette-options > button > svg {
@@ -2809,6 +2813,21 @@
 .agent-input-composer[data-layout='single'][data-stopping] .agent-home-voice,
 .agent-input-composer[data-layout='single'][data-stopping] .agent-home-send {
   opacity: 0.4;
+}
+
+/* Must stay after the single-layout outline: none rule (same (0,4,0) specificity; source order wins). */
+@media (forced-colors: active) {
+  .agent-home-composer:has([data-agent-composer-input]:focus-visible),
+  .agent-input-composer[data-layout='single']
+    :is(.agent-home-circle-action, .agent-home-permission, .agent-home-model-config):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .agent-home-palette-options > button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .agent-home-attachment.is-reference {

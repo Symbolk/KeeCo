@@ -114,6 +114,11 @@ export class UISurfaceRegistry extends Service {
         kind: 'keyed',
         scope: 'session'
       }).handle,
+      'session.call.status': this.core.declare({
+        name: 'session.call.status',
+        kind: 'list',
+        scope: 'session'
+      }).handle,
       'session.call': this.core.declare({ name: 'session.call', kind: 'list', scope: 'session' })
         .handle,
       'home.panel': this.core.declare({

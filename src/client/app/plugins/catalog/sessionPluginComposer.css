@@ -13,27 +13,29 @@
   padding: 0;
   list-style: none;
 }
-.session-plugin-composer__list article,
-.session-plugin-composer__list li {
+/* Scope row rules to the catalog rows: plugin documentation also renders <article>/<li>/<p>. */
+.session-plugin-composer__list > article,
+.session-plugin-composer__list > li {
   padding: 14px 2px;
   border-bottom: 1px solid var(--keeco-color-split);
 }
-.session-plugin-composer__list article > div {
+.session-plugin-composer__list > article > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.session-plugin-composer__list article {
+.session-plugin-composer__list > article {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
-.session-plugin-composer__list article > small,
-.session-plugin-composer__list article > button {
+.session-plugin-composer__list > article > small,
+.session-plugin-composer__list > article > button {
   flex-shrink: 0;
   white-space: nowrap;
 }
-.session-plugin-composer__list p,
+.session-plugin-composer__row-body > p,
+.session-plugin-composer__list > li > p,
 .session-plugin-composer__hint {
   font-size: 13px;
   opacity: 0.75;
@@ -50,7 +52,6 @@
 }
 .session-plugin-composer__mark {
   flex: none;
-  align-self: center;
   border-radius: 23%;
 }
 .session-plugin-composer__operations {

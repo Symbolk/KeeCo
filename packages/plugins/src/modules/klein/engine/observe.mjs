@@ -7,6 +7,7 @@ export async function observeWorkflow(root, page, args, check) {
   await check();
   const observation = await collectGraphPage(page, args.nodeId, {
     entrances: args.entrances,
+    triggers: args.triggers,
     widgets: args.widgets,
     formStates: args.formStates
   });

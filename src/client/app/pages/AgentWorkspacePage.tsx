@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Flex, Tabs } from '@keeco/components/basic';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { AvailableAgentGrant } from '@keeco/shared/api';
 import {
@@ -14,6 +14,8 @@ import { ContentState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
+import { useAuth } from '@keeco/shared/auth';
+import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import FailedView from './states/FailedView';
 import { ArtifactWorkspaceRuntime } from './ArtifactWorkspaceRuntime';
 import { AgentSessionEntry } from './AgentSessionEntry';
@@ -93,6 +95,7 @@ export default function AgentWorkspacePage() {
 
   return (
     <AgentWorkspaceRuntime
+      key={installation.grant.grantId}
       installation={installation}
       resolution={resolution.value}
       hasCompletedLaunchContext={Boolean(
@@ -150,6 +153,13 @@ function AgentWorkspaceRuntime({
   const runtimeSessionId = launchResult?.context.runtimeSessionId;
   const triggerId = launchResult?.context.triggerId;
   const triggerKind = launchResult?.context.triggerKind;
+  const { user } = useAuth();
+  const recentScope = homeRecentScope(user);
+  const name = installation.grant.displayName;
+  useEffect(() => {
+    if (runtimeSessionId)
+      recordHomeUsage(recentScope, [{ kind: 'agent', id: agentID, name, entry: 'workspace' }]);
+  }, [runtimeSessionId, recentScope, agentID, name]);
 
   if (!launchResult && !failed) {
     return <StartingView starting={launchPending} onRetry={retry} />;

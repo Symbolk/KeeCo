@@ -214,12 +214,10 @@ it('folds a final reply’s reasoning even when it is the only process content',
   fireEvent.click(turnButton());
   expect(reasoning.closest('[data-turn-process-answer]')).toBeNull();
   expect(screen.getByText('核对完成')).toBe(answer);
-  fireEvent.click(screen.getByRole('button', { name: '思考过程' }));
+  fireEvent.click(screen.getByRole('button', { name: /^思考/ }));
   expect(screen.getByText('已核对来源。', { selector: 'p' })).toBeTruthy();
   fireEvent.click(turnButton());
   expect(reasoning.closest('[data-turn-process-answer]')).not.toBeNull();
   fireEvent.click(turnButton());
-  expect(screen.getByRole('button', { name: '思考过程' }).getAttribute('aria-expanded')).toBe(
-    'true'
-  );
+  expect(screen.getByRole('button', { name: /^思考/ }).getAttribute('aria-expanded')).toBe('true');
 });

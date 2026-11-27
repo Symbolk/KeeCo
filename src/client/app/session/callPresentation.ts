@@ -44,6 +44,86 @@ export type CallStatus =
   | 'waiting'
   | 'superseded';
 
+const lineChangesSchema = z.object({
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative()
+});
+
+/** Files a whole-content write creates or replaces, and anchors a precise edit applies. */
+const WRITE_TOOLS = ['files.write', 'write_file', 'project.files.write'];
+const EDIT_TOOLS = ['project.files.edit', 'apply_patch'];
+const REMOVE_TOOLS = ['project.files.remove', 'project.files.remove_node'];
+
+/** KeeCo project tools keep their meaning when a live payload carries no session activity
+ * yet and DSH files them under generic tool use. */
+const CHANGE_TOOLS = [...WRITE_TOOLS, ...EDIT_TOOLS, ...REMOVE_TOOLS];
+const EXPLORE_TOOLS = [
+  'project.files.read',
+  'project.material.read',
+  'project.files.list',
+  'project.files.glob',
+  'project.files.search'
+];
+const RUN_TOOLS = ['project.process.run'];
+
+export interface CallClause {
+  clause: 'explore' | 'run' | 'change';
+  /** DSH counts this call as generic tool use until its session activity arrives. */
+  generic: boolean;
+}
+
+/** Which counted clause a call reads under: reads, runs and changes, by category or by tool. */
+export function callClause(view: ReturnType<typeof presentCall>): CallClause | undefined {
+  if (view.category === 'edit') return { clause: 'change', generic: false };
+  if (view.category === 'command') return { clause: 'run', generic: false };
+  if (['read', 'search', 'web'].includes(view.category))
+    return { clause: 'explore', generic: false };
+  if (CHANGE_TOOLS.includes(view.identity)) return { clause: 'change', generic: true };
+  if (EXPLORE_TOOLS.includes(view.identity)) return { clause: 'explore', generic: true };
+  if (RUN_TOOLS.includes(view.identity)) return { clause: 'run', generic: true };
+  return undefined;
+}
+
+/** A call whose subject is one file: a read or a change, before or after its activity arrives. */
+export function callFileCategory(
+  view: ReturnType<typeof presentCall>
+): 'read' | 'edit' | undefined {
+  if (callClause(view)?.clause === 'change') return 'edit';
+  return view.category === 'read' ||
+    ['project.files.read', 'project.material.read'].includes(view.identity)
+    ? 'read'
+    : undefined;
+}
+
+/**
+ * The row verb of a read, change, command or search: in progress while running, in the past
+ * once done. Other tools keep their conversation label, as does any call that did not finish.
+ */
+export function callVerb(view: ReturnType<typeof presentCall>, language = i18n.language): string {
+  const phrase = (progress: string, past: string) =>
+    view.status === 'running'
+      ? interfaceCopy(progress, {}, language)
+      : view.status === 'succeeded' || view.status === 'completed'
+        ? interfaceCopy(past, {}, language)
+        : view.label;
+  const picture = view.identity === 'read_image' || view.identity === 'view_image';
+  if (picture) return phrase('正在查看', '已查看');
+  const clause = callClause(view);
+  if (!clause) return view.label;
+  if (clause.clause === 'change')
+    return REMOVE_TOOLS.includes(view.identity)
+      ? phrase('正在删除', '已删除')
+      : WRITE_TOOLS.includes(view.identity)
+        ? phrase('正在写入', '已写入')
+        : phrase('正在编辑', '已编辑');
+  if (clause.clause === 'run') return phrase('正在执行', '已执行');
+  // Browsing a folder keeps its own name: it lists a place rather than looks something up.
+  if (view.identity === 'project.files.list') return view.label;
+  if (view.category === 'web') return phrase('正在抓取', '网页抓取');
+  if (view.category === 'search') return phrase('正在搜索', '已搜索');
+  return phrase('正在读取', '已读取');
+}
+
 export function hasPendingApproval(payload: unknown): boolean {
   const value = record(payload);
   return (
@@ -76,7 +156,9 @@ export function callPresentationRole(value: unknown): 'call' | 'skill-context' |
   const payload = record(value);
   const receipt = record(decode(payload?.receipt ?? payload?.detail));
   if (
-    ['graph.sealed', 'plugin.applied'].includes(String(payload?.lastEventType)) ||
+    ['graph.sealed', 'plugin.applied', 'plugin.lifecycle'].includes(
+      String(payload?.lastEventType)
+    ) ||
     receipt?.adoption === 'execution_binding' ||
     // The plan card itself shows every plan update; the header shows the title.
     payload?.tool === 'agent.plan' ||
@@ -588,10 +670,12 @@ export function presentCall(value: unknown, language = i18n.language) {
     graphStatus === 'needs_review'
       ? interfaceCopy('结果待核对', {}, language)
       : graphStatus === 'waiting_user'
-        ? interfaceCopy('等待原网页接管', {}, language)
+        ? interfaceCopy('进度见执行步骤', {}, language)
         : undefined;
+  // This receipt is immutable. After handback the plugin's persisted task graph
+  // owns live progress; repeating the old waiting steps here would contradict it.
   const graphSteps =
-    graphWorkflow && status === 'succeeded'
+    graphWorkflow && status === 'succeeded' && graphStatus !== 'waiting_user'
       ? z.array(z.object({ id: z.string(), status: z.string() })).safeParse(resultFields?.steps)
       : undefined;
   const graphSummary = graphSteps?.success
@@ -624,6 +708,8 @@ export function presentCall(value: unknown, language = i18n.language) {
       : identity !== 'model.generate' && shortResult
         ? shortResult.replace(/\s+/g, ' ').slice(0, 110)
         : undefined;
+  // Lines a file mutation added and removed, as the file owner reported them.
+  const changeStat = lineChangesSchema.safeParse(record(output)?.changes);
   return {
     role: callPresentationRole(payload),
     label: graphWorkflow && !toolDisplay ? interfaceCopy('工作流', {}, language) : label,
@@ -705,6 +791,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,
     callResult,
+    changeStat: changeStat.success ? changeStat.data : undefined,
     documentFacts,
     documentText,
     surfaceStreams,

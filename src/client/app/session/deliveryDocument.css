@@ -1,0 +1,283 @@
+/* A delivered document reads as a publication, not a chat bubble. The host owns the
+   reading surface; `paper` and `cards` are layouts over the same content, and each part
+   appears only when the document has it.
+   The transcript flattens the type scale to its reading size (.sess-column), so everything
+   here follows the reader's size; only the document's own title takes the page title size,
+   which the root alias keeps out of that flattening. */
+.sess-message-bubble.sess-pub {
+  display: grid;
+  gap: var(--keeco-space-6);
+  min-width: 0;
+  color: var(--keeco-color-text-body);
+  white-space: normal;
+}
+.sess-pub-masthead {
+  display: grid;
+  /* The layout switch keeps the corner; only the name and the meta wrap. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-4);
+  padding-block-end: var(--keeco-space-3);
+  border-block-end: 1px solid var(--keeco-color-split);
+}
+.sess-pub[data-layout='paper'] .sess-pub-masthead {
+  border-block-end: 3px double var(--keeco-color-text-heading);
+}
+.sess-pub-masthead-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-1) var(--keeco-space-4);
+  min-width: 0;
+}
+.sess-pub-brand {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-pub-meta {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.sess-pub-layouts {
+  display: inline-flex;
+  flex: none;
+  gap: var(--keeco-space-1);
+}
+.sess-pub-head {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+.sess-pub-title {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-page-title-size);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
+  overflow-wrap: anywhere;
+}
+.sess-pub-deck {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+}
+.sess-pub-items {
+  display: grid;
+  gap: var(--keeco-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sess-pub-item {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.sess-pub[data-layout='paper'] .sess-pub-item {
+  padding-block: var(--keeco-space-5);
+  border-block-end: 1px solid var(--keeco-color-split);
+}
+.sess-pub[data-layout='paper'] .sess-pub-item:first-child {
+  padding-block-start: 0;
+}
+.sess-pub[data-layout='paper'] .sess-pub-item:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+.sess-pub[data-layout='cards'] .sess-pub-item {
+  padding: var(--keeco-space-5);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.sess-pub-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-3);
+}
+.sess-pub-number {
+  flex: none;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+  font-variant-numeric: tabular-nums;
+}
+.sess-pub[data-layout='cards'] .sess-pub-number {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-page-title-size);
+  line-height: var(--keeco-leading-title);
+}
+.sess-pub-number small {
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+.sess-pub-item-titles {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.sess-pub-tag {
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-label);
+}
+.sess-pub-headline {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+  overflow-wrap: anywhere;
+}
+.sess-pub-item-deck {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+}
+.sess-pub-body {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.sess-pub-body p {
+  margin: 0;
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+}
+.sess-pub-body[data-folded] p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.sess-pub-body[data-folded] p + p {
+  display: none;
+}
+/* A grid item would stretch the link and center its label. */
+.sess-pub .sess-pub-unfold {
+  justify-self: start;
+}
+/* A card is the frame; its picture is not a second one. */
+.sess-pub[data-layout='cards'] .sess-pub-item .sess-photo {
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+}
+.sess-pub[data-layout='cards'] .sess-photo-open img {
+  aspect-ratio: 16 / 9;
+  max-height: none;
+  object-fit: cover;
+}
+.sess-pub-citations {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin-block-start: var(--keeco-space-2);
+  padding-block-start: var(--keeco-space-3);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.sess-pub-citations-label {
+  padding-block: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-label);
+}
+.sess-pub-citation-list {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sess-pub-citation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--keeco-space-2);
+  /* The hover surface reaches past the text on the left only, so nothing overflows the column. */
+  margin-inline-start: calc(var(--keeco-space-2) * -1);
+  padding: var(--keeco-space-2) 0 var(--keeco-space-2) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+.sess-pub-citation:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.sess-pub-citation:hover .sess-pub-citation-title {
+  text-decoration: underline;
+}
+.sess-pub-citation:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.sess-pub-citation-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 4ch;
+  padding-inline: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-success-soft);
+  color: var(--keeco-color-success-on-soft);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-medium);
+  line-height: var(--keeco-leading-label);
+}
+.sess-pub-citation-text {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.sess-pub-citation-meta {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.sess-pub-citation-title {
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  overflow-wrap: anywhere;
+}
+.sess-pub-citation > svg {
+  margin-block-start: var(--keeco-space-1);
+  color: var(--keeco-color-text-tertiary);
+}
+.sess-pub-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--keeco-space-1);
+  padding-block-start: var(--keeco-space-3);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+/* Attachments the document does not place follow it with the delivery's own spacing. */
+.sess-pub-extras {
+  display: grid;
+  gap: var(--keeco-space-3);
+  margin-block-start: var(--keeco-space-3);
+}
+/* The last card already draws that line. */
+.sess-pub[data-layout='cards'] .sess-pub-footer {
+  border-block-start: 0;
+}
+@media (max-width: 767px) {
+  .sess-message-bubble.sess-pub {
+    gap: var(--keeco-space-5);
+  }
+  .sess-pub[data-layout='paper'] .sess-pub-item {
+    padding-block: var(--keeco-space-4);
+  }
+  .sess-pub[data-layout='cards'] .sess-pub-item {
+    padding: var(--keeco-space-4);
+  }
+}

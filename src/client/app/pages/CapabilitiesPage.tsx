@@ -17,6 +17,11 @@ import { PluginLibraryPage } from './PluginLibraryPage';
 const WorkflowLibraryPage = lazy(() =>
   import('./WorkflowLibraryPage').then((module) => ({ default: module.WorkflowLibraryPage }))
 );
+const CreatorCenterPage = lazy(() =>
+  import('./creator/CreatorCenterPage').then((module) => ({
+    default: module.CreatorCenterPage
+  }))
+);
 
 const overlayPresentation = { classNames: { root: 'capability-overlay keeco-sectioned-overlay' } };
 
@@ -53,11 +58,20 @@ function CapabilityPageContent() {
   }
   const management = location.pathname.startsWith('/settings/capabilities/');
   const pluginPage =
-    !management &&
-    (memoryMarketRoute(location, params) ??
-      officeMarketRoute(location, params));
+    !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
   if (pluginPage) return <CapabilitiesWorkspace>{pluginPage}</CapabilitiesWorkspace>;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
+  if (category === 'creator') {
+    // The creator center is a workspace of its own and has no management view.
+    if (management) return <Navigate replace to="/market/creator" />;
+    return (
+      <CapabilitiesWorkspace>
+        <Suspense fallback={<ContentState busy title={copy('正在读取目录')} />}>
+          <CreatorCenterPage key={JSON.stringify([owner, user?.tenantId])} />
+        </Suspense>
+      </CapabilitiesWorkspace>
+    );
+  }
   if (category === 'workflows') {
     if (params.has('plugin'))
       return (

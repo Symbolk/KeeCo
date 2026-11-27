@@ -30,7 +30,10 @@ export function mountLocalInteraction(
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   assertSession?: (principal: HumanInteractionPrincipal, sessionId: string) => Promise<void>,
   afterHandback?: InteractionRouteOptions['afterHandback'],
-  beforeTakeover?: InteractionRouteOptions['beforeTakeover']
+  beforeTakeover?: InteractionRouteOptions['beforeTakeover'],
+  locateWorkflowForm?: InteractionRouteOptions['locateWorkflowForm'],
+  prepareWorkflowReturn?: InteractionRouteOptions['prepareWorkflowReturn'],
+  isWorkflowReturnPrepared?: InteractionRouteOptions['isWorkflowReturnPrepared']
 ) {
   const { interactionStore: store, browser, attachments } = local,
     provider = browser.provider;
@@ -67,7 +70,17 @@ export function mountLocalInteraction(
   registerInteractionRoutes(app, {
     protocolVersion: { major: 1, minor: 0 },
     ...(afterHandback ? { afterHandback } : {}),
+    ...(prepareWorkflowReturn ? { prepareWorkflowReturn } : {}),
+    ...(isWorkflowReturnPrepared ? { isWorkflowReturnPrepared } : {}),
     ...(beforeTakeover ? { beforeTakeover } : {}),
+    ...(locateWorkflowForm && assertSession
+      ? {
+          locateWorkflowForm: async (principal, input) => {
+            await assertSession({ kind: 'local-owner', ...principal }, input.sessionId);
+            return locateWorkflowForm(principal, input);
+          }
+        }
+      : {}),
     associateSession: async (principal, resourceId, sessionId) => {
       if (!assertSession || !('ownerId' in principal))
         throw new ClientPortError('resource_use_forbidden', '会话资源绑定不可用。');

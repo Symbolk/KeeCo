@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { capabilityOriginSchema } from './capability-origin.js';
 
 const entityId = z
   .string()
@@ -757,7 +758,9 @@ export const appStoreDetailSchema = z.strictObject({
   version: appStoreVersionSchema,
   installAvailable: z.boolean().optional(),
   /** Currently resolved and supported host adapters, not manifest-only claims. */
-  installationHosts: z.array(appStorePlanInputSchema.shape.host).optional()
+  installationHosts: z.array(appStorePlanInputSchema.shape.host).optional(),
+  /** Host decision for the requesting owner. Absent on hosts that predate it. */
+  origin: capabilityOriginSchema.optional()
 });
 export const appStoreInstallationResultSchema = z.strictObject({
   installation: appStoreInstallationSchema,

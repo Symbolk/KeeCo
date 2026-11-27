@@ -1,4 +1,5 @@
 import { SessionPptToolbarScope } from '@keeco/plugins/documents/client/officeViewState';
+import SessionCallStatuses, { latestStatusCalls } from './SessionCallStatuses';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
@@ -141,6 +142,7 @@ import { CollaborationTasks, memberActivityRows, memberStatusLabel } from './Col
 import { collaborationActivities } from './collaborationTasks';
 import { SessionStatusRow } from './SessionStatusRow';
 import { planStatus } from './sessionStatusModel';
+import { sessionPluginRows } from './pluginSessionModel';
 import { liveRootRunId } from './timelinePresentation';
 import { sessionAgentMembers, coordinatorView, memberConversation } from './memberConversation';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
@@ -949,12 +951,25 @@ function SessionPageContent() {
   );
   const liveRunId = liveRootRunId(state);
   // The status row summarizes the main conversation: its current checklist and its members.
+  const openStatusBrowserResource =
+    interactionResourcesAvailable && sessionId && !remoteSession && state.connection === 'live'
+      ? async (resourceId: string) => {
+          const { resources } = await interactionsApi.listResources('browser', sessionId);
+          const resource = resources.find((row) => row.resourceId === resourceId);
+          if (!tabs.isCurrent() || !resource)
+            throw Error(interfaceCopy('本次运行的网页已不可用。'));
+          tabs.open(interactionResourceTab(resource));
+        }
+      : undefined;
   const statusPlan = useMemo(() => planStatus(mainItems, liveRunId), [mainItems, liveRunId]);
   const statusMembers = useMemo(
     () => memberActivityRows(members, state, user),
     [members, state.items, user, i18n.language]
   );
   const statusTasks = useMemo(() => collaborationActivities(mainItems), [mainItems, i18n.language]);
+  // Each plugin the main conversation's runs assembled, with how it stands in the session.
+  const statusCalls = useMemo(() => latestStatusCalls(mainItems), [mainItems]);
+  const statusPlugins = useMemo(() => sessionPluginRows(mainItems), [mainItems]);
   // The task tab lists every delegation, the members' included, with what each one waits for.
   const allItems = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
   const statusDelegations = useMemo(
@@ -1639,22 +1654,9 @@ function SessionPageContent() {
           onWorkflowHandback={async (continuation) => {
             if (continuation.sessionId !== sessionId)
               throw Error(interfaceCopy('当前会话无法继续该工作流。'));
-            const result = await session.submit({
-              text: interfaceCopy(
-                '我已交还原网页。请在同一标签通过 run_workflow 的 resume 核对已保存的记录并继续。'
-              ),
-              kind: state.liveRun ? 'queue' : 'advance',
-              attachments: [],
-              plugins: [
-                {
-                  installationId: continuation.installationId,
-                  controlVersion: continuation.controlVersion,
-                  versionPolicy: 'pinned',
-                  operations: ['run_workflow']
-                }
-              ]
+            await queryClient.invalidateQueries({
+              queryKey: ['keeco.workflow.progress', sessionId]
             });
-            if (!result.ok) throw Error(result.error ?? interfaceCopy('发送失败，请重试。'));
           }}
           onLocation={(url) => tabs.updateBrowserLocation(tab.key, url)}
           onReopen={
@@ -2011,6 +2013,7 @@ function SessionPageContent() {
                       <SessionTimeline
                         backgroundRunIds={contributionUI.backgroundRunIds}
                         callExtensions={!!user && !remoteSession && state.connection !== 'revoked'}
+                        openBrowserResource={openStatusBrowserResource}
                         connectionRequests={connectionRequests.requests}
                         agentProfile={
                           state.session?.externalAgent
@@ -2096,6 +2099,15 @@ function SessionPageContent() {
                         tail={
                           <SessionStatusRow
                             plan={statusPlan}
+                            children={
+                              user && !remoteSession && state.connection !== 'revoked' ? (
+                                <SessionCallStatuses
+                                  calls={statusCalls}
+                                  openBrowserResource={openStatusBrowserResource}
+                                />
+                              ) : null
+                            }
+                            plugins={statusPlugins}
                             members={canOpenMembers ? statusMembers : undefined}
                             tasks={statusTasks}
                             taskCount={statusDelegations}

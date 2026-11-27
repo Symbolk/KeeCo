@@ -827,7 +827,7 @@ describe('compact execution cards and file links', () => {
     fireEvent.click(link);
     expect(screen.getByRole('dialog').textContent).toContain(text);
     expect(screen.queryByRole('region', { name: '执行输出' })).toBeNull();
-    expect(screen.getByRole('button', { name: /读取文件/ }).getAttribute('aria-expanded')).toBe(
+    expect(screen.getByRole('button', { name: /已读取/ }).getAttribute('aria-expanded')).toBe(
       'false'
     );
   });

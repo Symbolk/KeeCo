@@ -20,6 +20,9 @@ import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
 import { readUserTaskDefaults, userTaskDefaultsStorageKey } from '@keeco/shared/userTaskDefaults';
 const id = (n: number) => '01900000-0000-7000-8000-' + String(n).padStart(12, '0');
+const linkedCommunityAccount = { id: id(82), username: 'reader' };
+const communityExpiration = () => new Date(Date.now() + 86400000).toISOString();
+const verifiedCommunityAuthorization = { state: 'verified', canPublish: false, scopes: [] };
 import CapabilitiesPage from './CapabilitiesPage';
 import { createApplicationUI } from '../plugins/runtime';
 import { UISurfaceProvider, type UISurfaceRegistry } from '@keeco/shared/pluginUI/index';
@@ -117,7 +120,12 @@ beforeEach(() => {
   auth.user.ownerId = 'owner-one';
   auth.user.id = '';
   auth.status = 'authenticated';
-  vi.mocked(apiGet).mockResolvedValue({ capabilities: [], executors: [], records: [] });
+  vi.mocked(apiGet).mockImplementation(
+    async (path) =>
+      (path === '/api/v1/projects'
+        ? { available: true, projects: [] }
+        : { capabilities: [], executors: [], records: [] }) as never
+  );
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path === '/api/v1/skills/hub/sources') return { data: [] } as never;
     if (path === '/api/v1/standard-plugins/cordis') return { items: [] } as never;
@@ -436,12 +444,12 @@ it('shows one Feishu application for its nested modules and preserves purpose, m
   expect(library.getAllByRole('link')).toHaveLength(1);
   expect(screen.getByText('共 1 个插件')).toBeTruthy();
   expect(vi.mocked(pluginApiGet).mock.calls.some(([path]) => path.endsWith('/cordis'))).toBe(false);
-  const categories = within(screen.getByRole('group', { name: '插件目录' }));
+  const categories = within(screen.getByRole('group', { name: '来源' }));
   expect(categories.queryByRole('button', { name: 'Cordis 插件' })).toBeNull();
   const search = screen.getByRole('textbox', { name: '搜索插件' });
   fireEvent.change(search, { target: { value: '运行监测' } });
   expect(await screen.findByText('没有匹配的插件')).toBeTruthy();
-  fireEvent.click(categories.getByRole('button', { name: '应用' }));
+  fireEvent.click(categories.getByRole('button', { name: 'KeeCo内置' }));
   fireEvent.change(search, { target: { value: 'other-release' } });
   expect(screen.queryByRole('link', { name: /飞书/ })).toBeNull();
   fireEvent.change(search, { target: { value: moduleName } });
@@ -465,8 +473,8 @@ it('shows one Feishu application for its nested modules and preserves purpose, m
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /close|关闭/i }));
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   expect(
-    within(screen.getByRole('group', { name: '插件目录' })).getByRole('button', {
-      name: '应用',
+    within(screen.getByRole('group', { name: '来源' })).getByRole('button', {
+      name: 'KeeCo内置',
       pressed: true
     })
   ).toBeTruthy();
@@ -570,7 +578,7 @@ it('carries a plugin update from the category to the installed shortcut, card an
   expect(screen.queryByTitle('1 个插件可更新')).toBeNull();
 });
 
-it('groups plugins by declared section and shows only declared tags on directory cards', async () => {
+it('groups plugins by their declared purpose and keeps the source off the cards', async () => {
   const pkg = { packageId: id(31), digest: 'digest', originalVersion: '1.0', components: [] };
   const applications = [
     ['agenda', '日程'],
@@ -687,52 +695,67 @@ it('groups plugins by declared section and shows only declared tags on directory
     within(library)
       .getAllByRole('heading')
       .map((h) => h.textContent)
-  ).toEqual(['灵玑OS', '内置', '应用', '指令', 'Klein', '其他']);
+  ).toEqual(['应用集成', '内容协作', '任务与自动化', '智能体与模型', '其他用途']);
   const section = (title: string) =>
     within(library).getByRole('heading', { name: title }).closest('section')!;
-  const apps = section('应用');
-  const commandSection = section('指令');
-  const linkee = section('灵玑OS');
-  const klein = section('Klein');
-  const other = section('其他');
+  const integrations = section('应用集成');
+  const content = section('内容协作');
+  const tasks = section('任务与自动化');
+  const agents = section('智能体与模型');
+  const other = section('其他用途');
+  const byName = (scope: HTMLElement, name: string) =>
+    within(scope).getByRole('link', { name: new RegExp('^' + name) });
   for (const { name } of applications)
-    expect(within(apps).getByRole('link', { name: new RegExp('^' + name) })).toBeTruthy();
-  for (const { name } of commands)
-    expect(within(commandSection).getByRole('link', { name: new RegExp('^' + name) })).toBeTruthy();
-  const memoryPlugin = within(linkee).getByRole('link', { name: /LinkeeMem/ });
+    expect(
+      byName(
+        ['日程', '系统日历', '会议'].includes(name)
+          ? tasks
+          : ['Office', '知识订阅'].includes(name)
+            ? content
+            : integrations,
+        name
+      )
+    ).toBeTruthy();
+  for (const { name } of commands) expect(byName(agents, name)).toBeTruthy();
+  const memoryPlugin = within(agents).getByRole('link', { name: /LinkeeMem/ });
   expect(memoryPlugin.getAttribute('href')).toBe('/market/plugins?plugin=linkeemem');
   expect(within(memoryPlugin).getByText('灵玑')).toBeTruthy();
   expect(within(memoryPlugin).getByText('共享记忆')).toBeTruthy();
-  const communityPlugin = within(linkee).getByRole('link', { name: /^灵玑社区/ });
+  const communityPlugin = within(integrations).getByRole('link', { name: /^灵玑社区/ });
   expect(within(communityPlugin).queryByText('KeeCo')).toBeNull();
   expect(within(communityPlugin).getByText('灵玑')).toBeTruthy();
   expect(within(communityPlugin).getByText('社区')).toBeTruthy();
   expect(within(communityPlugin).getByText('作品分享')).toBeTruthy();
-  expect(within(section('内置')).getByRole('link', { name: /白板/ })).toBeTruthy();
+  expect(within(content).getByRole('link', { name: /白板/ })).toBeTruthy();
   const imported = within(other).getByRole('link', { name: /灵玑•Klein/ });
   expect(imported.querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.plugin);
   expect(within(imported).queryByText('KeeCo')).toBeNull();
   expect(within(imported).queryByText('灵玑')).toBeNull();
   expect(within(imported).queryByText('Klein 生成')).toBeNull();
   expect(within(imported).queryByText('工具')).toBeNull();
-  const kleinPlugin = within(klein).getByRole('link', { name: /Plane/ });
+  const kleinPlugin = within(tasks).getByRole('link', { name: /Plane/ });
   expect(within(kleinPlugin).queryByText('Klein 生成')).toBeNull();
+  // The source is a filter and a detail fact; a card does not repeat it underneath itself.
+  for (const link of [memoryPlugin, communityPlugin, imported, kleinPlugin])
+    expect(link.closest('li')!.querySelector('.capability-item-source')).toBeNull();
   const shortcuts = screen.getByRole('navigation', { name: '已安装插件' });
   for (const [name, logo] of [
     ['GitHub', capabilityMarks.plugin],
     ['Gitee', '/supplied/gitee.png'],
     ['腾讯会议', '/supplied/tencent-meeting.png']
   ] as const) {
-    const card = within(apps!).getByRole('link', { name: new RegExp(name) });
+    const card = within(integrations).getByRole('link', { name: new RegExp(name) });
     const shortcut = within(shortcuts).getByRole('link', { name });
     for (const link of [card, shortcut]) {
       expect(link.querySelector('img')?.getAttribute('src')).toBe(logo);
     }
   }
-  expect(within(library).getByRole('link', { name: /示例服务/ })).toBeTruthy();
-  expect(within(linkee).getByRole('switch', { name: '启用 Klein', checked: false })).toBeTruthy();
-  expect(within(klein).queryByRole('switch', { name: '启用 Klein' })).toBeNull();
-  const releasing = within(linkee).getByRole('switch', { name: '启用 托管连接器', checked: false });
+  expect(within(integrations).getByRole('link', { name: /示例服务/ })).toBeTruthy();
+  expect(
+    within(integrations).getByRole('switch', { name: '启用 Klein', checked: false })
+  ).toBeTruthy();
+  expect(within(tasks).queryByRole('switch', { name: '启用 Klein' })).toBeNull();
+  const releasing = within(other).getByRole('switch', { name: '启用 托管连接器', checked: false });
   expect(releasing.hasAttribute('disabled')).toBe(true);
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
   fireEvent.click(memoryPlugin);
@@ -746,22 +769,172 @@ it('groups plugins by declared section and shows only declared tags on directory
     ).closest('a')!
   );
   const header = (await screen.findByRole('heading', { name: 'Klein' })).closest('header')!;
-  expect(within(header).getByText('灵玑')).toBeTruthy();
+  expect(within(header).getByText('KeeCo内置')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-  fireEvent.click(
-    within(screen.getByRole('group', { name: '插件目录' })).getByRole('button', { name: '已安装' })
-  );
+  const sources = () => within(screen.getByRole('group', { name: '来源' }));
+  const status = () => within(screen.getByRole('group', { name: '状态' }));
+  expect(
+    sources()
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+  ).toEqual(['全部', 'KeeCo内置', '仅用户']);
+  fireEvent.click(status().getByRole('button', { name: '已安装' }));
   expect(screen.queryByText('LinkeeMem')).toBeNull();
   expect(within(library).getByRole('link', { name: /示例服务/ })).toBeTruthy();
-  const filters = within(screen.getByRole('group', { name: '插件目录' }));
-  fireEvent.click(filters.getByRole('button', { name: '指令' }));
-  expect(filters.getByRole('button', { name: '指令', pressed: true })).toBeTruthy();
+  // Which sources are offered does not depend on what the current view happens to hold.
+  expect(
+    sources()
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+  ).toEqual(['全部', 'KeeCo内置', '仅用户']);
+  fireEvent.click(status().getByRole('button', { name: '已安装' }));
+  fireEvent.click(sources().getByRole('button', { name: '仅用户' }));
   await waitFor(() => {
     const filtered = within(screen.getByLabelText('插件库'));
-    expect(filtered.getAllByRole('link')).toHaveLength(commands.length);
-    expect(filtered.queryByRole('heading', { name: '应用' })).toBeNull();
+    expect(filtered.getAllByRole('link')).toHaveLength(2);
+    expect(filtered.getByRole('link', { name: /Plane/ })).toBeTruthy();
+    expect(filtered.queryByRole('heading', { name: '应用集成' })).toBeNull();
   });
+  expect(sources().getByRole('button', { name: '仅用户', pressed: true })).toBeTruthy();
+  fireEvent.click(sources().getByRole('button', { name: 'KeeCo内置' }));
+  await waitFor(() =>
+    expect(within(screen.getByLabelText('插件库')).queryByText('灵玑•Klein')).toBeNull()
+  );
+  expect(within(screen.getByLabelText('插件库')).getByText('共享记忆')).toBeTruthy();
 });
+it.each([
+  {
+    category: 'plugins',
+    connections: { enterprise: false, community: false },
+    offered: ['KeeCo内置', '仅用户']
+  },
+  {
+    category: 'plugins',
+    connections: { enterprise: true, community: false },
+    offered: ['KeeCo内置', '仅用户', '企业']
+  },
+  {
+    category: 'plugins',
+    connections: { enterprise: false, community: true },
+    offered: ['KeeCo内置', '仅用户', '社区']
+  },
+  {
+    category: 'agents',
+    connections: { enterprise: true, community: true },
+    offered: ['KeeCo内置', '仅用户', '企业', '社区']
+  },
+  {
+    category: 'skills',
+    connections: { enterprise: true, community: true },
+    offered: ['KeeCo内置', '仅用户', '企业', '社区']
+  }
+] as const)(
+  'offers the sources whose connection plugins the host reports as running on the $category directory',
+  async ({ category, connections, offered }) => {
+    const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+    vi.mocked(pluginApiGet).mockImplementation((path, options) =>
+      path.endsWith('/packages')
+        ? Promise.resolve({ packages: [], connections } as never)
+        : fallback(path, options)
+    );
+    mount('/market/' + category);
+    const sources = await screen.findByRole('group', { name: '来源' });
+    // The row settles once the catalog has loaded.
+    await waitFor(() =>
+      expect(
+        within(sources)
+          .getAllByRole('button')
+          .map((button) => button.textContent)
+      ).toEqual(['全部', ...offered])
+    );
+  }
+);
+it('names an empty source and offers the step that can fill it', async () => {
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation((path, options) =>
+    path.endsWith('/packages')
+      ? Promise.resolve({
+          packages: [],
+          connections: { enterprise: true, community: true }
+        } as never)
+      : path.endsWith('/linkee-community')
+        ? Promise.resolve({
+            enabled: true,
+            account: linkedCommunityAccount,
+            expiresAt: communityExpiration(),
+            authorization: verifiedCommunityAuthorization
+          } as never)
+        : fallback(path, options)
+  );
+  mount('/market/plugins');
+  const sources = await screen.findByRole('group', { name: '来源' });
+  const pick = (name: string) => within(sources).getByRole('button', { name });
+  // Enterprise and community are offered once the catalog has reported the connection plugins.
+  fireEvent.click(await within(sources).findByRole('button', { name: '企业' }));
+  expect(await screen.findByText('暂无企业授权的插件')).toBeTruthy();
+  expect(screen.queryByText('清除筛选')).toBeNull();
+  expect(screen.getByRole('button', { name: '企业连接' })).toBeTruthy();
+  fireEvent.click(pick('社区'));
+  expect(await screen.findByText('暂无来自社区的插件')).toBeTruthy();
+  // Each step is the primary action of its empty state and opens where the source is filled.
+  fireEvent.click(screen.getByRole('button', { name: '浏览灵玑社区' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('location').textContent).toContain('view=community')
+  );
+  fireEvent.click(pick('仅用户'));
+  expect(await screen.findByText('暂无仅自己可用的插件')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '本地导入' })).toBeTruthy();
+  fireEvent.click(pick('KeeCo内置'));
+  expect(await screen.findByText('暂无 KeeCo 内置的插件')).toBeTruthy();
+  // KeeCo's own source has no step to offer, so the state carries text only.
+  expect(screen.queryByRole('button', { name: '企业连接' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '本地导入' })).toBeNull();
+  // Another filter in play explains the combination rather than the source.
+  fireEvent.click(pick('企业'));
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索插件' }), {
+    target: { value: '日历' }
+  });
+  expect(await screen.findByText('没有匹配的插件')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+  expect(screen.getByLabelText('location').textContent).toBe('/market/plugins');
+  fireEvent.click(pick('企业'));
+  fireEvent.click(await screen.findByRole('button', { name: '企业连接' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('location').textContent).toBe(
+      '/market/plugins?plugin=%40keeco%2Fplugins%2Fenterprise-link'
+    )
+  );
+});
+it.each([
+  ['skills', '社区', '暂无来自社区的技能', '关联社区账号'],
+  ['skills', '仅用户', '暂无仅自己可用的技能', '本地导入'],
+  ['agents', '企业', '暂无企业授权的智能体', '企业连接'],
+  ['agents', '仅用户', '暂无仅自己可用的智能体', '创建智能体'],
+  ['agents', 'KeeCo内置', '暂无 KeeCo 内置的智能体', null]
+] as const)(
+  'names an empty $1 source in the $0 directory',
+  async (category, source, title, action) => {
+    const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+    vi.mocked(pluginApiGet).mockImplementation((path, options) =>
+      path.endsWith('/packages')
+        ? Promise.resolve({
+            packages: [],
+            connections: { enterprise: true, community: true }
+          } as never)
+        : path === '/api/self/v1/skill' || path.endsWith('/approvals')
+          ? Promise.resolve({ data: [] } as never)
+          : path.endsWith('/frameworks/links')
+            ? Promise.resolve([] as never)
+            : fallback(path, options)
+    );
+    mount('/market/' + category);
+    const sources = await screen.findByRole('group', { name: '来源' });
+    fireEvent.click(await within(sources).findByRole('button', { name: source }));
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.queryByText('清除筛选')).toBeNull();
+    if (action) expect(screen.getByText(action)).toBeTruthy();
+  }
+);
 it.each([
   { form: 'pairs', localizedTags: [{ 'zh-CN': '字符统计', en: 'Character counts' }] },
   {
@@ -769,7 +942,7 @@ it.each([
     localizedTags: { 'zh-CN': ['字符统计', '文本'], en: ['Character counts'] }
   }
 ])(
-  'uses the declared section and searches app-defined tags from $form',
+  'searches app-defined tags from $form and keeps the source and the declared purpose readable',
   async ({ localizedTags }) => {
     const pkg = {
       packageId: id(81),
@@ -778,7 +951,6 @@ it.each([
       components: [],
       name: 'Text kit',
       purpose: 'content',
-      section: 'apps',
       localizedTags
     };
     const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
@@ -787,7 +959,7 @@ it.each([
         ? Promise.resolve({ packages: [pkg] } as never)
         : fallback(path, options)
     );
-    mount('/market/plugins?group=apps&q=Character+counts');
+    mount('/market/plugins?source=user&q=Character+counts');
     const row = await screen.findByRole('link', { name: /Text kit/ });
     expect(within(row).getByText('字符统计')).toBeTruthy();
     const language = i18n.language;
@@ -795,9 +967,16 @@ it.each([
       await act(async () => {
         await i18n.changeLanguage('en-US');
       });
-      expect(screen.getByRole('heading', { name: 'Apps' })).toBeTruthy();
+      // One purpose is the whole list, so the page title stands in for a section heading.
+      expect(within(screen.getByLabelText('Plugin library')).queryByRole('heading')).toBeNull();
       expect(within(row).getByText('Character counts')).toBeTruthy();
       expect(within(row).queryByText('字符统计')).toBeNull();
+      expect(
+        within(screen.getByRole('group', { name: 'Source' })).getByRole('button', {
+          name: 'User only',
+          pressed: true
+        })
+      ).toBeTruthy();
     } finally {
       await act(async () => {
         await i18n.changeLanguage(language);
@@ -1461,7 +1640,7 @@ it('counts and searches public actions across implementations, keeping internal 
   expect(await screen.findByText('此接口未单独发布为用户操作。')).toBeTruthy();
 });
 
-it('keeps a legacy Klein bookmark searchable and displays its source independently of purpose', async () => {
+it('turns a legacy Klein bookmark into the user source and shows the source apart from the purpose', async () => {
   const pkg = {
     packageId: id(32),
     packageKey: 'plane',
@@ -1479,17 +1658,18 @@ it('keeps a legacy Klein bookmark searchable and displays its source independent
   });
   mount('/market/plugins?group=klein-app&search=Klein');
   const row = await screen.findByRole('link', { name: /Plane/ });
-  const categories = within(screen.getByRole('group', { name: '插件目录' }));
-  expect(categories.getByRole('button', { name: 'Klein', pressed: true })).toBeTruthy();
+  const sources = within(screen.getByRole('group', { name: '来源' }));
+  expect(sources.getByRole('button', { name: '仅用户', pressed: true })).toBeTruthy();
   expect(screen.getByLabelText('location').textContent).toBe(
-    '/market/plugins?group=klein&search=Klein'
+    '/market/plugins?search=Klein&source=user'
   );
-  fireEvent.click(categories.getByRole('button', { name: '全部' }));
   expect(within(row).queryByText('Klein 生成')).toBeNull();
+  fireEvent.click(sources.getByRole('button', { name: '全部' }));
+  expect(screen.getByLabelText('location').textContent).toBe('/market/plugins?search=Klein');
   fireEvent.click(row);
   const header = (await screen.findByRole('heading', { name: 'Plane' })).closest('header')!;
-  expect(within(header).getByText('Klein 生成')).toBeTruthy();
-  expect(screen.getByText('用途').parentElement!.textContent).toContain('任务与自动化');
+  expect(within(header).getByText('仅用户')).toBeTruthy();
+  expect(screen.getByText('分类').parentElement!.textContent).toContain('任务与自动化');
 });
 it('keeps a failed current plugin installation retryable without granting code trust', async () => {
   const pkg = {
@@ -1925,19 +2105,20 @@ it('lists independently created, imported and published skills without plugin me
   expect(await directory.findByText('整理笔记')).toBeTruthy();
   expect(directory.queryByText('报表核对')).toBeNull();
   expect(screen.queryByRole('button', { name: '插件提供' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '发现技能' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加技能' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '发现技能' }));
   expect(await directory.findByText('市场新技能')).toBeTruthy();
   expect(directory.queryByText('报表核对')).toBeNull();
   fireEvent.click(
-    within(await screen.findByRole('group', { name: '技能筛选' })).getByRole('button', {
+    within(await screen.findByRole('group', { name: '状态' })).getByRole('button', {
       name: '已安装'
     })
   );
   expect(directory.queryByText('报表核对')).toBeNull();
   expect(directory.queryByText('新版技能')).toBeNull();
   expect(directory.getByText('已装市场技能')).toBeTruthy();
-  fireEvent.click(directory.getByRole('link', { name: '来源 Codex · my-tools' }));
-  expect(await screen.findByText('/skills/notes')).toBeTruthy();
+  // A skill brought in from an external agent framework is the user's own, like one published here.
+  expect(directory.getByText('整理笔记')).toBeTruthy();
 });
 
 it('opens an old skill bookmark inside the exact supplying plugin release and launches its pinned skill', async () => {
@@ -2021,27 +2202,30 @@ it('does not open controls for a different revision of a managed installation', 
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
-it('combines skill source tags with search and resets the source when switching views', async () => {
+it('combines the skill source with search and keeps it when switching to discovery', async () => {
   memberCatalog();
   mount('/market/skills');
-  const tags = within(await screen.findByRole('group', { name: '技能筛选' }));
-  const authored = tags.getByRole('button', { name: '我创建的' });
-  fireEvent.click(authored);
+  const sources = within(await screen.findByRole('group', { name: '来源' }));
+  // The row only offers sources once the catalog has loaded.
+  fireEvent.click(await sources.findByRole('button', { name: '仅用户' }));
   expect(await screen.findByText('周报写作')).toBeTruthy();
   const directory = within(screen.getByLabelText('技能目录'));
   expect(directory.queryByText('报表核对')).toBeNull();
-  expect(tags.queryByRole('button', { name: '插件提供' })).toBeNull();
-  fireEvent.click(tags.getByRole('button', { name: '外部安装' }));
-  expect(await directory.findByText('整理笔记')).toBeTruthy();
-  expect(screen.queryByText('周报写作')).toBeNull();
+  expect(sources.queryByRole('button', { name: '插件提供' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索技能' }), {
+    target: { value: '查不到的技能' }
+  });
+  expect(await screen.findByText('没有匹配的结果')).toBeTruthy();
+  expect(sources.getByRole('button', { name: '仅用户', pressed: true })).toBeTruthy();
   fireEvent.change(screen.getByRole('textbox', { name: '搜索技能' }), {
     target: { value: '市场' }
   });
-  expect(await screen.findByText('没有匹配的结果')).toBeTruthy();
-  expect(tags.getByRole('button', { name: '外部安装', pressed: true })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '发现技能' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加技能' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '发现技能' }));
   expect(await directory.findByText('市场新技能')).toBeTruthy();
-  expect(screen.getByLabelText('location').textContent).not.toContain('group=');
+  const location = screen.getByLabelText('location').textContent ?? '';
+  expect(location).not.toContain('group=');
+  expect(location).toContain('source=user');
   expect((screen.getByRole('textbox', { name: '搜索技能' }) as HTMLInputElement).value).toBe(
     '市场'
   );
@@ -2080,7 +2264,7 @@ it('finds skills installed in a session by repository and counts each usable loc
     within(screen.getByRole('navigation', { name: '已安装技能' })).getByText('brainstorming')
   ).toBeTruthy();
   fireEvent.click(
-    within(screen.getByRole('group', { name: '技能筛选' })).getByRole('button', { name: '已安装' })
+    within(screen.getByRole('group', { name: '状态' })).getByRole('button', { name: '已安装' })
   );
   const card = directory.getByRole('link', { name: /brainstorming/ });
   expect(card.getAttribute('href')).toContain(encodeURIComponent('skill:' + id(860)));
@@ -2089,14 +2273,15 @@ it('finds skills installed in a session by repository and counts each usable loc
   expect(screen.getByText('v861, v859')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回技能目录' }));
   expect(await within(screen.getByLabelText('技能目录')).findByText('writing-plans')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '发现技能' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加技能' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '发现技能' }));
   expect(within(screen.getByLabelText('技能目录')).queryByText('writing-plans')).toBeNull();
 });
 
 it.each([
-  ['agents', '添加智能体', ['手工创建', '使用 KeeCo 创建', 'A2A 接入', 'ACP 接入']],
-  ['skills', '添加技能', ['本地导入', '外部导入', '使用 KeeCo 创建']],
-  ['plugins', '添加插件', ['本地导入', 'DSH 插件市场', '使用 KeeCo 创建']],
+  ['agents', '添加智能体', ['手工创建', '使用 KeeCo 创建', 'A2A 接入', 'ACP 接入', '关联社区账号']],
+  ['skills', '添加技能', ['本地导入', '外部导入', '发现技能', '关联社区账号', '使用 KeeCo 创建']],
+  ['plugins', '添加插件', ['本地导入', 'DSH 插件市场', '关联社区账号', '使用 KeeCo 创建']],
   ['mcp', '添加 MCP', ['连接服务地址', '连接本机程序', '从本机客户端发现']]
 ] as const)(
   'offers only the add actions for the %s directory',
@@ -2254,7 +2439,13 @@ it('uses keywords from community agents as filters', async () => {
   const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
     if (path.endsWith('/linkee-community'))
-      return { enabled: true, account: null, expiresAt: null, credentialStorage: true } as never;
+      return {
+        enabled: true,
+        account: linkedCommunityAccount,
+        expiresAt: communityExpiration(),
+        authorization: verifiedCommunityAuthorization,
+        credentialStorage: true
+      } as never;
     if (path.endsWith('/markets/community'))
       return {
         configured: true,
@@ -2278,6 +2469,7 @@ it('uses keywords from community agents as filters', async () => {
 });
 
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {
+  let linked = false;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
     if (path.endsWith('/packages')) return { packages: [] } as never;
     if (path.endsWith('/installations'))
@@ -2299,8 +2491,9 @@ it('opens the community source and keeps remote keywords separate from verified 
         credentialStorage: true,
         authorizationRequest: null,
         authorizationNotice: null,
-        account: null,
-        expiresAt: null
+        account: linked ? linkedCommunityAccount : null,
+        expiresAt: linked ? communityExpiration() : null,
+        authorization: linked ? verifiedCommunityAuthorization : { state: 'unchecked' }
       } as never;
     if (path.endsWith('/community') && options?.query?.q)
       return { configured: true, plugins: [] } as never;
@@ -2320,19 +2513,12 @@ it('opens the community source and keeps remote keywords separate from verified 
       } as never;
     return { import: false, catalog: true } as never;
   });
-  mount('/market/plugins');
-  fireEvent.click(await screen.findByRole('button', { name: '灵玑社区' }));
-  const remote = await screen.findByRole('link', { name: /社区项目/ });
-  expect(remote.getAttribute('href')).toContain(id(42));
-  expect(within(remote).getByText('协作')).toBeTruthy();
-  expect(within(remote).queryByText('官方')).toBeNull();
-  expect(screen.queryByLabelText('插件库')).toBeNull();
-  fireEvent.change(screen.getByRole('textbox', { name: '搜索插件' }), {
-    target: { value: '不存在' }
-  });
-  await screen.findByText('没有匹配的插件');
-  fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
-  await screen.findByRole('link', { name: /社区项目/ });
+  mount('/market/plugins?view=community');
+  await screen.findByText('关联社区账号后，即可浏览社区市场。');
+  expect(pluginApiGet).not.toHaveBeenCalledWith(
+    '/api/v1/plugins/markets/community',
+    expect.anything()
+  );
   fireEvent.click(screen.getByRole('button', { name: '关联社区账号' }));
   const drawer = await screen.findByRole('dialog');
   expect(within(drawer).queryByRole('combobox')).toBeNull();
@@ -2340,11 +2526,50 @@ it('opens the community source and keeps remote keywords separate from verified 
   const popup = { opener: null, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
   const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
   const target = 'https://ops.linkee.ac.cn/admin/publish/tokens?keeco=request_fixture';
-  vi.mocked(pluginApiCommand).mockResolvedValue({ url: target });
+  const settingsUrl = 'https://ops.linkee.tlaic.ac.cn/admin/publish/tokens';
+  const deniedMessage = '社区尚未信任当前 KeeCo 身份，请联系运营方核验主机配置。';
+  const unavailableMessage = '无法连接灵玑发布平台，请重试。';
+  vi.mocked(pluginApiCommand)
+    .mockRejectedValueOnce(new ApiError(502, unavailableMessage))
+    .mockRejectedValueOnce(
+      new ApiError(403, deniedMessage, {
+        error: { code: 'community_identity_untrusted', message: deniedMessage },
+        settingsUrl
+      })
+    )
+    .mockImplementation(async () => {
+      linked = true;
+      return { url: target } as never;
+    });
   try {
     fireEvent.click(within(drawer).getByRole('button', { name: '前往社区授权' }));
+    expect((await within(drawer).findByRole('alert')).textContent).toContain(unavailableMessage);
+    expect(popup.close).toHaveBeenCalledOnce();
+    popup.close.mockClear();
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '前往社区授权' }));
+    const retry = await within(drawer).findByRole('button', { name: '重试授权' });
+    expect(
+      within(drawer).getByText('网页授权中，请前往网页操作。').closest('[role=status]')
+    ).not.toBeNull();
+    expect(within(drawer).queryByRole('alert')).toBeNull();
+    expect(popup.location.replace).toHaveBeenCalledWith(settingsUrl);
+    expect(popup.close).not.toHaveBeenCalled();
+
+    fireEvent.click(retry);
     await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(target));
     expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/linkee-community/authorize', {});
+    const remote = await screen.findByRole('link', { name: /社区项目/ });
+    expect(remote.getAttribute('href')).toContain(id(42));
+    expect(within(remote).getByText('协作')).toBeTruthy();
+    expect(within(remote).queryByText('官方')).toBeNull();
+    expect(screen.queryByLabelText('插件库')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索插件' }), {
+      target: { value: '不存在' }
+    });
+    await screen.findByText('没有匹配的插件');
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    await screen.findByRole('link', { name: /社区项目/ });
   } finally {
     open.mockRestore();
   }
@@ -2386,7 +2611,9 @@ it('renders supplied resources in order and ends the detail with About', async (
     .map((el) => el.textContent);
   expect(headings).toEqual(['连接', '授权', '智能体', '技能', 'MCP 服务', '工作流', '关于']);
   const about = within(within(detail).getByRole('heading', { name: '关于' }).closest('footer')!);
-  expect(about.getByText('社区')).toBeTruthy();
+  // A package's own label is not its source; the host's decision is shown instead.
+  expect(about.getByText('仅用户')).toBeTruthy();
+  expect(about.queryByText('社区')).toBeNull();
   expect(
     about
       .getAllByRole('link')
@@ -2601,7 +2828,7 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
-it('prioritizes community authentication until the linked account qualifies, then opens the three markets', async () => {
+it('opens the three markets only while a verified community account is connected', async () => {
   const pkg = {
     packageKey: '@keeco/plugins/linkee-community',
     hostKey: 'linkee-community',
@@ -2609,7 +2836,7 @@ it('prioritizes community authentication until the linked account qualifies, the
     digest: 'community',
     components: []
   };
-  let canPublish = false;
+  let linked = false;
   const path = '/market/plugins?plugin=%40keeco%2Fplugins%2Flinkee-community';
   vi.mocked(pluginApiGet).mockImplementation(async (url) => {
     if (url.endsWith('/packages')) return { packages: [pkg] } as never;
@@ -2623,30 +2850,24 @@ it('prioritizes community authentication until the linked account qualifies, the
         settingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens',
         authorizationRequest: null,
         authorizationNotice: null,
-        account: { id: id(82), username: 'reader' },
-        expiresAt: new Date(Date.now() + 86400000).toISOString(),
-        authorization: { state: 'verified', canPublish, scopes: ['skills:publish'] }
+        account: linked ? linkedCommunityAccount : null,
+        expiresAt: linked ? communityExpiration() : null,
+        authorization: linked ? verifiedCommunityAuthorization : { state: 'unchecked' }
       } as never;
     if (url.endsWith('/community')) return { configured: true, plugins: [] } as never;
     return { import: false, catalog: true } as never;
   });
-  mount(path);
+  const { client } = mount(path);
   const account = await screen.findByRole('region', { name: '账号与授权' });
   const market = await screen.findByRole('navigation', { name: '社区市场' });
   expect(account.compareDocumentPosition(market) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(account).getByRole('link', { name: '前往社区实名认证' }).getAttribute('href')).toBe(
-    'https://ops.linkee.ac.cn/admin/publish/profile'
-  );
-  canPublish = true;
-  fireEvent.click(within(account).getByRole('button', { name: '重新核验' }));
-  await screen.findByText('社区身份已核验');
-  const updatedMarket = screen.getByRole('navigation', { name: '社区市场' });
+  expect(within(market).queryAllByRole('link')).toHaveLength(0);
+  linked = true;
+  await act(() => client.invalidateQueries({ queryKey: ['linkee-community'] }));
+  expect(await within(account).findByText(linkedCommunityAccount.username)).toBeTruthy();
+  expect(within(account).getByText('社区身份已核验')).toBeTruthy();
   expect(
-    updatedMarket.compareDocumentPosition(screen.getByRole('region', { name: '账号与授权' })) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
-  expect(
-    within(updatedMarket)
+    within(market)
       .getAllByRole('link')
       .map((a) => a.getAttribute('href'))
   ).toEqual([
@@ -2654,9 +2875,13 @@ it('prioritizes community authentication until the linked account qualifies, the
     '/market/plugins?view=community',
     '/market/agents?view=community'
   ]);
-  fireEvent.click(within(updatedMarket).getByRole('link', { name: /PluginHub/ }));
+  fireEvent.click(within(market).getByRole('link', { name: /PluginHub/ }));
   await screen.findByText('此分类暂无可用内容');
   expect(screen.queryByRole('button', { name: '向社区投稿' })).toBeNull();
+  linked = false;
+  await act(() => client.invalidateQueries({ queryKey: ['linkee-community'] }));
+  await screen.findByText('关联社区账号后，即可浏览社区市场。');
+  expect(screen.queryByText('此分类暂无可用内容')).toBeNull();
 });
 
 it('saves and withdraws a declared permission for the reviewed installation and release', async () => {

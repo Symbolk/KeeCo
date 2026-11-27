@@ -2372,6 +2372,38 @@ function AnnotationHarness({
   );
 }
 
+it('opens the comment composer from Insert → 批注 using the live selection', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '这里需要补充来源' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存批注' }));
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+});
+
+it('keeps Insert → 批注 inactive without a text selection', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  // The entry's label IS the command button, so its own disabled state gates it.
+  const entry = (await screen.findByRole('button', { name: '批注' })) as HTMLButtonElement;
+  expect(entry.disabled).toBe(true);
+  fireEvent.click(entry);
+  expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
+});
+
 it('lets a Word paragraph keep collaboration notes and only send them when asked', async () => {
   const onRequest = vi.fn();
   // Display position must not depend on an engine ID's spelling or number.
@@ -4492,6 +4524,81 @@ it('keeps OfficeSheetEditor hook order stable when transitioning between zero an
   expect(screen.getByText('找到 1 个单元格')).toBeTruthy();
   rerender(renderSheet([]));
   expect(screen.getByText('暂无工作表')).toBeTruthy();
+});
+
+it('inserts a table of contents at the document start when it opens with a heading', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '标题', style: 'Heading1', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '正文', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  expect(toc.disabled).toBe(false);
+  fireEvent.click(toc);
+  // A document that opens with a heading gets its TOC at the very top, not
+  // wedged between that heading and its body text.
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableOfContents', position: 'start' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('inserts a table of contents after a leading title paragraph', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '封面', style: 'Title', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '标题', style: 'Heading1', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  fireEvent.click(toc);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableOfContents', afterBlockId: 'p1' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
+  // The default view has only a plain body paragraph.
+  render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  expect(toc.disabled).toBe(true);
+  fireEvent.click(toc);
+  expect(invokeOffice).not.toHaveBeenCalledWith('transact', expect.anything(), expect.anything());
 });
 
 it.each(['compact', 'professional', 'quick'])(

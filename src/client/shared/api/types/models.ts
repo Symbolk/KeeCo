@@ -20,6 +20,8 @@ export interface ProviderView {
   baseUrl: string;
   rpmLimit: number;
   tpmLimit: number;
+  /** Daily spend ceiling in micro-units of the pricing currency; null means unlimited. */
+  spendLimitMicros: number | null;
   status: 'active' | 'disabled';
   hasCredential: boolean;
   credentialStatus: 'ok' | 'unavailable' | 'missing';
@@ -41,6 +43,7 @@ export interface CreateProviderRequest {
   apiKey: string;
   rpmLimit?: number | null;
   tpmLimit?: number | null;
+  spendLimitMicros?: number | null;
 }
 
 export interface UpdateProviderRequest {
@@ -51,6 +54,7 @@ export interface UpdateProviderRequest {
   apiKey?: string;
   rpmLimit?: number | null;
   tpmLimit?: number | null;
+  spendLimitMicros?: number | null;
   status?: 'active' | 'disabled';
 }
 

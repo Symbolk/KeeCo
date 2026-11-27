@@ -13,6 +13,7 @@ const provider: ProviderView = {
   baseUrl: 'https://provider.example/v1',
   rpmLimit: 0,
   tpmLimit: 0,
+  spendLimitMicros: null,
   status: 'active',
   hasCredential: true,
   credentialStatus: 'ok',

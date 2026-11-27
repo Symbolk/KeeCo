@@ -1504,6 +1504,23 @@ export class SessionAdvance {
       if (attachments.length > 0) {
         if (!this.steerAttachments) continue;
         const inputSession = await this.store.getSession(scope, sessionId);
+        // allInputs projects authorityCeiling away. The attachment check and
+        // preparation need the stored ceiling; a ceiling that changes between
+        // the two reads still refuses delivery.
+        const sealed = await this.admission.getInput(scope, sessionId, input.id);
+        if (
+          !sealed ||
+          sealed.targetRunId !== input.targetRunId ||
+          sealed.inputSeq !== input.inputSeq ||
+          sealed.actorId !== input.actorId ||
+          sealed.actorType !== input.actorType ||
+          sealed.status !== 'accepted' ||
+          sealed.claim !== null ||
+          JSON.stringify(sealed.attachmentVersionIds) !==
+            JSON.stringify(input.attachmentVersionIds)
+        )
+          continue;
+        const authorityCeiling = sealed.authorityCeiling;
         const validate = async () => {
           const fresh = await this.store.getSession(scope, sessionId);
           const members = await this.store.listMemberships(scope, sessionId);
@@ -1527,7 +1544,7 @@ export class SessionAdvance {
             original.claim !== null ||
             JSON.stringify(original.attachmentVersionIds) !==
               JSON.stringify(input.attachmentVersionIds) ||
-            JSON.stringify(original.authorityCeiling) !== JSON.stringify(input.authorityCeiling)
+            JSON.stringify(original.authorityCeiling) !== JSON.stringify(authorityCeiling)
           )
             throw new Error('steer_attachment_input_changed');
         };
@@ -1549,7 +1566,7 @@ export class SessionAdvance {
           validate,
           tenantId: scope.tenantId,
           actor: { type: input.actorType, id: input.actorId },
-          authorityCeiling: input.authorityCeiling,
+          authorityCeiling,
           attachmentVersionIds: attachments
         });
         if (!prepared) continue; // unreadable now — deferred, retried later

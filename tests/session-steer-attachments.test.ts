@@ -170,6 +170,58 @@ describe('WP09 steer attachments and annotations at the Session boundary', () =>
     expect(empty).toMatchObject({ ok: false, code: 'steer_content_invalid', status: 422 });
   });
 
+  it('delivers an attached steer whose authority ceiling is not empty', async () => {
+    const reads: Array<{ userId: string; id: string }> = [];
+    const ports: SteerAttachmentPorts = {
+      read: async (documentActor, id) => {
+        reads.push({ userId: documentActor.userId, id });
+        return attachment(id);
+      }
+    };
+    const h = harness({ steerAttachments: ports });
+    const sessionId = await startSession(h);
+    const { inputId } = await submitSteer(h, sessionId, {
+      text: '看这张截图',
+      attachmentVersionIds: ['att_steer']
+    });
+    const stored = await h.admission.getInput({ tenantId: TENANT }, sessionId, inputId);
+    expect(stored?.authorityCeiling).toMatchObject({
+      executionBinding: { model: { routeProtocol: 'openai.chat' } }
+    });
+    const listed = await h.admission.listInputs({ tenantId: TENANT }, sessionId, {
+      withAuthorityCeiling: false
+    });
+    expect(listed.find((row) => row.id === inputId)?.authorityCeiling).toBeNull();
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: null,
+      failure: null
+    });
+    await h.scheduler.pump();
+    await h.scheduler.pump();
+    expect(h.deliveries).toHaveLength(1);
+    expect(h.deliveries[0]).toMatchObject({ runId: 'run-1', inputId, text: '看这张截图' });
+    expect(reads).toEqual([{ userId: 'u1', id: 'att_steer' }]);
+    expect(h.deliveries[0]!.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'image',
+          source: expect.objectContaining({
+            kind: 'attachment',
+            attachmentId: 'att_steer',
+            mediaType: 'image/png'
+          })
+        })
+      ])
+    );
+    expect(await h.admission.getInput({ tenantId: TENANT }, sessionId, inputId)).toMatchObject({
+      status: 'runtime_received'
+    });
+  });
+
   it('prepares attachment parts owner-scoped and delivers them with the steer text', async () => {
     const reads: Array<{ userId: string; id: string }> = [];
     const ports: SteerAttachmentPorts = {

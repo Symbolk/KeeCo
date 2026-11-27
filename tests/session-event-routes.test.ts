@@ -66,7 +66,7 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty 
 }
 
 describe('Session event route read boundaries', () => {
-  it('includes mounted plugins outside a fresh timeline page until they are released', async () => {
+  it('includes visible mounted plugins past a batch of private mounts until they are released', async () => {
     const { app, store, scope } = await fixture({}, true);
     const sessionId = 'stream-session';
     const now = new Date();
@@ -81,16 +81,19 @@ describe('Session event route read boundaries', () => {
       effects: { provided: [], capabilities: 1 }
     };
     const mounted = pluginLifecycleEvent('run', checkpoint, '载入插件 Fixture', 1);
-    const privateMount = pluginLifecycleEvent(
-      'run',
-      { ...checkpoint, installationId: 'private' },
-      '载入插件 Private',
-      1
-    );
+    const privateMounts = Array.from({ length: 64 }, (_, index) => ({
+      ...pluginLifecycleEvent(
+        'run',
+        { ...checkpoint, installationId: `private-${index}` },
+        '载入插件 Private',
+        1
+      ),
+      audience: 'owner' as const
+    }));
     try {
       await store.appendEvents(scope, sessionId, [
         mounted,
-        { ...privateMount, audience: 'owner' },
+        ...privateMounts,
         {
           eventId: 'recent',
           type: 'input.accepted',

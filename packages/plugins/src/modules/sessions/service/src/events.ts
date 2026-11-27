@@ -249,19 +249,30 @@ export class SessionEventReader {
         if (active.length < 200) break;
       }
       if (options.includeActivePlugins) {
-        const active = await projection.listItems(scope, sessionId, {
-          beforeSeq: options.beforeSeq,
-          activePluginsOnly: true,
-          limit: 64
-        });
         const known = new Set(items.map((item) => item.itemId));
-        items.push(
-          ...active.filter(
-            (item) =>
-              !known.has(item.itemId) &&
-              contentVisible(access, item.audience, contentSourceInputSeq(item.payload))
-          )
-        );
+        const activeLimit = 64;
+        let remaining = activeLimit;
+        let activeBefore = options.beforeSeq;
+        // Only visible mounts missing from the timeline count toward the supplement limit.
+        while (remaining > 0) {
+          const active = await projection.listItems(scope, sessionId, {
+            beforeSeq: activeBefore,
+            activePluginsOnly: true,
+            limit: activeLimit
+          });
+          for (const item of active) {
+            if (
+              known.has(item.itemId) ||
+              !contentVisible(access, item.audience, contentSourceInputSeq(item.payload))
+            )
+              continue;
+            known.add(item.itemId);
+            items.push(item);
+            if (--remaining === 0) break;
+          }
+          if (active.length < activeLimit) break;
+          activeBefore = Number(active.at(-1)!.throughCursor);
+        }
       }
       return {
         items: items.sort((a, b) => Number(a.throughCursor) - Number(b.throughCursor)),

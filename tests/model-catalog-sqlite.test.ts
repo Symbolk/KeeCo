@@ -99,6 +99,25 @@ afterEach(async () => {
 });
 
 describe('providers', () => {
+  it('stores directory capabilities across catalog instances and rejects stale connections', async () => {
+    const created = await provider();
+    if (created.outcome !== 'created') throw new Error('provider fixture was not created');
+    const snapshot = {
+      protocol: 'openai.chat',
+      models: { 'acme-large': ['image-input'] }
+    } as const;
+    await store.saveProviderCapabilities(created.provider, snapshot);
+    const reopened = new SqliteModelCatalogStore(database);
+    await reopened.initialize();
+    expect(await reopened.listProviderCapabilities(created.provider)).toEqual([snapshot]);
+    const current = await reopened.updateProvider(tenant, 'p1', { credentialRef: 'new-sealed' });
+    expect(current).toBeTruthy();
+    expect(await reopened.listProviderCapabilities(current!)).toEqual([]);
+    await reopened.saveProviderCapabilities(current!, snapshot);
+    await reopened.saveProviderCapabilities(created.provider, { ...snapshot, models: {} });
+    expect(await reopened.listProviderCapabilities(current!)).toEqual([snapshot]);
+  });
+
   it('persists provider aliases alongside existing connection data and supports clearing them', async () => {
     await provider();
     expect(await store.getProvider(tenant, 'p1')).not.toHaveProperty('alias');

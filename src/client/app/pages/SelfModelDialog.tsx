@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
@@ -32,6 +32,7 @@ import type {
   UpdateCatalogRequest
 } from '@keeco/shared/api/types';
 import { useCreateSelfMaasModel, useUpdateSelfMaasModel } from '@keeco/shared/hooks';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { formatTokenWindow } from '@keeco/shared/format';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -40,7 +41,10 @@ import {
   modelLanguageProtocol,
   serviceState
 } from '@keeco/shared/modelConfiguration';
-import { modelInputLabels } from '@keeco/shared/composerModelCapabilities';
+import {
+  modelInputLabels,
+  reportedModelCapabilityLabels
+} from '@keeco/shared/composerModelCapabilities';
 import {
   recommendedModelConfig,
   recommendedModelFields,
@@ -60,12 +64,16 @@ const sameMembers = (a: readonly string[], b: readonly string[]) =>
 
 const optionalModality: ModelInputModality[] = ['image', 'video', 'audio'];
 
-function RecommendationLabels({ recommendation }: { recommendation: RecommendedModelConfig }) {
+function RecommendationLabels({
+  recommendation,
+  model
+}: {
+  recommendation: RecommendedModelConfig;
+  model: DiscoveredProviderModel;
+}) {
   const labels = [
     ...(recommendation.contextLength ? [formatTokenWindow(recommendation.contextLength)] : []),
-    ...(recommendation.inputModalities ?? [])
-      .filter((modality) => modality !== 'text')
-      .map((modality) => interfaceCopy(modelInputLabels[modality]))
+    ...reportedModelCapabilityLabels(model)
   ];
   if (!labels.length) return null;
   return (
@@ -97,6 +105,7 @@ export function SelfModelDialog({
   onEditConnection?(): void;
 }) {
   useInterfaceLanguage();
+  const queryClient = useQueryClient();
   const create = useCreateSelfMaasModel();
   const update = useUpdateSelfMaasModel();
   const [form] = Form.useForm<SelfModelValues>();
@@ -126,8 +135,15 @@ export function SelfModelDialog({
   const discoverable = provider.status === 'active' && provider.credentialStatus === 'ok';
   const discovery = useQuery({
     queryKey: ['self', 'maas', 'discovery', provider.id, route],
-    queryFn: () =>
-      selfMaasProvidersApi.discoverModels(provider.id, configurable ? protocol : undefined),
+    queryFn: async () => {
+      const result = await selfMaasProvidersApi.discoverModels(
+        provider.id,
+        configurable ? protocol : undefined
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.selfMaas.models });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.selfModels });
+      return result;
+    },
     enabled: !editing && discoverable,
     retry: false,
     staleTime: 60_000
@@ -426,7 +442,10 @@ export function SelfModelDialog({
                             <span className="self-model-choice-copy">
                               <strong>{name}</strong>
                               {configurable && (
-                                <RecommendationLabels recommendation={recommend(row.id, row)} />
+                                <RecommendationLabels
+                                  recommendation={recommend(row.id, row)}
+                                  model={row}
+                                />
                               )}
                             </span>
                             {added && (

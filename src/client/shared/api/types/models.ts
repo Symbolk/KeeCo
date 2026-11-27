@@ -94,6 +94,7 @@ export interface DiscoveredProviderModel {
   vision?: boolean;
   /** Present only when the provider model list reported thinking. */
   reasoning?: boolean;
+  providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   createdAt?: string;
 }
 
@@ -270,6 +271,7 @@ export interface CatalogView extends AssetDisplayMetadata {
 }
 
 export interface SelfMaasCatalogView extends CatalogView {
+  providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   providerKey?: string;
   providerName: string;
   /** @deprecated Use providerKey. */
@@ -567,6 +569,7 @@ export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
 }
 
 export interface AuthorizedModel extends AssetDisplayMetadata {
+  providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   catalogProviderId?: string;
   modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;

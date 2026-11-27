@@ -1,5 +1,6 @@
 import { geminiBase, versionedBase } from '@keeco/model-adapters/providers/endpoint-base';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { PROVIDER_MODEL_CAPABILITIES, type ProviderModelCapability } from '@keeco/contracts';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type {
   CatalogActor,
@@ -8,7 +9,7 @@ import type {
   ProviderRecord,
   ProviderProbePort
 } from './catalog/types.js';
-import { CatalogError } from './catalog/types.js';
+import { CatalogError, providerDiscoveryProtocol } from './catalog/types.js';
 import { ProviderCredentialResolver } from './credentials.js';
 
 type FetchLike = typeof fetch;
@@ -86,13 +87,39 @@ function capabilitySupported(node: unknown) {
   );
 }
 
-function declaredCapabilities(value: unknown) {
-  if (typeof value !== 'object' || value === null) return {};
-  const capabilities = value as Record<string, unknown>;
-  return {
-    vision: capabilitySupported(capabilities.image_input),
-    reasoning: capabilitySupported(capabilities.thinking)
-  };
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function declaredCapabilities(metadata: Record<string, unknown>): ProviderModelCapability[] {
+  const capabilities = record(metadata.capabilities);
+  const architecture = record(metadata.architecture);
+  const supportedParameters = Array.isArray(metadata.supported_parameters)
+    ? metadata.supported_parameters
+    : [];
+  return PROVIDER_MODEL_CAPABILITIES.filter((capability) => {
+    switch (capability) {
+      case 'tools':
+        return capabilitySupported(capabilities.tools) || supportedParameters.includes('tools');
+      case 'reasoning':
+        return (
+          capabilitySupported(capabilities.thinking) || supportedParameters.includes('reasoning')
+        );
+      case 'web-search':
+        return capabilitySupported(record(capabilities.server_tools).web_search);
+      default: {
+        const [modality, direction] = capability.split('-');
+        const modalities = architecture[`${direction}_modalities`];
+        return (
+          capabilitySupported(capabilities[`${modality}_${direction}`]) ||
+          (capability === 'document-input' && capabilitySupported(capabilities.pdf_input)) ||
+          (Array.isArray(modalities) &&
+            (modalities.includes(modality) ||
+              (capability === 'document-input' && modalities.includes('file'))))
+        );
+      }
+    }
+  });
 }
 
 function headersFor(spec: ProbeSpec, credential: string): Record<string, string> {
@@ -151,8 +178,7 @@ export class ProviderProbe implements ProviderProbePort {
     protocol?: LanguageProtocol
   ): Promise<DiscoveredModel[]> {
     const credential = this.options.credentials.resolve(provider);
-    const language =
-      protocol ?? (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat');
+    const language = providerDiscoveryProtocol(provider, protocol);
     const gemini = language === 'gemini.generate_content';
     const base = gemini ? geminiBase(provider.baseUrl) : versionedBase(provider.baseUrl);
     const url = `${base}/models`;
@@ -187,14 +213,15 @@ export class ProviderProbe implements ProviderProbePort {
       const maxOutputTokens = gemini
         ? metadata.outputTokenLimit
         : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
-      const declared = declaredCapabilities(metadata.capabilities);
+      const declared = declaredCapabilities(metadata);
       models.push({
         upstreamModelId: id,
         ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
         ...(positiveCapacity(contextLength) ? { contextLength } : {}),
         ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {}),
-        ...(declared.vision ? { vision: true } : {}),
-        ...(declared.reasoning ? { reasoning: true } : {})
+        ...(declared.includes('image-input') ? { vision: true } : {}),
+        ...(declared.includes('reasoning') ? { reasoning: true } : {}),
+        ...(declared.length ? { providerCapabilities: declared } : {})
       });
     }
     return models;

@@ -10,7 +10,7 @@ import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { composerModelCapabilities } from '@keeco/shared/composerModelCapabilities';
+import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
 import { useSelfExecutionModels } from '@keeco/shared/hooks';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -72,10 +72,7 @@ export function DefaultModelSetup({
   const rows = (models.data ?? []).map((model) => ({
     id: model.modelCatalogId || model.modelId,
     name: model.displayName || model.modelId,
-    // The shared placeholder marks unknown capabilities; in a settings list it only repeats noise.
-    capabilities: composerModelCapabilities(model).filter(
-      (label) => label !== interfaceCopy('能力未标注')
-    ),
+    capabilities: reportedModelCapabilityLabels(model),
     source: modelSource(model),
     model
   }));
@@ -269,14 +266,18 @@ export function DefaultModelSetup({
                         />
                         <div className="default-model-row-copy">
                           <strong>{name}</strong>
-                          <div className="default-model-metadata">
-                            {source && <span className="default-model-source">{source}</span>}
-                            <span className="default-model-capabilities">
-                              {capabilities.map((capability) => (
-                                <small key={capability}>{capability}</small>
-                              ))}
-                            </span>
-                          </div>
+                          {(source || capabilities.length > 0) && (
+                            <div className="default-model-metadata">
+                              {source && <span className="default-model-source">{source}</span>}
+                              {capabilities.length > 0 && (
+                                <span className="default-model-capabilities">
+                                  {capabilities.map((capability) => (
+                                    <small key={capability}>{capability}</small>
+                                  ))}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <div className="default-model-row-action">
                           {current && (

@@ -84,5 +84,37 @@ export type MemoryServerStatus = {
   requiresAuthorization?: boolean;
   installationId?: string;
   origin?: string;
-  localServer?: Pick<MemoryServerStatus, 'state' | 'origin' | 'reason' | 'libraryId'>;
+  localServer?: Pick<MemoryServerStatus, 'state' | 'origin' | 'reason' | 'libraryId' | 'activity'>;
+  /** The latest server-mode start this host process attempted, in progress or finished. */
+  activity?: MemoryStartActivity;
 };
+
+/** Where one server-mode start is, in the order the host runs it. */
+export type MemoryStartStage =
+  'plugin' | 'listener' | 'environment' | 'launch' | 'register' | 'connect' | 'enable';
+
+export interface MemoryStartFailure {
+  /** Stable category; `detail` carries the upstream code when there is one. */
+  code: string;
+  stage: MemoryStartStage;
+  detail?: string;
+  at: string;
+}
+
+export interface MemoryStartActivity {
+  stage: MemoryStartStage;
+  startedAt: string;
+  failure?: MemoryStartFailure;
+}
+
+/** A start failure that keeps its cause. Hosts log `code`; `detail` is for the owner only. */
+export class MemoryStartError extends Error {
+  constructor(
+    readonly code: string,
+    readonly stage: MemoryStartStage,
+    readonly detail?: string
+  ) {
+    super(code);
+    this.name = 'MemoryStartError';
+  }
+}

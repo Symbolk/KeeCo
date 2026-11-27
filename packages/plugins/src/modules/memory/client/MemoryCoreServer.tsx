@@ -11,21 +11,23 @@ import {
   Share2,
   type LucideIcon
 } from 'lucide-react';
-import { Modal, Switch } from '@keeco/components/basic';
+import { Modal, StatusSteps, Switch } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   PluginAccountRow,
   PluginConnectionSection
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MemoryServerStatus } from '../public';
 import { useMemoryLibraries } from './useMemoryLibraries';
 import { scopedMemoryApi } from './api/scopedMemory';
 import { pluginMemoryLibraryHref, pluginMemoryScopeHref, scopedMemorySections } from './sections';
+import { memoryStartFailure, memoryStartStages, memoryStartSteps } from './catalogFailure';
 import { MemoryManagementDialog, type MemoryManagementTarget } from './MemoryManagementDialog';
 import './MemoryPluginOverview.css';
 
@@ -62,12 +64,17 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
       here.current = false;
     };
   }, []);
+  // The status carries the stage of a start while it runs; keep reading it for as long.
+  const inFlight = useRef(false);
+  const language = useInterfaceLanguage();
   const server = useQuery({
     queryKey: ['linkeemem-server', user?.tenantId, owner, installed],
     queryFn: ({ signal }) => apiGet<MemoryServerStatus>(base + '/server', { signal }),
     enabled: !!owner,
     refetchInterval: (q) =>
-      (q.state.data?.localServer ?? q.state.data)?.state === 'starting' ? 1500 : false,
+      inFlight.current || (q.state.data?.localServer ?? q.state.data)?.state === 'starting'
+        ? 1000
+        : false,
     retry: false
   });
   const { libraries } = useMemoryLibraries();
@@ -133,6 +140,7 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
         throw new Error('memory_engine_unavailable');
     },
     onSettled: async (_data, error, action) => {
+      inFlight.current = false;
       await refresh();
       if (!error && action === 'start' && here.current)
         navigate(pluginMemoryScopeHref(), { state: location.state });
@@ -145,7 +153,35 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
     const timer = window.setTimeout(() => setSlow(true), 1200);
     return () => window.clearTimeout(timer);
   }, [control.isPending]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!control.isPending) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [control.isPending]);
+  const activity = host?.activity;
+  const starting =
+    control.isPending && control.variables === 'start' && !!activity && !activity.failure;
+  const stage = starting && activity ? activity.stage : undefined;
+  const step = stage ? memoryStartSteps.findIndex((item) => item.stages.includes(stage)) : -1;
+  const startedAt = activity ? Date.parse(activity.startedAt) : NaN;
+  const seconds =
+    stage && Number.isFinite(startedAt)
+      ? Math.max(0, Math.floor((now - startedAt) / 1000))
+      : undefined;
   const progress = copy(control.variables === 'stop' ? '正在停止记忆服务…' : '正在启动记忆服务…');
+  // A stopped start keeps its cause with the status, whether the owner asked for it or the host resumed it.
+  const recorded = control.isPending ? undefined : activity?.failure;
+  const cause = !control.isError
+    ? state === 'failed' || state === 'unavailable' || state === 'stopped'
+      ? recorded
+      : undefined
+    : control.variables === 'start'
+      ? (recorded ?? {
+          code: control.error instanceof ApiError ? (apiProblemCode(control.error) ?? '') : ''
+        })
+      : undefined;
+  const reason = cause && memoryStartFailure(cause, language);
   return (
     <section className="memory-core" data-ready={ready}>
       {state === 'unknown' && (
@@ -158,7 +194,13 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
           icon={<Server size={18} />}
           status={
             <span className="memory-service-meta">
-              <span role="status">{control.isPending ? progress : copy(title)}</span>
+              <span role="status">
+                {control.isPending
+                  ? stage
+                    ? copy(memoryStartStages[stage])
+                    : progress
+                  : copy(title)}
+              </span>
               {ready && host?.origin && (
                 <code aria-label={copy('服务监听地址')}>{host.origin}</code>
               )}
@@ -176,20 +218,24 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
                 }
                 onChange={(enabled) => {
                   setSlow(false);
+                  inFlight.current = enabled;
                   control.mutate(enabled ? 'start' : 'stop');
                 }}
               />
             )}
           </div>
         </PluginAccountRow>
-        {control.isError && (
+        {control.isError && control.variables === 'stop' ? (
           <StatusNotice as="p" tone="error" role="alert">
-            {copy(
-              control.variables === 'stop'
-                ? '停止服务失败，请重试。'
-                : '启动失败，请检查服务状态并重试。'
-            )}
+            {copy('停止服务失败，请重试。')}
           </StatusNotice>
+        ) : (
+          reason && (
+            <StatusNotice as="p" tone="error" role="alert" className="memory-start-failure">
+              {reason.title}
+              {reason.detail && <code>{reason.detail}</code>}
+            </StatusNotice>
+          )
         )}
         {libraryHref && !control.isPending && (
           <Link
@@ -254,9 +300,30 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
           footer={null}
           onCancel={() => setSlow(false)}
         >
-          <StatusNotice as="p" tone="loading" role="status">
-            {copy('完成后会自动更新服务状态。')}
-          </StatusNotice>
+          {stage ? (
+            <div className="memory-start-progress">
+              <div aria-live="polite">
+                <StatusSteps
+                  direction="vertical"
+                  size="small"
+                  current={step}
+                  items={memoryStartSteps.map((item, index) => ({
+                    title: copy(item.title),
+                    ...(index === step && item.stages.length > 1
+                      ? { description: copy(memoryStartStages[stage]) }
+                      : {})
+                  }))}
+                />
+              </div>
+              {seconds !== undefined && (
+                <p className="memory-start-elapsed">{copy('已用时 {{seconds}} 秒', { seconds })}</p>
+              )}
+            </div>
+          ) : (
+            <StatusNotice as="p" tone="loading" role="status">
+              {copy('完成后会自动更新服务状态。')}
+            </StatusNotice>
+          )}
         </Modal>
       )}
     </section>

@@ -26,6 +26,7 @@ import type {
   InstalledMcpApproval,
   InstalledMcpApprovalView,
   InstalledMcpBinding,
+  InstalledMcpBindingState,
   InstalledMcpPrincipal,
   InstalledMcpState
 } from './installed-store.js';
@@ -94,6 +95,8 @@ const sameApprovalTransport = (
 const denied = (code: string): never => {
   throw new McpBoundaryError(code);
 };
+const needsCleanupReceipt = (binding: InstalledMcpBinding): boolean =>
+  binding.failure === 'cleanup_pending' || binding.failure === 'cleanup_unconfirmed';
 const boundary = (error: unknown, fallback: string): McpBoundaryError =>
   error instanceof McpBoundaryError ? error : new McpBoundaryError(fallback);
 const actorOf = (principal: InstalledMcpPrincipal): StandardActor => ({
@@ -240,15 +243,25 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   }
 
   private leaseExpired(binding: InstalledMcpBinding, at = Date.now()): boolean {
-    if (binding.ownerLeaseUntil === null) return false;
+    if (binding.ownerLeaseUntil === null || needsCleanupReceipt(binding)) return false;
     const leaseUntil = Date.parse(binding.ownerLeaseUntil);
     return Number.isFinite(leaseUntil) && leaseUntil <= at;
   }
 
   private leaseAdmits(binding: InstalledMcpBinding, at = Date.now()): boolean {
-    if (binding.ownerLeaseUntil === null) return false;
+    if (binding.ownerLeaseUntil === null || needsCleanupReceipt(binding)) return false;
     const leaseUntil = Date.parse(binding.ownerLeaseUntil);
     return Number.isFinite(leaseUntil) && at < leaseUntil - this.closeTimeoutMs;
+  }
+
+  private canConfirmWithoutOwner(row: InstalledMcpBinding, previous: InstalledMcpBindingState) {
+    if (needsCleanupReceipt(row)) return false;
+    return (
+      previous === 'suspended' ||
+      previous === 'failed' ||
+      (previous === 'releasing' && row.ownerLeaseUntil === null) ||
+      this.leaseExpired(row)
+    );
   }
 
   private newLeaseUntil(at = Date.now()): string {
@@ -284,12 +297,16 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       try {
         await this.options.store.transact(live.context.actor.tenantId, (state) => {
           const binding = state.bindings.find((row) => row.id === live.id);
-          if (
-            !binding ||
-            binding.ownerId !== this.ownerId ||
-            (binding.state !== 'preparing' && binding.state !== 'ready')
-          )
+          if (!binding || binding.ownerId !== this.ownerId) return;
+          if (binding.state === 'releasing') {
+            // The fence stays. Record that this owner could not confirm its IO, so its
+            // expiring lease is not mistaken for a closure receipt.
+            binding.failure = 'cleanup_unconfirmed';
+            binding.tools = [];
+            binding.updatedAt = now();
             return;
+          }
+          if (binding.state !== 'preparing' && binding.state !== 'ready') return;
           binding.state = 'failed';
           binding.failure = 'cleanup_unconfirmed';
           binding.tools = [];
@@ -1678,27 +1695,35 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     if (fenced.previous === 'released') return;
     // `suspended` and (non-cleanup) `failed` rows were persisted only after their owner
     // confirmed all IO closed; every other live state needs this process or a receipt.
-    const confirmedClosed =
-      fenced.previous === 'suspended' ||
-      (fenced.previous === 'failed' && fenced.row.failure !== 'cleanup_unconfirmed') ||
-      ((fenced.previous === 'preparing' || fenced.previous === 'ready') &&
-        this.leaseExpired(fenced.row));
+    // The fence replaces the row's state but keeps its lease and failure. A row it fenced
+    // from `preparing`/`ready` therefore stays confirmable once that lease has expired,
+    // and one it fenced from a closed state stays confirmable at once: a release that
+    // arrives early must not strand the key in `releasing` for good.
+    const confirmedClosed = this.canConfirmWithoutOwner(fenced.row, fenced.previous);
     try {
+      let ownerConfirmed = false;
       if (fenced.row.ownerId === this.ownerId) {
         const live = this.live.get(id);
         if (live) {
           await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
           this.live.delete(id);
+          ownerConfirmed = true;
         } else if (!confirmedClosed) denied('owner_cleanup_unconfirmed');
       } else if (!confirmedClosed) {
-        await this.remoteRelease(fenced.row);
+        ownerConfirmed = await this.remoteRelease(fenced.row);
       }
       await this.options.store.transact(tenantId, (state) => {
         const row = state.bindings.find((value) => value.id === id) ?? denied('binding_missing');
-        if (row.state !== 'releasing' && row.state !== 'released') denied('binding_changed');
+        if (row.ownerId !== fenced.row.ownerId) denied('binding_changed');
+        if (row.state === 'released') return;
+        if (row.state !== 'releasing') denied('binding_changed');
+        // Cleanup evidence can change after the waiter observes an expired lease.
+        if (!ownerConfirmed && !this.canConfirmWithoutOwner(row, fenced.previous))
+          denied('owner_cleanup_unconfirmed');
         row.state = 'released';
         row.ownerLeaseUntil = null;
         row.tools = [];
+        if (needsCleanupReceipt(row)) row.failure = null;
         row.updatedAt = now();
       });
       this.options.onCatalogChange?.();
@@ -1709,19 +1734,33 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       throw unconfirmed;
     }
   }
-  private async remoteRelease(row: InstalledMcpBinding): Promise<void> {
+  /** Report whether the owner confirmed closure or the waiter reached the lease boundary. */
+  private async remoteRelease(row: InstalledMcpBinding): Promise<boolean> {
     // The live owner observes the durable release fence during renewal and
     // acknowledges only after its transport has actually closed. Lease expiry
-    // alone is never a cleanup receipt.
+    // alone is never a cleanup receipt for an owner that found it could not close.
     if (!this.options.remoteRelease && this.options.store.durability !== 'memory') {
-      const deadline = Date.now() + this.closeTimeoutMs;
-      while (Date.now() < deadline) {
-        const closed = await this.options.store.transact(row.tenantId, (state) => {
-          const current = state.bindings.find((binding) => binding.id === row.id);
-          if (!current || current.ownerId !== row.ownerId) return denied('binding_changed');
-          return current.state === 'released';
+      // Without an owner router no other process can vouch for that owner. For a row
+      // that was live under a lease, the lease is the durable boundary: an owner that
+      // is still running acknowledges before it expires (or records that it could not),
+      // and one that has crashed never will. Wait for that boundary instead of giving
+      // up while it is still ahead.
+      const remaining = Date.parse(row.ownerLeaseUntil ?? '') - Date.now();
+      const deadline =
+        Date.now() + Math.max(this.closeTimeoutMs, Number.isFinite(remaining) ? remaining : 0);
+      for (;;) {
+        const current = await this.options.store.transact(row.tenantId, (state) => {
+          const found = state.bindings.find((binding) => binding.id === row.id);
+          if (!found || found.ownerId !== row.ownerId) return denied('binding_changed');
+          return structuredClone(found);
         });
-        if (closed) return;
+        if (current.state === 'released') return true;
+        if (current.state !== 'releasing') denied('binding_changed');
+        // Nothing further can arrive for a row whose owner could not confirm its IO.
+        if (current.failure === 'cleanup_unconfirmed') break;
+        if (this.leaseExpired(current)) return false;
+        if (current.failure !== 'cleanup_pending' && current.ownerLeaseUntil === null) break;
+        if (Date.now() >= deadline) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       denied('owner_cleanup_unconfirmed');
@@ -1741,6 +1780,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       receipt.ownerId !== row.ownerId
     )
       denied('owner_cleanup_unconfirmed');
+    return true;
   }
   /** Trusted owner-router entry: the persistent release fence must exist before local IO is confirmed. */
   async closeOwned(input: {
@@ -1772,10 +1812,15 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   private async confirmFencedRelease(tenantId: string, bindingId: string): Promise<void> {
     await this.options.store.transact(tenantId, (state) => {
       const row = state.bindings.find((binding) => binding.id === bindingId);
-      if (!row || row.ownerId !== this.ownerId || row.state !== 'releasing') return;
-      row.state = 'released';
-      row.ownerLeaseUntil = null;
-      row.tools = [];
+      if (!row || row.ownerId !== this.ownerId) return;
+      if (row.state === 'releasing') {
+        row.state = 'released';
+        row.ownerLeaseUntil = null;
+        row.tools = [];
+        if (needsCleanupReceipt(row)) row.failure = null;
+      } else if (row.failure === 'cleanup_pending') {
+        row.failure = null;
+      } else return;
       row.updatedAt = now();
     });
   }
@@ -1787,6 +1832,21 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     }
     live.ready = false;
     live.stop.abort();
+    // Record the outstanding cleanup before waiting on IO. It can still be
+    // draining when the durable lease reaches its takeover deadline.
+    await this.options.store
+      .transact(live.context.actor.tenantId, (state) => {
+        const row = state.bindings.find((binding) => binding.id === live.id);
+        if (
+          row?.ownerId === this.ownerId &&
+          (row.state === 'preparing' || row.state === 'ready' || row.state === 'releasing') &&
+          !needsCleanupReceipt(row)
+        ) {
+          row.failure = 'cleanup_pending';
+          row.updatedAt = now();
+        }
+      })
+      .catch(() => undefined);
     await live.preparing.catch(() => undefined);
     // B06: drain accepted calls (bounded) BEFORE the transport and its stdio
     // subprocess exit — an unconfirmed call settles by its own outcome
@@ -1839,6 +1899,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         row.ownerLeaseUntil = null;
         row.tools = [];
       }
+      if ((row.state === 'suspended' || row.state === 'released') && needsCleanupReceipt(row))
+        row.failure = null;
       row.updatedAt = now();
     });
     this.live.delete(live.id);

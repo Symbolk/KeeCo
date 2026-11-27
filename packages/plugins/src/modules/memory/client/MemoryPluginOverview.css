@@ -308,6 +308,22 @@
   margin: 0;
   padding: var(--keeco-space-2) var(--keeco-space-4);
 }
+.memory-start-progress {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+.memory-start-elapsed {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+}
+.memory-start-failure code {
+  margin-left: var(--keeco-space-2);
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
 .memory-connection-picker,
 .memory-address-form {
   display: grid;

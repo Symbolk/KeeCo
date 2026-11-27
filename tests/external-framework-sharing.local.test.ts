@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -583,11 +584,13 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
     expect(local.statusCode, local.body).toBe(200);
     expect(local.json().server.state).toBe('running');
     await f.restart();
-    expect((await f.get(statusPath)).json()).toMatchObject({
-      state: 'connected',
-      endpoint: peer.url,
-      localServer: { state: 'running' }
-    });
+    await expect
+      .poll(async () => (await f.get(statusPath)).json(), { timeout: 45_000 })
+      .toMatchObject({
+        state: 'connected',
+        endpoint: peer.url,
+        localServer: { state: 'running' }
+      });
     const stopped = await f.post(statusPath + '/stop', {});
     expect(stopped.statusCode, stopped.body).toBe(200);
     expect(stopped.json()).toMatchObject({ state: 'connected', endpoint: peer.url });
@@ -710,8 +713,13 @@ it('reports a busy MCP listener independently of installation and retries the sa
     await closed;
     const retry = await attempt();
     expect(retry.statusCode, retry.body).toBe(200);
-    const target = 'http://127.0.0.1:' + address.port;
-    expect(retry.json().server).toEqual({ state: 'running', origin: target });
+    const listener = 'http://127.0.0.1:' + address.port + '/mcp/plugins/' + newEntityId();
+    const checkListener = async () => {
+      const response = await fetch(listener, { signal: AbortSignal.timeout(2_000) });
+      expect(response.ok).toBe(false);
+    };
+    expect(retry.json().server).toMatchObject({ state: 'running' });
+    await checkListener();
     const controls = '/api/v1/runtime-plugins/controls';
     const engine = (await f.get(controls))
       .json()
@@ -725,10 +733,12 @@ it('reports a busy MCP listener independently of installation and retries the sa
     expect(stop.statusCode, stop.body).toBe(200);
     expect(await status()).toMatchObject({ state: 'stopped', reason: 'engine' });
     expect((await attempt()).json().id).toBe(retry.json().id);
-    expect(await status()).toMatchObject({ state: 'running', origin: target });
+    expect(await status()).toMatchObject({ state: 'running' });
+    await checkListener();
     listeners = [peer.url];
     await f.restart();
-    expect(await status()).toEqual({ state: 'running', origin: target });
+    await expect.poll(status, { timeout: 45_000 }).toMatchObject({ state: 'running' });
+    await checkListener();
   } finally {
     if (occupied.listening) occupied.close();
     await f.close();
@@ -1092,3 +1102,52 @@ it('installs each supported client format, retries the same grant, and authentic
     await f.close();
   }
 }, 90000);
+
+it('resumes the hosted memory service that a crashed predecessor left fenced', async () => {
+  const f = await fixture();
+  const installPath = '/api/v1/standard-plugins/builtins/memory/install';
+  const statusPath = '/api/v1/standard-plugins/builtins/memory/server';
+  const status = async () => (await f.get(statusPath)).json();
+  // Read through the file: the fixture's own handle belongs to the host that opened it first.
+  const bindings = async () => {
+    const db = new DatabaseSync(join(dirname(f.project), 'data', 'data', 'keeco.sqlite3'), {
+      readOnly: true
+    });
+    try {
+      return db
+        .prepare("SELECT json_extract(facts, '$.state') AS state FROM mcp_installed_bindings")
+        .all();
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    const started = await f.post(installPath, {
+      mode: 'server',
+      idempotencyKey: 'memory-crash-fence'
+    });
+    expect(started.statusCode, started.body).toBe(200);
+    expect((await bindings()).map((row) => row.state)).toContain('ready');
+    // The process exits right after a release fenced its connection, and it stays down past
+    // the lease of that connection: the fence is still standing and nobody is left to confirm
+    // it. The next boot must settle it on the lease boundary instead of failing forever.
+    await f.database.query(
+      "UPDATE mcp_installed_bindings SET facts = json_set(facts, '$.state', 'releasing', '$.ownerId', 'crashed-owner', '$.ownerLeaseUntil', ?) WHERE json_extract(facts, '$.state') = 'ready'",
+      [new Date(Date.now() - 1000).toISOString()]
+    );
+    await f.restart();
+    const seen: string[] = [];
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const current = await status();
+      seen.push(current.state);
+      if (current.state === 'running') break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    // The resume reports its stages, and ends with the fence resolved and a fresh connection.
+    expect(seen.at(-1)).toBe('running');
+    expect(seen).toContain('starting');
+    expect((await bindings()).map((row) => row.state).sort()).toEqual(['ready', 'released']);
+  } finally {
+    await f.close();
+  }
+}, 120000);

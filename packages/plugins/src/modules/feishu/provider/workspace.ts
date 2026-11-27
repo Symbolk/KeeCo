@@ -18,7 +18,8 @@ import {
 const token = z
   .string()
   .min(1)
-  .max(128)
+  // Aligned with the domain protocol token cap; Feishu tokens stay far below it.
+  .max(100)
   .regex(/^[A-Za-z0-9_-]+$/);
 const cursor = z.string().min(1).max(4096);
 const revision = z.number().int().positive();

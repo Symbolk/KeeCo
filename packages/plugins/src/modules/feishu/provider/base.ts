@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 import {
   ConnectionInvokeError,
   ConnectorInvokeError,
@@ -6,12 +6,14 @@ import {
   type ConnectorDefinition,
   type ConnectorExec
 } from '@keeco/connections';
-import { feishuDomainOperations, type FeishuDomainTransport } from './domain-protocol.js';
+import { feishuDomainOperations, token, type FeishuDomainTransport } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 import { reference } from './workspace.js';
 
 const appToken = z.string().min(1).max(4096).describe('飞书多维表格 app_token 或 /base/ 链接');
-const tableId = z.string().min(1).max(50).describe('数据表 ID，从 table-list 获取');
+// Same strict shape as the domain reader (token.max(50)), so a malformed ID
+// fails at input validation instead of surfacing as a provider data error.
+const tableId = token.max(50).describe('数据表 ID，从 table-list 获取');
 
 const recordsInput = z.object({ appToken, tableId }).strict();
 const tablesInput = z.object({ appToken }).strict();
@@ -174,6 +176,11 @@ export function createFeishuBaseConnector(): ConnectorDefinition {
         );
       } catch (error) {
         exec.signal.throwIfAborted();
+        if (error instanceof ZodError)
+          throw new ConnectorInvokeError(
+            'feishu_invalid_input',
+            '飞书参数或返回数据格式无效，请确认数据表 ID 来自 table-list 的返回。'
+          );
         if (
           error instanceof ConnectionInvokeError ||
           error instanceof EgressError ||

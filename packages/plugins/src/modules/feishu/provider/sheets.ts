@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 import {
   ConnectionInvokeError,
   ConnectorInvokeError,
@@ -6,7 +6,7 @@ import {
   type ConnectorDefinition,
   type ConnectorExec
 } from '@keeco/connections';
-import { feishuDomainOperations, type FeishuDomainTransport } from './domain-protocol.js';
+import { feishuDomainOperations, range, type FeishuDomainTransport } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 import { reference } from './workspace.js';
 
@@ -19,17 +19,19 @@ const spreadsheetReference = z
 const rangeDescription =
   '读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取';
 
+// Same strict shape as the domain reader, so a malformed range fails at input
+// validation instead of surfacing as a provider data error after the call.
 const rangeInput = z
   .object({
     spreadsheetToken: spreadsheetReference,
-    range: z.string().min(1).max(100).describe(rangeDescription)
+    range: range.describe(rangeDescription)
   })
   .strict();
 
 const cellsInput = z
   .object({
     spreadsheetToken: spreadsheetReference,
-    range: z.string().min(1).max(100).describe(rangeDescription),
+    range: range.describe(rangeDescription),
     include: z
       .array(z.enum(['values', 'formulas']))
       .optional()
@@ -170,6 +172,11 @@ export function createFeishuSheetsConnector(): ConnectorDefinition {
           return { spreadsheetToken, sheets: data.sheets };
         } catch (error) {
           exec.signal.throwIfAborted();
+          if (error instanceof ZodError)
+            throw new ConnectorInvokeError(
+              'feishu_invalid_input',
+              '飞书参数或返回数据格式无效，请确认电子表格 token 或 /sheets/ 链接。'
+            );
           if (
             error instanceof ConnectionInvokeError ||
             error instanceof EgressError ||
@@ -221,10 +228,12 @@ export function createFeishuSheetsConnector(): ConnectorDefinition {
           return result;
         } catch (error) {
           exec.signal.throwIfAborted();
-          if (
-            error instanceof ConnectorInvokeError &&
-            error.code === 'feishu_folder_not_found'
-          )
+          if (error instanceof ZodError)
+            throw new ConnectorInvokeError(
+              'feishu_invalid_input',
+              '飞书参数或返回数据格式无效，请确认 range 为 sheet_id!A1:B2 格式（sheet_id 从 list-sheets 获取）。'
+            );
+          if (error instanceof ConnectorInvokeError && error.code === 'feishu_folder_not_found')
             throw new ConnectorInvokeError(
               'feishu_sheet_not_found',
               '飞书工作表或范围不存在，请确认 range 的工作表部分是 sheet_id（从 list-sheets 获取）而不是标题。'
@@ -258,10 +267,12 @@ export function createFeishuSheetsConnector(): ConnectorDefinition {
         );
       } catch (error) {
         exec.signal.throwIfAborted();
-        if (
-          error instanceof ConnectorInvokeError &&
-          error.code === 'feishu_folder_not_found'
-        )
+        if (error instanceof ZodError)
+          throw new ConnectorInvokeError(
+            'feishu_invalid_input',
+            '飞书参数或返回数据格式无效，请确认 range 为 sheet_id!A1:B2 格式（sheet_id 从 list-sheets 获取）。'
+          );
+        if (error instanceof ConnectorInvokeError && error.code === 'feishu_folder_not_found')
           throw new ConnectorInvokeError(
             'feishu_sheet_not_found',
             '飞书工作表或范围不存在，请确认 range 的工作表部分是 sheet_id（从 list-sheets 获取）而不是标题。'

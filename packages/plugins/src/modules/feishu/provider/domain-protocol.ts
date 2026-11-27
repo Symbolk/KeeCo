@@ -1,14 +1,16 @@
 import { z } from 'zod';
 
 // Protocol identifiers belong to Feishu; they are never KeeCo entity IDs.
-const token = z
+// Exported so the chat-facing connectors validate inputs with the same strict
+// schemas the domain readers use, instead of failing later on re-parse.
+export const token = z
   .string()
   .min(1)
   .max(100)
   .regex(/^[A-Za-z0-9_-]+$/);
 const minuteToken = token.length(24);
 const whiteboardId = token.min(22).max(27);
-const range = z
+export const range = z
   .string()
   .max(100)
   .regex(/^[A-Za-z0-9_-]+![A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$/);

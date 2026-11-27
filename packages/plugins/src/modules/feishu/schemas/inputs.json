@@ -228,8 +228,8 @@
         },
         "range": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 100,
+          "pattern": "^[A-Za-z0-9_-]+![A-Z]{1,3}[1-9]\\d{0,6}:[A-Z]{1,3}[1-9]\\d{0,6}$",
           "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
         }
       },
@@ -248,8 +248,8 @@
         },
         "range": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 100,
+          "pattern": "^[A-Za-z0-9_-]+![A-Z]{1,3}[1-9]\\d{0,6}:[A-Z]{1,3}[1-9]\\d{0,6}$",
           "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
         },
         "include": {
@@ -292,6 +292,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 50,
+          "pattern": "^[A-Za-z0-9_-]+$",
           "description": "数据表 ID，从 table-list 获取"
         }
       },
@@ -326,6 +327,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 50,
+          "pattern": "^[A-Za-z0-9_-]+$",
           "description": "数据表 ID，从 table-list 获取"
         }
       },
@@ -339,7 +341,8 @@
         "taskGuid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 1024,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9_-]+$",
           "description": "任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 \"task123\""
         }
       },
@@ -747,7 +750,7 @@
         "blockId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128,
+          "maxLength": 100,
           "pattern": "^[A-Za-z0-9_-]+$"
         },
         "expectedText": {
@@ -801,7 +804,7 @@
         "spaceId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128,
+          "maxLength": 100,
           "pattern": "^[A-Za-z0-9_-]+$"
         },
         "parentNodeToken": {

@@ -109,6 +109,16 @@ describe('Feishu Base reads through the user connection', () => {
     expect(f.send).not.toHaveBeenCalled();
   });
 
+  it('refuses a malformed table id before calling Feishu', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    await expect(
+      f.invoke('read-base-records', { appToken, tableId: 'tbl x' })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
   it('maps a missing-scope business code', async () => {
     const f = fixture(() =>
       Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 })

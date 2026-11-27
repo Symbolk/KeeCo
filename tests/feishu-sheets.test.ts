@@ -167,6 +167,21 @@ describe('Feishu spreadsheet range reading through the user connection', () => {
     expect(f.send).not.toHaveBeenCalled();
   });
 
+  it('refuses a malformed range before calling Feishu', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    // A sheet title with characters outside the sheet_id alphabet must fail at
+    // input validation with the list-sheets hint, never as a provider error.
+    await expect(
+      f.invoke('read-sheet-range', { spreadsheetToken, range: '工作表 1!A1:B2' })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    await expect(
+      f.invoke('cells-get', { spreadsheetToken, range: '工作表 1!A1:B2' })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
   it('advertises the token or link and the read scope alternatives', () => {
     const operation = connector.operations.find((entry) => entry.id === 'read-sheet-range');
     expect(operation?.inputSchema).toMatchObject({

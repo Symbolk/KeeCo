@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 import {
   ConnectionInvokeError,
   ConnectorInvokeError,
@@ -6,16 +6,14 @@ import {
   type ConnectorDefinition,
   type ConnectorExec
 } from '@keeco/connections';
-import { feishuDomainOperations, type FeishuDomainTransport } from './domain-protocol.js';
+import { feishuDomainOperations, token, type FeishuDomainTransport } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 
-const taskGuid = z
-  .string()
-  .min(1)
-  .max(1024)
-  .describe(
-    '任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 "task123"'
-  );
+// Same strict shape as the domain reader, so a malformed GUID fails at input
+// validation instead of surfacing as a provider data error after the call.
+const taskGuid = token.describe(
+  '任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 "task123"'
+);
 const isoTime = z.string().min(1).max(64).describe('ISO 8601 时间');
 
 const readInput = z.object({ taskGuid }).strict();
@@ -320,6 +318,11 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
         throw new ConnectorInvokeError('feishu_invalid_input', '飞书读取参数无效。');
       } catch (error) {
         exec.signal.throwIfAborted();
+        if (error instanceof ZodError)
+          throw new ConnectorInvokeError(
+            'feishu_invalid_input',
+            '飞书参数或返回数据格式无效，请确认任务 GUID 来自 get-my-tasks 或 search 的返回。'
+          );
         if (
           error instanceof ConnectionInvokeError ||
           error instanceof EgressError ||

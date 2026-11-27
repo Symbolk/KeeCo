@@ -1278,7 +1278,17 @@ describe('debug plugin full chain (T3)', () => {
         {
           principal: graphPrincipal,
           agentDebug: reference,
-          ...(sessionId ? { sessionContext: { sessionId, sourceInputSeq: 1 } } : {})
+          ...(sessionId
+            ? {
+                sessionContext: {
+                  sessionId,
+                  sourceInputSeq: 1,
+                  policyRevision: 0,
+                  digest: 'sealed-history',
+                  sections: []
+                }
+              }
+            : {})
         }
       );
     return {

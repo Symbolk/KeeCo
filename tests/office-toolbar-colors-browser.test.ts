@@ -145,7 +145,7 @@ test('color panel actions highlight and open the custom palette beside their row
       for (const [label, resetLabel] of [
         ['底纹颜色', '无底纹颜色'],
         ['文字颜色', '默认文字颜色']
-      ]) {
+      ] as const) {
         const trigger = page.getByRole('button', { name: `${label} 更多选项`, exact: true });
         await trigger.click();
         const reset = page.getByRole('button', { name: resetLabel, exact: true });

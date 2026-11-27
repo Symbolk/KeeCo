@@ -11,7 +11,9 @@ it('reads mixed SSE line endings across byte boundaries', async () => {
       controller.close();
     }
   });
-  await expect(Array.fromAsync(iterateSse(new Response(body), 1024, 1000))).resolves.toEqual([
+  const frames = [];
+  for await (const frame of iterateSse(new Response(body), 1024, 1000)) frames.push(frame);
+  expect(frames).toEqual([
     { event: 'update', data: '第一行\nsecond' },
     { event: 'message', data: 'next' }
   ]);

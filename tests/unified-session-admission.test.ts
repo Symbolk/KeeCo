@@ -401,7 +401,7 @@ describe('SessionService admission (US03, in-memory twin)', () => {
             sessionId: first.sessionId,
             kind: 'queue',
             text: 'legacy queue',
-            ...(plugins === undefined ? {} : { plugins })
+            ...(plugins === undefined ? {} : { plugins: [...plugins] })
           }
         );
         expect(replayed).toMatchObject({

@@ -496,7 +496,7 @@ describe('Word format computation', () => {
     ).toThrow(/paragraph insertion/);
     expect(() =>
       engine.apply(source, [
-        // @ts-expect-error an unknown border value must be rejected.
+        // An unknown border value must be rejected at runtime.
         { type: 'setParagraphStyle', blockId: 'p1', border: 'double' }
       ])
     ).toThrow(/paragraph formatting/);
@@ -1158,7 +1158,7 @@ describe('Word format computation', () => {
       expect((run['format'] as Record<string, unknown>)['underline']).toBe(false);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error an unknown style must be rejected, not written.
+        // An unknown style must be rejected at runtime, not written.
         { type: 'setRunStyle', blockId: 'p10', underline: 'squiggly' }
       ])
     ).toThrow(/underline/);

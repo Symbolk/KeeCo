@@ -8,6 +8,7 @@ import {
   type XmlElement
 } from '@keeco/office-kernel';
 import { OoxmlPackage } from './ooxml-package.js';
+import { activeAlternateBranch } from './docx-alternate.js';
 import { validateImage } from './image-platform.js';
 import { editableWordImage } from './docx-image-edit.js';
 
@@ -77,13 +78,20 @@ export class WordImageReader {
     }
   }
 
-  inspect(paragraph: XmlElement): WordImageView[] {
+  /** `scopes` must be built from the document root: a `mc:Choice/@Requires`
+   * prefix is usually declared on `<w:document>`, not on the paragraph. */
+  inspect(
+    paragraph: XmlElement,
+    scopes?: WeakMap<XmlElement, Map<string, string>>
+  ): WordImageView[] {
     const images: WordImageView[] = [];
     let offset = 0;
     let pictureIndex = 0;
+    // Same branch rule as text extraction: the first Choice whose Requires this
+    // reader supports, else the Fallback. Sharing it keeps text offsets and image
+    // discovery over the same content.
     const activeBranch = (node: XmlElement): XmlElement | undefined =>
-      directChildren(node, MARKUP_COMPAT, 'Choice')[0] ??
-      directChildren(node, MARKUP_COMPAT, 'Fallback')[0];
+      activeAlternateBranch(node, scopes ?? new Map());
     const walkActive = (root: XmlElement, callback: (item: XmlElement) => void) => {
       if (root.ns === MARKUP_COMPAT && root.localName === 'AlternateContent') {
         const selected = activeBranch(root);

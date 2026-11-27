@@ -30,6 +30,7 @@ import {
   type WordLinkCommand
 } from './docx-hyperlinks.js';
 import { applyDocxListLabels, ensureDocxListStyles } from './docx-numbering.js';
+import { activeAlternateBranch, namespaceScopes, MARKUP_COMPAT } from './docx-alternate.js';
 import { wordTableGeometry, type WordCellView } from './docx-tables.js';
 import { WordImageReader } from './docx-images.js';
 import {
@@ -41,7 +42,6 @@ import {
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
-const MARKUP_COMPAT = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -71,7 +71,8 @@ function nodeText(element: XmlElement): string {
 }
 
 function wordIssues(
-  body: XmlElement
+  body: XmlElement,
+  scopes?: WeakMap<XmlElement, Map<string, string>>
 ): Array<{ code: 'emptySection' | 'raggedTable'; index: number }> {
   const issues: Array<{ code: 'emptySection' | 'raggedTable'; index: number }> = [];
   let section = 1;
@@ -86,7 +87,7 @@ function wordIssues(
   };
   const visit = (node: XmlElement): void => {
     if (node.localName === 'p') {
-      texts.push(wordText(node));
+      texts.push(wordText(node, scopes));
       const props = child(node, 'pPr');
       if (props && child(props, 'sectPr')) flush();
       return;
@@ -117,12 +118,19 @@ function wordIssues(
   return issues;
 }
 
-function wordText(element: XmlElement): string {
+/**
+ * Text of a Word element. `scopes` carries the part's namespace bindings so a
+ * `mc:AlternateContent` can pick the `mc:Choice` whose `Requires` this reader
+ * supports. Editing paths omit it: they only touch paragraphs `editableParagraph`
+ * accepted, which rejects anything outside the `w:` namespace, so a Choice guard
+ * can never apply there.
+ */
+function wordText(element: XmlElement, scopes?: WeakMap<XmlElement, Map<string, string>>): string {
   if (element.ns === MARKUP_COMPAT && element.localName === 'AlternateContent') {
-    const selected =
-      directChildren(element, MARKUP_COMPAT, 'Choice')[0] ??
-      directChildren(element, MARKUP_COMPAT, 'Fallback')[0];
-    return selected ? wordText(selected) : '';
+    // Without bindings every `Requires`-guarded Choice reads as unsupported, so
+    // the fallback wins — the safe direction for a branch this reader cannot see.
+    const selected = activeAlternateBranch(element, scopes ?? new Map());
+    return selected ? wordText(selected, scopes) : '';
   }
   if (element.ns === WORD) {
     if (element.localName === 't') return nodeText(element);
@@ -130,7 +138,7 @@ function wordText(element: XmlElement): string {
     if (element.localName === 'br' || element.localName === 'cr') return '\n';
   }
   let value = '';
-  for (const node of element.children) if (node.kind === 'element') value += wordText(node);
+  for (const node of element.children) if (node.kind === 'element') value += wordText(node, scopes);
   return value;
 }
 
@@ -482,14 +490,15 @@ function paragraphView(
   paragraph: XmlElement,
   id: string,
   type: 'paragraph' | 'cell',
-  linkTargets = new Map<string, string>()
+  linkTargets = new Map<string, string>(),
+  scopes?: WeakMap<XmlElement, Map<string, string>>
 ): Record<string, unknown> {
-  const text = wordText(paragraph);
+  const text = wordText(paragraph, scopes);
   const props = child(paragraph, 'pPr');
   const style = props ? child(props, 'pStyle') : undefined;
   const runs = wordParagraphRuns(paragraph)
     .map((run) => ({
-      text: wordText(run),
+      text: wordText(run, scopes),
       format: runFormat(run),
       ...(wordRunLink(paragraph, run, linkTargets)
         ? { link: wordRunLink(paragraph, run, linkTargets) }
@@ -3672,7 +3681,11 @@ function sectionView(section: XmlElement): Record<string, unknown> {
   };
 }
 
-function docxTemplateProfile(archive: OoxmlPackage, body: XmlElement): Record<string, unknown> {
+function docxTemplateProfile(
+  archive: OoxmlPackage,
+  body: XmlElement,
+  scopes?: WeakMap<XmlElement, Map<string, string>>
+): Record<string, unknown> {
   const headers: Array<Record<string, unknown>> = [];
   const sections: Array<Record<string, unknown>> = [];
   const seen = new Set<string>();
@@ -3686,7 +3699,10 @@ function docxTemplateProfile(archive: OoxmlPackage, body: XmlElement): Record<st
         seen.add(key);
         const part = relatedWordPart(archive, id);
         const parsed = part ? parseXml(archive.part(part)) : undefined;
-        const text = parsed ? wordText(parsed).replace(/\s+/g, ' ').trim() : '';
+        // The header/footer is a separate part with its own namespace declarations.
+        const text = parsed
+          ? wordText(parsed, namespaceScopes(parsed)).replace(/\s+/g, ' ').trim()
+          : '';
         const chrome = parsed ? headerChrome(parsed) : {};
         headers.push({
           kind: childNode.localName === 'headerReference' ? 'header' : 'footer',
@@ -3740,7 +3756,10 @@ function docxTemplateProfile(archive: OoxmlPackage, body: XmlElement): Record<st
     }
     if (cover.length >= 12) break;
     const style = props ? child(props, 'pStyle') : undefined;
-    cover.push({ style: style ? attribute(style, 'val') : '', text: wordText(node).slice(0, 80) });
+    cover.push({
+      style: style ? attribute(style, 'val') : '',
+      text: wordText(node, scopes).slice(0, 80)
+    });
   }
   const tableStyles: Array<Record<string, unknown>> = [];
   const stylesPart = stylePart(archive);
@@ -4136,6 +4155,7 @@ export class DocxFormatEngine {
     const body = child(root, 'body');
     if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
     const ids = paragraphIDs(root, body, documentPart);
+    const scopes = namespaceScopes(root);
     const selected = new Set<string>();
     if (blockId !== '') {
       const blocks = this.inspect(content).metadata['blocks'] as Array<Record<string, unknown>>;
@@ -4153,7 +4173,7 @@ export class DocxFormatEngine {
     for (const paragraph of ids.keys()) {
       const id = ids.get(paragraph)!;
       if (blockId !== '' && !selected.has(id)) continue;
-      const value = wordText(paragraph);
+      const value = wordText(paragraph, scopes);
       const boundaries = new Set<number>([0, value.length]);
       for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
         boundaries.add(segment.index);
@@ -4463,7 +4483,7 @@ export class DocxFormatEngine {
       if (
         !paragraph ||
         !reader
-          .inspect(paragraph)
+          .inspect(paragraph, namespaceScopes(root))
           .some((image) => image.imageId === selected['imageId'] && image.previewable)
       )
         throw new OfficeError(
@@ -4510,18 +4530,18 @@ export class DocxFormatEngine {
         if (node.localName === 'p') {
           const blockId = ids.get(node)!;
           const images = imageReader
-            .inspect(node)
+            .inspect(node, scopes)
             .map((image) =>
               directChildren(node, WORD, 'hyperlink').length ? { ...image, editable: false } : image
             );
           blocks.push({
-            ...paragraphView(node, blockId, owner ? 'cell' : 'paragraph', linkTargets),
+            ...paragraphView(node, blockId, owner ? 'cell' : 'paragraph', linkTargets, scopes),
             ...(images.length ? { images } : {}),
             ...(owner ? { table: owner.table, row: owner.cell.row, column: owner.cell.column } : {})
           });
           owner?.cell.children.push({ type: 'paragraph', blockId });
           paragraphs += 1;
-          characters += [...wordText(node)].length;
+          characters += [...wordText(node, scopes)].length;
         } else if (node.localName === 'tbl') {
           tables += 1;
           const blockId = `t${tables}`;
@@ -4535,40 +4555,43 @@ export class DocxFormatEngine {
         }
       }
     };
-    appendContent(body);
-    let title = '';
-    if (archive.has('docProps/core.xml')) {
-      const core = parseXml(archive.part('docProps/core.xml'));
-      const name = directChildren(core, DC, 'title')[0];
-      if (name) title = nodeText(name).trim();
-    }
-    const styles = styleViews(archive, blocks);
-    for (const item of [...styles, ...blocks]) {
-      for (const key of ['format', 'textBaseFormat']) {
-        const format = item[key] as Record<string, unknown> | undefined;
-        if (!format) continue;
-        const twips = format['_lineSpacingTwips'];
-        if (typeof twips === 'number') {
-          const size = Number(format['fontSizePt']) || 12;
-          format['lineSpacingPercent'] = (twips / 20 / size) * 100;
+    const scopes = namespaceScopes(root);
+    {
+      appendContent(body);
+      let title = '';
+      if (archive.has('docProps/core.xml')) {
+        const core = parseXml(archive.part('docProps/core.xml'));
+        const name = directChildren(core, DC, 'title')[0];
+        if (name) title = nodeText(name).trim();
+      }
+      const styles = styleViews(archive, blocks);
+      for (const item of [...styles, ...blocks]) {
+        for (const key of ['format', 'textBaseFormat']) {
+          const format = item[key] as Record<string, unknown> | undefined;
+          if (!format) continue;
+          const twips = format['_lineSpacingTwips'];
+          if (typeof twips === 'number') {
+            const size = Number(format['fontSizePt']) || 12;
+            format['lineSpacingPercent'] = (twips / 20 / size) * 100;
+          }
+          delete format['_lineSpacingTwips'];
         }
-        delete format['_lineSpacingTwips'];
       }
+      applyDocxListLabels(archive, blocks);
+      return {
+        document: content,
+        metadata: {
+          kind: 'docx',
+          title,
+          blocks,
+          styles,
+          pageLayout: pageLayout(body),
+          statistics: { paragraphs, tables, characters },
+          issues: wordIssues(body, scopes),
+          styleParts: archive.styleDigests(),
+          templateProfile: docxTemplateProfile(archive, body, scopes)
+        }
+      };
     }
-    applyDocxListLabels(archive, blocks);
-    return {
-      document: content,
-      metadata: {
-        kind: 'docx',
-        title,
-        blocks,
-        styles,
-        pageLayout: pageLayout(body),
-        statistics: { paragraphs, tables, characters },
-        issues: wordIssues(body),
-        styleParts: archive.styleDigests(),
-        templateProfile: docxTemplateProfile(archive, body)
-      }
-    };
   }
 }

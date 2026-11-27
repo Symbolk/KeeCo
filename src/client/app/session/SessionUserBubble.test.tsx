@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 describe('PendingFirstMessage', () => {
-  it('renders the pending dot outside an inline loading status notice matching TurnLiveStatus', async () => {
+  it('renders the pending dot outside the inline sending notice', async () => {
     const { container } = render(<PendingFirstMessage text="hello?" />);
 
     expect(screen.getByText('hello?')).toBeTruthy();
@@ -55,8 +55,9 @@ describe('PendingFirstMessage', () => {
     expect(status.textContent).toBe('Sending');
   });
 
-  it('matches the live row structure of TurnLiveStatus', () => {
-    const pending = render(<PendingFirstMessage text="hello?" />);
+  it('keeps the accepted message and matches the startup status of the live conversation', () => {
+    const pending = render(<PendingFirstMessage text="hello?" accepted />);
+    expect(screen.getByText('hello?')).toBeTruthy();
     const pendingRow = pending.container.querySelector('.sess-live');
     const live = render(
       <TurnLiveStatus live={{ kind: 'starting' }} state={initialSessionViewState} items={[]} />
@@ -68,13 +69,11 @@ describe('PendingFirstMessage', () => {
       const notice = dot?.nextElementSibling;
       expect(row?.tagName).toBe('DIV');
       expect(row?.className).toBe('sess-live');
+      expect(row?.getAttribute('aria-busy')).toBe('true');
       expect(dot?.className).toBe('sess-live-dot');
-      expect(notice?.className).toBe(
-        'status-notice status-notice--loading status-notice--inline sess-live-text'
-      );
+      expect(notice?.className).toBe('sess-live-label');
       expect(notice?.getAttribute('role')).toBe('status');
-      expect(notice?.getAttribute('aria-busy')).toBe('true');
-      expect(notice?.querySelector('.sess-live-label')).toBeTruthy();
+      expect(notice?.textContent).toBe('正在启动');
     }
   });
 

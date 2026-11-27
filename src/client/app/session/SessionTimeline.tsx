@@ -164,6 +164,7 @@ interface SessionTimelineProps {
   showForkOrigin?: boolean;
   hasOlder?: boolean;
   loadingOlder?: boolean;
+  olderHistoryFailed?: boolean;
   onLoadOlder?: () => Promise<void>;
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
@@ -2204,6 +2205,7 @@ export default function SessionTimeline({
   showForkOrigin = true,
   hasOlder = false,
   loadingOlder = false,
+  olderHistoryFailed = false,
   onLoadOlder,
   onSurfaceApplied,
   onOpenArtifact,
@@ -2306,6 +2308,9 @@ export default function SessionTimeline({
   const [pinned, setPinned] = useState(true);
   const pinnedRef = useRef(true);
   const programmaticTop = useRef<number | undefined>(undefined);
+  const previousScrollTop = useRef(0);
+  const touchStartY = useRef<number | undefined>(undefined);
+  const historyWheel = useRef<{ at: number; requested: boolean } | undefined>(undefined);
   const previousSessionKey = useRef(sessionKey);
   const setFollowing = (following: boolean) => {
     pinnedRef.current = following;
@@ -2318,13 +2323,14 @@ export default function SessionTimeline({
     if (Math.abs(node.scrollTop - target) <= 1) return;
     node.scrollTop = target;
     programmaticTop.current = node.scrollTop;
+    previousScrollTop.current = node.scrollTop;
   };
   const followBottom = () => {
     const node = scrollRef.current;
     if (node && pinnedRef.current) moveTo(node.scrollHeight);
   };
   const [newContent, setNewContent] = useState(false);
-  const olderRequest = useRef(false);
+  const olderRequest = useRef<Promise<void> | undefined>(undefined);
   const readingPosition = useRef<{
     anchor?: HTMLElement;
     offset: number;
@@ -2353,6 +2359,43 @@ export default function SessionTimeline({
   }>(undefined);
   const followThreshold = 96;
   const historyThreshold = 240;
+  const wheelIdleMs = 180;
+  const requestOlder = () => {
+    if (!hasOlder || loadingOlder || olderRequest.current || !onLoadOlder) return false;
+    const request = onLoadOlder();
+    olderRequest.current = request;
+    const release = () => {
+      if (olderRequest.current === request) olderRequest.current = undefined;
+    };
+    void request.then(release, release);
+    return true;
+  };
+  const requestOlderForScroll = () => {
+    const wheel = historyWheel.current;
+    if (wheel && performance.now() - wheel.at <= wheelIdleMs) {
+      if (!wheel.requested) wheel.requested = requestOlder();
+      return;
+    }
+    requestOlder();
+  };
+  const readEarlierAtEdge = (
+    node: HTMLDivElement,
+    target: EventTarget,
+    request: () => void = requestOlder
+  ) => {
+    if (!hasOlder || olderHistoryFailed || node.scrollTop > 1) return;
+    for (
+      let inner = target instanceof HTMLElement ? target : null;
+      inner && inner !== node;
+      inner = inner.parentElement
+    ) {
+      if (inner.scrollTop > 1 && /auto|scroll|overlay/.test(getComputedStyle(inner).overflowY))
+        return;
+    }
+    setFollowing(false);
+    rememberPosition();
+    request();
+  };
 
   const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
   const pluginsByItemId = useMemo(
@@ -2444,7 +2487,11 @@ export default function SessionTimeline({
     if (previousSessionKey.current !== sessionKey) {
       previousSessionKey.current = sessionKey;
       previousContent.current = undefined;
-      olderRequest.current = false;
+      olderRequest.current = undefined;
+      programmaticTop.current = undefined;
+      previousScrollTop.current = scrollRef.current?.scrollTop ?? 0;
+      touchStartY.current = undefined;
+      historyWheel.current = undefined;
     }
     readingPosition.current = undefined;
     setFollowing(true);
@@ -2452,46 +2499,22 @@ export default function SessionTimeline({
     followBottom();
   }, [sessionKey, bottomRequest]);
 
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const onUserScroll = () => {
-      const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      const atHistoryTop = hasOlder && node.scrollTop <= historyThreshold;
-      const pinnedNow = distance <= followThreshold && !atHistoryTop;
-      setFollowing(pinnedNow);
-      if (pinnedNow) setNewContent(false);
-      rememberPosition();
-      if (atHistoryTop && !loadingOlder && !olderRequest.current && onLoadOlder) {
-        olderRequest.current = true;
-        void onLoadOlder().finally(() => {
-          if (previousSessionKey.current === sessionKey) olderRequest.current = false;
-        });
-      }
-    };
-    const onScroll = () => {
-      const expected = programmaticTop.current;
-      programmaticTop.current = undefined;
-      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
-        rememberPosition();
-        return;
-      }
-      onUserScroll();
-    };
-    const onWheel = (event: WheelEvent) => {
-      // At the top, another upward trackpad gesture may not change scrollTop
-      // and therefore emits no scroll event (including after a failed load).
-      if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop > historyThreshold) return;
-      programmaticTop.current = undefined;
-      onUserScroll();
-    };
-    node.addEventListener('scroll', onScroll, { passive: true });
-    node.addEventListener('wheel', onWheel, { passive: true });
-    return () => {
-      node.removeEventListener('scroll', onScroll);
-      node.removeEventListener('wheel', onWheel);
-    };
-  }, [hasOlder, loadingOlder, onLoadOlder, sessionKey]);
+  const updateReadingPosition = (node: HTMLDivElement) => {
+    const top = node.scrollTop;
+    const expected = programmaticTop.current;
+    const delta = top - previousScrollTop.current;
+    programmaticTop.current = undefined;
+    previousScrollTop.current = top;
+    if ((expected !== undefined && Math.abs(top - expected) <= 1) || delta === 0) return;
+
+    const readingEarlier = delta < 0 && hasOlder && top <= historyThreshold;
+    const following =
+      !readingEarlier && node.scrollHeight - top - node.clientHeight <= followThreshold;
+    setFollowing(following);
+    if (following) setNewContent(false);
+    else rememberPosition();
+    if (readingEarlier && !olderHistoryFailed) requestOlderForScroll();
+  };
 
   useLayoutEffect(() => {
     const node = scrollRef.current;
@@ -2842,6 +2865,13 @@ export default function SessionTimeline({
   const previewTargets = useMemo(() => collectPreviewTargetFacts(state.previews), [state.previews]);
   const visibleRounds = presentation === 'assistant' ? rounds.slice(-1) : rounds;
   const lastRoundKey = rounds.at(-1)?.key;
+  const openingHistory =
+    !draft &&
+    (state.status === 'idle' || state.status === 'loading') &&
+    !items.length &&
+    !inheritedMessages.length &&
+    !supplementalEntries.length &&
+    !streamingItemIds.length;
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
@@ -2874,19 +2904,68 @@ export default function SessionTimeline({
       <div
         className="sess-scroll"
         ref={scrollRef}
-        tabIndex={-1}
+        tabIndex={hasOlder ? 0 : -1}
         aria-label={interfaceCopy('会话时间线')}
         data-following={pinned || undefined}
+        onScroll={(event) => updateReadingPosition(event.currentTarget)}
+        onWheel={(event) => {
+          if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          const at = performance.now();
+          const previous = historyWheel.current;
+          // Wheel and scroll events from one physical gesture share a request,
+          // including momentum events arriving after the request has completed.
+          historyWheel.current = {
+            at,
+            requested: !!previous && at - previous.at <= wheelIdleMs && previous.requested
+          };
+          if (event.deltaY < 0 && !historyWheel.current.requested)
+            readEarlierAtEdge(event.currentTarget, event.target, requestOlderForScroll);
+        }}
+        onTouchStart={(event) => {
+          touchStartY.current = event.touches.length === 1 ? event.touches[0].clientY : undefined;
+        }}
+        onTouchMove={(event) => {
+          if (event.touches.length !== 1) touchStartY.current = undefined;
+          const start = touchStartY.current;
+          if (start === undefined || event.touches[0].clientY - start < 10) return;
+          if (event.currentTarget.scrollTop > 1) return;
+          touchStartY.current = undefined;
+          readEarlierAtEdge(event.currentTarget, event.target);
+        }}
+        onKeyDown={(event) => {
+          if (
+            !event.defaultPrevented &&
+            event.target === event.currentTarget &&
+            (['ArrowUp', 'Home', 'PageUp'].includes(event.key) ||
+              (event.key === ' ' && event.shiftKey))
+          )
+            readEarlierAtEdge(event.currentTarget, event.target);
+        }}
       >
-        {loadingOlder ? (
-          <StatusNotice
-            as="span"
-            tone="loading"
-            className="sess-history-loading sess-muted"
-            role="status"
-          >
-            {interfaceCopy('正在加载历史消息…')}
-          </StatusNotice>
+        {openingHistory ? (
+          <div className="sess-history-opening">
+            <StatusNotice as="span" tone="loading" className="sess-muted" role="status">
+              {interfaceCopy('正在读取会话记录…')}
+            </StatusNotice>
+          </div>
+        ) : null}
+        {hasOlder ? (
+          <div className="sess-history-edge">
+            {loadingOlder ? (
+              <StatusNotice as="span" tone="loading" className="sess-muted" role="status">
+                {interfaceCopy('正在加载历史消息…')}
+              </StatusNotice>
+            ) : olderHistoryFailed ? (
+              <>
+                <StatusNotice as="span" tone="error" role="status">
+                  {interfaceCopy('历史消息加载失败')}
+                </StatusNotice>
+                <ActionButton size="small" htmlType="button" onClick={requestOlder}>
+                  {interfaceCopy('重试')}
+                </ActionButton>
+              </>
+            ) : null}
+          </div>
         ) : null}
         <div
           className="sess-column"
@@ -2923,12 +3002,6 @@ export default function SessionTimeline({
                 <p>{interfaceCopy('还没有消息')}</p>
               </div>
             ) : null}
-            {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
-              <StatusNotice as="p" tone="loading" className="sess-muted" role="status">
-                {interfaceCopy('正在读取会话记录…')}
-              </StatusNotice>
-            ) : null}
-
             {!draft
               ? inheritedRounds.map((round) => (
                   <TimelineRound

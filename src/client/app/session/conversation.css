@@ -93,7 +93,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sess-conversation-header:empty {
+.sess-conversation-header:empty:not([data-placeholder]) {
   display: none;
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {

@@ -4,7 +4,7 @@ import { applicationCatalog } from '../../shared/applications/catalog';
 import { workspaceNavEntries } from './workspaceNavEntries';
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { lazy, useEffect, useState } from 'react';
+import { lazy, useContext, useEffect, useState } from 'react';
 import { SettingsCenter } from '../settings/SettingsCenter';
 import {
   createMemoryRouter,
@@ -13,6 +13,7 @@ import {
   Navigate,
   Outlet,
   useLocation,
+  useNavigate,
   useOutletContext,
   type RouteObject
 } from 'react-router-dom';
@@ -22,6 +23,7 @@ import SessionLayout, { type SessionLayoutContext } from '../session/SessionLayo
 import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
@@ -79,20 +81,33 @@ vi.mock('../desktop/WorkspaceSearch', () => ({
       </div>
     ) : null
 }));
-vi.mock('../desktop/DesktopHome', () => ({
-  default: ({ unified }: { unified?: boolean }) => (
+vi.mock('../desktop/DesktopHome', () => ({ default: MockHome }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => state.appearance.compact
+}));
+
+function MockHome({ unified, openingText }: { unified?: boolean; openingText?: string }) {
+  const opening = useContext(HomeSessionOpeningContext);
+  const navigate = useNavigate();
+  return (
     <div aria-label="首页内容">
       <label>
         首页草稿
         <input />
       </label>
       <span>{unified ? '统一首页' : '旧桌面'}</span>
+      <button
+        onClick={() => {
+          opening?.begin('created', '首条消息');
+          void navigate('/session/created', { replace: true });
+        }}
+      >
+        发送首条消息
+      </button>
+      {openingText && <p role="status">{openingText}</p>}
     </div>
-  )
-}));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => state.appearance.compact
-}));
+  );
+}
 
 function Editor({ name }: { name: string }) {
   const [draft, setDraft] = useState('');
@@ -228,6 +243,37 @@ it('shares the workspace notice across session routes and history, and hides it 
   await act(async () => router.navigate('/session/one'));
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(screen.getByText('会话连接已中断')).toBeTruthy();
+});
+
+it('keeps the sending conversation visible while the new session opens in the background', async () => {
+  let open!: () => void;
+  const loaded = new Promise<void>((resolve) => (open = resolve));
+  function OpeningSession() {
+    const opening = useContext(HomeSessionOpeningContext);
+    const [ready, setReady] = useState(false);
+    useEffect(() => {
+      void loaded.then(() => {
+        setReady(true);
+        opening?.complete('created');
+      });
+    }, [opening]);
+    return ready ? <p>会话时间线</p> : <p role="status">正在读取会话记录…</p>;
+  }
+  const router = setup('/', [
+    { path: '/', element: <HomeRoute /> },
+    { path: '/session/created', element: <OpeningSession /> }
+  ]);
+  const home = screen.getByLabelText('首页内容');
+  fireEvent.click(screen.getByRole('button', { name: '发送首条消息' }));
+  const loading = await screen.findByText('正在读取会话记录…');
+  expect(router.state.location.pathname).toBe('/session/created');
+  expect(loading.closest('section')?.hidden).toBe(true);
+  expect(screen.getByLabelText('首页内容')).toBe(home);
+  expect(home.closest('section')?.hidden).toBe(false);
+  expect(within(home).getByRole('status').textContent).toBe('首条消息');
+  await act(async () => open());
+  expect(screen.getByText('会话时间线').closest('section')?.hidden).toBe(false);
+  expect(home.closest('section')?.hidden).toBe(true);
 });
 
 describe('unified application shell', () => {

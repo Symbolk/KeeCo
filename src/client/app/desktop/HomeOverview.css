@@ -26,6 +26,9 @@
   gap: 0;
   padding: 0;
 }
+.workspace-home-content[data-opening-session] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
 .workspace-home-content[data-session-home] > .workspace-home-composer {
   justify-self: center;
   width: min(

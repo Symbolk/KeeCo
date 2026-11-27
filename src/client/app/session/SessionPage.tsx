@@ -146,6 +146,7 @@ import { sessionPluginRows } from './pluginSessionModel';
 import { liveRootRunId } from './timelinePresentation';
 import { sessionAgentMembers, coordinatorView, memberConversation } from './memberConversation';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
+import { PendingFirstMessage } from './SessionUserBubble';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
 import InteractionDock from '../genui/InteractionDock';
@@ -1410,6 +1411,7 @@ function SessionPageContent() {
             showForkOrigin={false}
             hasOlder={session.hasOlder}
             loadingOlder={session.loadingOlder}
+            olderHistoryFailed={session.olderHistoryFailed}
             onLoadOlder={session.loadOlder}
             processDefinitions={contributionUI.processDefinitions}
             onSurfaceApplied={() => void session.refresh()}
@@ -2009,6 +2011,8 @@ function SessionPageContent() {
                         projectId={projectId}
                         onAvailability={projectAvailable}
                       />
+                    ) : session.acceptedFirstMessage ? (
+                      <PendingFirstMessage text={session.acceptedFirstMessage} accepted />
                     ) : showStart ? null : (
                       <SessionTimeline
                         backgroundRunIds={contributionUI.backgroundRunIds}
@@ -2039,6 +2043,7 @@ function SessionPageContent() {
                         showForkOrigin={session.showForkOrigin}
                         hasOlder={session.hasOlder}
                         loadingOlder={session.loadingOlder}
+                        olderHistoryFailed={session.olderHistoryFailed}
                         onLoadOlder={session.loadOlder}
                         onSurfaceApplied={() => void session.refresh()}
                         onOpenArtifact={remoteSession ? undefined : openArtifact}
@@ -2263,6 +2268,7 @@ function SessionPageContent() {
                       }
                       locked={
                         (!!projectId && readyProject !== projectId) ||
+                        Boolean(session.acceptedFirstMessage) ||
                         recovering ||
                         state.session?.lifecycle === 'archived' ||
                         state.connection === 'revoked' ||

@@ -1,4 +1,5 @@
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
+import type { CatalogPlatformState } from '@keeco/shared/pluginUI/catalogDetail';
 import {
   isLocalSkillPackage,
   tagListForLanguage,
@@ -75,7 +76,7 @@ export type PluginPackage = {
   /** The host's origin decision for this entry. */
   origin?: import('@keeco/contracts').CapabilityOrigin;
   hostKey?: string;
-  platformState?: 'active' | 'failed';
+  platformState?: CatalogPlatformState;
   hostRequirement?: 'desktop-host';
   command?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];

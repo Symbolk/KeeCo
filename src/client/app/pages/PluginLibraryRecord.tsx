@@ -544,7 +544,7 @@ export function PluginLibraryRecord({
           name={name}
           titleTags={
             <>
-              {!accountPage && (
+              {!accountPage && !detail.hideActiveBadges && (
                 <>
                   <CapabilitySourceTag origin={packageOrigin(pkg)} />
                   {status}

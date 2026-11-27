@@ -55,7 +55,10 @@ import { resolvePluginProvider } from './declared-bundle-access.js';
 import type { MemoryLibraryBinding } from './memory-library-content.js';
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { skillPluginSupply } from './skill-plugin-supply.js';
-import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
+import {
+  keecoCreationCatalogProduct,
+  standardPluginCatalogEntry
+} from './standard-plugin-catalog-entry.js';
 
 import { connectedComponentIds, mcpRegistry, type McpRegistrySources } from './mcp-registry.js';
 
@@ -177,16 +180,20 @@ export function registerStandardPluginRoutes(
   }));
   const hostOffers = offers.filter((offer) => 'bundle' in offer);
   const bundles = options.hostBundles ?? hostOffers.map((offer) => offer.bundle);
-  const platformProducts = platformCatalogBundles.map(({ supply, entries }) => ({
-    entries,
-    product: {
-      ...standardPluginCatalogEntry(supply, platformCatalogBundles),
-      key: supply.packageKey.replace(/^@keeco\/plugins\//, ''),
-      packageKey: supply.packageKey,
-      digest: supply.digest,
-      version: supply.originalVersion
-    }
-  }));
+  const platformProducts = [
+    ...platformCatalogBundles.map(({ supply, entries }) => ({
+      entries,
+      inactiveState: 'failed' as const,
+      product: {
+        ...standardPluginCatalogEntry(supply, platformCatalogBundles),
+        key: supply.packageKey.replace(/^@keeco\/plugins\//, ''),
+        packageKey: supply.packageKey,
+        digest: supply.digest,
+        version: supply.originalVersion
+      }
+    })),
+    keecoCreationCatalogProduct
+  ];
   const coreOffer = offers.find((offer) => offer.key === 'memory' && 'agentPlugin' in offer);
   async function startMemoryServer(
     actor: StandardActor,
@@ -421,13 +428,16 @@ export function registerStandardPluginRoutes(
         })
       );
       const mounted = options.platformEntries?.(actor) ?? [];
-      const platformPlugins = platformProducts.flatMap(({ entries, product }) => {
+      const platformPlugins = platformProducts.flatMap(({ entries, inactiveState, product }) => {
         const roots = entries.map((entry) =>
           mounted.find((row) => row.id === entry.id && row.name === entry.name)
         );
         if (!roots.every((root) => root?.registered)) return [];
         return [
-          { ...product, platformState: roots.every((root) => root?.active) ? 'active' : 'failed' }
+          {
+            ...product,
+            platformState: roots.every((root) => root?.active) ? 'active' : inactiveState
+          }
         ];
       });
       // Which connection plugins run for this user decides which sources the catalog offers.

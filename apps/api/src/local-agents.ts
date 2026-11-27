@@ -314,6 +314,7 @@ export async function openLocalAgents(options: {
   return {
     store,
     workflowInstallations,
+    workflowLifecycle,
     workflows,
     authoring,
     lifecycle,

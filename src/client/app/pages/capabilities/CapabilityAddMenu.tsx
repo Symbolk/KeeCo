@@ -8,7 +8,6 @@ import {
   Network,
   Pencil,
   ScanSearch,
-  Sparkles,
   Store,
   Terminal,
   type LucideIcon
@@ -79,14 +78,9 @@ export function CapabilityAddMenu({
     returnToMenu.current = true;
     open();
   }
-  const create = (launchPrompt: string) =>
-    menuItem('create', '使用 KeeCo 创建', Sparkles, () =>
-      navigate('/session', { state: { launchPrompt } })
-    );
   const localImport = canImport
     ? menuItem('import', '本地导入', FolderInput, () => launch(onImport))
     : null;
-  const canAuthor = !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
   const community = communityAction
     ? menuItem('community', communityAction.label, Globe, communityAction.run)
     : null;
@@ -102,7 +96,6 @@ export function CapabilityAddMenu({
               navigate(marketAgentEditorHref(), { state: origin })
             )
           : null,
-        canAuthor ? create('/agent-creator ') : null,
         menuItem(
           'a2a',
           'A2A 接入',
@@ -126,16 +119,14 @@ export function CapabilityAddMenu({
         onDiscoverSkills
           ? menuItem('discover-skills', '发现技能', ScanSearch, onDiscoverSkills)
           : null,
-        community,
-        canAuthor ? create('/skill-creator ') : null
+        community
       ];
       break;
     case 'plugins':
       items = [
         localImport,
         canImport ? menuItem('market', 'DSH 插件市场', Store, onMarket) : null,
-        community,
-        create(copy('我想创建一个可导入 KeeCo 的插件，用来'))
+        community
       ];
       break;
     case 'mcp':

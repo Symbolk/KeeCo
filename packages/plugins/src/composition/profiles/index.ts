@@ -13,6 +13,7 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 const creatorProfile = [
+  { id: 'keeco-creation', name: '@keeco/plugins/authoring' },
   { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
   { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
   { id: 'keeco-agent-creator', name: '@keeco/agent-creator' }

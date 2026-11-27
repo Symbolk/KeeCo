@@ -445,6 +445,20 @@
       "properties": {},
       "additionalProperties": false
     },
+    "minutes-read-transcript": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "minuteToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书妙记 token 或 /minutes/ 链接"
+        }
+      },
+      "required": ["minuteToken"],
+      "additionalProperties": false
+    },
     "read-sheet-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

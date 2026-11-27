@@ -310,7 +310,8 @@ it(
             '列出分配给我的飞书任务',
             '列出与我相关的飞书任务',
             '搜索飞书任务',
-            '列出飞书任务清单'
+            '列出飞书任务清单',
+            '读取飞书妙记转写'
           ].sort()
         );
         expect(report.json().scopeTitles['docx:document:readonly']).toBe('读取文档');

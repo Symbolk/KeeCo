@@ -14,6 +14,7 @@ import { createFeishuDriveConnector } from './drive.js';
 import { createFeishuSheetsConnector } from './sheets.js';
 import { createFeishuBaseConnector } from './base.js';
 import { createFeishuTaskConnector } from './task.js';
+import { createFeishuMinutesConnector } from './minutes.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -415,6 +416,7 @@ export function createFeishuProviderPlugin(
       ctx.connections.connector(createFeishuSheetsConnector());
       ctx.connections.connector(createFeishuBaseConnector());
       ctx.connections.connector(createFeishuTaskConnector());
+      ctx.connections.connector(createFeishuMinutesConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -437,6 +439,7 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.connector(createFeishuSheetsConnector());
       ctx.connections.connector(createFeishuBaseConnector());
       ctx.connections.connector(createFeishuTaskConnector());
+      ctx.connections.connector(createFeishuMinutesConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

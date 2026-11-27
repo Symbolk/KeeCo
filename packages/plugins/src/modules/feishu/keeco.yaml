@@ -540,6 +540,15 @@ spec:
             title: List tasklists
             description: List the Feishu tasklists visible to the connected account.
             requirements: Connect a Feishu user account and grant Tasklist read access.
+    feishu-minutes.read-transcript:
+      order: 29
+      requirements: 连接个人飞书账号，并授权妙记转写读取。
+      metadata:
+        i18n:
+          en:
+            title: Read a Minutes transcript
+            description: Read the transcript of a Feishu Minutes recording, with speaker and timestamp.
+            requirements: Connect a Feishu user account and grant Minutes transcript access.
   operationGroups:
     calendar:
       order: 1
@@ -669,6 +678,17 @@ spec:
         - feishu-task.get-related-tasks
         - feishu-task.search
         - feishu-task.list-tasklists
+    minutes:
+      order: 11
+      title: 妙记
+      description: 读取飞书妙记的转写内容。
+      metadata:
+        i18n:
+          en:
+            title: Minutes
+            description: Read Feishu Minutes transcripts.
+      operations:
+        - feishu-minutes.read-transcript
   operations:
     calendar.list-calendars:
       kind: application
@@ -1413,6 +1433,28 @@ spec:
           scopeAlternatives:
             task:tasklist:read:
               - task:tasklist:read
+    feishu-minutes.read-transcript:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书妙记转写
+      description: 读取飞书妙记的转写内容，包含发言人和时间戳。
+      connector: feishu-minutes
+      operation: read-transcript
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-read-transcript
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: read-transcript
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.transcript:export:
+              - minutes:minutes.transcript:export
     feishu-documents-personal.read-document:
       kind: connector
       entry: keeco-feishu

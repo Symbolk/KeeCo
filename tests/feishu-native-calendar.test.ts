@@ -169,6 +169,7 @@ describe('native Feishu calendar', () => {
       'feishu-base',
       'feishu-calendar',
       'feishu-drive',
+      'feishu-minutes',
       'feishu-sheets',
       'feishu-task',
       'feishu-workspace'
@@ -194,6 +195,9 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.get-my-tasks');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.search');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.list-tasklists');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-minutes.read-transcript'
+    );
     for (const tool of tools) {
       const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
       expect(target.describeCapability(tool.capability)).toMatchObject({

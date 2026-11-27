@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from 'vitest';
+import { type ConnectorExec } from '@keeco/connections';
+import { createFeishuMinutesConnector } from '../packages/plugins/src/modules/feishu/provider/minutes.js';
+
+const minuteToken = 'abcdefghijklmnopqrstuvwx';
+const connector = createFeishuMinutesConnector();
+
+function fixture(reply: (req: Request) => Response | Promise<Response>) {
+  const send = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    reply(new Request(input, init))
+  );
+  const exec: ConnectorExec = {
+    authority: { runId: 'run', callId: 'call', idempotencyKey: 'run:call' },
+    signal: AbortSignal.timeout(5000),
+    fetch: Object.assign(send, { boundOrigins: ['https://open.feishu.cn'] }),
+    markEffectStarted: () => {
+      throw Error('The gateway marks effects at send time');
+    }
+  };
+  return { send, invoke: (id: string, input: unknown) => connector.invoke(id, input, exec) };
+}
+
+describe('Feishu Minutes transcript reading through the user connection', () => {
+  it('reads a transcript by bare minute token', async () => {
+    const f = fixture(() => new Response('speaker A: hello\nspeaker B: hi'));
+    await expect(f.invoke('read-transcript', { minuteToken })).resolves.toEqual({
+      minuteToken,
+      format: 'txt',
+      content: 'speaker A: hello\nspeaker B: hi'
+    });
+    const url = new URL(f.send.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}/transcript`);
+    expect(url.searchParams.get('file_format')).toBe('txt');
+    expect(url.searchParams.get('need_speaker')).toBe('true');
+    expect(url.searchParams.get('need_timestamp')).toBe('true');
+  });
+
+  it('accepts a /minutes/ link and resolves it to the minute token', async () => {
+    const f = fixture(() => new Response('hello'));
+    await expect(
+      f.invoke('read-transcript', {
+        minuteToken: `https://team.feishu.cn/minutes/${minuteToken}?from=share`
+      })
+    ).resolves.toEqual({ minuteToken, format: 'txt', content: 'hello' });
+  });
+
+  it('reports a short minute token as an input error', async () => {
+    const f = fixture(() => new Response('hello'));
+    await expect(f.invoke('read-transcript', { minuteToken: 'short' })).rejects.toMatchObject({
+      code: 'feishu_invalid_input'
+    });
+  });
+
+  it('refuses an invalid minute reference before calling Feishu', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    await expect(
+      f.invoke('read-transcript', { minuteToken: 'https://example.com/minutes/minute123' })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('maps a missing-scope business code', async () => {
+    const f = fixture(() =>
+      Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 })
+    );
+    await expect(f.invoke('read-transcript', { minuteToken })).rejects.toMatchObject({
+      code: 'feishu_scope_missing'
+    });
+  });
+
+  it('advertises the transcript scope', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'read-transcript');
+    expect(operation?.inputSchema).toMatchObject({
+      type: 'object',
+      required: ['minuteToken']
+    });
+    expect(operation?.requiredScopeAlternatives).toEqual([['minutes:minutes.transcript:export']]);
+  });
+});

@@ -741,12 +741,12 @@ spec:
     minutes:
       order: 11
       title: 妙记
-      description: 读取飞书妙记的转写内容。
+      description: 搜索飞书妙记，读取转写、基础信息和 AI 产物。
       metadata:
         i18n:
           en:
             title: Minutes
-            description: Read Feishu Minutes transcripts.
+            description: Search Feishu Minutes and read transcripts, basic info and AI artifacts.
       operations:
         - feishu-minutes.read-transcript
         - feishu-minutes.search
@@ -755,12 +755,12 @@ spec:
     whiteboard:
       order: 12
       title: 画板
-      description: 读取飞书画板的节点、预览图、SVG 和图表源码。
+      description: 读取飞书画板的节点和图表源码。
       metadata:
         i18n:
           en:
             title: Whiteboard
-            description: Read Feishu whiteboard nodes, previews, SVG and diagram source.
+            description: Read Feishu whiteboard nodes and diagram source.
       operations:
         - feishu-whiteboard.read-nodes
         - feishu-whiteboard.export-source

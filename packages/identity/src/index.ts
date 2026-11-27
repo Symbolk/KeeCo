@@ -309,7 +309,7 @@ export {
 export { PersonalSpaceBusyError } from './personal-space-purge.js';
 export type { PersonalSpaceDeletion } from './personal-space-purge.js';
 export { OrgSyncService, OrgSyncError } from './org-sync.js';
-export type { OrgSnapshot, OrgSyncInput } from './org-sync.js';
+export type { OrgSnapshot, OrgSnapshotWarning, OrgSyncInput } from './org-sync.js';
 export type {
   OrgSyncSourceProof,
   OrgSyncSourceAuthority,

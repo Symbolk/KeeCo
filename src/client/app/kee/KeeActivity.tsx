@@ -32,6 +32,20 @@ import { nativeLinkSettings } from '../pages/ProfileDeviceConnections';
 import { ReadError } from './KeeSessionFeed';
 
 const keeActivityRefetchInterval = adaptiveRefetchInterval({ activeMs: 6000, maxMs: 30_000 });
+const keeRemoteSessionRefetchInterval = adaptiveRefetchInterval<
+  | KeeSharedSession
+  | {
+      records: KeeCollaborationReceipt[];
+      identity?: string;
+      subjectId?: string;
+      snapshots?: KeeSnapshotRef[];
+    }
+>({
+  activeMs: 6000,
+  maxMs: 30_000,
+  isActive: (data) =>
+    Boolean(data && 'events' in data && data.events.some((event) => event.state === 'pending'))
+});
 
 export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; sessionId?: string }) {
   const data = useQuery({
@@ -183,7 +197,7 @@ export function KeeConnections({
     enabled: !!choice?.actions.includes('kee.read'),
     gcTime: 0,
     retry: false,
-    refetchInterval: keeActivityRefetchInterval,
+    refetchInterval: keeRemoteSessionRefetchInterval,
     queryFn: async ({ signal }) => {
       const t = choice!.target;
       const challenge = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
@@ -212,6 +226,7 @@ export function KeeConnections({
         { signal }
       );
       if (r.status !== 200) throw new Error('当前授权无法读取此会话。');
+      let verifiedBody = r.body;
       if (r.transport === 'device') {
         const { proof, ...document } = r.body as KeeSharedSession & { proof?: string };
         if (
@@ -240,38 +255,46 @@ export function KeeConnections({
           ))
         )
           throw new Error('来源身份校验失败。');
+        verifiedBody = document;
       } else if (r.transport !== 'enterprise') throw new Error('无法核实连接来源。');
       if (
         pinned &&
-        (r.body.identity !== pinned.identity || r.body.subjectId !== pinned.identity.split('.')[0])
+        (verifiedBody.identity !== pinned.identity ||
+          verifiedBody.subjectId !== pinned.identity.split('.')[0])
       )
         throw new Error('来源的 Kee 身份已更改。');
-      if ('pages' in r.body) {
-        const content = (await readKeePages(r.body.pages, async (digest, index) => {
-          const reply = await apiCommand<{
-            status: number;
-            transport: string;
-            body: { data: string };
-          }>(
-            '/api/v1/connectors/devices/lan/sessions-request',
-            {
-              version: 1,
-              ...t,
-              method: 'GET',
-              path: '/api/v1/sessions/' + t.sessionId + '/kee',
-              query: { digest, part: String(index) }
-            },
-            { signal }
-          );
-          if (reply.status !== 200 || reply.transport !== r.transport)
-            throw new Error('读取授权或内容已变化。');
-          return reply.body.data;
-        })) as typeof r.body;
-        if (content.identity !== r.body.identity || content.subjectId !== r.body.subjectId)
+      if ('pages' in verifiedBody) {
+        const content = (await readKeePages(
+          (verifiedBody as KeeSharedSession & { pages: Parameters<typeof readKeePages>[0] }).pages,
+          async (digest, index) => {
+            const reply = await apiCommand<{
+              status: number;
+              transport: string;
+              body: { data: string };
+            }>(
+              '/api/v1/connectors/devices/lan/sessions-request',
+              {
+                version: 1,
+                ...t,
+                method: 'GET',
+                path: '/api/v1/sessions/' + t.sessionId + '/kee',
+                query: { digest, part: String(index) }
+              },
+              { signal }
+            );
+            if (reply.status !== 200 || reply.transport !== r.transport)
+              throw new Error('读取授权或内容已变化。');
+            return reply.body.data;
+          }
+        )) as typeof verifiedBody;
+        if (
+          content.identity !== verifiedBody.identity ||
+          content.subjectId !== verifiedBody.subjectId
+        )
           throw new Error('来源身份已变化。');
         return content;
       }
-      return r.body;
+      return verifiedBody;
     }
   });
   const action = useMutation({

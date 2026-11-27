@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://company.example/"}
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '@keeco/shared/api/errors';
 import { EnterpriseInviteDialog } from './EnterpriseInviteDialog';
@@ -72,26 +72,48 @@ it('keeps the permission message for ordinary 403 failures', async () => {
 });
 
 it('pauses the countdown timer when document is hidden and syncs on visibilitychange', async () => {
-  let visibility: DocumentVisibilityState = 'hidden';
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    get: () => visibility
-  });
+  let visibility: DocumentVisibilityState = 'visible';
+  const visibilitySpy = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockImplementation(() => visibility);
   const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+  const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
   const baseTime = new Date('2030-01-01T00:00:00Z').getTime();
   let fakeNow = baseTime;
-  vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
-  mocks.request.mockResolvedValue({
-    ...invitation,
-    expiresAt: new Date(baseTime + 2000).toISOString()
-  });
-  render(<EnterpriseInviteDialog open onCancel={vi.fn()} />);
-  await screen.findByTestId('invite-qr');
-  expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(0);
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+  try {
+    mocks.request.mockResolvedValue({
+      ...invitation,
+      expiresAt: new Date(baseTime + 10_000).toISOString()
+    });
+    render(<EnterpriseInviteDialog open onCancel={vi.fn()} />);
+    await screen.findByTestId('invite-qr');
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(1);
 
-  visibility = 'visible';
-  fakeNow = baseTime + 5000;
-  document.dispatchEvent(new Event('visibilitychange'));
-  await screen.findByText('邀请已过期');
-  setIntervalSpy.mockRestore();
+    // Hiding the document clears the armed 1s interval.
+    visibility = 'hidden';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(clearIntervalSpy).toHaveBeenCalled();
+
+    // Returning visible before expiry rearms the 1s interval, and past expiry syncs immediately.
+    visibility = 'visible';
+    fakeNow = baseTime + 5000;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(2);
+
+    fakeNow = baseTime + 12_000;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await screen.findByText('邀请已过期');
+  } finally {
+    nowSpy.mockRestore();
+    visibilitySpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+    setIntervalSpy.mockRestore();
+  }
 });

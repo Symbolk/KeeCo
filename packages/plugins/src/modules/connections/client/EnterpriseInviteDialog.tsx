@@ -68,8 +68,9 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
   useEffect(() => {
     if (!open || !invitationExpiresAt) return;
     const deadline = Date.parse(invitationExpiresAt);
-    setNow(Date.now());
-    if (!Number.isFinite(deadline) || Date.now() >= deadline) return;
+    const initialNow = Date.now();
+    setNow(initialNow);
+    if (!Number.isFinite(deadline) || initialNow >= deadline) return;
     let timer: ReturnType<typeof setInterval> | undefined;
     const syncAndArm = () => {
       const current = Date.now();

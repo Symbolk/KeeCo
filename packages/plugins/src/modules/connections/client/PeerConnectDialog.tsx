@@ -157,8 +157,9 @@ export function PeerConnectDialog({
   );
   useEffect(() => {
     if (!Number.isFinite(activeDeadlineMs)) return;
-    setNow(Date.now());
-    if (Date.now() >= activeDeadlineMs) return;
+    const initialNow = Date.now();
+    setNow(initialNow);
+    if (initialNow >= activeDeadlineMs) return;
     let timer: number | undefined;
     const syncAndArm = () => {
       const current = Date.now();

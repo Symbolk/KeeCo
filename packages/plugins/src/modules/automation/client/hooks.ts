@@ -19,6 +19,14 @@ import { ApiError } from '@keeco/shared/api/errors';
 import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 
+function sameTaskWithoutCheckedAt(a: AutomationTask, b: AutomationTask): boolean {
+  if (a === b) return true;
+  if (a.observation?.status !== b.observation?.status) return false;
+  const strip = ({ observation, ...rest }: AutomationTask) =>
+    observation ? { ...rest, observationStatus: observation.status } : rest;
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+}
+
 const automationTasksRefetchInterval = adaptiveRefetchInterval<AutomationTask[]>({
   activeMs: 5000,
   maxMs: 30_000,
@@ -30,6 +38,13 @@ const automationTasksRefetchInterval = adaptiveRefetchInterval<AutomationTask[]>
           ((task.nextDueAt && Date.parse(task.nextDueAt) - Date.now() <= 60_000) ||
             task.observation?.status === 'checking')
       )
+    ),
+  isEqual: (prev, next) =>
+    Boolean(
+      prev &&
+      next &&
+      prev.length === next.length &&
+      prev.every((task, index) => sameTaskWithoutCheckedAt(task, next[index]!))
     )
 });
 

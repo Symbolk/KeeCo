@@ -2666,6 +2666,40 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
+  test.each(['renameSheet', 'deleteSheet'] as const)(
+    '%s rewrites nested x14 validation formulas without changing containers or strings',
+    (type) => {
+      const engine = new XlsxFormatEngine();
+      const original = new OoxmlPackage(referencedWorkbook());
+      const part = 'xl/worksheets/sheet1.xml';
+      const source = original.replaceParts({
+        [part]: bytes(
+          new TextDecoder().decode(original.part(part)).replace(
+            '</worksheet>',
+            '<extLst><ext uri="validation" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">' +
+              '<x14:dataValidations count="1"><x14:dataValidation type="custom">' +
+              '<x14:formula1><xm:f>Data!$A$1</xm:f></x14:formula1>' +
+              '<x14:formula2><xm:f>IF(Summary!A1="Data!A1",Data!A2,0)</xm:f></x14:formula2>' +
+              '<xm:sqref>B1</xm:sqref></x14:dataValidation></x14:dataValidations>' +
+              '</ext></extLst></worksheet>'
+          )
+        )
+      });
+      const result = engine.apply(source, [
+        type === 'renameSheet'
+          ? { type, sheetId: 's5', name: 'Report' }
+          : { type, sheetId: 's5' }
+      ]);
+      const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part(part));
+      const prefix = type === 'renameSheet' ? 'Report!' : '#REF!';
+      expect(xml).toContain(`<x14:formula1><xm:f>${prefix}$A$1</xm:f></x14:formula1>`);
+      expect(xml).toContain(
+        `<x14:formula2><xm:f>IF(Summary!A1="Data!A1",${prefix}A2,0)</xm:f></x14:formula2>`
+      );
+      expect(xml).toContain('<xm:sqref>B1</xm:sqref>');
+    }
+  );
+
   test('reports per-sheet rename blockers only for protected workbooks', () => {
     const engine = new XlsxFormatEngine();
     const source = new OoxmlPackage(structuredWorkbook()).replaceParts({

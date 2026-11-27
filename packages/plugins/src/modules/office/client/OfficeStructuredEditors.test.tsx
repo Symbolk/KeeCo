@@ -2338,8 +2338,18 @@ it('does not present cached complex formulas as current or allow unsafe sheet re
 
 it('renames a worksheet from the tab menu while unrelated objects only lock delete', async () => {
   const sheetWindow = { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 };
+  const deleteReason = '工作表含图表、表格或透视对象，暂不能安全删除';
   const sheets = [
-    { sheetId: 's1', name: '数据', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow },
+    {
+      sheetId: 's1',
+      name: '数据',
+      rowCount: 1,
+      columnCount: 1,
+      cells: [],
+      window: sheetWindow,
+      deleteBlocked: true,
+      deleteReason
+    },
     { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow }
   ];
   const structureReason = '当前文件受保护或含图表、透视表、外部链接，不能安全删除或复制工作表';
@@ -2387,7 +2397,7 @@ it('renames a worksheet from the tab menu while unrelated objects only lock dele
   // delete stays locked, and it says why.
   expect(item('重命名工作表')?.getAttribute('aria-disabled')).not.toBe('true');
   expect(item('删除工作表')?.getAttribute('aria-disabled')).toBe('true');
-  expect(item('删除工作表')?.closest('[title]')?.getAttribute('title')).toContain('不能安全删除');
+  expect(item('删除工作表')?.closest('[title]')?.getAttribute('title')).toBe(deleteReason);
 
   fireEvent.click(within(menu).getByText('重命名工作表'));
   const field = (await screen.findByRole('textbox', { name: '工作表名称' })) as HTMLInputElement;

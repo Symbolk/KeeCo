@@ -91,7 +91,10 @@ function inputHtml(element: OfficeElement) {
       .join('');
   return element.paragraphs
     .map((paragraph) => {
-      const content = escapeHtml(paragraph.text).replaceAll('\n', '<br>');
+      const content = escapeHtml(paragraph.text).replaceAll(
+        '\n',
+        '<br data-office-soft-break="true">'
+      );
       return `<div data-office-paragraph="true">${content || '<br>'}</div>`;
     })
     .join('');
@@ -272,6 +275,7 @@ interface Props {
   initialPoint?: { x: number; y: number };
   disabled?: boolean;
   onInput: (text: string) => void;
+  onSoftBreak: (offset: number, text: string) => void;
   onSelect: (range?: TextRange) => void;
   onBlur: (event: FocusEvent<HTMLDivElement>) => void;
   onCompositionStart: () => void;
@@ -289,6 +293,7 @@ export function OfficePptTextEditor({
   initialPoint,
   disabled,
   onInput,
+  onSoftBreak,
   onSelect,
   onBlur,
   onCompositionStart,
@@ -661,6 +666,31 @@ export function OfficePptTextEditor({
         onKeyDown={(event) => {
           onKeyDown(event as KeyboardEvent<HTMLDivElement>);
           if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' && event.shiftKey) {
+            const root = ref.current;
+            const selection = root?.ownerDocument.getSelection();
+            if (!root || !selection?.rangeCount || !selection.isCollapsed) return;
+            event.preventDefault();
+            const range = selection.getRangeAt(0);
+            const from = range.startContainer;
+            const offset = logicalOffset(root, from, range.startOffset);
+            if (offset === undefined) return;
+            range.deleteContents();
+            const softBreak = root.ownerDocument.createElement('br');
+            softBreak.dataset.officeSoftBreak = 'true';
+            range.insertNode(softBreak);
+            range.setStartAfter(softBreak);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            const text = editorText(root);
+            localInput.current = text;
+            onInput(text);
+            onSoftBreak(offset, text);
+            refresh.current();
+            publishSelection();
+            return;
+          }
           const geometry = overlay.geometry;
           const current = caret;
           if (

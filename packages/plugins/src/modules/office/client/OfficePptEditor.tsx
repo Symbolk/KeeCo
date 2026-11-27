@@ -1051,6 +1051,38 @@ export function OfficePptEditor({
   };
   const themePalette = inspect?.theme ?? themes[theme] ?? themes.business;
 
+  const insertSoftBreak = (item: OfficeElement, offset: number, text: string) => {
+    const original = slide.elements.find((candidate) => candidate.elementId === item.elementId);
+    if (!original || frozen) return;
+    let paragraphOffset = 0;
+    const paragraph = original.paragraphs.find((candidate) => {
+      const end = paragraphOffset + [...candidate.text].length;
+      if (offset <= end) return true;
+      paragraphOffset = end + 1;
+      return false;
+    });
+    if (!paragraph) return;
+    const key = `text:${item.elementId}`;
+    const timer = textTimers.current.get(key);
+    if (timer) window.clearTimeout(timer);
+    textTimers.current.delete(key);
+    textDraft.current = { ...textDraft.current, id: item.elementId, text, submitted: text };
+    apply(
+      key,
+      [
+        {
+          type: 'setSoftBreak',
+          elementId: item.elementId,
+          paragraphId: paragraph.paragraphId,
+          offset: offset - paragraphOffset,
+          expectedText: paragraph.text,
+          action: 'insert'
+        }
+      ],
+      text
+    );
+  };
+
   const commitTextNow = (item: OfficeElement, text: string) => {
     const key = `text:${item.elementId}`;
     const timer = textTimers.current.get(key);
@@ -2309,6 +2341,7 @@ export function OfficePptEditor({
                     style={textStyle}
                     disabled={frozen}
                     onInput={(text) => editText(item, text)}
+                    onSoftBreak={(offset, text) => insertSoftBreak(item, offset, text)}
                     onSelect={(range) => {
                       if (composition.current) return;
                       setTextSelection(range ? { id: item.elementId, ...range } : undefined);

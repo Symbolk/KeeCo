@@ -281,8 +281,28 @@ describe('native Feishu calendar', () => {
         code: 0,
         data: { calendar_list: [calendar], has_more: true, page_token: 'same' }
       });
-    await expect(f.connector.invoke('list-calendars', {}, f.exec)).rejects.toThrow();
+    await expect(f.connector.invoke('list-calendars', {}, f.exec)).rejects.toMatchObject({
+      code: 'feishu_page_limit'
+    });
     expect(f.sent).toHaveLength(2);
+  });
+
+  it('reports calendar list page overflow instead of a partial success', async () => {
+    const f = await fixture();
+    let page = 0;
+    f.state.respond = async () =>
+      Response.json({
+        code: 0,
+        data: {
+          calendar_list: [{ ...calendar }],
+          has_more: true,
+          page_token: String(++page)
+        }
+      });
+    await expect(f.connector.invoke('list-calendars', {}, f.exec)).rejects.toMatchObject({
+      code: 'feishu_page_limit'
+    });
+    expect(f.sent).toHaveLength(100);
   });
 
   it('normalizes event data and bounds the requested time window', async () => {

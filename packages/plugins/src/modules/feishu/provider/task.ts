@@ -6,7 +6,7 @@ import {
   type ConnectorDefinition,
   type ConnectorExec
 } from '@keeco/connections';
-import { feishuDomainOperations, token, type FeishuDomainTransport } from './domain-protocol.js';
+import { collectPages, feishuDomainOperations, token } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 
 // Same strict shape as the domain reader, so a malformed GUID fails at input
@@ -82,30 +82,6 @@ const tasklistItem = z
     updated_at: z.string().optional()
   })
   .passthrough();
-
-async function pageAll<T>(
-  transport: FeishuDomainTransport,
-  build: (cursor?: string) => string,
-  item: z.ZodType<T>,
-  method: 'GET' | 'POST' = 'GET',
-  body?: string
-): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page += 1) {
-    const data = z
-      .object({
-        items: z.array(item).optional(),
-        has_more: z.boolean().optional(),
-        page_token: z.string().optional()
-      })
-      .parse(await transport.json(build(cursor), method, body));
-    items.push(...(data.items ?? []));
-    cursor = data.has_more ? data.page_token : undefined;
-    if (!cursor) break;
-  }
-  return items;
-}
 
 function toMillis(value: string | undefined): number | undefined {
   if (!value) return undefined;
@@ -215,7 +191,7 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
           if (!parsed.success)
             throw new ConnectorInvokeError('feishu_invalid_input', '请检查任务列表的过滤参数。');
           const query = parsed.data.query?.trim();
-          const items = await pageAll(
+          const items = await collectPages(
             transport,
             (cursor) =>
               `task/v2/tasks?${new URLSearchParams({
@@ -242,7 +218,7 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
           const parsed = relatedInput.safeParse(input);
           if (!parsed.success)
             throw new ConnectorInvokeError('feishu_invalid_input', '请检查任务列表的过滤参数。');
-          const items = await pageAll(
+          const items = await collectPages(
             transport,
             (cursor) =>
               `task/v2/task_v2/list_related_task?${new URLSearchParams({
@@ -284,7 +260,7 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
             ...(Object.keys(filter).length ? { filter } : {})
           });
           // Feishu caps the task search page size at 30.
-          const items = await pageAll(
+          const items = await collectPages(
             transport,
             (cursor) =>
               `task/v2/tasks/search?${new URLSearchParams({
@@ -293,8 +269,7 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
                 ...(cursor ? { page_token: cursor } : {})
               })}`,
             taskItem,
-            'POST',
-            body
+            { method: 'POST', body }
           );
           return { items };
         }
@@ -303,7 +278,7 @@ export function createFeishuTaskConnector(): ConnectorDefinition {
           if (!parsed.success)
             throw new ConnectorInvokeError('feishu_invalid_input', '任务清单列表不接受参数。');
           return {
-            items: await pageAll(
+            items: await collectPages(
               transport,
               (cursor) =>
                 `task/v2/tasklists?${new URLSearchParams({

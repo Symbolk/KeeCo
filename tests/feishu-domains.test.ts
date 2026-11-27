@@ -175,7 +175,7 @@ describe('Feishu domain read protocols', () => {
       const f = fixture([json({ files: [], ...page }), json({ files: [], ...page })]);
       await expect(
         f.invoke('feishu-files', 'list-files', { folderToken: 'folder' })
-      ).rejects.toMatchObject({ code: 'feishu_response_invalid' });
+      ).rejects.toMatchObject({ code: 'feishu_page_limit' });
     }
   );
   it('reads a bounded sheet range and validates the returned sheet identity', async () => {

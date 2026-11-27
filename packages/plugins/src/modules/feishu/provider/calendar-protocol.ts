@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { systemCalendarEvent } from '@keeco/contracts';
-import type { ConnectorDefinition } from '@keeco/connections';
+import { ConnectorInvokeError, type ConnectorDefinition } from '@keeco/connections';
+
+const calendarPageLimit = () =>
+  new ConnectorInvokeError(
+    'feishu_page_limit',
+    '飞书返回的结果超过单次读取上限，请缩小范围或增加过滤条件后重试。'
+  );
 
 /** Both credential paths expose the same validated calendar operation contract. */
 export const feishuCalendarOperations: ConnectorDefinition['operations'] = [
@@ -94,7 +100,7 @@ export async function invokeFeishuCalendar(
   let cursor = '';
   let pages = 0;
   do {
-    if (++pages > 100) throw new Error('飞书日历分页超过限制');
+    if (++pages > 100) throw calendarPageLimit();
     await protocol.revalidate?.();
     const raw = await protocol.request(
       `calendar/v4/calendars?page_size=100${cursor ? `&page_token=${encodeURIComponent(cursor)}` : ''}`
@@ -120,9 +126,9 @@ export async function invokeFeishuCalendar(
       )
         calendars.push({ id: item.calendar_id, title: item.summary || '未命名日历' });
     }
-    if (calendars.length > 1000) throw new Error('飞书日历数量超过限制');
+    if (calendars.length > 1000) throw calendarPageLimit();
     cursor = data.has_more ? (data.page_token ?? '') : '';
-    if (data.has_more && (!cursor || seen.has(cursor))) throw new Error('飞书日历分页不完整');
+    if (data.has_more && (!cursor || seen.has(cursor))) throw calendarPageLimit();
     if (cursor) seen.add(cursor);
   } while (cursor);
   await protocol.revalidate?.();

@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: conversion
+  title: 技能提炼
+  description: 技能提炼从已经完成的任务里整理经验，生成待审核的技能候选。是否发布由你审核决定。
+  i18n:
+    en:
+      title: Skill conversion
+      description: Skill conversion distills experience from a completed task into skill candidates that wait for review. You decide whether one is published.
+  tags:
+    zh-CN:
+      - 任务
+      - 技能
+    en:
+      - Tasks
+      - Skills

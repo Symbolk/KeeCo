@@ -5,18 +5,20 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: KeeCo 企业连接
-  description: 连接企业服务并管理已授权的企业连接。
+  description: 把你的 KeeCo 连接到企业服务。可以打开企业授权页完成授权，或输入连接码加入，并能查看授权进度、取消进行中的请求。已连接的企业会列在列表里，可以随时撤销其中一条。连接后，企业授权给你的能力才会出现在能力目录中。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: Enterprise connections
-      description: Connect to enterprise services and manage authorized connections.
+      description: Connect your KeeCo installation to an enterprise service. Authorize through the enterprise authorization page or join with a connection code, then follow the progress or cancel a pending request. Connected enterprises are listed, and any connection can be revoked. Capabilities the enterprise grants you appear in the catalog only after the connection is established.
   tags:
     zh-CN:
       - 企业连接
+      - 授权
     en:
       - Enterprise connections
+      - Authorization
 spec:
   patches:
     insert:
@@ -101,44 +103,62 @@ spec:
       order: 1
       metadata:
         i18n:
+          zh-CN:
+            title: 发起企业授权
+            description: 打开企业授权页，开始连接一家企业。
           en:
             title: Start authorization
-            description: Start authorization
+            description: Open the enterprise authorization page to connect an enterprise.
     enterprise-link.authorizationStatus:
       order: 2
       metadata:
         i18n:
+          zh-CN:
+            title: 查看授权进度
+            description: 查看进行中的授权请求到了哪一步。
           en:
             title: Check authorization status
-            description: Check authorization status
+            description: See how far a pending authorization request has progressed.
     enterprise-link.authorizationCancel:
       order: 3
       metadata:
         i18n:
+          zh-CN:
+            title: 取消授权请求
+            description: 取消一次还没完成的授权。
           en:
             title: Cancel an authorization
-            description: Cancel an authorization
+            description: Cancel an authorization that has not completed.
     enterprise-link.connectWithCode:
       order: 4
       metadata:
         i18n:
+          zh-CN:
+            title: 使用连接码连接
+            description: 输入企业给出的连接码加入企业。
           en:
             title: Connect with a code
-            description: Connect with a code
+            description: Join an enterprise with the connection code it gave you.
     enterprise-link.listConnections:
       order: 5
       metadata:
         i18n:
+          zh-CN:
+            title: 查看企业连接
+            description: 列出当前已经连接的企业。
           en:
             title: List enterprise connections
-            description: List enterprise connections
+            description: List the enterprises currently connected.
     enterprise-link.revokeConnection:
       order: 6
       metadata:
         i18n:
+          zh-CN:
+            title: 撤销企业连接
+            description: 断开并撤销与一家企业的连接。
           en:
             title: Revoke a connection
-            description: Revoke a connection
+            description: Disconnect and revoke the connection to an enterprise.
   operationGroups:
     connect:
       order: 1

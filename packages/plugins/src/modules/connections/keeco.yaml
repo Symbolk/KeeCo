@@ -1,0 +1,304 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections
+  title: 连接管理
+  description: 连接管理负责 KeeCo 与外部服务之间的连接：发起账号授权（网页授权、设备码、应用凭据、命令行等），保存和更新凭据，并按授权范围调用外部应用的操作。GitHub、飞书、腾讯会议等连接器都通过它完成授权。
+  i18n:
+    en:
+      title: Connection management
+      description: 'Manages the connections between KeeCo and external services: it runs account authorization (browser, device code, client credentials, command line and others), stores and refreshes credentials, and calls an external application’s operations within the granted scope. Connectors such as GitHub, Feishu and Tencent Meeting all authorize through it.'
+  tags:
+    zh-CN:
+      - 连接
+      - 授权
+    en:
+      - Connections
+      - Authorization
+spec:
+  contains:
+    plugins:
+      - connector-devices
+      - host-network
+      - device-discovery
+      - peer-connections
+      - channel-registry
+      - channels
+      - connector-run-authority
+      - connections-egress
+      - connections-host-facts
+      - connections-tools
+      - connections-auth-device-code
+      - connections-auth-oauth-pkce
+      - connections-auth-client-credentials
+      - connections-auth-secret-input
+      - connections-auth-mcp
+      - connections-auth-cli
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connector-devices
+  title: 设备连接
+  description: 在连接目录中查询已配对设备及其连接状态。
+  tags:
+    zh-CN:
+      - 设备
+      - 连接
+    en:
+      - Devices
+      - Connections
+  i18n:
+    en:
+      title: Device connections
+      description: List paired devices and their connection status in the connection catalog.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: host-network
+  title: 本机网络
+  description: 读取本机网络地址，为设备发现与连接提供网络信息。
+  tags:
+    zh-CN:
+      - 网络
+      - 设备
+    en:
+      - Network
+      - Devices
+  i18n:
+    en:
+      title: Host network
+      description: Read local network addresses for device discovery and connections.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: device-discovery
+  title: 局域网设备发现
+  description: 发现局域网中的 KeeCo 设备，供用户选择配对。
+  tags:
+    zh-CN:
+      - 设备
+      - 发现
+    en:
+      - Devices
+      - Discovery
+  i18n:
+    en:
+      title: LAN device discovery
+      description: Discover KeeCo devices on the local network for the user to select and pair.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: peer-connections
+  title: 设备互联
+  description: 管理设备配对、加密连接和资源访问授权。
+  tags:
+    zh-CN:
+      - 设备
+      - 授权
+    en:
+      - Devices
+      - Authorization
+  i18n:
+    en:
+      title: Device pairing
+      description: Manage device pairing, encrypted connections and resource access grants.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: channel-registry
+  title: 渠道注册
+  description: 管理渠道适配器的注册、替换与撤销。
+  tags:
+    zh-CN:
+      - 渠道
+      - 连接
+    en:
+      - Channels
+      - Connections
+  i18n:
+    en:
+      title: Channel registry
+      description: Register, replace and revoke channel adapters.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: channels
+  title: 渠道运行
+  description: 承载渠道入口、发送与持久恢复扫描。
+  tags:
+    zh-CN:
+      - 渠道
+      - 运行
+    en:
+      - Channels
+      - Runtime
+  i18n:
+    en:
+      title: Channel runtime
+      description: Handle channel input, delivery and durable recovery.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connector-run-authority
+  title: 外部应用运行授权
+  description: 校验运行调用外部应用时的主体与权限。
+  tags:
+    zh-CN:
+      - 授权
+    en:
+      - Authorization
+  i18n:
+    en:
+      title: External application authorization
+      description: Verify run identity and permission for external application calls.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-egress
+  title: 外部应用出站访问
+  description: 检查外部请求的目标与出站条件。
+  tags:
+    zh-CN:
+      - 网络
+    en:
+      - Network
+  i18n:
+    en:
+      title: External request policy
+      description: Check external destinations and outbound request conditions.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-host-facts
+  title: 宿主能力
+  description: 提供当前宿主支持的平台能力。
+  tags:
+    zh-CN:
+      - 设备
+    en:
+      - Devices
+  i18n:
+    en:
+      title: Host capabilities
+      description: Report platform capabilities supplied by this host.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-tools
+  title: 外部应用工具
+  description: 提供已注册外部应用的工具入口。
+  tags:
+    zh-CN:
+      - 工具
+    en:
+      - Tools
+  i18n:
+    en:
+      title: External application tools
+      description: Expose tool operations registered by external applications.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-auth-device-code
+  title: 设备码授权
+  description: 使用提供方的设备码流程取得授权。
+  tags:
+    zh-CN:
+      - 授权
+    en:
+      - Authorization
+  i18n:
+    en:
+      title: Device code authorization
+      description: Use the provider’s device code authorization flow.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-auth-oauth-pkce
+  title: 网页授权
+  description: 使用带 PKCE 校验的 OAuth 流程完成授权。
+  tags:
+    zh-CN:
+      - 授权
+    en:
+      - Authorization
+  i18n:
+    en:
+      title: OAuth with PKCE
+      description: Authorize through the provider using a PKCE challenge.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-auth-client-credentials
+  title: 应用凭据授权
+  description: 使用服务端应用凭据取得访问令牌。
+  tags:
+    zh-CN:
+      - 凭据
+    en:
+      - Credentials
+  i18n:
+    en:
+      title: Client credentials
+      description: Obtain access tokens using server-side application credentials.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-auth-secret-input
+  title: 秘密凭据录入
+  description: 接收外部应用所需的秘密凭据。
+  tags:
+    zh-CN:
+      - 凭据
+    en:
+      - Credentials
+  i18n:
+    en:
+      title: Secret credentials
+      description: Accept secret credentials required by an external application.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-auth-mcp
+  title: MCP 服务授权
+  description: 处理 MCP 服务访问所需的授权。
+  tags:
+    zh-CN:
+      - 授权
+    en:
+      - Authorization
+  i18n:
+    en:
+      title: MCP authorization
+      description: Handle authorization for MCP service access.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connections-auth-cli
+  title: 命令行授权
+  description: 在宿主支持的命令行流程中完成授权。
+  tags:
+    zh-CN:
+      - 授权
+    en:
+      - Authorization
+  i18n:
+    en:
+      title: Command-line authorization
+      description: Authorize through host-supported command-line flows.

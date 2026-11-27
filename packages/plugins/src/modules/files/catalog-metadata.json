@@ -1,8 +1,0 @@
-{
-  "personal-files": {
-    "name": "个人文件",
-    "summary": "读取已授权的文件及其版本。",
-    "tags": ["存储"],
-    "english": ["Personal files", "Access authorized files and their versions."]
-  }
-}

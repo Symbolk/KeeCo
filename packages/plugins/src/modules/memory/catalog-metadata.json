@@ -1,8 +1,0 @@
-{
-  "memory": {
-    "name": "记忆",
-    "summary": "保存会话记忆，供智能体按授权范围检索。",
-    "tags": ["记忆", "会话"],
-    "english": ["Memory", "Store conversation memories for retrieval by authorized agents."]
-  }
-}

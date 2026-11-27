@@ -14,6 +14,7 @@ import {
   parseResourceIcon,
   pluginCatalogTagPairs,
   pluginDeclarationSchema,
+  type PluginDocumentDeclaration,
   type PluginReference
 } from '@keeco/contracts';
 import {
@@ -44,6 +45,9 @@ function catalogManifest(
   const namespaces: Record<string, string> = {};
   const icons: Record<string, string> = {};
   const references: Record<string, PluginReference[]> = {};
+  // Detail-page documents are presentation, so they travel with references
+  // instead of entering the sealed capability declaration.
+  const documentation: Record<string, PluginDocumentDeclaration[]> = {};
   const existing = documentAssetLocalization(document).i18n;
   const locales = new Map<string, Record<string, string>>();
   const taggedBases = new Set<string>();
@@ -62,6 +66,8 @@ function catalogManifest(
       if (kind === 'Skill') references['skill:' + protocolName] = metadata.references;
       if (kind === 'Mcp') references['mcp:' + protocolName] = metadata.references;
     }
+    if (key === assembly.root && display.documentation?.length)
+      documentation.root = display.documentation;
     const icon = parseResourceIcon(metadata.icon);
     if (icon) {
       const ref = 'src' in icon ? icon.src : pathPrefix + icon.path;
@@ -105,6 +111,8 @@ function catalogManifest(
   if (Object.keys(icons).length) next.icons = icons;
   if (Object.keys(references).length) next.references = references;
   else if (assembly.resource.spec.agentPlugins) delete next.references;
+  if (Object.keys(documentation).length) next.documentation = documentation;
+  else if (assembly.resource.spec.agentPlugins) delete next.documentation;
   if (!sameValue(own, next))
     document = {
       ...document,

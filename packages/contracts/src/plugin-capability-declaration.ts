@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { LocaleTagLists } from './asset-localization.js';
 import { sha256Hex } from './sha256.js';
 import { dataClassSchema } from './authorization.js';
+import { sessionActivityActionSchema } from './session-activity.js';
 import {
   type ProviderManifest,
   AUTH_METHOD_IDS,
@@ -119,6 +120,7 @@ const operation = z.strictObject({
   version,
   title: text.max(256),
   description: text,
+  activity: sessionActivityActionSchema.optional(),
   input: jsonSchema,
   output: jsonSchema,
   effect: z.enum(['none', 'idempotent', 'external-unknown']),
@@ -244,6 +246,7 @@ const current = z.strictObject({
           version,
           title: text.max(256),
           description: text,
+          activity: sessionActivityActionSchema.optional(),
           input: jsonSchema.optional(),
           output: jsonSchema.optional(),
           effect: z.enum(['none', 'idempotent', 'external-unknown']).optional(),

@@ -5,19 +5,19 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 日程
-  description: 同步已连接日历的会议日程，管理提醒与关联会话。
+  description: 把你已连接日历里的会议汇总成一份日程，并管理本机日程。连接飞书或腾讯会议账号后，会同步最近一天和未来 30 天的会议；也可以把一段文字整理成日程，设置起止时间、地点、参与人和提醒。每场会议可以关联一条 KeeCo 会话，开始前会收到本机提醒。
   purpose: tasks
   section: builtin
   i18n:
     en:
-      title: Meeting agenda
-      description: Sync meetings from connected calendars and manage reminders and linked conversations.
+      title: Agenda
+      description: Bring the meetings from your connected calendars into one agenda and keep local events. After you connect a Feishu or Tencent Meeting account, it syncs meetings from the previous day and the next 30 days; you can also turn a piece of text into an event with start and end time, location, attendees and a reminder. Each meeting can link to a KeeCo conversation, and a local reminder arrives before it starts.
   tags:
     zh-CN:
       - 日程
       - 提醒
     en:
-      - Calendars
+      - Agenda
       - Reminders
 spec:
   patches:
@@ -30,8 +30,10 @@ spec:
       kind: application
       entry: keeco-meeting-agenda
       version: 1.0.0
-      title: 日程 · snapshot
-      description: 日程 · snapshot
+      title: 查看日程
+
+      description: 返回当前账号的日历列表和指定时间范围内的日程。
+
       operation: snapshot
       availability: host
       permissions:
@@ -42,8 +44,10 @@ spec:
       kind: application
       entry: keeco-meeting-agenda
       version: 1.0.0
-      title: 日程 · createPersonalEvent
-      description: 日程 · createPersonalEvent
+      title: 新建本机日程
+
+      description: 新建一条保存在本机的日程，可设置时间、地点、参与人备注和提醒。
+
       operation: createPersonalEvent
       availability: host
       permissions:
@@ -54,8 +58,10 @@ spec:
       kind: application
       entry: keeco-meeting-agenda
       version: 1.0.0
-      title: 日程 · dismiss
-      description: 日程 · dismiss
+      title: 关闭日程提醒
+
+      description: 关闭指定日程的提醒。
+
       operation: dismiss
       availability: host
       permissions:
@@ -66,8 +72,10 @@ spec:
       kind: application
       entry: keeco-meeting-agenda
       version: 1.0.0
-      title: 日程 · mutateEvent
-      description: 日程 · mutateEvent
+      title: 修改日程
+
+      description: 修改日程的时间、地点、参与人或描述。
+
       operation: mutateEvent
       availability: host
       permissions:

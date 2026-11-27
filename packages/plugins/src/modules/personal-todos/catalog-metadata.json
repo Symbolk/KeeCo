@@ -1,8 +1,0 @@
-{
-  "personal-todos": {
-    "name": "待办事项",
-    "summary": "记录待办、到期时间及完成状态。",
-    "tags": ["任务"],
-    "english": ["To-dos", "Maintain to-do items, due dates and completion status."]
-  }
-}

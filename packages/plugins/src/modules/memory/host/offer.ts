@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { ASSET_I18N_NAMESPACE } from '@keeco/contracts';
 import {
   importManifestPackage,
   parseAgentPluginPackage,
@@ -11,13 +12,18 @@ import {
   type StandardRevision
 } from '@keeco/plugin-platform';
 
+// keeco.yaml is the only authored manifest of this package. The Agent Plugins
+// plugin.json of the distribution is derived from it when the package is assembled.
 const root = import.meta.resolve('@keeco/plugins/memory/keeco.yaml');
-const files = ['plugin.json', 'icon.svg', 'mcp.json', 'skills/linkeemem/SKILL.md'].map((path) => ({
+const assets = ['icon.svg', 'mcp.json', 'skills/linkeemem/SKILL.md'].map((path) => ({
   path,
   content: readFileSync(new URL(path, root))
 }));
-function readPlugin(assets: typeof files) {
-  const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files: assets });
+function readPlugin(files: { path: string; content: Uint8Array }[]) {
+  const parsed = parseAgentPluginPackage({
+    market: 'agent-plugins',
+    files: files.map(({ path, content }) => ({ path, content }))
+  });
   if (
     !parsed.ok ||
     !parsed.pkg.skills.some((skill) => skill.name === 'linkeemem') ||
@@ -30,7 +36,7 @@ function readPlugin(assets: typeof files) {
 export const linkeeMemOffer = {
   key: 'memory',
   agentPlugin: importManifestPackage([
-    ...files,
+    ...assets,
     { path: 'keeco.yaml', content: readFileSync(new URL(root)) }
   ]).supply,
   scope: async () => 'user' as const
@@ -120,23 +126,24 @@ export async function linkeeMemInstallRevision(
 
 /** A separately named personal installation keeps the shipped Skill and changes the connection target. */
 export function configureLinkeeMemPlugin(packageKey: string, name: string, url: string) {
+  // The distribution derived from keeco.yaml, without the manifest that produced it.
   return readPlugin(
-    files.map((file) => {
-      if (file.path !== 'plugin.json' && file.path !== 'mcp.json') return file;
-      const document = JSON.parse(file.content.toString('utf8'));
-      if (file.path === 'mcp.json') {
-        document.mcpServers.linkeemem.url = url;
-      } else {
-        document.extensions = structuredClone(
-          linkeeMemOffer.agentPlugin.originalManifest.extensions
-        );
-        document.name = packageKey;
-        document.description = name;
-        const { translations } = document.extensions['cn.ac.tlaic.keeco'].i18n;
-        translations['zh-CN'].name = name;
-        translations.en.name = name;
-      }
-      return { path: file.path, content: Buffer.from(JSON.stringify(document)) };
-    })
+    linkeeMemOffer.agentPlugin.files
+      .filter((file) => file.path !== 'keeco.yaml')
+      .map((file) => {
+        if (file.path !== 'plugin.json' && file.path !== 'mcp.json')
+          return { path: file.path, content: file.content };
+        const document = JSON.parse(new TextDecoder().decode(file.content));
+        if (file.path === 'mcp.json') {
+          document.mcpServers.linkeemem.url = url;
+        } else {
+          document.name = packageKey;
+          document.description = name;
+          const { translations } = document.extensions[ASSET_I18N_NAMESPACE].i18n;
+          for (const locale of Object.keys(translations))
+            translations[locale] = { ...translations[locale], name };
+        }
+        return { path: file.path, content: Buffer.from(JSON.stringify(document)) };
+      })
   );
 }

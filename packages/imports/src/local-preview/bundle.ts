@@ -1,5 +1,6 @@
 import {
   assetTagLists,
+  documentPluginDocumentDeclarations,
   documentResourceIcons,
   documentPluginReferences,
   ASSET_I18N_NAMESPACE,
@@ -149,6 +150,7 @@ export function toBundlePackageSupply(
   const catalog = memberCatalog ?? manifest;
   const icons = documentResourceIcons(catalog);
   const references = documentPluginReferences(catalog);
+  const documents = documentPluginDocumentDeclarations(catalog);
   const catalogI18n = catalog.extensions?.[ASSET_I18N_NAMESPACE]?.i18n;
   const tagLists =
     catalogI18n === undefined
@@ -164,6 +166,7 @@ export function toBundlePackageSupply(
       ...(tagLists ? { tagLists } : {}),
       ...(icons ? { icons } : {}),
       ...(references ? { references } : {}),
+      ...(documents ? { documentation: documents } : {}),
       metadata: metadata.runtime,
       ...(declaration ? { declaration } : {})
     }

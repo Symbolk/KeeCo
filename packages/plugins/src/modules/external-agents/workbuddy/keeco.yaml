@@ -5,20 +5,28 @@ metadata:
   name: workbuddy
   version: 0.1.0
   title: WorkBuddy
-  description: 处理文件、整理资料与协助办公
+  description: 把本机安装的 WorkBuddy 接到 KeeCo。WorkBuddy 擅长处理文件、整理资料和协助办公。在会话里输入 @workbuddy 并选择它作为执行者，可以把一段明确的任务交给它在独立的任务目录里执行，结果带回当前会话。安装检测、登录和模型配置在「设置 → 本地智能体」里完成；没有安装或没有授权时，它不会出现在可选的执行者里。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: WorkBuddy
+      description: Connects WorkBuddy on this computer to KeeCo. WorkBuddy is built for working with files, organizing information and helping with office work. Type @workbuddy in a conversation and choose it as the executor to hand a clearly stated task to WorkBuddy, which runs it in an isolated task directory and returns the result to the conversation. Installation, sign-in and model setup are handled in Settings → Local agents; until it is installed and authorized it does not appear among the executors you can choose.
+  tags:
+    zh-CN:
+      - 本地智能体
+      - 办公
+    en:
+      - Local agents
+      - Office
   icon: icon.png
   source: https://www.workbuddy.ai/
-  section: builtin
   annotations:
     keeco.dev/mention-aliases: workbuddy
     keeco.dev/catalog-order: '5'
     keeco.dev/connection-protocol: WorkBuddy ACP / A2A
     keeco.dev/native-protocol: ACP · Streamable HTTP
     keeco.dev/configured-protocol: A2A · stdio
-  i18n:
-    en:
-      title: WorkBuddy
-      description: Work with files, organize information and collaborate on office tasks.
 spec:
   patches:
     insert:

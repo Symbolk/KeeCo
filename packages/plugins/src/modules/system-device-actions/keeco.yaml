@@ -5,18 +5,20 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 系统操作
-  description: 选择、导出或分享文件，复制文字，打开链接或调出系统拨号界面。
+  description: 调用手机系统的常用操作：选取、导出或分享文件，复制文字，打开链接，以及调出拨号界面。每一项都由你在系统界面里确认，智能体不能替你完成分享、拨号，也不能直接打开链接。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: System actions
-      description: Pick, export or share files, copy text, open a link or bring up the dialer on the device.
+      description: 'Uses everyday phone system actions: pick, export or share a file, copy text, open a link, and bring up the dialer. You confirm each one in the system interface; the agent cannot complete a share, place a call or open a link on its own.'
   tags:
     zh-CN:
-      - 设备操作
+      - 系统操作
+      - 文件分享
     en:
-      - Device actions
+      - System actions
+      - File sharing
 spec:
   patches:
     insert:
@@ -28,8 +30,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · file.pick
-      description: 设备 · file.pick
+      title: 选取文件
+
+      description: 打开系统文件选择器，由你选取一个文件。
+
       operation: file.pick
       availability: host
       input:
@@ -42,8 +46,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · file.export
-      description: 设备 · file.export
+      title: 导出文件
+
+      description: 把文件交给系统导出，由你选择保存位置。
+
       operation: file.export
       availability: host
       input:
@@ -56,8 +62,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · file.share
-      description: 设备 · file.share
+      title: 分享文件
+
+      description: 打开系统分享面板，由你选择分享到哪里。
+
       operation: file.share
       availability: host
       input:
@@ -70,8 +78,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · share.text
-      description: 设备 · share.text
+      title: 分享文字
+
+      description: 打开系统分享面板，由你选择把文字分享到哪里。
+
       operation: share.text
       availability: host
       input:
@@ -84,8 +94,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · clipboard.write
-      description: 设备 · clipboard.write
+      title: 复制文字
+
+      description: 把指定文字写入系统剪贴板。
+
       operation: clipboard.write
       availability: host
       input:
@@ -98,8 +110,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · phone.dial
-      description: 设备 · phone.dial
+      title: 调出拨号界面
+
+      description: 打开系统拨号界面并填入号码，由你决定是否拨打。
+
       operation: phone.dial
       availability: host
       input:
@@ -112,8 +126,10 @@ spec:
       kind: application
       entry: keeco-system-device-actions
       version: 1.0.0
-      title: 设备 · browser.open
-      description: 设备 · browser.open
+      title: 打开链接
+
+      description: 请求在系统浏览器里打开一个链接，由你确认。
+
       operation: browser.open
       availability: host
       input:

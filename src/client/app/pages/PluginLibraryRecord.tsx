@@ -20,7 +20,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
-import { Button, Modal } from '@keeco/components/basic';
+import { Button, Disclosure, Modal } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
   type PluginDetailSection
@@ -173,7 +173,16 @@ export function PluginLibraryRecord({
     (c) =>
       !['agent', 'agent-adapter', 'agent-skill', 'skill', 'mcp-server', 'workflow'].includes(c.kind)
   );
-  const sections: PluginDetailSection[] = [];
+  const sections: PluginDetailSection[] = [...(detail.leadingSections ?? [])];
+  const exampleSection = examples.length
+    ? {
+        key: 'examples',
+        label: copy('使用示例'),
+        children: (
+          <PluginScenarioShowcase examples={examples} {...(active ? { onTry: draft } : {})} />
+        )
+      }
+    : undefined;
   const accounts =
     (pkg.onlineConfigurationKey && pkg.configurationTenantId ? (
       <PluginOnlineConfiguration
@@ -295,6 +304,7 @@ export function PluginLibraryRecord({
       )
     });
   }
+  if (category === 'plugins' && exampleSection) sections.push(exampleSection);
   if (listedServers.length)
     sections.push({
       key: 'mcp-access',
@@ -470,12 +480,7 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (examples.length)
-    sections.push({
-      key: 'examples',
-      label: copy('使用示例'),
-      children: <PluginScenarioShowcase examples={examples} {...(active ? { onTry: draft } : {})} />
-    });
+  if (category !== 'plugins' && exampleSection) sections.push(exampleSection);
   if (runtimeModules)
     sections.push({
       key: 'runtime-modules',
@@ -488,6 +493,32 @@ export function PluginLibraryRecord({
       label: copy('接口契约（{{count}}）', { count: capabilities.length }),
       children: <DeclaredPluginContracts pkg={pkg} />
     });
+  const isDeveloperSection = (section: PluginDetailSection) =>
+    section.key === 'tools' || section.key === 'public-contracts';
+  const developerSections = category === 'plugins' ? sections.filter(isDeveloperSection) : [];
+  const readingSections: PluginDetailSection[] = developerSections.length
+    ? [
+        ...sections.filter((section) => !isDeveloperSection(section)),
+        {
+          key: 'developer-info',
+          children: (
+            <Disclosure>
+              <Disclosure.Summary>{copy('开发者信息')}</Disclosure.Summary>
+              {developerSections.map((section) => (
+                <section
+                  className="plugin-detail-section"
+                  data-kind={section.key}
+                  key={section.key}
+                >
+                  {section.label && <h2>{section.label}</h2>}
+                  {section.children}
+                </section>
+              ))}
+            </Disclosure>
+          )
+        }
+      ]
+    : sections;
   const primaryKeys = new Set([
     'host-setup',
     'agents',
@@ -496,12 +527,18 @@ export function PluginLibraryRecord({
     ...(servicePanel ? ['skills', 'mcp', 'shared-mcp'] : []),
     ...(!detail.capabilitiesInDetails && pkg.capabilityGroups?.length ? ['capabilities'] : [])
   ]);
-  const primarySections = accountPage ? sections.filter((s) => primaryKeys.has(s.key)) : sections;
-  const secondarySections = accountPage ? sections.filter((s) => !primaryKeys.has(s.key)) : [];
+  const primarySections = accountPage
+    ? readingSections.filter((s) => primaryKeys.has(s.key))
+    : readingSections;
+  const secondarySections = accountPage
+    ? readingSections.filter((s) => !primaryKeys.has(s.key))
+    : [];
+  const hasSupplementarySections = secondarySections.length > 0;
+  const supplementaryTitle = copy('功能与运行信息');
   const detailSections = (
     <Modal
       open
-      title={copy('插件详情')}
+      title={supplementaryTitle}
       overlaySize="standard"
       mobileFullscreen
       footer={null}
@@ -523,7 +560,7 @@ export function PluginLibraryRecord({
     </Modal>
   );
   const openDetails = () =>
-    accountPage && secondarySections.length ? setShowDetails(true) : factsRef.current?.focus();
+    hasSupplementarySections ? setShowDetails(true) : factsRef.current?.focus();
   const showMoreActions = accountPage || !!detail.menuLinks?.length;
   const moreActions = (
     <PluginMarketActions
@@ -605,7 +642,7 @@ export function PluginLibraryRecord({
           sections={primarySections}
         >
           {connectionAndAccess}
-          {showDetails && detailSections}
+          {showDetails && hasSupplementarySections && detailSections}
           {installControls}
           {detail.body}
           {managedService}
@@ -656,7 +693,7 @@ export function PluginLibraryRecord({
         {detail.body}
         {managedService}
         {setupNotice}
-        {showDetails && detailSections}
+        {showDetails && hasSupplementarySections && detailSections}
         {connectionAndAccess}
         {installControls}
       </PluginDetailLayout>

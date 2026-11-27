@@ -21,7 +21,9 @@
     "icon.svg",
     "schemas/operations.json",
     "dist/plugin.mjs",
-    "dist/sql-worker.js"
+    "dist/sql-worker.js",
+    "docs/overview.md",
+    "en/docs/overview.md"
   ],
   "keeco": {
     "runtime": {

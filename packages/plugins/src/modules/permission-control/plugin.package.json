@@ -12,7 +12,7 @@
     },
     "./permission-control/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "dist/plugin.mjs"],
+  "files": ["keeco.yaml", "dist/plugin.mjs", "docs/overview.md", "en/docs/overview.md"],
   "dependencies": {
     "@keeco/contracts": "0.1.0"
   },

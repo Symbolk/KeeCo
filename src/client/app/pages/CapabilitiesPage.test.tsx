@@ -233,7 +233,7 @@ it('opens authorization records from the details menu and manages the permission
     packageKey: '@keeco/plugins/permission-control',
     packageId: id(920),
     digest: 'builtin-release',
-    name: '权限许可',
+    name: 'KeeCo 权限许可',
     originalVersion: '0.1.0',
     section: 'builtin',
     components: [{ kind: 'bundle-host' }]
@@ -248,11 +248,15 @@ it('opens authorization records from the details menu and manages the permission
   });
   const view = mount('/market/plugins?q=权限');
   const library = await screen.findByLabelText('插件库');
-  const card = await within(library).findByRole('link', { name: /^权限许可/ });
+  const card = await within(library).findByRole('link', { name: /^KeeCo 权限许可/ });
   expect(within(card).queryByText('KeeCo内置')).toBeNull();
   fireEvent.click(card);
-  const header = (await screen.findByRole('heading', { name: '权限许可' })).closest('header')!;
-  expect(within(header).getByRole('switch', { name: '启用 权限许可', checked: true })).toBeTruthy();
+  const header = (await screen.findByRole('heading', { name: 'KeeCo 权限许可' })).closest(
+    'header'
+  )!;
+  expect(
+    within(header).getByRole('switch', { name: '启用 KeeCo 权限许可', checked: true })
+  ).toBeTruthy();
   expect(within(header).queryByText('已启用')).toBeNull();
   const levelsHeading = screen.getByRole('heading', { name: '执行权限级别' });
   const levels = levelsHeading.closest('section')!;
@@ -314,7 +318,7 @@ it('opens authorization records from the details menu and manages the permission
   expect(screen.getByText('/permission')).toBeTruthy();
   expect(screen.queryByText('查看授权记录')).toBeNull();
   const origin = screen.getByLabelText('location').textContent;
-  fireEvent.click(await screen.findByRole('button', { name: '权限许可的更多操作' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'KeeCo 权限许可的更多操作' }));
   const menu = within(await screen.findByRole('menu'));
   expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
     '查看详情',
@@ -327,7 +331,7 @@ it('opens authorization records from the details menu and manages the permission
   expect(marketReturnTo.pathname + marketReturnTo.search).toBe(origin);
   view.unmount();
   mount('/market/plugins?q=权限');
-  const control = await screen.findByRole('switch', { name: '启用 权限许可', checked: true });
+  const control = await screen.findByRole('switch', { name: '启用 KeeCo 权限许可', checked: true });
   expect(control.hasAttribute('disabled')).toBe(false);
   expect(control.closest('li')?.querySelector('.plugin-catalog-status')).toBeNull();
   vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
@@ -336,21 +340,21 @@ it('opens authorization records from the details menu and manages the permission
     return {} as never;
   });
   fireEvent.click(control);
-  await screen.findByRole('switch', { name: '启用 权限许可', checked: false });
+  await screen.findByRole('switch', { name: '启用 KeeCo 权限许可', checked: false });
   expect(pluginApiCommand).toHaveBeenCalledWith(
     `/api/v1/standard-plugins/installations/${installation.id}/disable`,
     { expectedControlVersion: 2 }
   );
-  fireEvent.click(screen.getByRole('button', { name: '权限许可的更多操作' }));
+  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 权限许可的更多操作' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '卸载' }));
   vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
     installation.observedState = 'tombstoned';
     installation.controlVersion++;
     return {} as never;
   });
-  const confirm = await screen.findByRole('dialog', { name: '卸载「权限许可」？' });
+  const confirm = await screen.findByRole('dialog', { name: '卸载「KeeCo 权限许可」？' });
   fireEvent.click(within(confirm).getByRole('button', { name: '卸载' }));
-  expect(await screen.findByRole('button', { name: '安装权限许可' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '安装KeeCo 权限许可' })).toBeTruthy();
   expect(pluginApiCommand).toHaveBeenCalledWith(
     `/api/v1/standard-plugins/installations/${installation.id}/revoke`,
     { expectedControlVersion: 3 }
@@ -578,14 +582,14 @@ it('carries a plugin update from the category to the installed shortcut, card an
   expect(screen.queryByTitle('1 个插件可更新')).toBeNull();
 });
 
-it('groups plugins by their declared purpose and keeps the source off the cards', async () => {
+it('groups plugins into presentation shelves and keeps the source off the cards', async () => {
   const pkg = { packageId: id(31), digest: 'digest', originalVersion: '1.0', components: [] };
   const applications = [
     ['agenda', '日程'],
     ['calendar', '系统日历'],
     ['directory', '通讯录'],
-    ['documents', 'Office'],
-    ['knowledge-subscription', '知识订阅'],
+    ['documents', 'KeeCo Office'],
+    ['knowledge-subscription', 'KeeCo 内容订阅'],
     ['meeting', '会议']
   ].map(([hostKey, name]) => ({
     ...pkg,
@@ -695,45 +699,35 @@ it('groups plugins by their declared purpose and keeps the source off the cards'
     within(library)
       .getAllByRole('heading')
       .map((h) => h.textContent)
-  ).toEqual(['应用集成', '内容协作', '任务与自动化', '智能体与模型', '其他用途']);
+  ).toEqual(['灵玑OS', 'KeeCo集成', '应用集成', '生成作品', '其他']);
   const section = (title: string) =>
     within(library).getByRole('heading', { name: title }).closest('section')!;
+  const linkee = section('灵玑OS');
+  const keeco = section('KeeCo集成');
   const integrations = section('应用集成');
-  const content = section('内容协作');
-  const tasks = section('任务与自动化');
-  const agents = section('智能体与模型');
-  const other = section('其他用途');
+  const generated = section('生成作品');
+  const other = section('其他');
   const byName = (scope: HTMLElement, name: string) =>
     within(scope).getByRole('link', { name: new RegExp('^' + name) });
-  for (const { name } of applications)
-    expect(
-      byName(
-        ['日程', '系统日历', '会议'].includes(name)
-          ? tasks
-          : ['Office', '知识订阅'].includes(name)
-            ? content
-            : integrations,
-        name
-      )
-    ).toBeTruthy();
-  for (const { name } of commands) expect(byName(agents, name)).toBeTruthy();
-  const memoryPlugin = within(agents).getByRole('link', { name: /LinkeeMem/ });
+  for (const { name } of applications) expect(byName(keeco, name)).toBeTruthy();
+  for (const { name } of commands) expect(byName(keeco, name)).toBeTruthy();
+  const memoryPlugin = within(linkee).getByRole('link', { name: /灵玑众忆/ });
   expect(memoryPlugin.getAttribute('href')).toBe('/market/plugins?plugin=linkeemem');
   expect(within(memoryPlugin).getByText('灵玑')).toBeTruthy();
   expect(within(memoryPlugin).getByText('共享记忆')).toBeTruthy();
-  const communityPlugin = within(integrations).getByRole('link', { name: /^灵玑社区/ });
+  const communityPlugin = within(linkee).getByRole('link', { name: /^灵玑社区/ });
   expect(within(communityPlugin).queryByText('KeeCo')).toBeNull();
   expect(within(communityPlugin).getByText('灵玑')).toBeTruthy();
   expect(within(communityPlugin).getByText('社区')).toBeTruthy();
   expect(within(communityPlugin).getByText('作品分享')).toBeTruthy();
-  expect(within(content).getByRole('link', { name: /白板/ })).toBeTruthy();
+  expect(within(keeco).getByRole('link', { name: /白板/ })).toBeTruthy();
   const imported = within(other).getByRole('link', { name: /灵玑•Klein/ });
   expect(imported.querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.plugin);
   expect(within(imported).queryByText('KeeCo')).toBeNull();
   expect(within(imported).queryByText('灵玑')).toBeNull();
   expect(within(imported).queryByText('Klein 生成')).toBeNull();
   expect(within(imported).queryByText('工具')).toBeNull();
-  const kleinPlugin = within(tasks).getByRole('link', { name: /Plane/ });
+  const kleinPlugin = within(generated).getByRole('link', { name: /Plane/ });
   expect(within(kleinPlugin).queryByText('Klein 生成')).toBeNull();
   // The source is a filter and a detail fact; a card does not repeat it underneath itself.
   for (const link of [memoryPlugin, communityPlugin, imported, kleinPlugin])
@@ -752,23 +746,23 @@ it('groups plugins by their declared purpose and keeps the source off the cards'
   }
   expect(within(integrations).getByRole('link', { name: /示例服务/ })).toBeTruthy();
   expect(
-    within(integrations).getByRole('switch', { name: '启用 Klein', checked: false })
+    within(linkee).getByRole('switch', { name: '启用 灵玑拓镜', checked: false })
   ).toBeTruthy();
-  expect(within(tasks).queryByRole('switch', { name: '启用 Klein' })).toBeNull();
-  const releasing = within(other).getByRole('switch', { name: '启用 托管连接器', checked: false });
+  expect(within(keeco).queryByRole('switch', { name: '启用 灵玑拓镜' })).toBeNull();
+  const releasing = within(linkee).getByRole('switch', { name: '启用 托管连接器', checked: false });
   expect(releasing.hasAttribute('disabled')).toBe(true);
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
   fireEvent.click(memoryPlugin);
-  expect(await screen.findByRole('heading', { name: 'LinkeeMem' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: '灵玑众忆' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: '技能' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'MCP 注册中心' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   fireEvent.click(
     (
-      await within(screen.getByLabelText('插件库')).findByText('Klein', { selector: 'strong' })
+      await within(screen.getByLabelText('插件库')).findByText('灵玑拓镜', { selector: 'strong' })
     ).closest('a')!
   );
-  const header = (await screen.findByRole('heading', { name: 'Klein' })).closest('header')!;
+  const header = (await screen.findByRole('heading', { name: '灵玑拓镜' })).closest('header')!;
   expect(within(header).getByText('KeeCo内置')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   const sources = () => within(screen.getByRole('group', { name: '来源' }));
@@ -779,7 +773,7 @@ it('groups plugins by their declared purpose and keeps the source off the cards'
       .map((button) => button.textContent)
   ).toEqual(['全部', 'KeeCo内置', '仅用户']);
   fireEvent.click(status().getByRole('button', { name: '已安装' }));
-  expect(screen.queryByText('LinkeeMem')).toBeNull();
+  expect(screen.queryByText('灵玑众忆')).toBeNull();
   expect(within(library).getByRole('link', { name: /示例服务/ })).toBeTruthy();
   // Which sources are offered does not depend on what the current view happens to hold.
   expect(

@@ -1,0 +1,16 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: command-ask
+  version: 0.1.0
+  title: 问答
+  description: 只读的问答方式。以 /ask 开头提问时，智能体只读取你已授权的资料、代码和当前状态来回答，不修改项目或外部资源，也不运行有副作用的命令。需要动手实施时，它会说明下一步，等你发话再开始。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Q&A
+      description: A read-only way to ask questions. Start a message with /ask and the agent only reads the materials, code and current state you have authorized in order to answer; it changes nothing in the project or in external services and runs no command with side effects. When something has to be carried out, it describes the next step and waits for you.
+  tags:
+    zh-CN: [任务模式, 只读]
+    en: [Task modes, Read-only]

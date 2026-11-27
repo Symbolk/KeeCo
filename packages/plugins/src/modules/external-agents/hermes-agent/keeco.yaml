@@ -5,21 +5,29 @@ metadata:
   name: hermes-agent
   version: 0.1.0
   title: Hermes Agent
+  description: 把本机安装的 Hermes Agent 接到 KeeCo。Hermes Agent 擅长检索资料、使用工具和执行任务。在会话里选择它作为执行者，可以把一段明确的任务交给它在独立的任务目录里执行，结果带回当前会话。安装检测、登录和模型配置在「设置 → 本地智能体」里完成；没有安装或没有授权时，它不会出现在可选的执行者里。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Hermes Agent
+      description: Connects Hermes Agent on this computer to KeeCo. Hermes Agent is built for finding information, using tools and carrying out tasks. Choose it as the executor in a conversation to hand a clearly stated task to Hermes Agent, which runs it in an isolated task directory and returns the result to the conversation. Installation, sign-in and model setup are handled in Settings → Local agents; until it is installed and authorized it does not appear among the executors you can choose.
+  tags:
+    zh-CN:
+      - 本地智能体
+      - 自动化
+    en:
+      - Local agents
+      - Automation
   references:
     - label: Hermes Agent · GitHub
       url: https://github.com/NousResearch/hermes-agent
-  description: 检索资料、使用工具与执行任务
   icon: icon.svg
   source: https://hermes-agent.nousresearch.com/docs/getting-started/installation/
-  section: builtin
   annotations:
     keeco.dev/mention-aliases: hermes hermes-agent
     keeco.dev/catalog-order: '8'
     keeco.dev/connection-protocol: ACP
-  i18n:
-    en:
-      title: Hermes Agent
-      description: Find information, use tools and carry out tasks.
 spec:
   patches:
     insert:

@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: genui
+  title: 交互卡片
+  description: 交互卡片让智能体在会话里展示表单、选项和数据卡片，并接收你的回应。卡片使用已注册的协议，智能体据此向你提问或请你选择。
+  i18n:
+    en:
+      title: Interactive cards
+      description: Interactive cards let an agent show forms, choices and data cards in a conversation and take in your response. Cards follow registered protocols, so the agent can ask you a question or have you pick an option.
+  tags:
+    zh-CN:
+      - 交互
+      - 会话
+    en:
+      - Interaction
+      - Conversations

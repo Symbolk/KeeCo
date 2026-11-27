@@ -5,19 +5,19 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 会话
-  description: 维护会话、输入队列与执行记录，供已授权的会话插件使用。
+  description: 会话是你在 KeeCo 里和智能体共用的协作空间，保存消息、附件、执行记录和输入队列。会话可以共享给其他人一起协作，可以把任务委托给其他智能体，也可以换一台设备继续。其他插件通过它读取会话上下文，或者把结果提交到会话里。
   purpose: agents
   section: builtin
   i18n:
     en:
-      title: Shared sessions
-      description: Maintain sessions, input queues and execution records for authorized session plugins.
+      title: Conversations
+      description: Conversations are the shared workspace between you and your agents in KeeCo; each keeps its messages, attachments, execution records and input queue. A conversation can be shared with other people, delegate work to other agents, or continue on another device. Other plugins read conversation context or submit results through it.
   tags:
     zh-CN:
       - 会话
       - 协作
     en:
-      - Sessions
+      - Conversations
       - Collaboration
 spec:
   patches:
@@ -30,7 +30,8 @@ spec:
       order: 1
       resourceType: sessions
       title: 读取会话
-      description: 读取会话
+      description: 查看会话的内容、附件和执行记录。
+
       group: 会话与消息
       effect: none
       hosts:
@@ -40,7 +41,8 @@ spec:
       order: 2
       resourceType: sessions
       title: 新建会话
-      description: 新建会话
+      description: 新建会话。
+
       group: 会话与消息
       effect: idempotent
       hosts:
@@ -50,7 +52,8 @@ spec:
       order: 3
       resourceType: sessions
       title: 发送与继续
-      description: 发送与继续
+      description: 在会话里发送消息，或者继续、排队一段输入。
+
       group: 会话与消息
       effect: idempotent
       hosts:
@@ -60,7 +63,8 @@ spec:
       order: 4
       resourceType: sessions
       title: 管理会话
-      description: 管理会话
+      description: 管理会话的成员、标题、委托和共享设置。
+
       group: 会话与消息
       effect: idempotent
       hosts:
@@ -358,6 +362,7 @@ spec:
           action: session.delegation.cancel
     session.delegate:
       kind: session
+      activity: delegate
       entry: keeco-sessions
       version: 1.0.0
       title: session.delegate
@@ -380,6 +385,7 @@ spec:
           action: session.continue.remote
     session.delegations:
       kind: session
+      activity: delegations
       entry: keeco-sessions
       version: 1.0.0
       title: session.delegations
@@ -391,6 +397,7 @@ spec:
           action: session.delegations
     session.surface.publish:
       kind: session
+      activity: surface
       entry: keeco-sessions
       version: 1.0.0
       title: session.surface.publish
@@ -402,6 +409,7 @@ spec:
           action: session.surface.publish
     session.resource.read:
       kind: session
+      activity: resourceRead
       entry: keeco-sessions
       version: 1.0.0
       title: session.resource.read
@@ -413,6 +421,7 @@ spec:
           action: session.resource.read
     session.resource.link:
       kind: session
+      activity: resourceLink
       entry: keeco-sessions
       version: 1.0.0
       title: session.resource.link

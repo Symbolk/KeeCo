@@ -4,19 +4,14 @@ metadata:
   name: linkeemem
   version: 0.1.0
   icon: icon.svg
-  title: LinkeeMem
-  references:
-    - label: LinkeeMem · Gitee
-      url: https://gitee.com/tlaic/LinkeeMem
-    - label: LinkeeMem · GitHub
-      url: https://github.com/TongmingLAIC/LinkeeMem
-    - label: DataMind · 记忆存储引擎
-      url: https://github.com/OpenDCAI/DataMind
-  description: 通过 LinkeeMem 召回和保存共享记忆，并从会话中整理技能。
+  title: 灵玑众忆
+  description: 灵玑众忆为智能体提供跨会话的共享记忆。回答之前，它会按授权范围召回相关的记忆；对话中形成的长期偏好、决定和事实可以保存下来，之后继续使用。个人记录可以汇总成团队记忆。它还带一个技能整理流程，把一次多步骤任务的做法提炼成可复用的技能。
+  purpose: agents
+  section: linkee
   i18n:
     en:
       title: LinkeeMem
-      description: Recall and save shared memories and capture skills from conversations.
+      description: LinkeeMem gives agents a shared memory across conversations. Before answering, it recalls relevant memories within their granted scope; lasting preferences, decisions and facts that come up in a conversation can be saved and used later. Individual records can be combined into team memory. It also includes a skill-capture flow that turns how a multi-step task was done into a reusable skill.
   tags:
     zh-CN:
       - 灵玑
@@ -24,6 +19,13 @@ metadata:
     en:
       - LinkeeOS
       - Shared memory
+  references:
+    - label: LinkeeMem · Gitee
+      url: https://gitee.com/tlaic/LinkeeMem
+    - label: LinkeeMem · GitHub
+      url: https://github.com/TongmingLAIC/LinkeeMem
+    - label: DataMind · 记忆存储引擎
+      url: https://github.com/OpenDCAI/DataMind
 spec:
   contains:
     skills:
@@ -35,7 +37,8 @@ apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: linkeemem
-  title: LinkeeMem 记忆使用指南
+  title: 灵玑众忆记忆使用指南
+
   description: 指导智能体在回答前召回相关记忆、保存长期偏好和决定，并把多步骤任务整理为技能。
   i18n:
     en:
@@ -55,7 +58,8 @@ apiVersion: keeco.dev/v1alpha1
 kind: Mcp
 metadata:
   name: linkeemem
-  title: LinkeeMem 记忆服务
+  title: 灵玑众忆记忆服务
+
   description: 通过 MCP 提供查询和写入记忆、将个人记录汇总为团队记忆的工具。
   i18n:
     en:

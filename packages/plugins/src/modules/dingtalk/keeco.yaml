@@ -5,16 +5,20 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 钉钉
-  description: 管理钉钉应用配置，接收已验证的消息并通过已授权会话回复。
+  description: 把钉钉应用接到 KeeCo。配置应用凭据和回调后，用户发到应用的消息经回调验证和身份绑定进入对应的 KeeCo 会话，智能体的回复通过应用发回钉钉。发送消息需要应用凭据和对目标会话的授权，接收消息还需要验证回调并完成身份绑定。
   purpose: integrations
   section: apps
   i18n:
     en:
-      title: Dingtalk
-      description: Configure the application, receive verified messages and reply through authorized sessions.
+      title: DingTalk
+      description: Connect a DingTalk app to KeeCo. After the app credentials and callback are configured, messages sent to the app pass callback verification and identity binding and enter the matching KeeCo conversation, and the agent replies through the app. Sending messages requires the app credentials and a grant on the target conversation; receiving them also requires a verified callback and identity binding.
   tags:
-    zh-CN: [消息, 协作]
-    en: [Messaging, Collaboration]
+    zh-CN:
+      - 即时消息
+      - 机器人
+    en:
+      - Messaging
+      - Bots
 spec:
   patches:
     insert:
@@ -25,14 +29,36 @@ spec:
     messages.sendDingtalkMessage:
       order: 1
       requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 发送会话消息
+            description: 通过钉钉，把会话里的回复发给已授权的用户或群聊。
+          en:
+            title: Send a message
+            description: Send a conversation reply to an authorized user or group chat through DingTalk.
     message-ingress.decodeDingtalkEvent:
       order: 2
       requirements: 配置并验证应用回调、机器人身份和目标会话绑定。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 接收会话消息
+            description: 验证钉钉回调，把用户发来的消息接入已绑定的 KeeCo 会话。
+          en:
+            title: Receive chat messages
+            description: Verify DingTalk callbacks and bring incoming messages into the bound KeeCo conversation.
+            requirements: Configure and verify the app callback, the bot identity and the target conversation binding.
   operationGroups:
     messages:
       order: 1
       title: 会话消息
-      description: 通过应用连接已授权会话
+      description: 通过钉钉应用，在已授权的会话和用户之间收发消息。
+      metadata:
+        i18n:
+          en:
+            title: Chat messages
+            description: Exchange messages between authorized conversations and users through the DingTalk app.
       operations:
         - messages.sendDingtalkMessage
         - message-ingress.decodeDingtalkEvent

@@ -199,6 +199,21 @@
           ],
           "description": "Package-relative image file, HTTP(S) image URL, inline SVG or base64 image data URL."
         },
+        "documentation": {
+          "type": "array",
+          "maxItems": 32,
+          "description": "Package-relative Markdown or JSON files presented on the detail page, in order. An English variant is read from en/<path> when present.",
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "properties": {
+              "path": { "$ref": "#/$defs/path" },
+              "title": { "type": "string", "pattern": "\\S", "maxLength": 256 },
+              "i18n": { "$ref": "#/$defs/i18n" }
+            },
+            "additionalProperties": false
+          }
+        },
         "purpose": {
           "enum": ["integrations", "content", "tasks", "agents", "platform", "other"]
         },
@@ -745,6 +760,31 @@
         "description": {
           "type": "string",
           "minLength": 1
+        },
+        "activity": {
+          "enum": [
+            "generate",
+            "memoryRead",
+            "memoryWrite",
+            "normalize",
+            "ask",
+            "delegate",
+            "delegations",
+            "resourceRead",
+            "resourceLink",
+            "surface",
+            "knowledge",
+            "skillRead",
+            "skillLoad",
+            "pluginLoad",
+            "search",
+            "webRead",
+            "fileFind",
+            "fileRead",
+            "fileWrite",
+            "command",
+            "tool"
+          ]
         },
         "effect": {
           "enum": ["none", "idempotent", "external-unknown"]

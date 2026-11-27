@@ -1,5 +1,13 @@
-import { ASSET_I18N_NAMESPACE, assetLocalization, pluginReleaseIcons } from '@keeco/contracts';
+import {
+  ASSET_I18N_NAMESPACE,
+  assetLocalization,
+  localizedAsset,
+  localizedAssetTags,
+  pluginReleaseIcons
+} from '@keeco/contracts';
 import { localizedAssetField } from '@keeco/contracts';
+import { parseManifest } from '@keeco/imports/manifest';
+import { manifestResourceDisplay } from '@keeco/imports/manifest-assembly';
 
 import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
@@ -71,6 +79,36 @@ function commandSupply(definition: SessionCommandDefinition, icon?: Buffer): Sta
   };
 }
 
+/** The catalog reads its copy from the command's own keeco.yaml. The definition keeps the
+ * one-line text of the input menu, which also takes part in the sealed revision digest. */
+function catalogCopy(definition: SessionCommandDefinition) {
+  const manifest = parseManifest(
+    readFileSync(
+      new URL('keeco.yaml', import.meta.resolve(definition.plugin + '/icon.svg')),
+      'utf8'
+    )
+  );
+  const display = manifestResourceDisplay(manifest.resources.get(manifest.root)!.metadata);
+  const text = (language: string) => localizedAsset(display, language);
+  const tags = (language: string) => {
+    const labels = localizedAssetTags(display, language).map((tag) => tag.label);
+    return Object.fromEntries([
+      ['tags.count', String(labels.length)],
+      ...labels.map((label, index) => [`tags.${index}`, label])
+    ]);
+  };
+  return {
+    description: text('zh-CN').description,
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: {
+        'zh-CN': { ...text('zh-CN'), ...tags('zh-CN') },
+        en: { ...text('en'), ...tags('en') }
+      }
+    }
+  };
+}
+
 // Both revisions execute the same trusted command. Existing installations stay pinned.
 const commands = sessionCommandDefinitions
   .filter(({ id }) => id !== permissionCommandDefinition.id)
@@ -78,7 +116,11 @@ const commands = sessionCommandDefinitions
     const icon = readFileSync(new URL(import.meta.resolve(definition.plugin + '/icon.svg')));
     return {
       definition,
-      display: { ...definition, icon: 'data:image/svg+xml;base64,' + icon.toString('base64') },
+      display: {
+        ...definition,
+        ...catalogCopy(definition),
+        icon: 'data:image/svg+xml;base64,' + icon.toString('base64')
+      },
       current: commandSupply(definition, icon),
       previous: commandSupply(definition)
     };
@@ -87,10 +129,50 @@ const permissionCommandIcon = readFileSync(
   new URL(import.meta.resolve(permissionCommandDefinition.plugin + '/command.svg'))
 ).toString('base64');
 
-export function shippedSessionCommand(packageKey: string, digest: string) {
+type CommandComponent = StandardPackageSupply['components'][number];
+
+/** A stored component is this command when it carries exactly the trusted behavior:
+ * id, command, version and action. Name, description, translations and icon are
+ * presentation, and the implementing module changed its name when the commands
+ * moved; none of them changes what the command does. */
+function isCommandComponent(
+  component: CommandComponent | StandardResourceContext['component'],
+  definition: SessionCommandDefinition
+) {
+  const behavior = ({
+    name,
+    description,
+    i18n,
+    icon,
+    plugin,
+    ...rest
+  }: Partial<SessionCommandDefinition>) => rest;
+  const stored = component?.descriptor?.definition as Partial<SessionCommandDefinition> | undefined;
+  return (
+    component?.kind === 'session-command' &&
+    component.name === definition.id &&
+    // The component is named after the module the sealed release recorded.
+    typeof stored?.plugin === 'string' &&
+    component.id === stored.plugin &&
+    isDeepStrictEqual(component.assetPaths, ['plugin.json']) &&
+    isDeepStrictEqual(Object.keys(component.descriptor ?? {}), ['definition']) &&
+    isDeepStrictEqual(behavior(stored), behavior(definition))
+  );
+}
+
+export function shippedSessionCommand(revision: {
+  packageKey: string;
+  digest: string;
+  components: readonly CommandComponent[];
+}) {
   return commands.find(
-    ({ current, previous }) =>
-      current.packageKey === packageKey && (digest === current.digest || digest === previous.digest)
+    ({ current, previous, definition }) =>
+      current.packageKey === revision.packageKey &&
+      // Releases that sealed another presentation of the same command stay recognized.
+      (revision.digest === current.digest ||
+        revision.digest === previous.digest ||
+        (revision.components.length === 1 &&
+          isCommandComponent(revision.components[0]!, definition)))
   )?.display;
 }
 
@@ -140,8 +222,12 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     const command = commands.find(({ definition }) => definition.id === context.component.name);
     if (
       !command ||
-      !shippedSessionCommand(command.current.packageKey, context.revisionDigest) ||
-      !isDeepStrictEqual(context.component, command.current.components[0])
+      !shippedSessionCommand({
+        packageKey: command.current.packageKey,
+        digest: context.revisionDigest,
+        components: [context.component as CommandComponent]
+      }) ||
+      !isCommandComponent(context.component, command.definition)
     )
       throw unavailable();
     return command.definition;
@@ -281,8 +367,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
         const mounted = await this.mounts.get(context.acquisitionKey);
         if (!mounted) throw unavailable();
         const icon =
-          pluginReleaseIcons(row.revision).root ??
-          shippedSessionCommand(row.revision.packageKey, row.revision.digest)?.icon;
+          pluginReleaseIcons(row.revision).root ?? shippedSessionCommand(row.revision)?.icon;
         result.push(
           ...mounted.host.registry.list().map((command) => (icon ? { ...command, icon } : command))
         );

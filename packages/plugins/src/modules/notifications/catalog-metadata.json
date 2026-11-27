@@ -1,8 +1,0 @@
-{
-  "notifications": {
-    "name": "通知",
-    "summary": "读取和更新当前主体的通知状态。",
-    "tags": ["任务"],
-    "english": ["Notifications", "Read and update notification state for the current owner."]
-  }
-}

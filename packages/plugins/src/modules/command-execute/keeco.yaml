@@ -1,0 +1,16 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: command-execute
+  version: 0.1.0
+  title: 执行
+  description: 默认的任务方式。智能体读取资料并动手实施变更，每一次工具调用都按当前的权限和审批策略放行，需要你确认的会先问。以 /execute 开头，可以明确让这一轮按执行处理；审阅通过的计划也以这种方式落实。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Running
+      description: The default task mode. The agent reads what it needs and carries out the changes, and every tool call passes through the current permissions and approval policy, so anything that needs your confirmation asks first. Start a message with /execute to make this turn a task explicitly; a plan you reviewed is carried out the same way.
+  tags:
+    zh-CN: [任务模式, 执行]
+    en: [Task modes, Execution]

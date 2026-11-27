@@ -127,6 +127,55 @@ describe('SQLite commit observers', () => {
     expect(batches).toEqual(writes);
   });
 
+  it('skips leading empty statements without scanning past the first real statement', async () => {
+    const database = await open();
+    await database.query('CREATE TABLE empty_prefix(id INTEGER PRIMARY KEY, value TEXT)');
+    const batches: string[] = [];
+    database.onCommit((statements) => {
+      batches.push(...statements.map(({ sql }) => sql));
+    });
+    const writes = [
+      "; INSERT INTO empty_prefix(value) VALUES('first')",
+      " ; -- empty statement\n; /* before command */ UPDATE empty_prefix SET value='updated'",
+      ";; WITH next(value) AS (SELECT 'second') INSERT INTO empty_prefix(value) SELECT value FROM next",
+      '; /* before pragma */ PRAGMA user_version = 12'
+    ];
+    for (const sql of writes) await database.query(sql);
+    expect((await database.query('SELECT value FROM empty_prefix ORDER BY id')).rows).toEqual([
+      { value: 'updated' },
+      { value: 'second' }
+    ]);
+    expect((await database.query('PRAGMA user_version')).rows[0]!.user_version).toBe(12);
+    expect(batches).toEqual(writes);
+
+    await database.query('; SELECT 1; DELETE FROM empty_prefix');
+    await database.query('; PRAGMA user_version; PRAGMA user_version = 99');
+    expect(batches).toEqual(writes);
+    expect((await database.query('SELECT count(*) AS n FROM empty_prefix')).rows[0]!.n).toBe(2);
+    expect((await database.query('PRAGMA user_version')).rows[0]!.user_version).toBe(12);
+  });
+
+  it('recognizes single-quoted pragma names for reads and writes', async () => {
+    const database = await open();
+    const batches: string[] = [];
+    database.onCommit((statements) => {
+      batches.push(...statements.map(({ sql }) => sql));
+    });
+    for (const sql of [
+      "PRAGMA 'integrity_check' = 1",
+      "PRAGMA 'main'.'quick_check'(1)",
+      "PRAGMA 'user_version'",
+      "PRAGMA 'main'.'user_version' /* = */"
+    ])
+      await database.query(sql);
+    expect(batches).toEqual([]);
+
+    const write = "PRAGMA 'main'.'user_version' /* assignment */ = 17";
+    await database.query(write);
+    expect((await database.query("PRAGMA 'user_version'")).rows[0]!.user_version).toBe(17);
+    expect(batches).toEqual([write]);
+  });
+
   it('does not report a rolled-back transaction', async () => {
     const database = await open();
     const batches: string[][] = [];

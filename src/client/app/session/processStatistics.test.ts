@@ -46,6 +46,30 @@ const edit = (id: string, path?: string) =>
 const title = (entries: TimelineEntry[], counts: [string, number][]) =>
   closedGroupTitle(summarizeGroup(group(entries, counts)));
 
+it('counts document revisions by resource identity even when documents share a name', () => {
+  const first = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
+  const second = '01a151f6-5bb2-71f7-b355-2b64da0f55ee';
+  const edits = [first, first, second].map((targetId, index) => {
+    const entry = call(String(index), 'office.transact');
+    entry.item.payload = {
+      tool: 'office.transact',
+      status: 'succeeded',
+      activity: {
+        version: 1,
+        source: 'call',
+        identity: 'office.transact',
+        action: 'fileWrite',
+        target: '汇报.pptx',
+        targetId
+      }
+    };
+    return entry;
+  });
+  const statistics = summarizeGroup(group(edits, [['edit', 3]]));
+  expect(statistics.files.map((file) => file.targetId)).toEqual([first, second]);
+  expect(closedGroupTitle(statistics)).toBe('已修改 2 文件');
+});
+
 it('counts reads, searches and fetches once per call under 查阅', () => {
   const statistics = summarizeGroup(
     group(

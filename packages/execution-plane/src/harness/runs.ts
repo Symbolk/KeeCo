@@ -2689,6 +2689,7 @@ function attachDurableToolDispatch(
       arguments: exec.arguments as Record<string, unknown>,
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
       ...(facts.display ? { display: facts.display } : {}),
+      ...(facts.activity ? { activity: facts.activity } : {}),
       sideEffect: facts.sideEffect,
       schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
@@ -2938,7 +2939,8 @@ function attachDurableToolDispatch(
               ? `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
               : 'unavailable:not-dispatched',
             ...(facts?.executionPin ? { executionPin: facts.executionPin } : {}),
-            ...(facts?.display ? { display: facts.display } : {})
+            ...(facts?.display ? { display: facts.display } : {}),
+            ...(facts?.activity ? { activity: facts.activity } : {})
           };
     const begin = await ledger.beginDispatch({
       ...(original?.receipt ? { replayOnly: true } : {}),

@@ -365,6 +365,9 @@ export interface BoundTool {
   };
   /** The activity the tool's owner declared for it, captured with the display. */
   readonly activity?: import('@keeco/contracts').SessionActivity['action'];
+  readonly operationActivities?: Readonly<
+    Record<string, import('@keeco/contracts').SessionActivityAction>
+  >;
   readonly capability: string;
   /** Registry version recorded at resolution; 'unresolved' when undeclared. */
   readonly capabilityVersion: string;
@@ -1040,6 +1043,16 @@ export function buildExecutionBinding(
       !sessionActivitySchema.shape.action.safeParse(tool.activity).success
     )
       throw new Error('execution binding: tool.activity must be a known activity');
+    if (
+      tool.operationActivities !== undefined &&
+      (typeof tool.operationActivities !== 'object' ||
+        !tool.operationActivities ||
+        Array.isArray(tool.operationActivities) ||
+        Object.entries(tool.operationActivities).some(
+          ([name, action]) => !name || !sessionActivitySchema.shape.action.safeParse(action).success
+        ))
+    )
+      throw new Error('execution binding: tool.operationActivities must contain known activities');
     // B03 sealed executor facts: epoch is the live registry's snapshot
     // counter (positive integer); digests/ids follow the shared bounds.
     if (tool.executorEpoch !== undefined) {

@@ -58,3 +58,4 @@ export {
 
 export * from '@keeco/office';
 export { officeBuiltinTools, officeToolDefinitions } from './tools.js';
+export { officeOperationActivities, officeSessionActivity } from './session-activity.js';

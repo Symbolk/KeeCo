@@ -1149,6 +1149,7 @@ export class InMemorySessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
@@ -1174,6 +1175,15 @@ export class InMemorySessionStore
           row.throughSeq < (options?.beforeSeq ?? Number.MAX_SAFE_INTEGER)
       )
       .filter((row) => {
+        if (options?.activePluginsOnly) {
+          const state = (row.payload as { pluginLifecycle?: { state?: string } } | null)
+            ?.pluginLifecycle?.state;
+          if (
+            row.kind !== 'call' ||
+            !['pending', 'mounting', 'mounted', 'releasing'].includes(state ?? '')
+          )
+            return false;
+        }
         if (options?.attentionOnly && !needsAttention(row.kind, row.payload)) return false;
         if (!options?.actionableOnly) return true;
         const payload = row.payload as { status?: string; approval?: { status?: string } } | null;

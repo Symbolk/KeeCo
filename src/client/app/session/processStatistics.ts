@@ -46,6 +46,7 @@ export interface ChangedFile {
   /** Lexically normalized, so the same file reached by two spellings counts once. */
   path: string;
   name: string;
+  targetId?: string;
 }
 
 export interface GroupStatistics {
@@ -53,6 +54,7 @@ export interface GroupStatistics {
   explore: number;
   /** Commands and code runs: one per call. */
   run: number;
+  failed: number;
   /** Changed files in first-seen order. */
   files: ChangedFile[];
   /** Changes whose call named no path. Never folded into `files`. */
@@ -78,6 +80,7 @@ export function normalizeChangedPath(path: string): string {
 }
 
 function changedPath(call: ReturnType<typeof presentCall>): string | undefined {
+  if (call.activity?.targetId) return call.activity.target;
   const fields = record(call.input);
   const path = fields?.path ?? fields?.filePath ?? fields?.file_path ?? call.activity?.target;
   return typeof path === 'string' && path ? path : undefined;
@@ -98,6 +101,7 @@ export function summarizeGroup(
   // The three clauses follow the entries, so a live payload and a re-read agree.
   let explore = 0;
   let run = 0;
+  let failed = 0;
   let changes = 0;
   let generic = 0;
   let unresolved = 0;
@@ -108,15 +112,26 @@ export function summarizeGroup(
     const match = callClause(call);
     if (!match) continue;
     if (match.generic) generic++;
+    if (match.clause === 'change') changes++;
+    if (call.status === 'failed') {
+      failed++;
+      continue;
+    }
     if (match.clause === 'explore') explore++;
     else if (match.clause === 'run') run++;
     else {
-      changes++;
       const path = changedPath(call);
       if (path) {
-        const key = normalizeChangedPath(path);
-        if (!files.has(key))
-          files.set(key, { path: key, name: key.split('/').filter(Boolean).pop() ?? key });
+        const targetId = call.activity?.targetId;
+        const normalized = targetId ? path : normalizeChangedPath(path);
+        const key = targetId ? `resource:${targetId}` : normalized;
+        if (!files.has(key)) {
+          files.set(key, {
+            path: normalized,
+            name: targetId ? path : (normalized.split('/').filter(Boolean).pop() ?? normalized),
+            ...(targetId ? { targetId } : {})
+          });
+        }
       } else unresolved++;
     }
   }
@@ -129,6 +144,7 @@ export function summarizeGroup(
   return {
     explore,
     run,
+    failed,
     files: [...files.values()],
     unresolved,
     others: remaining
@@ -150,6 +166,7 @@ export function statisticsActivity(statistics: GroupStatistics): string {
   if (statistics.files.length || statistics.unresolved) return 'edit';
   if (statistics.run) return 'commands';
   if (statistics.explore) return 'read';
+  if (statistics.failed) return 'tools';
   return statistics.others[0]?.kind ?? 'thinking';
 }
 
@@ -169,6 +186,7 @@ export function closedGroupTitle(statistics: GroupStatistics): string {
     statistics.unresolved > 0
       ? interfaceCopy('修改 {{v0}} 次（路径未知）', { v0: statistics.unresolved })
       : undefined,
+    statistics.failed > 0 ? interfaceCopy('{{v0}} 项失败', { v0: statistics.failed }) : undefined,
     ...statistics.others.map(({ label, count }) =>
       interfaceCopy(`${label} {{v0}} 次`, { v0: count })
     )

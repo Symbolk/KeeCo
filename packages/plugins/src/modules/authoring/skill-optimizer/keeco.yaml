@@ -5,11 +5,11 @@ metadata:
   version: 0.1.0
   icon: icon.svg
   title: 技能优化
-  description: 在 KeeCo 中评测并改进已有资源的指令，保留用途、权限与依赖，由用户确认采用。
+  description: 在当前会话里优化已有技能。KeeCo 根据开发样例改进技能指令，再用独立的验证样例检查效果，最后由你确认是否采用。没有可信的提升时不会替换原版本。
   i18n:
     en:
       title: Skill optimizer
-      description: Improve skill instructions using development cases and independent validation.
+      description: Improve an existing skill in the conversation. KeeCo revises the instructions against development samples, checks the result with independent validation samples, and leaves adoption to you. The original version is not replaced without a credible improvement.
   tags:
     zh-CN:
       - 技能
@@ -27,11 +27,11 @@ kind: Skill
 metadata:
   name: skill-optimizer
   title: 技能优化
-  description: 评测并改进技能指令，保留用途、权限和依赖，由用户确认采用。
+  description: 指导 KeeCo 优化已有技能：评测并改进技能指令，保留用途、权限和依赖，由用户确认是否采用。
   i18n:
     en:
       title: Skill optimization
-      description: Evaluate and improve skill instructions while preserving purpose, permissions and dependencies; adoption requires user confirmation.
+      description: 'Guides KeeCo through improving an existing skill: evaluate and revise its instructions while preserving its purpose, permissions and dependencies; adoption requires the user’s confirmation.'
   tags:
     zh-CN:
       - 能力创建

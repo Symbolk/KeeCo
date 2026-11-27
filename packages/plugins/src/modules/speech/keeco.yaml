@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: speech
+  title: 语音转写
+  description: 语音转写使用你配置的语音识别服务把音频转成文字。可以在会话里转写录音和音频附件；语音服务的连接在转写设置里管理。
+  i18n:
+    en:
+      title: Speech transcription
+      description: Speech transcription turns audio into text using the speech service you have configured. Transcribe recordings and audio attachments in a conversation; the speech service connection is managed in the transcription settings.
+  tags:
+    zh-CN:
+      - 语音
+      - 转写
+    en:
+      - Speech
+      - Transcription

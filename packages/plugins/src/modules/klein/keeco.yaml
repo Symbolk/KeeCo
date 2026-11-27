@@ -3,18 +3,21 @@ kind: Plugin
 metadata:
   name: klein
   version: 2.0.0
-  icon: icon.svg
-  title: Klein
-  references:
-    - label: MCPWorkflow · GitHub
-      url: https://github.com/TongmingLAIC/MCPWorkflow
-  description: 根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。
+  icon: icon.png
+  documentation:
+    - path: skills/web-app-workflow/SKILL.md
+      title: 编译和安装网站插件
+      i18n:
+        en:
+          title: Compile and install a website plugin
+  title: 灵玑拓镜
+  description: 灵玑拓镜根据网站前端的源码和页面证据，把重复的网页操作整理成可执行的任务图。你描述业务步骤，它在当前网站标签页里采集页面结构和接口证据，生成并校验任务图，最后编译成可安装的 KeeCo 插件。任务在原来的网页里执行，遇到需要人工处理的步骤可以接管。
   purpose: integrations
   section: linkee
   i18n:
     en:
       title: Klein
-      description: Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.
+      description: Klein turns repetitive web operations into executable task graphs, based on a site's front-end source and page evidence. Describe the business steps; it collects page structure and interface evidence in the current website tab, generates and validates the task graph, and compiles it into an installable KeeCo plugin. Tasks run in the original web page, and a person can take over at steps that need a human decision.
   tags:
     zh-CN:
       - 灵玑
@@ -24,6 +27,9 @@ metadata:
       - LinkeeOS
       - Web automation
       - Task orchestration
+  references:
+    - label: MCPWorkflow · GitHub
+      url: https://github.com/TongmingLAIC/MCPWorkflow
 spec:
   patches:
     insert:
@@ -61,6 +67,7 @@ spec:
           action: klein.draft
     klein.observe:
       kind: session
+      activity: webRead
       entry: keeco-klein
       version: 2.0.0
       title: klein.observe
@@ -111,11 +118,99 @@ spec:
         klein:
           resourceType: klein
           action: klein.install
+  operationGroups:
+    workflow:
+      order: 1
+      title: 网站工作流
+      description: 从业务步骤到可安装的网站插件：采集证据、起草任务图、校验并编译。
+      metadata:
+        i18n:
+          en:
+            title: Website workflows
+            description: 'From business steps to an installable website plugin: collect evidence, draft the task graph, validate and compile.'
+      operations:
+        - klein.inspect
+        - klein.draft
+        - klein.observe
+        - klein.validate
+        - klein.compile
+        - klein.install
+  publicActions:
+    klein.inspect:
+      order: 1
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看项目
+            description: 检查已授权的网站项目；开启发现时，用 MCPWorkflow 提取有源码依据的接口契约。
+          en:
+            title: Inspect the project
+            description: Inspect the authorized website project; with discovery on, extract source-backed interface contracts with MCPWorkflow.
+    klein.draft:
+      order: 2
+      metadata:
+        i18n:
+          zh-CN:
+            title: 起草任务图
+            description: 从业务步骤开始一份新的工作流草稿。
+          en:
+            title: Draft a workflow
+            description: Start a new workflow draft from its business steps.
+    klein.observe:
+      order: 3
+      metadata:
+        i18n:
+          zh-CN:
+            title: 采集页面证据
+            description: 从当前会话选中的网站标签页采集页面结构证据。
+          en:
+            title: Collect page evidence
+            description: Collect structural page evidence from the website tab selected in this conversation.
+    klein.validate:
+      order: 4
+      metadata:
+        i18n:
+          zh-CN:
+            title: 校验草稿
+            description: 不调用模型，检查草稿的任务图、绑定和证据。
+          en:
+            title: Validate a draft
+            description: Check a draft’s task graph, bindings and evidence without calling a model.
+    klein.compile:
+      order: 5
+      metadata:
+        i18n:
+          zh-CN:
+            title: 编译插件
+            description: 补全证据和绑定，生成可安装的 KeeCo 插件包。
+          en:
+            title: Compile the plugin
+            description: Complete the evidence and bindings and build an installable KeeCo plugin package.
+    klein.install:
+      order: 6
+      metadata:
+        i18n:
+          zh-CN:
+            title: 安装插件
+            description: 安装编译好的插件；需要时绑定选定的网站。
+          en:
+            title: Install the plugin
+            description: Install the compiled plugin and, when you ask for it, bind the selected website.
 ---
 apiVersion: keeco.dev/v1alpha1
 kind: Skill
 metadata:
   name: web-app-workflow
   title: 网站工作流
+  description: 指导 KeeCo 用 MCPWorkflow 把网站操作编译成任务图，并安装为 KeeCo 插件。
+  i18n:
+    en:
+      title: Website workflows
+      description: Guides KeeCo through compiling website operations into a task graph with MCPWorkflow and installing it as a KeeCo plugin.
+  tags:
+    zh-CN:
+      - 网页自动化
+    en:
+      - Web automation
 spec:
   path: skills/web-app-workflow/SKILL.md

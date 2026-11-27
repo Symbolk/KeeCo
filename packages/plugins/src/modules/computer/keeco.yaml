@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: computer
+  title: 电脑操作
+  description: 让智能体操作这台电脑：截取当前屏幕、识别界面，并在你授权后执行点击、输入等键鼠操作。所有动作都经宿主执行，你可以随时停止。
+  i18n:
+    en:
+      title: Computer control
+      description: 'Lets an agent operate this computer: capture the current screen, read the interface and perform clicks and typing once you authorize them. Every action runs through the host, and you can stop it at any time.'
+  tags:
+    zh-CN:
+      - 桌面
+      - 工具
+    en:
+      - Desktop
+      - Tools

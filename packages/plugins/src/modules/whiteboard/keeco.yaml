@@ -4,19 +4,20 @@ metadata:
   name: whiteboard
   version: 1.0.0
   icon: icon.svg
+  documentation:
+    - path: docs/overview.md
+      title: 白板使用说明
+      i18n:
+        en:
+          title: Using the whiteboard
   title: 白板
-  references:
-    - label: Excalidraw · GitHub
-      url: https://github.com/excalidraw/excalidraw
-    - label: perfect-freehand · GitHub
-      url: https://github.com/steveruizok/perfect-freehand
-  description: 创建和编辑白板，绘制图形、连接线与文字。
+  description: 在 KeeCo 里画白板，可以用手写笔迹、文字、便签、图形、连接线、分区和图片。画好的内容可以放进输入框发给智能体，也可以授权智能体读取或修改指定范围的图形。白板能整理成 Markdown 笔记，并导出为图片、SVG、JSON 或 PDF。
   purpose: content
   section: builtin
   i18n:
     en:
       title: Whiteboard
-      description: Create and edit whiteboards with shapes, connectors and text.
+      description: Draw on a whiteboard inside KeeCo with pen strokes, text, sticky notes, shapes, connectors, frames and images. Put what you drew into the input box to send to an agent, or grant an agent access to read or edit a selected range of objects. A whiteboard can be organized into Markdown notes and exported as an image, SVG, JSON or PDF.
   tags:
     zh-CN:
       - 白板
@@ -24,6 +25,11 @@ metadata:
     en:
       - Whiteboard
       - Drawing
+  references:
+    - label: Excalidraw · GitHub
+      url: https://github.com/excalidraw/excalidraw
+    - label: perfect-freehand · GitHub
+      url: https://github.com/steveruizok/perfect-freehand
 spec:
   patches:
     insert:
@@ -34,7 +40,8 @@ spec:
       order: 1
       resourceType: whiteboard
       title: 读取白板
-      description: 读取白板
+      description: 查看白板的内容、版本和笔记。
+
       group: 白板
       effect: none
       hosts:
@@ -43,7 +50,8 @@ spec:
       order: 2
       resourceType: whiteboard
       title: 新建和导入白板
-      description: 新建和导入白板
+      description: 新建白板，或从 JSON 文件导入白板。
+
       group: 白板
       effect: idempotent
       hosts:
@@ -52,7 +60,8 @@ spec:
       order: 3
       resourceType: whiteboard
       title: 编辑白板
-      description: 编辑白板
+      description: 修改白板上的对象，或恢复到历史版本。
+
       group: 白板
       effect: idempotent
       hosts:
@@ -61,7 +70,8 @@ spec:
       order: 4
       resourceType: whiteboard
       title: 整理和编辑笔记
-      description: 整理和编辑笔记
+      description: 把白板整理成笔记，并编辑笔记正文。
+
       group: 白板
       effect: idempotent
       hosts:
@@ -70,7 +80,8 @@ spec:
       order: 5
       resourceType: whiteboard
       title: 分享给会话
-      description: 分享给会话
+      description: 把白板分享给会话。
+
       group: 白板
       effect: idempotent
       hosts:
@@ -79,7 +90,8 @@ spec:
       order: 6
       resourceType: whiteboard
       title: 导出白板和笔记
-      description: 导出白板和笔记
+      description: 把白板和笔记导出为图片、SVG、JSON 或 PDF。
+
       group: 白板
       effect: idempotent
       hosts:
@@ -89,8 +101,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · list
-      description: 白板 · list
+      title: 查看白板
+
+      description: 列出当前账号的白板。
+
       operation: list
       availability: host
       permissions:
@@ -101,8 +115,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · create
-      description: 白板 · create
+      title: 新建白板
+
+      description: 新建一块空白白板。
+
       operation: create
       availability: host
       permissions:
@@ -113,8 +129,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · import
-      description: 白板 · import
+      title: 导入白板
+
+      description: 从导出的 JSON 文件导入白板。
+
       operation: import
       availability: host
       permissions:
@@ -123,10 +141,13 @@ spec:
           action: whiteboard.create
     whiteboard.read:
       kind: application
+      activity: resourceRead
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · read
-      description: 白板 · read
+      title: 读取白板
+
+      description: 读取白板的对象、版本和笔记。
+
       operation: read
       availability: host
       permissions:
@@ -137,8 +158,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · scopes
-      description: 白板 · scopes
+      title: 查看授权范围
+
+      description: 查看智能体被授权读取或修改的对象范围。
+
       operation: scopes
       availability: host
       permissions:
@@ -149,8 +172,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · apply
-      description: 白板 · apply
+      title: 修改白板
+
+      description: 在授权范围内新增或修改白板上的对象。
+
       operation: apply
       availability: host
       permissions:
@@ -161,8 +186,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · revert
-      description: 白板 · revert
+      title: 恢复白板版本
+
+      description: 把白板恢复到某个历史版本。
+
       operation: revert
       availability: host
       permissions:
@@ -173,8 +200,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · rename
-      description: 白板 · rename
+      title: 重命名白板
+
+      description: 修改白板的名称。
+
       operation: rename
       availability: host
       permissions:
@@ -185,8 +214,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · scope
-      description: 白板 · scope
+      title: 设置授权范围
+
+      description: 设置会话可以读取或修改的白板对象范围。
+
       operation: scope
       availability: host
       permissions:
@@ -197,8 +228,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · note
-      description: 白板 · note
+      title: 生成白板笔记
+
+      description: 把白板内容整理成 Markdown 笔记。
+
       operation: note
       availability: host
       permissions:
@@ -209,8 +242,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · editNote
-      description: 白板 · editNote
+      title: 编辑白板笔记
+
+      description: 编辑白板的笔记正文。
+
       operation: editNote
       availability: host
       permissions:
@@ -221,8 +256,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · export
-      description: 白板 · export
+      title: 导出白板
+
+      description: 把白板或笔记导出为图片、SVG、JSON 或 PDF。
+
       operation: export
       availability: host
       permissions:
@@ -233,8 +270,10 @@ spec:
       kind: application
       entry: keeco-whiteboard
       version: 1.0.0
-      title: 白板 · share
-      description: 白板 · share
+      title: 分享白板
+
+      description: 把白板分享给会话使用。
+
       operation: share
       availability: host
       permissions:

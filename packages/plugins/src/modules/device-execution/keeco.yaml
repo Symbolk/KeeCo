@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 设备操作
-  description: 通过受信宿主查看屏幕，并执行获准的键鼠操作。
+  description: 让智能体操作一台 Android 设备：查看当前屏幕，识别界面元素，并执行你授权的点击、输入和滑动。每次操作都通过受信宿主执行，可以随时停止；智能体只能看到和操作你允许的范围。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: Device control
-      description: View the screen and perform authorized input actions on an Android device.
+      description: 'Lets an agent operate an Android device: view the current screen, read interface elements and perform the taps, typing and swipes you authorize. Every action runs through the trusted host and can be stopped at any time; the agent only sees and touches what you allow.'
   tags:
     zh-CN:
       - 设备控制

@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: knowledge
+  title: 知识库
+  description: 知识库把资料导入并建立索引，供智能体检索。可以导入文档、建立索引，再按关键词或语义查找相关内容；读取和检索都受资料的授权约束。
+  i18n:
+    en:
+      title: Knowledge base
+      description: The knowledge base imports material and builds an index so an agent can search it. Import documents, index them, then find related content by keyword or by meaning; reading and searching both follow the grants on the material.
+  tags:
+    zh-CN:
+      - 知识
+      - 检索
+    en:
+      - Knowledge
+      - Search

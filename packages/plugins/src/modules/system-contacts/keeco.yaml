@@ -4,14 +4,14 @@ metadata:
   name: contacts
   version: 1.0.0
   icon: icon.svg
-  title: 通讯录
-  description: 从系统通讯录选择联系人号码。
+  title: 系统通讯录
+  description: 需要电话号码时，打开设备的系统通讯录让你选一个联系人。插件只拿到你选中的那一条号码，不会读取整本通讯录。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      title: Contacts
-      description: Choose a phone number from the system contacts picker.
+      title: System contacts
+      description: When a phone number is needed, opens the device's contact picker for you to choose a contact. The plugin receives only the number you pick, never the whole address book.
   tags:
     zh-CN:
       - 系统通讯录
@@ -28,8 +28,10 @@ spec:
       kind: application
       entry: keeco-system-contacts
       version: 1.0.0
-      title: 设备 · contact.pick
-      description: 设备 · contact.pick
+      title: 选取联系人
+
+      description: 打开系统通讯录，由你选取一个联系人。
+
       operation: contact.pick
       availability: host
       input:

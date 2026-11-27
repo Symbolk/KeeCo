@@ -1,8 +1,0 @@
-{
-  "knowledge": {
-    "name": "知识库",
-    "summary": "导入、索引和检索已授权的知识库资料。",
-    "tags": ["知识", "检索"],
-    "english": ["Knowledge base", "Import, index and search authorized knowledge base material."]
-  }
-}

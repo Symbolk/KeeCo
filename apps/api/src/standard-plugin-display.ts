@@ -19,7 +19,7 @@ export function standardPluginDisplay(revision: StandardRevision): {
   release: Record<string, unknown>;
   display: Record<string, unknown>;
 } {
-  const command = shippedSessionCommand(revision.packageKey, revision.digest);
+  const command = shippedSessionCommand(revision);
   const manifest = revision.originalManifest;
   const tags = pluginPackageTags(manifest);
   const bundle = revision.components.some((component) => component.kind === 'bundle-host');

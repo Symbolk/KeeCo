@@ -5,7 +5,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts", "src/modules/*/catalog-metadata.json"],
+  "include": ["src/**/*.ts"],
   "references": [
     {
       "path": "../files"

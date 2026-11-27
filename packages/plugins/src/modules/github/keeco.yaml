@@ -4,26 +4,34 @@ metadata:
   name: github
   version: 1.0.0
   icon: icon.svg
+  documentation:
+    - path: docs/overview.md
+      title: GitHub 插件说明
+      i18n:
+        en:
+          title: Using the GitHub plugin
   title: GitHub
-  references:
-    - label: KeeCo · GitHub
-      url: https://github.com/TongmingLAIC/KeeCo
-    - label: GitHub REST API
-      url: https://docs.github.com/rest
-  description: 连接你的代码托管账号，浏览仓库与版本，按需授权分支同步、推送和合并请求。
+  description: 连接你的 GitHub 账号，在会话里浏览仓库、分支、标签和发布说明。把仓库克隆到本地项目后，可以获取远端更新、比较分支差异，并在你确认后合入提交、推送代码或创建和更新合并请求。每个写操作都先给出审阅清单，按操作逐项授权。
   purpose: integrations
   section: apps
   i18n:
     en:
       title: GitHub
-      description: Browse repositories and releases, and authorize sync, push and pull request operations.
+      description: Connect your GitHub account to browse repositories, branches, tags and release notes in a conversation. After cloning a repository into a local project, fetch updates, compare branches and, with your confirmation, integrate commits, push code or open and update pull requests. Every write shows a review first and is authorized per operation.
   tags:
     zh-CN:
       - 代码托管
-      - 仓库同步
+      - 版本控制
+      - 合并请求
     en:
       - Code hosting
-      - Repository sync
+      - Version control
+      - Pull requests
+  references:
+    - label: KeeCo · GitHub
+      url: https://github.com/TongmingLAIC/KeeCo
+    - label: GitHub REST API
+      url: https://docs.github.com/rest
 spec:
   patches:
     insert:
@@ -661,198 +669,276 @@ spec:
         - github-repository.repositories
       metadata:
         i18n:
+          zh-CN:
+            title: 读取可访问的仓库
+            description: 列出当前账号可以访问的仓库。
           en:
             title: List repositories
-            description: List repositories
+            description: List the repositories your account can access.
     github.repository:
       order: 2
       implementations:
         - github-repository.repository
       metadata:
         i18n:
+          zh-CN:
+            title: 读取仓库信息
+            description: 查看一个仓库的基本信息。
           en:
             title: Inspect a repository
-            description: Inspect a repository
+            description: Show a repository’s basic information.
     github.branches:
       order: 3
       implementations:
         - github-repository.branches
       metadata:
         i18n:
+          zh-CN:
+            title: 读取仓库分支
+            description: 列出仓库的分支。
           en:
             title: List branches
-            description: List branches
+            description: List the branches of a repository.
     github.tags:
       order: 4
       implementations:
         - github-repository.tags
       metadata:
         i18n:
+          zh-CN:
+            title: 查看版本标签
+            description: 列出仓库的版本标签。
           en:
             title: List tags
-            description: List tags
+            description: List a repository’s version tags.
     github.releases:
       order: 5
       implementations:
         - github-repository.releases
       metadata:
         i18n:
+          zh-CN:
+            title: 查看发布版本
+            description: 查看仓库的发布版本和发布说明。
           en:
             title: Read releases
-            description: Read releases
+            description: Read a repository’s releases and their notes.
     github.clone:
       order: 6
       metadata:
         i18n:
+          zh-CN:
+            title: 克隆仓库到已选择的本机目录
+            description: 把远端仓库下载到你选定的本机目录。
           en:
             title: Clone to a folder
-            description: Clone to a folder
+            description: Download a remote repository into a local folder you choose.
     github.clone-project:
       order: 7
       metadata:
         i18n:
+          zh-CN:
+            title: 从仓库创建项目
+            description: 克隆仓库，并用它新建一个 KeeCo 项目。
           en:
             title: Clone into a project
-            description: Clone into a project
+            description: Clone a repository and create a KeeCo project from it.
     github.clone-jobs:
       order: 8
       metadata:
         i18n:
+          zh-CN:
+            title: 查看仓库克隆任务
+            description: 查看正在进行的克隆任务。
           en:
             title: List clone jobs
-            description: List clone jobs
+            description: List the clone jobs in progress.
     github.clone-status:
       order: 9
       metadata:
         i18n:
+          zh-CN:
+            title: 查询克隆进度
+            description: 查看一个克隆任务到了哪一步。
           en:
             title: Check progress
-            description: Check progress
+            description: Show how far a clone job has progressed.
     github.cancel-clone:
       order: 10
       metadata:
         i18n:
+          zh-CN:
+            title: 停止仓库克隆
+            description: 停止一个还没完成的克隆任务。
           en:
             title: Cancel a clone
-            description: Cancel a clone
+            description: Stop a clone job that has not finished.
     github.review-clone-recovery:
       order: 11
       metadata:
         i18n:
+          zh-CN:
+            title: 检查保留的仓库下载
+            description: 检查中断后保留下来的下载，确认能不能用来恢复项目。
           en:
             title: Inspect a retained download
-            description: Inspect a retained download
+            description: Review what an interrupted clone left behind and whether it can restore the project.
     github.recover-clone:
       order: 12
       metadata:
         i18n:
+          zh-CN:
+            title: 从已有下载恢复项目
+            description: 用保留下来的下载继续完成克隆，不必从头下载。
           en:
             title: Recover a project
-            description: Recover a project
+            description: Resume a clone from the retained download instead of starting over.
     github.fetch:
       order: 13
       metadata:
         i18n:
+          zh-CN:
+            title: 获取远端分支更新
+            description: 获取远端分支的最新提交，供下一步比较。
           en:
             title: Fetch a branch
-            description: Fetch a branch
+            description: Fetch the latest commits of a remote branch for the next comparison.
     github.compare:
       order: 14
       metadata:
         i18n:
+          zh-CN:
+            title: 审阅获取的文件变更
+            description: 检查获取到的更新改动了哪些内容。
           en:
             title: Compare changes
-            description: Compare changes
+            description: See what the fetched updates changed.
     github.compare-file:
       order: 15
       metadata:
         i18n:
+          zh-CN:
+            title: 读取已审阅文件差异
+            description: 查看一个文件的具体差异。
           en:
             title: Read a file diff
-            description: Read a file diff
+            description: Show the exact diff of one file.
     github.integrate-review:
       order: 16
       metadata:
         i18n:
+          zh-CN:
+            title: 审阅远端合入
+            description: 合入之前，先审阅将要合入的提交。
           en:
             title: Review an integration
-            description: Review an integration
+            description: Review the commits that will be merged before merging them.
     github.integrate:
       order: 17
       metadata:
         i18n:
+          zh-CN:
+            title: 合入已审阅远端提交
+            description: 把已经审阅过的提交合入本地项目。
           en:
             title: Integrate reviewed commits
-            description: Integrate reviewed commits
+            description: Merge the reviewed commits into the local project.
     github.push-review:
       order: 18
       metadata:
         i18n:
+          zh-CN:
+            title: 审阅待推送提交
+            description: 推送之前，先审阅将要推送的提交。
           en:
             title: Review outgoing commits
-            description: Review outgoing commits
+            description: Review the commits that will be pushed before pushing them.
     github.push:
       order: 19
       metadata:
         i18n:
+          zh-CN:
+            title: 推送已审阅提交
+            description: 把已经审阅过的提交推送到远端。
           en:
             title: Push reviewed commits
-            description: Push reviewed commits
+            description: Send the reviewed commits to the remote.
     github.push-submissions:
       order: 20
       metadata:
         i18n:
+          zh-CN:
+            title: 查询自己的推送记录
+            description: 查看经 KeeCo 完成的推送记录。
           en:
             title: List push records
-            description: List push records
+            description: List the pushes made through KeeCo.
     github.verify-push:
       order: 21
       metadata:
         i18n:
+          zh-CN:
+            title: 核验推送的远端提交
+            description: 核对远端结果，确认推送的提交已经在远端。
           en:
             title: Verify a push
-            description: Verify a push
+            description: Check the remote to confirm the pushed commits arrived.
     github.pull-requests:
       order: 22
       implementations:
         - github-repository.pull-requests
       metadata:
         i18n:
+          zh-CN:
+            title: 读取合并请求列表
+            description: 读取仓库的合并请求列表。
           en:
             title: List pull requests
-            description: List pull requests
+            description: List a repository’s pull requests.
     github.pull-request:
       order: 23
       implementations:
         - github-repository.pull-request
       metadata:
         i18n:
+          zh-CN:
+            title: 读取合并请求详情
+            description: 读取一个合并请求的详情。
           en:
             title: Read a pull request
-            description: Read a pull request
+            description: Show the details of one pull request.
     github.pull-files:
       order: 24
       implementations:
         - github-repository.pull-files
       metadata:
         i18n:
+          zh-CN:
+            title: 读取合并请求文件差异
+            description: 查看一个合并请求的文件差异。
           en:
             title: Review changed files
-            description: Review changed files
+            description: Show the file changes of a pull request.
     github.create-pull:
       order: 25
       metadata:
         i18n:
+          zh-CN:
+            title: 创建合并请求
+            description: 创建一个新的合并请求。
           en:
             title: Create a pull request
-            description: Create a pull request
+            description: Open a new pull request.
     github.pull-submissions:
       order: 26
       metadata:
         i18n:
+          zh-CN:
+            title: 查询自己的合并请求提交记录
+            description: 查看经 KeeCo 提交的合并请求记录。
           en:
             title: List submitted requests
-            description: List submitted requests
+            description: List the pull requests submitted through KeeCo.
   operationGroups:
     browse:
       order: 1

@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: skills
+  title: 技能运行
+  description: 技能运行负责技能的发布、读取和使用授权：把技能发布为可用版本，向智能体提供技能内容，并决定哪些会话可以使用。
+  i18n:
+    en:
+      title: Skill runtime
+      description: 'The skill runtime publishes skills, serves their content and governs their use: it releases a skill as a usable version, gives the content to agents, and decides which conversations may use it.'
+  tags:
+    zh-CN:
+      - 技能
+      - 授权
+    en:
+      - Skills
+      - Authorization

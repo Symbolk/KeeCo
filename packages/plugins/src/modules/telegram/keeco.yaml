@@ -5,21 +5,25 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: Telegram
-  references:
-    - label: Telegram Bot API · GitHub
-      url: https://github.com/tdlib/telegram-bot-api
-    - label: Telegram Bot API · Documentation
-      url: https://core.telegram.org/bots/api
-  description: 管理Telegram应用配置，接收已验证的消息并通过已授权会话回复。
+  description: 把 Telegram 机器人接到 KeeCo。配置机器人凭据后，用户发给机器人的消息经验证和身份绑定进入对应的 KeeCo 会话，智能体的回复通过 Bot API 发回 Telegram。发送消息需要机器人凭据和对目标会话的授权，接收消息还需要验证来源并完成身份绑定。
   purpose: integrations
   section: apps
   i18n:
     en:
       title: Telegram
-      description: Configure the application, receive verified messages and reply through authorized sessions.
+      description: Connect a Telegram bot to KeeCo. After the bot credentials are configured, messages sent to the bot are verified and bound to a KeeCo account before entering the matching KeeCo conversation, and the agent replies through the Bot API. Sending messages requires the bot credentials and a grant on the target conversation; receiving them also requires source verification and identity binding.
   tags:
-    zh-CN: [消息, 协作]
-    en: [Messaging, Collaboration]
+    zh-CN:
+      - 即时消息
+      - 机器人
+    en:
+      - Messaging
+      - Bots
+  references:
+    - label: Telegram Bot API · GitHub
+      url: https://github.com/tdlib/telegram-bot-api
+    - label: Telegram Bot API · Documentation
+      url: https://core.telegram.org/bots/api
 spec:
   patches:
     insert:
@@ -30,14 +34,36 @@ spec:
     messages.sendTelegramMessage:
       order: 1
       requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 发送会话消息
+            description: 通过Telegram，把会话里的回复发给已授权的用户或群聊。
+          en:
+            title: Send a message
+            description: Send a conversation reply to an authorized user or group chat through Telegram.
     message-ingress.decodeTelegramEvent:
       order: 2
       requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 接收会话消息
+            description: 验证Telegram回调，把用户发来的消息接入已绑定的 KeeCo 会话。
+          en:
+            title: Receive chat messages
+            description: Verify Telegram callbacks and bring incoming messages into the bound KeeCo conversation.
+            requirements: Configure the app credentials and authorize the target conversation; receiving events also requires a verified callback and identity binding.
   operationGroups:
     messages:
       order: 1
       title: 会话消息
-      description: 通过应用连接已授权会话
+      description: 通过Telegram应用，在已授权的会话和用户之间收发消息。
+      metadata:
+        i18n:
+          en:
+            title: Chat messages
+            description: Exchange messages between authorized conversations and users through the Telegram app.
       operations:
         - messages.sendTelegramMessage
         - message-ingress.decodeTelegramEvent

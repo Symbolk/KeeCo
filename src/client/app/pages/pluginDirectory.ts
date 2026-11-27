@@ -59,6 +59,183 @@ export function packageSection(pkg: PluginPackage): PluginCatalogSection {
   return host || pkg.command ? 'builtin' : 'other';
 }
 
+/**
+ * How the plugin directory lays cards out. Purpose stays the filter vocabulary;
+ * these shelves are presentation only.
+ */
+export const pluginShelves = {
+  linkee: '灵玑OS',
+  keeco: 'KeeCo集成',
+  apps: '应用集成',
+  generated: '生成作品',
+  community: '社区',
+  other: '其他'
+} as const;
+export type PluginShelf = keyof typeof pluginShelves;
+const shelfSequence = [
+  'linkee',
+  'keeco',
+  'apps',
+  'generated',
+  'community',
+  'other'
+] as const satisfies readonly PluginShelf[];
+
+const aliases: Record<string, string> = {
+  office: 'documents',
+  linkeemem: 'memory',
+  authoring: 'keeco-creation'
+};
+
+/** Linkee products: community, memory, Klein, AppWeave, then DataMind. */
+const linkeeOrder = ['linkee-community', 'memory', 'klein', 'appweave', 'data'];
+/** Connections first, then creation, permission, documents and content subscriptions. */
+const keecoOrder = [
+  'enterprise-link',
+  'device-link',
+  'keeco-creation',
+  'permission-control',
+  'documents',
+  'knowledge-subscription',
+  'projects',
+  'whiteboard',
+  'knowledge',
+  'files',
+  'meeting',
+  'agenda',
+  'calendar',
+  'todos',
+  'notifications',
+  'directory',
+  'contacts',
+  'speech',
+  'sessions',
+  'coding',
+  'model-routing',
+  'automation',
+  'skills',
+  'workflows',
+  'conversion',
+  'websearch',
+  'browser',
+  'computer',
+  'photos',
+  'sms',
+  'device-actions',
+  'permission-control',
+  'credentials',
+  'plan',
+  'execute',
+  'goal',
+  'ask',
+  'compact'
+];
+/** Workplace apps, code hosts, then coding agents in their shipped catalog order. */
+const appOrder = [
+  'feishu',
+  'wecom',
+  'dingtalk',
+  'wechat',
+  'tencent-meeting',
+  'github',
+  'gitee',
+  'telegram',
+  'http-request',
+  'codex',
+  'claude-code',
+  'opencode',
+  'zcode',
+  'workbuddy',
+  'deepseek-harness',
+  'openclaw',
+  'hermes-agent',
+  'cursor',
+  'kimi-work'
+];
+const communityOrder: string[] = [];
+const linkeeKeys = new Set(linkeeOrder);
+const keecoKeys = new Set(keecoOrder);
+const appKeys = new Set(appOrder);
+const communityKeys = new Set(communityOrder);
+const unranked = 10_000;
+
+/** Stable identity for shelf placement. Host keys win over package names. */
+export function pluginCatalogKey(pkg: PluginPackage): string {
+  const command = pkg.command?.replace(/^\//, '');
+  let raw = pkg.hostKey ?? pkg.builtin ?? command ?? '';
+  if (!raw && pkg.packageKey.startsWith('keeco-command-'))
+    raw = pkg.packageKey.slice('keeco-command-'.length);
+  if (!raw && pkg.packageKey === '@keeco/plugins/authoring') raw = 'keeco-creation';
+  if (!raw) raw = pkg.packageKey.replace(/^@keeco\/plugins\//, '').split('/')[0] ?? pkg.packageKey;
+  return aliases[raw] ?? raw;
+}
+
+const generatedProducers = new Set(['KeeCo', 'Klein', 'AppWeave']);
+
+/** KeeCo 创作 saves authored packages. Klein and 织语 stamp generatedBy. */
+function isGeneratedWork(pkg: PluginPackage) {
+  return (
+    pkg.authored === true || (pkg.generatedBy != null && generatedProducers.has(pkg.generatedBy))
+  );
+}
+
+function generatedRank(pkg: PluginPackage) {
+  if (pkg.authored === true || pkg.generatedBy === 'KeeCo') return 0;
+  if (pkg.generatedBy === 'Klein') return 1;
+  if (pkg.generatedBy === 'AppWeave') return 2;
+  return unranked;
+}
+
+export function pluginShelf(pkg: PluginPackage): PluginShelf {
+  if (packageOrigin(pkg) === 'community') return 'community';
+  const key = pluginCatalogKey(pkg);
+  if (communityKeys.has(key)) return 'community';
+  if (isGeneratedWork(pkg)) return 'generated';
+  if (linkeeKeys.has(key) || packageSection(pkg) === 'linkee') return 'linkee';
+  if (appKeys.has(key) || (pkg.section === 'apps' && !keecoKeys.has(key))) return 'apps';
+  // Several KeeCo products are stored in the apps section so installed revisions keep their place.
+  if (keecoKeys.has(key) || pkg.command || pkg.platformState || packageSection(pkg) === 'builtin')
+    return 'keeco';
+  if (packageSection(pkg) === 'apps') return 'apps';
+  return 'other';
+}
+
+function shelfRank(pkg: PluginPackage) {
+  const shelf = pluginShelf(pkg);
+  if (shelf === 'generated') return generatedRank(pkg);
+  const key = pluginCatalogKey(pkg);
+  const order: readonly string[] = {
+    linkee: linkeeOrder,
+    keeco: keecoOrder,
+    apps: appOrder,
+    generated: [],
+    community: communityOrder,
+    other: []
+  }[shelf];
+  const index = order.indexOf(key);
+  return index === -1 ? unranked : index;
+}
+
+/** Regroup an already filtered plugin list. Does not change which plugins match a purpose tag. */
+export function arrangePluginShelves(rows: CatalogRow[], language: string) {
+  const grouped = new Map<PluginShelf, CatalogRow[]>();
+  for (const row of rows) {
+    const shelf = pluginShelf(row.pkg);
+    const list = grouped.get(shelf) ?? [];
+    list.push(row);
+    grouped.set(shelf, list);
+  }
+  return shelfSequence.flatMap((key) => {
+    const items = grouped.get(key);
+    if (!items?.length) return [];
+    items.sort((a, b) => {
+      const delta = shelfRank(a.pkg) - shelfRank(b.pkg);
+      return delta || a.name.localeCompare(b.name, language);
+    });
+    return [{ key, label: pluginShelves[key], rows: items }];
+  });
+}
+
 export function packagePurpose(pkg: PluginPackage): PluginPurpose {
   if (pkg.purpose) return pkg.purpose;
   const host = pkg.hostKey ?? pkg.builtin;

@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: websearch
+  title: 联网检索
+  description: 联网检索让智能体使用已配置的搜索服务查找网页、读取页面内容。调用受资源授权和出站策略约束；没有配置检索服务时不可用。
+  i18n:
+    en:
+      title: Web search
+      description: Web search lets an agent use a configured search service to find pages and read their content. Calls follow resource grants and outbound policy, and it stays unavailable until a search service is configured.
+  tags:
+    zh-CN:
+      - 检索
+      - 工具
+    en:
+      - Search
+      - Tools

@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 待办
-  description: 记录待办、到期时间及完成状态。
+  description: 记录和管理你的待办，包括内容、备注、到期时间和完成状态。可以在会话里让智能体列出还没完成的待办、按到期时间排序，或者新建和更新待办。
   purpose: tasks
   section: builtin
   i18n:
     en:
       title: To-dos
-      description: Maintain to-do items, due dates and completion status.
+      description: Keep track of your to-dos with their content, notes, due dates and completion status. In a conversation, ask the agent to list what is still open, sort items by due date, or create and update them.
   tags:
     zh-CN:
       - 待办
@@ -30,7 +30,8 @@ spec:
       order: 1
       resourceType: todos
       title: 读取待办
-      description: 读取待办
+      description: 查看当前账号的待办、到期时间和完成状态。
+
       group: 待办
       effect: none
       hosts:
@@ -39,7 +40,8 @@ spec:
       order: 2
       resourceType: todos
       title: 新建待办
-      description: 新建待办
+      description: 新增待办条目。
+
       group: 待办
       effect: idempotent
       hosts:
@@ -48,7 +50,8 @@ spec:
       order: 3
       resourceType: todos
       title: 更新待办
-      description: 更新待办
+      description: 修改待办的内容、到期时间或完成状态。
+
       group: 待办
       effect: idempotent
       hosts:
@@ -57,7 +60,8 @@ spec:
       order: 4
       resourceType: todos
       title: 删除待办
-      description: 删除待办
+      description: 删除指定的待办。
+
       group: 待办
       effect: idempotent
       hosts:
@@ -67,8 +71,10 @@ spec:
       kind: application
       entry: keeco-personal-todos
       version: 1.0.0
-      title: 待办 · list
-      description: 待办 · list
+      title: 查看待办
+
+      description: 列出当前账号的待办，带到期时间和完成状态。
+
       operation: list
       availability: host
       permissions:
@@ -79,8 +85,10 @@ spec:
       kind: application
       entry: keeco-personal-todos
       version: 1.0.0
-      title: 待办 · create
-      description: 待办 · create
+      title: 新建待办
+
+      description: 新建一条待办，可以设置到期时间和备注。
+
       operation: create
       availability: host
       permissions:
@@ -91,8 +99,10 @@ spec:
       kind: application
       entry: keeco-personal-todos
       version: 1.0.0
-      title: 待办 · update
-      description: 待办 · update
+      title: 更新待办
+
+      description: 修改待办的内容或到期时间，或者把它标记为已完成。
+
       operation: update
       availability: host
       permissions:

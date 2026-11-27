@@ -58,6 +58,28 @@ function feishuFiles() {
 }
 
 describe('versioned resource package assembly', () => {
+  it('carries an operation activity from the authored manifest to the release contract', () => {
+    const source = readFileSync(join(dataDir, 'keeco.yaml'), 'utf8');
+    const withActivity = (activity: string) => [
+      file(
+        'keeco.yaml',
+        source.replace(
+          '    json.keys:\n      kind: tool',
+          `    json.keys:\n      kind: tool\n      activity: ${activity}`
+        )
+      ),
+      ...nativeFiles().filter(({ path }) => path !== 'keeco.yaml')
+    ];
+    const { supply } = importManifestPackage(withActivity('resourceRead'), [], {
+      generateBundlePatch: true
+    });
+    expect(
+      releasePluginDeclaration(supply)?.capabilities.find(({ id }) => id === 'json.keys')
+    ).toMatchObject({ activity: 'resourceRead' });
+    expect(() =>
+      importManifestPackage(withActivity('unknown'), [], { generateBundlePatch: true })
+    ).toThrow(/activity/);
+  });
   it('assembles an Agent containing another Agent, a Plugin and a Skill from one keeco.yaml', () => {
     const base = { apiVersion: 'keeco.dev/v1alpha1' };
     const root = {
@@ -860,13 +882,11 @@ describe('versioned resource package assembly', () => {
   });
 
   it('binds independent Skill and Mcp references to the selected real LinkeeMem revision', () => {
-    const files = [
-      'keeco.yaml',
-      'plugin.json',
-      'mcp.json',
-      'icon.svg',
-      'skills/linkeemem/SKILL.md'
-    ].map((path) => read('packages/plugins/src/modules/memory', path));
+    // keeco.yaml derives the plugin.json of the shipped distribution.
+    const files = linkeeMemOffer.agentPlugin.files.map(({ path, content }) => ({
+      path,
+      content
+    }));
     const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files });
     if (!parsed.ok) throw Error(parsed.error);
     const legacy = toStandardPackageSupply(parsed.pkg);

@@ -251,7 +251,9 @@ function PublishedContents({
               title={copy(child.isError ? '无法读取此资源的指定版本' : '正在读取文档')}
               actions={
                 child.isError && (
-                  <Button onClick={() => void child.refetch()}>{copy('重试')}</Button>
+                  <Button variant="outlined" onClick={() => void child.refetch()}>
+                    {copy('重试')}
+                  </Button>
                 )
               }
             />
@@ -387,7 +389,7 @@ function PublishedInstallation({
             </Button>
           )}
           {management && result.operation.phase === 'failed' && (
-            <Button disabled={busy} onClick={() => void perform('retry')}>
+            <Button variant="outlined" disabled={busy} onClick={() => void perform('retry')}>
               {copy('重试')}
             </Button>
           )}

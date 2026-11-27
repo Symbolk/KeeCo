@@ -3,10 +3,13 @@ import {
   capabilityOrigin,
   documentAssetLocalization,
   localizedAssetField,
+  localizedAssetTags,
   pluginCatalogTags,
   pluginComponentPresentation,
   pluginDeclarationDisplay,
+  pluginDocumentationFiles,
   pluginReleaseIcons,
+  releasePluginDocumentDeclarations,
   releasePluginReferences,
   storedBuiltinPackageName,
   type CapabilityOrigin,
@@ -16,6 +19,7 @@ import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
 import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plugins/documents';
 import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
+import { shippedBundleIcon } from '@keeco/plugins/composition';
 import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import {
   archivedLinkeeMemCatalogSupply,
@@ -153,7 +157,7 @@ export function standardPluginCatalogEntry(
     acquisition: revision.acquisition,
     shipped:
       !!host ||
-      !!shippedSessionCommand(revision.packageKey, revision.digest) ||
+      !!shippedSessionCommand(revision) ||
       isShippedLinkeeMemDigest(revision.digest) ||
       shippedPackage?.packageKey === revision.packageKey ||
       (!revision.acquisition &&
@@ -223,7 +227,7 @@ function buildStandardPluginCatalogEntry(
   const host = bundles.find((bundle) => matches(bundle.supply));
   const externalAgent =
     host && externalAgentPlugins.find(({ entry }) => entry.name === host.supply.packageKey);
-  const command = shippedSessionCommand(revision.packageKey, revision.digest);
+  const command = shippedSessionCommand(revision);
   const hostKey = host?.supply.packageKey.replace(/^@keeco\/plugins\//, '');
   const files =
     host?.supply.files ??
@@ -237,7 +241,23 @@ function buildStandardPluginCatalogEntry(
   const archivedMemory = archivedLinkeeMemCatalogSupply(revision);
   const rootReferences =
     references.root ?? (archivedMemory && releasePluginReferences(archivedMemory).root);
-  const icon = icons.root ?? command?.icon;
+  // The product mark follows the running host bundle. An older installed release
+  // keeps its own files, while home and the catalog show the current artwork.
+  const icon =
+    shippedBundleIcon(storedBuiltinPackageName(revision.packageKey)) ?? icons.root ?? command?.icon;
+  // Documents travel with the exact shipped release: only paths the manifest
+  // declares are read, and only from the files sealed beside it. Feishu still
+  // presents the guides of the shipped documentation inventory.
+  const declaredDocuments = files && releasePluginDocumentDeclarations(revision).root;
+  const documentationFiles = declaredDocuments?.length
+    ? files &&
+      pluginDocumentationFiles(declaredDocuments, (path) => {
+        const file = files.find((item) => item.path === path);
+        return file && { content: file.content, digest: file.digest };
+      })
+    : hostKey === 'feishu'
+      ? bundledPluginDocumentation('feishu')
+      : undefined;
   const contents =
     files &&
     bundledContents(
@@ -253,10 +273,20 @@ function buildStandardPluginCatalogEntry(
               .map((part) => part.name)
           : undefined)
     );
-  const localized = documentAssetLocalization(manifest);
-  const catalogTags = pluginCatalogTags(
-    archivedMemory ? documentAssetLocalization(archivedMemory.originalManifest) : localized
-  );
+  // An archived shipped release of LinkeeMem keeps its identity and presents the
+  // copy of the current offer, as it already does for its tags.
+  const localized = documentAssetLocalization(archivedMemory?.originalManifest ?? manifest);
+  // A session command declares its tags in its keeco.yaml, beside its catalog copy.
+  const catalogTags = command
+    ? {
+        localizedTags: {
+          'zh-CN': localizedAssetTags(command, 'zh-CN').map((tag) => tag.label),
+          en: localizedAssetTags(command, 'en').map((tag) => tag.label)
+        }
+      }
+    : pluginCatalogTags(
+        archivedMemory ? documentAssetLocalization(archivedMemory.originalManifest) : localized
+      );
   // Keep pinned package contents and component identifiers intact when presenting older receipts.
   const displayText = (text: string) =>
     revision.digest === previousLinkeeMemDigest ? text.replace(/Lin[kK]eeMem/g, 'LinkeeMem') : text;
@@ -327,6 +357,27 @@ function buildStandardPluginCatalogEntry(
     declared.trim().length > 0 &&
     (customConnector ||
       (declared.length <= 12 && revision.components.some((c) => c.kind === 'bundle-host')));
+  const catalogName = host
+    ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
+    : labelOnly
+      ? declared
+      : importedName;
+  const catalogSummary = bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description'));
+  // A declaration carries scalar text beside its translations. Clients choose a
+  // language from one localized value, so the translated text must not stay behind.
+  const translatedDeclaration = (
+    name: 'name' | 'summary'
+  ): typeof catalogName | { 'zh-CN': string; en: string } =>
+    !declaration
+      ? name === 'name'
+        ? catalogName
+        : catalogSummary
+      : declaration.i18n
+        ? {
+            'zh-CN': localizedAssetField(declaration, name, 'zh-CN'),
+            en: localizedAssetField(declaration, name, 'en')
+          }
+        : declaration[name];
   return {
     ...(icon ? { icon } : {}),
     ...(rootReferences ? { references: rootReferences } : {}),
@@ -334,37 +385,17 @@ function buildStandardPluginCatalogEntry(
     ...catalogTags,
     ...(generatedBy ? { generatedBy } : {}),
     ...(contents ? { contents } : {}),
-    ...(hostKey === 'feishu' ? { documentationFiles: bundledPluginDocumentation('feishu') } : {}),
-    ...(hostKey === 'klein' || hostKey === 'appweave'
-      ? {
-          documentationFiles: host!.supply.files
-            .filter(
-              (file) =>
-                file.path ===
-                (hostKey === 'klein' ? 'skills/web-app-workflow/SKILL.md' : 'guides/appweave.md')
-            )
-            .map((file) => ({
-              path: file.path,
-              title: hostKey === 'klein' ? '编译和安装网站插件' : '织语使用指南',
-              content: new TextDecoder().decode(file.content),
-              digest: file.digest
-            }))
-        }
-      : {}),
+    ...(documentationFiles?.length ? { documentationFiles } : {}),
     ...(hostKey ? { hostKey } : {}),
     ...(externalAgent ? { externalAgentProvider: externalAgent.definition.provider } : {}),
     ...(host?.hostRequirement ? { hostRequirement: host.hostRequirement } : {}),
     ...(command ? { command: command.command } : {}),
     ...(publisher ? { publisher } : {}),
     origin,
-    name: host
-      ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
-      : labelOnly
-        ? declared
-        : importedName,
-    summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
     ...declaration,
+    name: translatedDeclaration('name'),
+    summary: translatedDeclaration('summary'),
     ...(!(declaration && 'developer' in declaration && declaration.developer) && publisher
       ? { developer: publisher }
       : {}),

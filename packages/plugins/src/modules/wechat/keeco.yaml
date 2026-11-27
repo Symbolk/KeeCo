@@ -5,16 +5,20 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 微信
-  description: 管理微信应用配置，接收已验证的消息并通过已授权会话回复。
+  description: 把微信公众号接到 KeeCo。配置应用 ID、密钥和回调校验信息后，用户发给公众号的消息经回调验证和身份绑定进入对应的 KeeCo 会话，智能体的回复通过公众号发回微信。发送消息需要应用凭据和对目标会话的授权，接收消息还需要验证回调并完成身份绑定。
   purpose: integrations
   section: apps
   i18n:
     en:
-      title: Wechat
-      description: Configure the application, receive verified messages and reply through authorized sessions.
+      title: WeChat
+      description: Connect a WeChat official account to KeeCo. After the app ID, secret and callback verification details are configured, messages sent to the account pass callback verification and identity binding and enter the matching KeeCo conversation, and the agent replies through the account. Sending messages requires the app credentials and a grant on the target conversation; receiving them also requires a verified callback and identity binding.
   tags:
-    zh-CN: [消息, 协作]
-    en: [Messaging, Collaboration]
+    zh-CN:
+      - 即时消息
+      - 机器人
+    en:
+      - Messaging
+      - Bots
 spec:
   patches:
     insert:
@@ -25,14 +29,36 @@ spec:
     messages.sendWechatMessage:
       order: 1
       requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 发送会话消息
+            description: 通过微信，把会话里的回复发给已授权的用户或群聊。
+          en:
+            title: Send a message
+            description: Send a conversation reply to an authorized user or group chat through WeChat.
     message-ingress.decodeWechatEvent:
       order: 2
       requirements: 配置应用凭据并授权目标会话；接收事件还须验证回调与身份绑定。
+      metadata:
+        i18n:
+          zh-CN:
+            title: 接收会话消息
+            description: 验证微信回调，把用户发来的消息接入已绑定的 KeeCo 会话。
+          en:
+            title: Receive chat messages
+            description: Verify WeChat callbacks and bring incoming messages into the bound KeeCo conversation.
+            requirements: Configure the app credentials and authorize the target conversation; receiving events also requires a verified callback and identity binding.
   operationGroups:
     messages:
       order: 1
       title: 会话消息
-      description: 通过应用连接已授权会话
+      description: 通过微信应用，在已授权的会话和用户之间收发消息。
+      metadata:
+        i18n:
+          en:
+            title: Chat messages
+            description: Exchange messages between authorized conversations and users through the WeChat app.
       operations:
         - messages.sendWechatMessage
         - message-ingress.decodeWechatEvent

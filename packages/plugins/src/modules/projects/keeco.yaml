@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 项目
-  description: 维护项目、文件与工作区的共享存储及权限边界。
+  description: 项目把本地文件夹带进 KeeCo。每个项目有自己的资料、文件树和会话记录；在会话里可以让智能体查找和阅读项目文件、增删资料，以及查看 Git 状态、差异和提交历史。提交、暂存、切换分支和解决冲突这类版本操作需要你授权，修改文件也按桌面和 Web 分别授权。
   purpose: content
   section: builtin
   i18n:
     en:
-      title: Project resources
-      description: Maintain shared project, file and workspace storage with resource authorization.
+      title: Projects
+      description: Projects bring local folders into KeeCo. Each project has its own materials, file tree and conversation history; in a conversation, ask the agent to find and read project files, add or remove materials, and check Git status, diffs and commit history. Version operations such as committing, staging, switching branches and resolving conflicts need your approval, and file edits are authorized separately for desktop and web.
   tags:
     zh-CN:
       - 项目管理
@@ -30,7 +30,8 @@ spec:
       order: 1
       resourceType: projects
       title: 读取项目
-      description: 读取项目
+      description: 查看项目列表、项目信息和会话记录。
+
       group: 项目与代码
       effect: none
       hosts:
@@ -40,7 +41,8 @@ spec:
       order: 2
       resourceType: projects
       title: 创建项目
-      description: 创建项目
+      description: 新建项目。
+
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -49,7 +51,8 @@ spec:
       order: 3
       resourceType: projects
       title: 管理项目
-      description: 管理项目
+      description: 修改、归档和恢复项目。
+
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -58,7 +61,8 @@ spec:
       order: 4
       resourceType: projects
       title: 读取项目文件
-      description: 读取项目文件
+      description: 读取项目工作区里的文件。
+
       group: 项目与代码
       effect: none
       hosts:
@@ -68,7 +72,8 @@ spec:
       order: 5
       resourceType: projects
       title: 修改项目文件
-      description: 修改项目文件
+      description: 在项目工作区里创建、修改或删除文件。
+
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -78,7 +83,8 @@ spec:
       order: 6
       resourceType: projects
       title: 执行项目程序
-      description: 执行项目程序
+      description: 在项目工作区里运行程序或命令。
+
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -87,7 +93,8 @@ spec:
       order: 7
       resourceType: projects
       title: 项目版本管理
-      description: 项目版本管理
+      description: 提交、暂存、切换分支和解决冲突等版本操作。
+
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -97,8 +104,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · list
-      description: 项目与代码 · list
+      title: 查看项目
+
+      description: 列出当前账号的项目。
+
       operation: list
       availability: host
       permissions:
@@ -109,8 +118,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · create
-      description: 项目与代码 · create
+      title: 新建项目
+
+      description: 新建一个项目。
+
       operation: create
       availability: host
       permissions:
@@ -121,8 +132,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · update
-      description: 项目与代码 · update
+      title: 修改项目
+
+      description: 修改项目的名称和说明。
+
       operation: update
       availability: host
       permissions:
@@ -133,8 +146,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · archive
-      description: 项目与代码 · archive
+      title: 归档项目
+
+      description: 归档项目，归档后不再出现在项目列表里。
+
       operation: archive
       availability: host
       permissions:
@@ -145,8 +160,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · restore
-      description: 项目与代码 · restore
+      title: 恢复项目
+
+      description: 把已归档的项目恢复到项目列表。
+
       operation: restore
       availability: host
       permissions:
@@ -157,8 +174,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · files.read
-      description: 项目与代码 · files.read
+      title: 读取项目文件
+
+      description: 读取项目工作区里的文件内容。
+
       operation: files.read
       availability: host
       permissions:
@@ -169,8 +188,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · files.write
-      description: 项目与代码 · files.write
+      title: 写入项目文件
+
+      description: 在项目工作区里创建或覆盖文件。
+
       operation: files.write
       availability: host
       permissions:
@@ -181,8 +202,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · execute
-      description: 项目与代码 · execute
+      title: 运行项目程序
+
+      description: 在项目工作区里运行程序或命令。
+
       operation: execute
       availability: host
       permissions:
@@ -193,8 +216,10 @@ spec:
       kind: application
       entry: keeco-projects
       version: 1.0.0
-      title: 项目与代码 · git
-      description: 项目与代码 · git
+      title: 项目版本操作
+
+      description: 执行项目的 Git 操作。
+
       operation: git
       availability: host
       permissions:
@@ -313,6 +338,7 @@ spec:
           action: project.materials.remove
     project.material.read:
       kind: session
+      activity: resourceRead
       entry: keeco-projects
       version: 1.0.0
       title: project.material.read
@@ -324,6 +350,7 @@ spec:
           action: project.material.read
     project.sessions.search:
       kind: session
+      activity: resourceRead
       entry: keeco-projects
       version: 1.0.0
       title: project.sessions.search
@@ -335,6 +362,7 @@ spec:
           action: project.sessions.search
     project.git.status:
       kind: session
+      activity: resourceRead
       entry: keeco-projects
       version: 1.0.0
       title: project.git.status
@@ -346,6 +374,7 @@ spec:
           action: project.git.status
     project.git.diff:
       kind: session
+      activity: resourceRead
       entry: keeco-projects
       version: 1.0.0
       title: project.git.diff
@@ -357,6 +386,7 @@ spec:
           action: project.git.diff
     project.git.log:
       kind: session
+      activity: resourceRead
       entry: keeco-projects
       version: 1.0.0
       title: project.git.log

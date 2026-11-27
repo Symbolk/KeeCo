@@ -4,21 +4,25 @@ metadata:
   name: feishu
   version: 1.0.0
   title: 飞书
-  icon: icon.svg
-  description: 在会话中读写飞书文档、浏览知识库，管理飞书日程。企业服务可接入消息和通讯录。
+  description: 连接飞书后，可以在会话里读写飞书文档、浏览知识库和云盘，读取电子表格与多维表格，查看任务，并管理日历日程。个人功能使用你授权的飞书账号；部署在企业服务器时，还可以接入机器人消息和组织通讯录。创建或修改文档、修改日程、发送消息这类写操作需要单独授权。
   purpose: integrations
   section: apps
   i18n:
     en:
       title: Feishu
-      description: Read and write Feishu documents, browse wikis and manage calendars. Connect messages and the directory on an enterprise server.
+      description: After connecting Feishu, read and write Feishu documents, browse wikis and Drive folders, read spreadsheets and Base records, look up tasks and manage calendar events in a conversation. Personal features use your own authorized Feishu account; on an enterprise server the plugin can also carry bot messages and the organization directory. Writes, such as creating or editing documents, changing events or sending messages, need a separate grant.
   tags:
     zh-CN:
-      - 日程
-      - 通讯录
+      - 文档
+      - 日历
+      - 知识库
+      - 电子表格
     en:
+      - Documents
       - Calendars
-      - Directory
+      - Wiki
+      - Spreadsheets
+  icon: icon.svg
 spec:
   patches:
     insert:

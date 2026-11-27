@@ -1,0 +1,15 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: personal-files
+  title: 个人文件
+  description: 个人文件保存你授权给 KeeCo 的本地文件及其版本，供智能体读取。读取受每个文件的授权约束。
+  i18n:
+    en:
+      title: Personal files
+      description: Personal files keep the local files you authorize KeeCo to use, together with their versions, so an agent can read them. Access follows each file’s own grant.
+  tags:
+    zh-CN:
+      - 存储
+    en:
+      - Storage

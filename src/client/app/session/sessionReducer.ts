@@ -193,12 +193,16 @@ export function sessionViewReducer(
   switch (action.type) {
     case 'reset':
       return { ...initialSessionViewState };
-    case 'loadStarted':
-      return { ...state, status: state.session ? 'ready' : 'loading', error: undefined };
+    case 'loadStarted': {
+      const status = state.session ? 'ready' : 'loading';
+      return state.status === status && state.error === undefined
+        ? state
+        : { ...state, status, error: undefined };
+    }
     case 'loadFailed':
       return {
         ...state,
-        status: 'error',
+        status: state.session ? 'ready' : 'error',
         error: action.message,
         connection: state.connection === 'revoked' ? 'revoked' : 'offline'
       };

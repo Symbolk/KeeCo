@@ -27,6 +27,8 @@ import {
 } from '@keeco/components/basic';
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { omniRouteProviderModelIds } from '@keeco/contracts/omniroute/model-declarations';
@@ -213,6 +215,8 @@ export function ModelSetupWizard({
       form.setFieldValue('apiKey', '');
       const result = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       if (!mounted.current) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.selfMaas.models });
+      void qc.invalidateQueries({ queryKey: queryKeys.selfModels });
       const models = [
         ...new Map(
           result.data.filter((model) => model.id.trim()).map((model) => [model.id, model])
@@ -269,6 +273,8 @@ export function ModelSetupWizard({
       if (!providerId) return;
       const result = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       if (!mounted.current) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.selfMaas.models });
+      void qc.invalidateQueries({ queryKey: queryKeys.selfModels });
       const models = [
         ...new Map(
           result.data.filter((model) => model.id.trim()).map((model) => [model.id, model])
@@ -720,10 +726,7 @@ export function ModelSetupWizard({
                 )}
                 {modelRows.map((id) => {
                   const discovered = discoveredModels.find((model) => model.id === id);
-                  const tags = [
-                    ...(discovered?.vision ? [interfaceCopy('视觉')] : []),
-                    ...(discovered?.reasoning ? [interfaceCopy('推理')] : [])
-                  ];
+                  const tags = discovered ? reportedModelCapabilityLabels(discovered) : [];
                   return (
                     <li key={id}>
                       <span className="provider-model-name">{id}</span>

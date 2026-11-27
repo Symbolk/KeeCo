@@ -95,15 +95,28 @@ const HISTORY_WIDTH_KEY = 'keeco.session.history-width';
 const HISTORY_WIDTH_MIN = 200;
 const HISTORY_WIDTH_MAX = 520;
 const HISTORY_WIDTH_MAIN_RESERVE = 480;
+const HISTORY_WIDTH_FLOOR_UNIFIED = 260;
+const HISTORY_WIDTH_FLOOR_SESSION = 280;
+/** Share of the viewport used until the reader drags the column. */
+const HISTORY_WIDTH_RATIO = 0.22;
+const HISTORY_WIDTH_PREFERRED_CAP = 440;
 
-function readStoredHistoryWidth(fallback: number) {
+function storedHistoryWidth() {
   try {
-    const value = Number(localStorage.getItem(HISTORY_WIDTH_KEY));
-    if (!Number.isFinite(value)) return fallback;
+    const raw = localStorage.getItem(HISTORY_WIDTH_KEY);
+    if (raw == null || raw === '') return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return null;
     return Math.round(Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, value)));
   } catch {
-    return fallback;
+    return null;
   }
+}
+
+function preferredHistoryWidth(floor: number, viewportWidth: number) {
+  const span = Number.isFinite(viewportWidth) ? Math.max(0, viewportWidth) : 0;
+  const ratioWidth = Math.min(HISTORY_WIDTH_PREFERRED_CAP, Math.round(span * HISTORY_WIDTH_RATIO));
+  return Math.min(HISTORY_WIDTH_MAX, Math.max(HISTORY_WIDTH_MIN, floor, ratioWidth));
 }
 export function useSharedSessionLayout() {
   useInterfaceLanguage();
@@ -179,11 +192,19 @@ function SessionLayoutHost({
   const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyVisible = (mobile || historyAvailable) && historyOpen;
-  const defaultHistoryWidth = navigation ? 260 : 280;
+  const defaultHistoryWidth = navigation
+    ? HISTORY_WIDTH_FLOOR_UNIFIED
+    : HISTORY_WIDTH_FLOOR_SESSION;
   const historyPanel = useRef<HTMLElement>(null);
   const historyDrag = useRef<{ x: number; width: number } | null>(null);
-  const [historyWidth, setHistoryWidth] = useState(() =>
-    readStoredHistoryWidth(defaultHistoryWidth)
+  const historyWidthCustom = useRef(storedHistoryWidth() != null);
+  const [historyWidth, setHistoryWidth] = useState(
+    () =>
+      storedHistoryWidth() ??
+      preferredHistoryWidth(
+        defaultHistoryWidth,
+        typeof window === 'undefined' ? 0 : window.innerWidth
+      )
   );
   const [historyResizing, setHistoryResizing] = useState(false);
   const maxHistoryWidth = useCallback(() => {
@@ -196,6 +217,7 @@ function SessionLayoutHost({
   }, []);
   const applyHistoryWidth = useCallback(
     (value: number) => {
+      historyWidthCustom.current = true;
       const next = Math.round(Math.min(maxHistoryWidth(), Math.max(HISTORY_WIDTH_MIN, value)));
       setHistoryWidth(next);
       try {
@@ -206,6 +228,25 @@ function SessionLayoutHost({
     },
     [maxHistoryWidth]
   );
+  const resetHistoryWidth = useCallback(() => {
+    historyWidthCustom.current = false;
+    try {
+      localStorage.removeItem(HISTORY_WIDTH_KEY);
+    } catch {
+      // The column still returns to the viewport proportion for this visit.
+    }
+    setHistoryWidth(preferredHistoryWidth(defaultHistoryWidth, window.innerWidth));
+  }, [defaultHistoryWidth]);
+  useEffect(() => {
+    if (mobile) return;
+    const apply = () => {
+      if (historyWidthCustom.current) return;
+      setHistoryWidth(preferredHistoryWidth(defaultHistoryWidth, window.innerWidth));
+    };
+    apply();
+    window.addEventListener('resize', apply);
+    return () => window.removeEventListener('resize', apply);
+  }, [defaultHistoryWidth, mobile]);
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
   const conversationHeader =
     /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname) &&
@@ -771,7 +812,7 @@ function SessionLayoutHost({
                   aria-valuemax={HISTORY_WIDTH_MAX}
                   aria-valuenow={historyWidth}
                   title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
-                  onDoubleClick={() => applyHistoryWidth(defaultHistoryWidth)}
+                  onDoubleClick={resetHistoryWidth}
                   onKeyDown={(event) => {
                     const step = event.shiftKey ? 80 : 24;
                     const next =

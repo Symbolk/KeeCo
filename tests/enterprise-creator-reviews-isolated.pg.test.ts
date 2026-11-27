@@ -456,6 +456,16 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         ? await submitCommunityListing('agent', agentReview.id, agentCommunityKey, '1.0.0')
         : undefined;
       expect((await history('agent'))[0].delivery).toBe('published');
+      await post(
+        '/api/v1/agents/draft/update' + agentQuery,
+        {
+          expectedVersion: 1,
+          spec: { ...agentSpec, instructions: { system: 'Unreviewed enterprise instruction.' } }
+        },
+        admin.headers
+      );
+      const unreviewedRevision = await buildAgent(2);
+      await releaseAgent(unreviewedRevision, 403);
       await post('/api/v1/agents/draft/update?agentId=' + agent.id, {
         expectedVersion: 1,
         spec: { ...agentSpec, instructions: { system: 'V2 new system instruction.' } }
@@ -466,7 +476,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         targetId: approvedAgent.targetId
       });
       await releaseAgent(revision, 403);
-      await releaseAgent(await buildAgent(2));
+      await releaseAgent(unreviewedRevision, 403);
+      await releaseAgent(await buildAgent(3));
       if (communityAgentId) {
         expect(
           await submitCommunityListing('agent', agentUpdate.id, agentCommunityKey, '1.1.0')

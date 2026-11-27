@@ -14,7 +14,7 @@
   },
   "files": [
     "keeco.yaml",
-    "icon.svg",
+    "icon.png",
     "schemas/operations.json",
     "dist/plugin.mjs",
     "compiler",

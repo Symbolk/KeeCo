@@ -89,8 +89,10 @@
   border-top: 1px solid var(--sess-border);
 }
 .unified-workspace > .sess-history {
-  flex-basis: 260px;
-  width: 260px;
+  /* Same proportion as preferredHistoryWidth, with the unified floor of 260px. */
+  --sess-history-width: clamp(260px, 22vw, 440px);
+  flex-basis: var(--sess-history-width);
+  width: var(--sess-history-width);
   padding: 16px 10px 0;
 }
 .unified-workspace .sess-history-tools {

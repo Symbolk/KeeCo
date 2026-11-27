@@ -1,0 +1,844 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: platform
+  title: KeeCo 平台组件
+  description: 宿主启动时直接装载的内置组件：平台自己的服务、执行核心的运行时服务和内置工具包，不作为独立插件安装。
+  i18n:
+    en:
+      title: KeeCo platform services
+      description: 'Built-in services the host mounts at startup: the platform’s own services, the runtime services of the execution core and bundled tool packages. They are not installed as separate plugins.'
+  tags:
+    zh-CN:
+      - 平台
+    en:
+      - Platform
+spec:
+  contains:
+    plugins:
+      - benchmark-registry
+      - evaluation
+      - creator-registry
+      - optimization-registry
+      - directory
+      - feishu-calendar-containers
+      - connector-github
+      - connector-gitee
+      - document
+      - h2h
+      - intent-router
+      - plugin-resources
+      - sandbox
+      - foundation
+      - monitor
+      - agent-context
+      - identity
+      - team-spaces
+      - personal-local-storage
+      - personal-local-sessions
+      - personal-local-model-catalog
+      - personal-local-runs
+      - budget
+      - native-tools
+      - execution-binding
+      - agent-driver
+      - agent-loop
+      - tags
+      - governed-keys
+      - app-store
+      - identity-principal
+      - identity-authorization
+      - identity-local-owner-principal
+      - app-store-external-containers
+      - harness.core.llm
+      - harness.core.system-prompt
+      - harness.core.tools
+      - harness.core.sessions
+      - harness.core.session-projections
+      - harness.core.agents
+      - harness.core.agent-loop
+      - harness.core.session-persistence
+      - harness.core.loader
+      - text-tools
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: benchmark-registry
+  title: 评测基准目录
+  description: 登记评测基准及其版本，供技能评测选择和复用。
+  tags:
+    zh-CN:
+      - 评测
+      - 目录
+    en:
+      - Evaluation
+      - Catalog
+  i18n:
+    en:
+      title: Benchmark catalog
+      description: Register evaluation benchmarks and their versions for skill evaluation.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: evaluation
+  title: 技能评测
+  description: 执行技能评测方案，记录试验结果、进度和评测证据。
+  tags:
+    zh-CN:
+      - 评测
+      - 技能
+    en:
+      - Evaluation
+      - Skills
+  i18n:
+    en:
+      title: Skill evaluation
+      description: Run skill evaluation plans and record trial results, progress and evidence.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: creator-registry
+  title: 创建流程注册
+  description: 登记创建处理器，连接会话需求、草稿和发布流程。
+  tags:
+    zh-CN:
+      - 创建
+      - 运行
+    en:
+      - Creation
+      - Runtime
+  i18n:
+    en:
+      title: Creation registry
+      description: Connect conversation requests, drafts and publication handlers.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: optimization-registry
+  title: 优化流程注册
+  description: 协调优化处理器、候选评测和采用流程。
+  tags:
+    zh-CN:
+      - 优化
+      - 运行
+    en:
+      - Optimization
+      - Runtime
+  i18n:
+    en:
+      title: Optimization registry
+      description: Coordinate optimization handlers, candidate evaluation and adoption.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: directory
+  title: 通讯录
+  description: 查询已授权的成员、部门与组织信息。
+  tags:
+    zh-CN:
+      - 通讯录
+      - 协作
+    en:
+      - Directory
+      - Collaboration
+  i18n:
+    en:
+      title: Directory
+      description: Look up authorized member, department and organization information.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: feishu-calendar-containers
+  title: 飞书日历存储
+  description: 按插件安装记录隔离飞书日历数据。
+  tags:
+    zh-CN:
+      - 日历
+      - 存储
+    en:
+      - Calendar
+      - Storage
+  i18n:
+    en:
+      title: Feishu calendar storage
+      description: Isolate Feishu calendar data by plugin installation.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connector-github
+  title: GitHub
+  description: 连接 GitHub 账号，按授权范围读取仓库、分支并执行已开放的仓库操作。
+  tags:
+    zh-CN:
+      - 连接
+      - 代码
+    en:
+      - Connections
+      - Code
+  i18n:
+    en:
+      title: GitHub
+      description: Connect a GitHub account to read repositories and branches and perform supported repository operations within granted scopes.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connector-gitee
+  title: Gitee
+  description: 连接 Gitee 账号，按授权范围读取仓库、分支并执行已开放的仓库操作。
+  tags:
+    zh-CN:
+      - 连接
+      - 代码
+    en:
+      - Connections
+      - Code
+  i18n:
+    en:
+      title: Gitee
+      description: Connect a Gitee account to read repositories and branches and perform supported repository operations within granted scopes.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: document
+  title: 文档管理
+  description: 保存文档版本、修改提案与操作回执。
+  tags:
+    zh-CN:
+      - 文档
+      - 编辑
+    en:
+      - Documents
+      - Editing
+  i18n:
+    en:
+      title: Document management
+      description: Store document versions, change proposals and operation receipts.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: h2h
+  title: 交心
+  description: 维护个人交心会话及其关系上下文。
+  tags:
+    zh-CN:
+      - 陪伴
+      - 会话
+    en:
+      - Companionship
+      - Conversations
+  i18n:
+    en:
+      title: Personal companion
+      description: Maintain personal companion conversations and their relationship context.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: intent-router
+  title: 会话导航
+  description: 根据用户意图提供项目和会话候选，由用户选择去向。
+  tags:
+    zh-CN:
+      - 导航
+      - 会话
+    en:
+      - Navigation
+      - Conversations
+  i18n:
+    en:
+      title: Conversation navigation
+      description: Suggest projects and conversations based on user intent, leaving the destination choice to the user.
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: plugin-resources
+  title: 插件资源
+  description: 管理已发布技能和智能体的版本、安装与会话选择。
+  i18n:
+    en:
+      title: Plugin resources
+      description: Manage published skill and agent versions, installations and session selections.
+  tags:
+    zh-CN:
+      - 技能
+      - 智能体
+    en:
+      - Skills
+      - Agents
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: sandbox
+  title: 代码执行环境
+  description: 为获准的调试和执行提供隔离文件与命令环境。
+  i18n:
+    en:
+      title: Code execution environment
+      description: Isolated files and commands for authorized debugging and execution.
+  tags:
+    zh-CN:
+      - 执行
+      - 代码
+    en:
+      - Execution
+      - Code
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: foundation
+  title: 插件生命周期
+  description: 记录插件的加载与释放事件，供运行诊断查询。
+  i18n:
+    en:
+      title: Plugin lifecycle
+      description: Record plugin loading and disposal events for runtime diagnostics.
+  tags:
+    zh-CN:
+      - 运行
+      - 诊断
+    en:
+      - Runtime
+      - Diagnostics
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: monitor
+  title: 运行监测
+  description: 记录有界诊断事件并提供运行状态观察。
+  i18n:
+    en:
+      title: Runtime monitoring
+      description: Record bounded diagnostics and expose runtime status.
+  tags:
+    zh-CN:
+      - 诊断
+      - 运行
+    en:
+      - Diagnostics
+      - Runtime
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: agent-context
+  title: 智能体上下文
+  description: 为智能体提供会话、记忆与任务执行上下文。
+  i18n:
+    en:
+      title: Agent context
+      description: Provide conversation, memory and task context to agents.
+  tags:
+    zh-CN:
+      - 智能体
+      - 上下文
+    en:
+      - Agents
+      - Context
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: identity
+  title: 账号身份
+  description: 维护账号、登录方式与登录会话。
+  i18n:
+    en:
+      title: Account identity
+      description: Manage accounts, sign-in methods and login sessions.
+  tags:
+    zh-CN:
+      - 账号
+      - 身份
+    en:
+      - Accounts
+      - Identity
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: team-spaces
+  title: 团队成员
+  description: 管理团队成员关系及相应的资源访问范围。
+  i18n:
+    en:
+      title: Team membership
+      description: Manage team membership and resource scopes.
+  tags:
+    zh-CN:
+      - 团队
+      - 授权
+    en:
+      - Teams
+      - Authorization
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: personal-local-storage
+  title: 本地数据存储
+  description: 在本机 SQLite 数据库中保存应用数据。
+  i18n:
+    en:
+      title: Local data storage
+      description: Store application data in the local SQLite database.
+  tags:
+    zh-CN:
+      - 数据
+      - 存储
+    en:
+      - Data
+      - Storage
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: personal-local-sessions
+  title: 本地会话存储
+  description: 保存本机项目、会话、消息与资源关联。
+  i18n:
+    en:
+      title: Local conversation storage
+      description: Store local projects, conversations, messages and resource links.
+  tags:
+    zh-CN:
+      - 会话
+      - 存储
+    en:
+      - Conversations
+      - Storage
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: personal-local-model-catalog
+  title: 本地模型目录
+  description: 保存本机模型配置、目录与发布版本。
+  i18n:
+    en:
+      title: Local model catalog
+      description: Store local model settings, catalog entries and published versions.
+  tags:
+    zh-CN:
+      - 模型
+      - 存储
+    en:
+      - Models
+      - Storage
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: personal-local-runs
+  title: 本地任务执行
+  description: 记录本机任务、工具调用与执行状态，支持中断后恢复。
+  i18n:
+    en:
+      title: Local task execution
+      description: Record local tasks, tool calls and execution state to support recovery after interruption.
+  tags:
+    zh-CN:
+      - 任务
+      - 运行
+    en:
+      - Tasks
+      - Runtime
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: budget
+  title: 预算与用量
+  description: 管理执行限流及模型和非模型用量记账。
+  i18n:
+    en:
+      title: Budgets and usage
+      description: Manage execution rate limits and model and tool usage accounting.
+  tags:
+    zh-CN:
+      - 预算
+      - 用量
+    en:
+      - Budgets
+      - Usage
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: native-tools
+  title: 原生工具
+  description: 向智能体提供受信的任务执行工具。
+  i18n:
+    en:
+      title: Native tools
+      description: Provide trusted task execution tools to agents.
+  tags:
+    zh-CN:
+      - 工具
+      - 智能体
+    en:
+      - Tools
+      - Agents
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: execution-binding
+  title: 执行绑定
+  description: 解析执行时的资源与插件绑定。
+  i18n:
+    en:
+      title: Execution bindings
+      description: Resolve resource and plugin bindings for execution.
+  tags:
+    zh-CN:
+      - 智能体
+      - 执行
+    en:
+      - Agents
+      - Execution
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: agent-driver
+  title: 智能体驱动
+  description: 提供受信的模型调用与执行驱动。
+  i18n:
+    en:
+      title: Agent driver
+      description: Provide trusted model invocation and execution drivers.
+  tags:
+    zh-CN:
+      - 智能体
+      - 执行
+    en:
+      - Agents
+      - Execution
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: agent-loop
+  title: 智能体执行
+  description: 推进智能体任务，记录调用结果并处理失败恢复。
+  i18n:
+    en:
+      title: Agent execution
+      description: Advance agent tasks, record call results and handle failure recovery.
+  tags:
+    zh-CN:
+      - 智能体
+      - 执行
+    en:
+      - Agents
+      - Execution
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: tags
+  title: 标签服务
+  description: 维护能力目录与模型使用的标签。
+  i18n:
+    en:
+      title: Tag service
+      description: Maintain tags used by capability and model catalogs.
+  tags:
+    zh-CN:
+      - 目录
+      - 标签
+    en:
+      - Catalog
+      - Tags
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: governed-keys
+  title: 受管网关密钥
+  description: 管理服务账户使用的受管模型网关密钥。
+  i18n:
+    en:
+      title: Managed gateway keys
+      description: Manage model gateway keys for service accounts.
+  tags:
+    zh-CN:
+      - 身份
+      - 模型
+    en:
+      - Identity
+      - Models
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: app-store
+  title: 资源发布与安装
+  description: 管理已发布资源的版本、安装记录和访问权限。
+  i18n:
+    en:
+      title: Resource publishing and installation
+      description: Manage resource releases, installations and access.
+  tags:
+    zh-CN:
+      - 工具
+    en:
+      - Tools
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: identity-principal
+  title: 请求身份
+  description: 将经过验证的请求关联到当前主体。
+  i18n:
+    en:
+      title: Request identity
+      description: Resolve verified requests to their acting principal.
+  tags:
+    zh-CN:
+      - 身份
+    en:
+      - Identity
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: identity-authorization
+  title: 操作授权
+  description: 按主体和请求操作核对授权。
+  i18n:
+    en:
+      title: Operation authorization
+      description: Check permissions for the acting principal and requested operation.
+  tags:
+    zh-CN:
+      - 授权
+    en:
+      - Authorization
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: identity-local-owner-principal
+  title: 本机所有者身份
+  description: 在受信宿主内解析设备所有者身份。
+  i18n:
+    en:
+      title: Device owner identity
+      description: Resolve the local owner on the trusted host.
+  tags:
+    zh-CN:
+      - 身份
+    en:
+      - Identity
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: app-store-external-containers
+  title: 插件数据存储
+  description: 按安装记录隔离插件的加密数据。
+  i18n:
+    en:
+      title: External application data
+      description: Isolate external application data by installation.
+  tags:
+    zh-CN:
+      - 存储
+    en:
+      - Storage
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.llm
+  title: 模型运行时
+  description: Cordis LlmRuntime 插件，负责模型提供方与路由。
+  i18n:
+    en:
+      title: Model runtime
+      description: Register model providers and routes.
+  tags:
+    zh-CN:
+      - 运行时
+      - 模型
+    en:
+      - Runtime
+      - Models
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.system-prompt
+  title: 上下文与提示词
+  description: Cordis SystemPrompt 插件，组合运行上下文与提示词。
+  i18n:
+    en:
+      title: Context and instructions
+      description: Compose execution context and instructions.
+  tags:
+    zh-CN:
+      - 运行时
+      - 上下文
+    en:
+      - Runtime
+      - Context
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.tools
+  title: 工具运行时
+  description: Cordis ToolRuntime 插件，注册和执行作用域内的工具。
+  i18n:
+    en:
+      title: Tool runtime
+      description: Register and execute tools within their authorized scopes.
+  tags:
+    zh-CN:
+      - 运行时
+      - 工具
+    en:
+      - Runtime
+      - Tools
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.sessions
+  title: 会话运行时
+  description: Cordis SessionStore 插件，管理运行会话。
+  i18n:
+    en:
+      title: Session runtime
+      description: Manage runtime sessions.
+  tags:
+    zh-CN:
+      - 运行时
+      - 会话
+    en:
+      - Runtime
+      - Conversations
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.session-projections
+  title: 会话投影
+  description: Cordis SessionProjectionRegistry 插件，管理会话投影。
+  i18n:
+    en:
+      title: Session projections
+      description: Maintain projections of session state.
+  tags:
+    zh-CN:
+      - 运行时
+      - 会话
+    en:
+      - Runtime
+      - Conversations
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.agents
+  title: 智能体注册
+  description: Cordis AgentRegistry 插件，维护运行时智能体。
+  i18n:
+    en:
+      title: Agent registry
+      description: Register runtime agents.
+  tags:
+    zh-CN:
+      - 运行时
+      - 智能体
+    en:
+      - Runtime
+      - Agents
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.agent-loop
+  title: Harness 执行循环
+  description: Cordis AgentLoop 插件，驱动会话的模型与工具循环。
+  i18n:
+    en:
+      title: Agent execution loop
+      description: Drive model and tool calls within a session.
+  tags:
+    zh-CN:
+      - 运行时
+      - 执行
+    en:
+      - Runtime
+      - Execution
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.session-persistence
+  title: 会话持久化
+  description: Cordis 会话持久化插件，将会话事实保存到 PostgreSQL。
+  i18n:
+    en:
+      title: Session persistence
+      description: Persist session facts in the configured storage.
+  tags:
+    zh-CN:
+      - 运行时
+      - 存储
+    en:
+      - Runtime
+      - Storage
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: harness.core.loader
+  title: Cordis Loader
+  description: 真实装载的 Cordis Loader 插件，负责原生插件条目的装配。
+  i18n:
+    en:
+      title: Cordis Loader
+      description: Assemble installed native plugin entries.
+  tags:
+    zh-CN:
+      - 运行时
+      - 插件
+    en:
+      - Runtime
+      - Plugins
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: text-tools
+  title: 文本规范化
+  description: 规范化 Unicode、空白和大小写。
+  i18n:
+    en:
+      title: Text normalization
+      description: Normalize Unicode, whitespace and letter case.
+  tags:
+    zh-CN:
+      - 文本
+      - 工具
+    en:
+      - Text
+      - Tools

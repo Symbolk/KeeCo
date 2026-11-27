@@ -1,0 +1,37 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connector-http-request
+  title: HTTP 请求
+  description: 向已授权的 HTTPS 服务发送 GET 或 POST 请求，并返回响应。请求只发往你授权过的地址；POST 的内容在发送前会请你确认。
+  i18n:
+    en:
+      title: HTTP requests
+      description: Sends GET or POST requests to authorized HTTPS services and returns the response. Requests go only to addresses you have authorized, and a POST body is confirmed with you before it is sent.
+  tags:
+    zh-CN:
+      - 连接
+      - 网络
+    en:
+      - Connections
+      - Network
+spec:
+  contains:
+    plugins:
+      - connectors-http-request
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: connectors-http-request
+  title: HTTP 请求适配
+  description: 按外部服务定义发送 HTTP 请求。
+  tags:
+    zh-CN:
+      - 网络
+    en:
+      - Network
+  i18n:
+    en:
+      title: HTTP request adapter
+      description: Send HTTP requests for configured external services.

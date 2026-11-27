@@ -1,0 +1,15 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: model-routing
+  title: 模型路由
+  description: 模型路由按已保存的路由设置，为每次模型调用选择可用的模型。
+  i18n:
+    en:
+      title: Model routing
+      description: Model routing chooses an available model for each call according to the saved routing settings.
+  tags:
+    zh-CN:
+      - 模型
+    en:
+      - Models

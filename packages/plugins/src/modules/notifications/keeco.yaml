@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 通知
-  description: 读取和更新当前主体的通知状态。
+  description: 保存 KeeCo 发给你的通知，并记录每条通知的已读状态。智能体和其他插件通过它提交通知；你可以在会话里让智能体列出通知，或把指定通知标记为已读。
   purpose: tasks
   section: builtin
   i18n:
     en:
       title: Notifications
-      description: Read and update notification state for the current owner.
+      description: Keeps the notifications KeeCo sends you and tracks whether each one has been read. Agents and other plugins submit notifications through it; in a conversation, ask the agent to list notifications or mark some of them as read.
   tags:
     zh-CN:
       - 通知
@@ -28,7 +28,8 @@ spec:
       order: 1
       resourceType: notifications
       title: 读取通知
-      description: 读取通知
+      description: 查看当前账号的通知和已读状态。
+
       group: 通知
       effect: none
       hosts:
@@ -37,7 +38,8 @@ spec:
       order: 2
       resourceType: notifications
       title: 标记已读
-      description: 标记已读
+      description: 把通知标记为已读。
+
       group: 通知
       effect: external-unknown
       hosts:
@@ -47,8 +49,10 @@ spec:
       kind: application
       entry: keeco-notifications
       version: 1.0.0
-      title: 通知 · list
-      description: 通知 · list
+      title: 查看通知
+
+      description: 列出当前账号的通知及其已读状态。
+
       operation: list
       availability: host
       permissions:
@@ -59,8 +63,10 @@ spec:
       kind: application
       entry: keeco-notifications
       version: 1.0.0
-      title: 通知 · markRead
-      description: 通知 · markRead
+      title: 标记通知已读
+
+      description: 把指定的通知标记为已读。
+
       operation: markRead
       availability: host
       permissions:

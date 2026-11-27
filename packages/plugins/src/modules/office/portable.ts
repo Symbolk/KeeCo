@@ -7,3 +7,5 @@ export {
   OFFICE_DEPLOYMENT_INSTALLATION,
   officeAttachmentsFromDocumentHost
 } from './executor.js';
+
+export { officeOperationActivities } from './session-activity.js';

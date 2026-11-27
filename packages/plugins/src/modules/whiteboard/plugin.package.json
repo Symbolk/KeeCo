@@ -12,7 +12,14 @@
     },
     "./whiteboard/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "README.md"],
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "dist/plugin.mjs",
+    "README.md",
+    "docs/overview.md",
+    "en/docs/overview.md"
+  ],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,

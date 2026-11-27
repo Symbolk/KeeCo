@@ -9,6 +9,7 @@ import {
 } from '@keeco/office';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
+import { officeOperationActivity } from './session-activity.js';
 import {
   createOfficePluginExecutorForHost,
   OFFICE_DEPLOYMENT_INSTALLATION,
@@ -42,6 +43,7 @@ function buildOfficeToolDefinitions(host: OfficeInvocationPort) {
   return OFFICE_TOOLS.map((tool) => ({
     id: `office.${tool.name}`,
     operation: tool.name,
+    activity: officeOperationActivity(tool.name) ?? 'tool',
     // Publication includes governed model review; the MCP envelope must outlive
     // the service's bounded five-minute window and its receipt settlement.
     ...(tool.name === 'export' ? { executionTimeoutMs: 330_000 } : {}),

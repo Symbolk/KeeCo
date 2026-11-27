@@ -33,7 +33,13 @@ export function SessionUserMessage({
   );
 }
 
-export function PendingFirstMessage({ text }: { text: string }) {
+export function PendingFirstMessage({
+  text,
+  accepted = false
+}: {
+  text: string;
+  accepted?: boolean;
+}) {
   useInterfaceLanguage();
   return (
     <div className="sess-scroll">
@@ -41,13 +47,17 @@ export function PendingFirstMessage({ text }: { text: string }) {
         <SessionUserMessage>
           <SessionUserBubble>{text}</SessionUserBubble>
         </SessionUserMessage>
-        {/* Same row as TurnLiveStatus: .sess-live spaces its flex children, so the dot
-            must stay beside the notice instead of inside .status-notice-content. */}
-        <div className="sess-live">
+        <div className="sess-live" aria-busy={accepted || undefined}>
           <span className="sess-live-dot" aria-hidden />
-          <StatusNotice as="span" tone="loading" role="status" className="sess-live-text">
-            <span className="sess-live-label">{interfaceCopy('发送中')}</span>
-          </StatusNotice>
+          {accepted ? (
+            <span className="sess-live-label" role="status">
+              {interfaceCopy('正在启动')}
+            </span>
+          ) : (
+            <StatusNotice as="span" tone="loading" role="status" className="sess-live-text">
+              <span className="sess-live-label">{interfaceCopy('发送中')}</span>
+            </StatusNotice>
+          )}
         </div>
       </div>
     </div>

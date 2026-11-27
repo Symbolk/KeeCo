@@ -37,10 +37,17 @@ export function nativeCapability(
         effect === 'none' || effect === 'idempotent' ? effect : ('external-unknown' as const)
     };
   });
+  const activities = Object.fromEntries(
+    schemas.flatMap(({ name }) => {
+      const activity = tools.activityOf(tools.get(name)!);
+      return activity ? [[name, activity] as const] : [];
+    })
+  );
   return {
     generation,
     tools,
     operations,
+    activities,
     schemaDigest: digest(operations),
     version: `cordis:${digest(operations).slice(7, 39)}`
   };
@@ -135,6 +142,9 @@ export function governedNativeExecutorResolver(options: {
         operations: capability.operations.map((op) => ({
           name: op.name,
           sideEffect: op.sideEffect,
+          ...(Object.hasOwn(capability.activities, op.name)
+            ? { activity: capability.activities[op.name]! }
+            : {}),
           async handler(context) {
             const pin = context.installation;
             const owned = await options.owned(context.invocation.principal, installationId);

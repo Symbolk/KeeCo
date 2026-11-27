@@ -195,6 +195,12 @@ function readResource(doc, i) {
       location + '.metadata.icon',
       'expected a package image path, HTTP(S) image URL, inline SVG or base64 image data URL'
     );
+  for (const [index, document] of (metadata.documentation ?? []).entries())
+    if (!/\.(?:md|json)$/i.test(document.path))
+      fail(
+        location + '.metadata.documentation[' + index + '].path',
+        'expected a Markdown or JSON document'
+      );
   if (metadata.tags && isLocaleTagLists(metadata.tags)) {
     const lists = new Map();
     for (const [key, labels] of Object.entries(metadata.tags)) {

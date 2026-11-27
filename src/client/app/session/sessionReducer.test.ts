@@ -75,6 +75,17 @@ const item = (
 const reduce = (actions: Parameters<typeof sessionViewReducer>[1][]): SessionViewState =>
   actions.reduce(sessionViewReducer, initialSessionViewState);
 
+it('keeps the displayed transcript during a read refresh and a temporary read failure', () => {
+  const message = item('input:1', 'user_message', { text: '第一条消息' });
+  const ready = reduce([{ type: 'detailLoaded', detail: detail([]), items: [message] }]);
+  expect(sessionViewReducer(ready, { type: 'loadStarted' })).toBe(ready);
+  const failed = sessionViewReducer(ready, { type: 'loadFailed', message: '读取会话失败' });
+  expect(failed).toMatchObject({ status: 'ready', connection: 'offline' });
+  expect(failed.items).toBe(ready.items);
+  const revoked = sessionViewReducer(failed, { type: 'connection', value: 'revoked' });
+  expect(revoked).toMatchObject({ status: 'error', connection: 'revoked', items: {} });
+});
+
 it('replaces a finalization preview with its saved answer and hides rejected attempts', () => {
   const id = 'message:r1:tool:finish';
   const anchor = 'native-call:r1:tool:finish';

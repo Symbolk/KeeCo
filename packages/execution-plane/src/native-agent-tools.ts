@@ -499,6 +499,7 @@ export class NativeAgentTools implements ExecutionTarget {
         id,
         ...(display ? { display } : {}),
         ...(tool.activity ? { activity: tool.activity } : {}),
+        ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
         version: '1.0.0',
         sideEffect: tool.sideEffect ?? 'none',
         description: tool.description,
@@ -578,6 +579,7 @@ export class NativeAgentTools implements ExecutionTarget {
           specs: [
             {
               ...specs.get(tool.id)!,
+              ...(tool.activity ? { activity: tool.activity } : {}),
               ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {}),
               ...(tool.streamingRead ? { streamingRead: true } : {})
             }

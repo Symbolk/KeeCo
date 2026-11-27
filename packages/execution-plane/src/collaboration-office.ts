@@ -34,7 +34,7 @@ import type {
   InvocationContext,
   ToolCapability
 } from '@keeco/agent-runtime';
-import { isOfficeOperation } from '@keeco/plugins/documents';
+import { isOfficeOperation, officeOperationActivities } from '@keeco/plugins/documents';
 
 /** First-party Office capability governed by the Session and document owners. */
 export const SESSION_OFFICE_CAPABILITY = 'session.office';
@@ -467,6 +467,7 @@ export async function authorizeSessionOffice(
 
 const capability: ToolCapability = {
   id: SESSION_OFFICE_CAPABILITY,
+  operationActivities: officeOperationActivities,
   version: '1.0.0',
   executionTimeoutMs: 330_000,
   // Conservative bound: reads share the target with Document mutations.

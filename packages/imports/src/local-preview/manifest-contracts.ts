@@ -52,6 +52,17 @@ export function manifestResourceDisplay(metadata: ManifestResource['metadata']) 
     ...(metadata.source ? { source: metadata.source } : {}),
     ...(metadata.icon ? { icon: metadata.icon } : {}),
     ...(metadata.references ? { references: metadata.references } : {}),
+    ...(metadata.documentation?.length
+      ? {
+          documentation: metadata.documentation.map(({ path, title, i18n }) => ({
+            path,
+            ...(title ? { title } : {}),
+            ...(i18n && Object.keys(i18n).length
+              ? { i18n: normalizeAssetI18n({ defaultLocale: 'und', translations: i18n }) }
+              : {})
+          }))
+        }
+      : {}),
     ...(locales.size
       ? {
           i18n: normalizeAssetI18n({

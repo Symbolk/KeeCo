@@ -142,6 +142,26 @@ export interface ExternalAgentActivity {
   steps?: Array<{ text: string; status: 'pending' | 'in_progress' | 'completed' }>;
   truncated?: boolean;
 }
+
+/** Adapter vocabulary mapped to the same activity categories as native tools. */
+export function externalSessionActivityAction(
+  toolType: string | undefined
+): import('./session-activity.js').SessionActivityAction | undefined {
+  switch (toolType) {
+    case 'commandExecution':
+      return 'command';
+    case 'fileChange':
+      return 'fileWrite';
+    case 'fileFind':
+      return 'fileFind';
+    case 'fileRead':
+      return 'fileRead';
+    case 'webSearch':
+      return 'search';
+    default:
+      return undefined;
+  }
+}
 export interface ExternalAgentAvailability {
   namespace?: string;
   references?: PluginReference[];

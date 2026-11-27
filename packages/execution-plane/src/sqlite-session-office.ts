@@ -5,7 +5,7 @@ import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
 import { createSessionOfficeTarget, type authorizeSessionOffice } from './collaboration-office.js';
 import { documentReviewScope } from './session-document-context.js';
-import { reviewScopeValid } from '@keeco/plugins/documents';
+import { officeOperationActivities, reviewScopeValid } from '@keeco/plugins/documents';
 import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
 export function createSqliteSessionOfficeAuthorizer(
@@ -78,6 +78,7 @@ export function localSessionOfficeTool(
   const schema = z.fromJSONSchema(capability.inputSchema!);
   if (!(schema instanceof z.ZodObject)) throw new Error('office_input_schema_invalid');
   return {
+    operationActivities: officeOperationActivities,
     id: capability.id,
     description: capability.description!,
     ...(capability.executionTimeoutMs !== undefined

@@ -4,6 +4,7 @@ import type {
   ModelPreferenceRecord,
   ModelRecord,
   ProtocolCheckRecord,
+  ProviderCapabilitySnapshot,
   ProviderRecord,
   RouteRecord
 } from './types.js';
@@ -87,6 +88,11 @@ export interface ModelCatalogStore {
     id: string,
     ownerUserId?: string | null
   ): Promise<'deleted' | 'missing'>;
+  saveProviderCapabilities?(
+    provider: ProviderRecord,
+    snapshot: ProviderCapabilitySnapshot
+  ): Promise<void>;
+  listProviderCapabilities?(provider: ProviderRecord): Promise<ProviderCapabilitySnapshot[]>;
 
   // Catalog entries
   createModel(

@@ -103,7 +103,8 @@ it('checks and saves the authorized catalog id from one row and retries a failed
     displayName: '测试模型',
     providerName: '测试服务',
     modelTypes: ['chat'],
-    modelFeatures: ['tools']
+    modelFeatures: ['reasoning'],
+    providerCapabilities: ['tools'] as NonNullable<AuthorizedModel['providerCapabilities']>
   } as AuthorizedModel;
   vi.mocked(selfModelsApi.listExecution).mockResolvedValue({ data: [model] });
   const reads = { defaultModelId: 'auto', effectiveModelId: model.id, available: true };
@@ -134,6 +135,7 @@ it('checks and saves the authorized catalog id from one row and retries a failed
   const choose = await screen.findByRole('button', { name: '将 测试模型 设为默认' });
   expect(screen.getByText('测试服务')).toBeTruthy();
   expect(screen.getByText('工具调用')).toBeTruthy();
+  expect(screen.queryByText('推理')).toBeNull();
   expect(screen.queryByRole('combobox')).toBeNull();
   fireEvent.click(choose);
   await screen.findByText('模型服务限制了请求，请稍后重试或检查可用额度。（HTTP 429）');
@@ -148,7 +150,7 @@ it('checks and saves the authorized catalog id from one row and retries a failed
   ]);
 });
 
-it('selects directly on the settings page and gives a nameless legacy source a readable label', async () => {
+it('selects directly on the settings page and omits unspecified provider metadata', async () => {
   vi.mocked(selfModelsApi.listExecution).mockResolvedValue({
     data: [
       {
@@ -156,7 +158,9 @@ it('selects directly on the settings page and gives a nameless legacy source a r
         modelId: 'glm',
         displayName: 'GLM',
         modelOrigin: 'local-personal',
-        modelTypes: ['text']
+        modelTypes: ['text'],
+        nativeProtocols: ['openai.chat'],
+        protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image'] } }
       } as AuthorizedModel
     ]
   });
@@ -171,6 +175,7 @@ it('selects directly on the settings page and gives a nameless legacy source a r
   const row = await screen.findByRole('button', { name: '将 GLM 设为默认' });
   expect(screen.getByText('本地个人模型')).toBeTruthy();
   expect(screen.queryByText('文本输入')).toBeNull();
+  expect(screen.queryByText('图片理解')).toBeNull();
   expect(row).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });

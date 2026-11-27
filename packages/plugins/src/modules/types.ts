@@ -30,6 +30,9 @@ export interface BuiltinToolContribution {
   /** What this tool does in a conversation, such as reading a file or running a command.
    * The host records it on each call and groups calls by it; it never infers it from the id. */
   readonly activity?: import('@keeco/contracts').SessionActivity['action'];
+  readonly operationActivities?: Readonly<
+    Record<string, import('@keeco/contracts').SessionActivityAction>
+  >;
   /** Allows this owner’s non-interactive read to overlap the streaming model response. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;

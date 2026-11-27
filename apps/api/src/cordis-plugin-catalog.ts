@@ -11,6 +11,7 @@ import {
   TEXT_PACKAGE_VERSION
 } from './first-party-text-package.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
+import { moduleCatalog } from '@keeco/plugins/composition/catalog-metadata';
 
 export interface CordisPluginDocument {
   /** Owning protocol adapter for this product projection. */
@@ -80,28 +81,13 @@ export interface CordisPluginDocument {
   actions: [];
 }
 
-const coreEnglish: Record<string, readonly [string, string]> = {
-  llm: ['Model runtime', 'Register model providers and routes.'],
-  systemPrompt: ['Context and instructions', 'Compose execution context and instructions.'],
-  tools: ['Tool runtime', 'Register and execute tools within their authorized scopes.'],
-  sessions: ['Session runtime', 'Manage runtime sessions.'],
-  sessionProjections: ['Session projections', 'Maintain projections of session state.'],
-  agents: ['Agent registry', 'Register runtime agents.'],
-  agentLoop: ['Agent execution loop', 'Drive model and tool calls within a session.'],
-  sessionPersistence: ['Session persistence', 'Persist session facts in the configured storage.'],
-  loader: ['Cordis Loader', 'Assemble installed native plugin entries.']
-};
-const coreNames: Readonly<Record<string, [string, string]>> = {
-  llm: ['模型运行时', 'Cordis LlmRuntime 插件，负责模型提供方与路由。'],
-  systemPrompt: ['上下文与提示词', 'Cordis SystemPrompt 插件，组合运行上下文与提示词。'],
-  tools: ['工具运行时', 'Cordis ToolRuntime 插件，注册和执行作用域内的工具。'],
-  sessions: ['会话运行时', 'Cordis SessionStore 插件，管理运行会话。'],
-  sessionProjections: ['会话投影', 'Cordis SessionProjectionRegistry 插件，管理会话投影。'],
-  agents: ['智能体注册', 'Cordis AgentRegistry 插件，维护运行时智能体。'],
-  agentLoop: ['Harness 执行循环', 'Cordis AgentLoop 插件，驱动会话的模型与工具循环。'],
-  sessionPersistence: ['会话持久化', 'Cordis 会话持久化插件，将会话事实保存到 PostgreSQL。'],
-  loader: ['Cordis Loader', '真实装载的 Cordis Loader 插件，负责原生插件条目的装配。']
-};
+/** The services of the execution core are declared in the platform manifest as
+ * `harness.core.<service>`. A service is named in camelCase, its document in kebab case. */
+function coreService(name: string) {
+  return moduleCatalog.get(
+    `harness.core.${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`
+  );
+}
 
 /** Real Cordis entries and Fibers, never inferred from a protocol connection
  * or an Agent Plugins manifest. Durable associations alone prove no liveness. */
@@ -214,6 +200,10 @@ export async function cordisPluginCatalog(options: {
         pkg.contentDigest === TEXT_CONTENT_DIGEST &&
         pkg.version === TEXT_PACKAGE_VERSION &&
         entry.name === TEXT_PACKAGE_NAME;
+      const product = assetLocalization(pkg.manifest['product'] ?? pkg.manifest);
+      // The first-party text tools package carries no manifest; its name lives in the platform's.
+      const textTools =
+        entry.name === TEXT_PACKAGE_NAME ? moduleCatalog.get('text-tools') : undefined;
       const native: CordisPluginDocument = {
         ...(firstPartyText ? { documentationFiles: bundledPluginDocumentation('text-tools') } : {}),
         native: {
@@ -232,21 +222,11 @@ export async function cordisPluginCatalog(options: {
         },
         schemaVersion: 'keeco.plugin.display/v4',
         product: {
-          ...assetLocalization(pkg.manifest['product'] ?? pkg.manifest),
+          ...product,
           sourceNamespace: pkg.sourceNamespace,
           packageKey,
-          name:
-            assetLocalization(pkg.manifest['product'] ?? pkg.manifest).name ??
-            assetLocalization({
-              name: entry.name === '@keeco/text-tools' ? '文本规范化' : entry.name
-            }).name ??
-            entry.name,
-          summary:
-            assetLocalization(pkg.manifest['product'] ?? pkg.manifest).summary ??
-            assetLocalization({
-              summary: entry.name === '@keeco/text-tools' ? '规范化 Unicode、空白和大小写。' : ''
-            }).summary ??
-            '',
+          name: product.name ?? textTools?.name ?? entry.name,
+          summary: product.summary ?? textTools?.summary ?? '',
           documentation: firstPartyText
             ? bundledPluginDocumentation('text-tools')[0]!.content
             : typeof pkg.manifest['documentation'] === 'string'
@@ -302,7 +282,9 @@ export async function cordisPluginCatalog(options: {
     }
   }
   for (const [id, row] of core) {
-    const [name, summary] = coreNames[row.name] ?? [row.name, '实际装载的 Cordis 核心插件。'];
+    const service = coreService(row.name);
+    const name = service?.name ?? row.name;
+    const summary = service?.summary ?? '实际装载的 Cordis 核心插件。';
     documents.push({
       documentationFiles: bundledPluginDocumentation(`harness.${id}`),
       schemaVersion: 'keeco.plugin.display/v4',
@@ -316,8 +298,8 @@ export async function cordisPluginCatalog(options: {
             defaultLocale: 'zh-CN',
             translations: {
               'zh-CN': { name, summary },
-              ...(coreEnglish[row.name]
-                ? { en: { name: coreEnglish[row.name]![0], summary: coreEnglish[row.name]![1] } }
+              ...(service?.english
+                ? { en: { name: service.english[0], summary: service.english[1] } }
                 : {})
             }
           }

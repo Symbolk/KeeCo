@@ -31,21 +31,22 @@ spec:
 
 ## 每个资源的 metadata
 
-| 字段          | 要求                             | 含义                                                                                                                                                       |
-| ------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | 必填，字符串                     | 可用小写英文字母、数字、短横线和点。每个点分段以字母或数字开头和结尾，最多 63 字符，总长最多 253 字符。                                                    |
-| `version`     | 仅根资源可选，SemVer 字符串      | 同一份清单内所有成员共享的发行版本。新发行包在此声明，旧包可沿用已有的发行元数据。                                                                         |
-| `namespace`   | 可选，默认 `default`             | 一个长度为 1–63 的 DNS 标签，只含小写英文字母、数字和短横线，首尾为字母或数字。例如十个内置智能体使用 `keeco`。                                            |
-| `title`       | 可选，非空字符串，最多 256 字符  | 默认展示名称，例如“飞书”。省略时用 `name`。                                                                                                                |
-| `description` | 可选，非空字符串，最多 4096 字符 | 用一句话描述本资源。                                                                                                                                       |
-| `developer`   | 可选，非空字符串，最多 256 字符  | 开发者。插件和技能都可以填写。省略时目录用发行包的发布者。                                                                                                 |
-| `source`      | 可选，非空字符串，最多 256 字符  | 来源，例如内置、灵玑社区或外部发行渠道。                                                                                                                   |
-| `references`  | 可选，最多 64 个链接             | 在「关于」中按顺序列出源码仓库、上游项目或参考文档。每项可直接填 HTTP(S) 网址，或填写 `url` 和显示名 `label`。省略显示名时展示网址。                       |
-| `icon`        | 可选，字符串                     | 资源图标，可填包内图片路径、HTTP(S) 图片地址、内联 SVG 或 Base64 图片数据 URL。                                                                            |
-| `purpose`     | 可选，枚举                       | 资源用途，支持 `integrations`、`content`、`tasks`、`agents`、`platform`、`other`。生成 Bundle 1.1 时，原生 Agent 缺省为 `agents`，其他类型缺省为 `other`。 |
-| `section`     | 可选，枚举                       | 目录分区，支持 `linkee`、`builtin`、`apps`、`other`。需要指定目录位置时填写。                                                                              |
-| `i18n`        | 可选，语言 → 文案映射            | 用 `title`、`description`、`developer`、`source` 翻译当前资源的展示文案。缺少译文的字段使用默认文案。                                                      |
-| `tags`        | 可选，语言 → 字符串列表          | 列出本资源在各语言下的标签，按书写顺序展示。每种语言可独立填写数量和内容。                                                                                 |
+| 字段            | 要求                             | 含义                                                                                                                                                       |
+| --------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | 必填，字符串                     | 可用小写英文字母、数字、短横线和点。每个点分段以字母或数字开头和结尾，最多 63 字符，总长最多 253 字符。                                                    |
+| `version`       | 仅根资源可选，SemVer 字符串      | 同一份清单内所有成员共享的发行版本。新发行包在此声明，旧包可沿用已有的发行元数据。                                                                         |
+| `namespace`     | 可选，默认 `default`             | 一个长度为 1–63 的 DNS 标签，只含小写英文字母、数字和短横线，首尾为字母或数字。例如十个内置智能体使用 `keeco`。                                            |
+| `title`         | 可选，非空字符串，最多 256 字符  | 默认展示名称，例如“飞书”。省略时用 `name`。                                                                                                                |
+| `description`   | 可选，非空字符串，最多 4096 字符 | 描述本资源的用途和主要功能，可以写两到四句话。                                                                                                             |
+| `developer`     | 可选，非空字符串，最多 256 字符  | 开发者。插件和技能都可以填写。省略时目录用发行包的发布者。                                                                                                 |
+| `source`        | 可选，非空字符串，最多 256 字符  | 来源，例如内置、灵玑社区或外部发行渠道。                                                                                                                   |
+| `references`    | 可选，最多 64 个链接             | 在「关于」中按顺序列出源码仓库、上游项目或参考文档。每项可直接填 HTTP(S) 网址，或填写 `url` 和显示名 `label`。省略显示名时展示网址。                       |
+| `icon`          | 可选，字符串                     | 资源图标，可填包内图片路径、HTTP(S) 图片地址、内联 SVG 或 Base64 图片数据 URL。                                                                            |
+| `documentation` | 可选，最多 32 项                 | 按路径引用包内 Markdown 或 JSON 文件，在详情页按顺序呈现正文。每项填 `path` 和可选 `title`，`title` 的翻译写在该项的 `i18n` 里；英文正文放在 `en/<path>`。 |
+| `purpose`       | 可选，枚举                       | 资源用途，支持 `integrations`、`content`、`tasks`、`agents`、`platform`、`other`。生成 Bundle 1.1 时，原生 Agent 缺省为 `agents`，其他类型缺省为 `other`。 |
+| `section`       | 可选，枚举                       | 目录分区，支持 `linkee`、`builtin`、`apps`、`other`。需要指定目录位置时填写。                                                                              |
+| `i18n`          | 可选，语言 → 文案映射            | 用 `title`、`description`、`developer`、`source` 翻译当前资源的展示文案。缺少译文的字段使用默认文案。                                                      |
+| `tags`          | 可选，语言 → 字符串列表          | 列出本资源在各语言下的标签，按书写顺序展示。每种语言可独立填写数量和内容。                                                                                 |
 
 ```yaml
 metadata:
@@ -77,6 +78,20 @@ metadata:
 包内路径从发行包根目录起算，例如 `icon: assets/calendar.svg`。也可写 `./assets/calendar.png`。发布时将文件随包交付，并在使用 npm `files` 列表时将其列入。支持 SVG、PNG、JPEG、WebP、GIF、AVIF 和 ICO。飞书发行包的实际写法见[飞书清单](../../../../packages/plugins/src/modules/feishu/keeco.yaml)。
 
 外部图片可写 `icon: https://example.org/icons/calendar.svg`。装配时只校验地址，展示时由客户端按部署的图片来源策略加载。内联 SVG 可用 YAML 块标量，或直接提供 `data:image/svg+xml;base64,...`。内联图片编码后的数据 URL 最长 48 KiB。每个成员可单独指定图标，未指定或加载失败时使用界面的默认展示。
+
+详情页需要比简介更长的说明时，用 `documentation` 引用包内文件，不把正文写进清单：
+
+```yaml
+metadata:
+  documentation:
+    - path: docs/overview.md
+      title: 使用说明
+      i18n:
+        en:
+          title: Guide
+```
+
+引用的文件必须随包发布，使用 npm `files` 时将其列入。装配时缺少任何一个声明的路径都会报错。宿主只读取清单声明的路径。英文正文放在 `en/<path>`，没有时只展示默认语言的文件。DataMind 的写法见 [DataMind 清单](../../../../packages/plugins/src/modules/data/keeco.yaml)。
 
 五类资源各自声明元数据。标签只属于当前资源。例如飞书插件标记“日历”和“日程管理”，会前简报 Skill 标记“会前准备”。有一种语言就写一种，没有标签就省略整个 `tags`。目录按用户语言选用整份列表。旧清单按标签 ID 和 `order` 填写的映射仍可读取。Bundle 1.1 的原生声明可以承载成对的中英文标签，KeeCo 目录保留各语言的完整列表。公开操作和操作组也有自己的 `metadata`，这两处仅支持 `i18n`。
 
@@ -374,17 +389,22 @@ identities:
 
 每个键是操作 ID。下表是资源清单接纳的字段，生成安装目标时还会按对应宿主契约检查。
 
-| 字段                                | 要求       | 支持的定义                                                                            |
-| ----------------------------------- | ---------- | ------------------------------------------------------------------------------------- |
-| `kind`                              | 必填       | `tool` 工具、`connector` 连接器、`service` 服务、`session` 会话、`application` 应用。 |
-| `entry`                             | 必填       | 本插件插入并在装配后仍存在的 Cordis 条目 ID。                                         |
-| `version`                           | 必填       | 此操作契约的精确 SemVer，例如 `1.0.0`。                                               |
-| `title`、`description`              | 均必填     | 展示标题和行为说明，均为非空字符串。                                                  |
-| `permissions`                       | 可选       | 按名称填写操作所需的资源权限，省略表示未声明额外资源权限。                            |
-| `input`、`output`                   | 清单可选   | 输入和输出 Schema。Bundle 1.1 的 `tool` 需要两者及 `effect`。                         |
-| `effect`                            | 清单可选   | `none` 无副作用、`idempotent` 幂等、`external-unknown` 外部效果未知。                 |
-| `connector`、`service`、`operation` | 按实现填写 | 分别定位连接器、服务及其操作或方法。                                                  |
-| `availability`                      | 可选       | 当前支持 `host`，表示该能力依赖宿主环境。                                             |
+| 字段                                | 要求       | 支持的定义                                                                                      |
+| ----------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| `kind`                              | 必填       | `tool` 工具、`connector` 连接器、`service` 服务、`session` 会话、`application` 应用。           |
+| `entry`                             | 必填       | 本插件插入并在装配后仍存在的 Cordis 条目 ID。                                                   |
+| `version`                           | 必填       | 此操作契约的精确 SemVer，例如 `1.0.0`。                                                         |
+| `title`、`description`              | 均必填     | 展示标题和行为说明，均为非空字符串。                                                            |
+| `activity`                          | 可选       | 会话活动分类，例如 `resourceRead`、`fileFind`、`fileWrite`、`webRead`。省略时使用通用工具展示。 |
+| `permissions`                       | 可选       | 按名称填写操作所需的资源权限，省略表示未声明额外资源权限。                                      |
+| `input`、`output`                   | 清单可选   | 输入和输出 Schema。Bundle 1.1 的 `tool` 需要两者及 `effect`。                                   |
+| `effect`                            | 清单可选   | `none` 无副作用、`idempotent` 幂等、`external-unknown` 外部效果未知。                           |
+| `connector`、`service`、`operation` | 按实现填写 | 分别定位连接器、服务及其操作或方法。                                                            |
+| `availability`                      | 可选       | 当前支持 `host`，表示该能力依赖宿主环境。                                                       |
+
+`activity` 只影响会话中的图标、分组和统计，权限与实际执行结果仍由宿主的授权和回执决定。插件应按用户看到的操作语义填写分类，例如查找文件用 `fileFind`，读取网页用 `webRead`，读取日历或知识来源用 `resourceRead`。发布、交付等需要独立展示的操作可用 `tool`。完整取值见[资源清单 Schema](../../../../packages/imports/src/local-preview/manifest/resource.schema.json)。
+
+原生工具可以通过 `output.presentationMeta` 的 `sessionOutcome` 字段提供成功调用的业务结论，字段包括 `label`、可选的 `summary`、`tone`（`warning` 或 `error`）和 `i18n`。会话通过共享工具行展示这些字段，展开后可查看对应回执；业务结论与工具调用的执行状态分别记录。
 
 插件可以在 `spec.permissions` 按 ID 声明宿主权限面板中的条目。每项必须给出 `resourceType`、`title`、`description`、`group`、`effect`。`hosts` 可选，按需填写 `desktop`、`web`、`mobile`，省略表示适用于所有宿主。多项权限各写唯一的整数 `order` 决定展示顺序。权限 ID 可以对应宿主已有的授权项。操作执行所需的资源权限仍在该操作的 `permissions` 中逐项声明，实际授权由宿主核验。[办公插件完整示例](../../../../packages/plugins/src/modules/office/keeco.yaml)
 
@@ -511,7 +531,7 @@ operationGroups:
 
 ### 已有包 · Agent Plugins 和 DSH 的接法
 
-KeeCo 内置的 LinkeeMem 发行包用三份平级文档声明插件、记忆使用指南 Skill 和记忆服务 Mcp。包名沿用 `plugin.json`，整包发行版本由根资源的 `metadata.version` 指定，技能正文来自 `skills/linkeemem/SKILL.md`，服务配置来自 `mcp.json`。飞书在根资源声明版本范围，再用 `uses.skills` 和 `uses.mcps` 下的 `- linkeemem` 分别选中两个同名成员。[内置 LinkeeMem 资源清单](../../../../packages/plugins/src/modules/memory/keeco.yaml) · [Agent Plugins 发行信息](../../../../packages/plugins/src/modules/memory/plugin.json)
+KeeCo 内置的 LinkeeMem 发行包用三份平级文档声明插件、记忆使用指南 Skill 和记忆服务 Mcp。包名、简介和整包发行版本都取自根资源的 `metadata`，包里不再手写 `plugin.json`：装配时由 `keeco.yaml` 生成 Agent Plugins 使用的 `plugin.json`，文案只有清单这一份。技能正文来自 `skills/linkeemem/SKILL.md`，服务配置来自 `mcp.json`。飞书在根资源声明版本范围，再用 `uses.skills` 和 `uses.mcps` 下的 `- linkeemem` 分别选中两个同名成员。[内置 LinkeeMem 资源清单](../../../../packages/plugins/src/modules/memory/keeco.yaml)
 
 已有 Cordis 装配可以由 `package.json` 指定原生补丁。下面是 DSH 包的字段片段；原生 KeeCo Bundle 对应 `keeco.runtime.bundle.patch`。采用外部补丁的目标发行物应省略清单中的 `spec.patches`。DSH 发行物进入 KeeCo 安装流程还需构建并审阅 KeeCo 宿主目标。
 

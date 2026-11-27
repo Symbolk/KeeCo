@@ -27,7 +27,8 @@ const categoryTools: Record<string, string> = {
 };
 function dshToolName(call: ReturnType<typeof presentCall>): string {
   if (call.identity === 'read_image' || call.identity === 'view_image') return 'read_image';
-  if (call.identity === 'web.search' || call.activity?.action === 'search') return 'web_search';
+  if (call.activityAction === 'search' || (!call.activityAction && call.identity === 'web.search'))
+    return 'web_search';
   if (call.identity === 'agent.plan') return 'todo_write';
   return categoryTools[call.category] ?? call.identity;
 }

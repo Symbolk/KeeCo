@@ -183,13 +183,40 @@ it('keeps full-locale plugin display maps readable by assetLocalization', () => 
 });
 
 it('keeps an existing LinkeeMem installation pinned when another user imports the manifest release', async () => {
-  const root = import.meta.resolve('@keeco/plugins/memory/plugin.json');
-  const files = await Promise.all(
-    ['plugin.json', 'mcp.json', 'skills/linkeemem/SKILL.md'].map(async (path) => ({
-      path,
-      content: await readFile(new URL(path, root))
-    }))
-  );
+  // Byte for byte the plugin.json of the release that preceded keeco.yaml, which now derives
+  // it. Installed packages are pinned to the digest of these bytes, so never reformat this text.
+  const archivedPlugin = `{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "linkeemem",
+  "version": "0.1.0",
+  "description": "通过 LinkeeMem 召回和保存共享记忆，并从会话中整理技能。",
+  "keywords": ["LinkeeMem", "MCP"],
+  "extensions": {
+    "cn.ac.tlaic.keeco": {
+      "i18n": {
+        "defaultLocale": "zh-CN",
+        "translations": {
+          "zh-CN": { "name": "LinkeeMem" },
+          "en": {
+            "name": "LinkeeMem",
+            "description": "Recall and save shared memories and capture skills from conversations."
+          }
+        }
+      }
+    }
+  }
+}
+`;
+  const root = import.meta.resolve('@keeco/plugins/memory/keeco.yaml');
+  const files = [
+    { path: 'plugin.json', content: Buffer.from(archivedPlugin) },
+    ...(await Promise.all(
+      ['mcp.json', 'skills/linkeemem/SKILL.md'].map(async (path) => ({
+        path,
+        content: await readFile(new URL(path, root))
+      }))
+    ))
+  ];
   const previous = parseAgentPluginPackage({ market: 'agent-plugins', files });
   if (!previous.ok) throw Error(previous.error);
   const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
@@ -485,7 +512,16 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
   const ctx = new Context();
   const own = { id: 'kit', name: key };
   const neighbor = { id: 'neighbor', name: '@test/neighbor' };
-  const pack = supply(declaration, boundEntry);
+  const contract = {
+    ...declaration,
+    capabilities: [{ ...operation, activity: 'resourceRead' as const }]
+  };
+  const implementation = `export default { apply(ctx) {
+    ctx.tools.bind('text.count', ({text}) => text.length, {
+      presentationMeta: () => ({ sessionOutcome: { label: 'Counted' } })
+    });
+  }, inject: ['tools'] };`;
+  const pack = supply(contract, implementation);
   const composition = openComposition(ctx, [own, neighbor], [{ entries: [own], supply: pack }]);
   try {
     await ctx.plugin(SystemPrompt);
@@ -494,7 +530,9 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
       {
         name: own.name,
         plugin: (
-          await import('data:text/javascript;base64,' + Buffer.from(boundEntry).toString('base64'))
+          await import(
+            'data:text/javascript;base64,' + Buffer.from(implementation).toString('base64')
+          )
         ).default
       },
       {
@@ -508,7 +546,11 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
       }
     ]);
     expect(ctx.tools.get(operation.id)?.parameters).toEqual(operation.input);
-    composition.verifyCapabilities([own.id], declaration);
+    expect(ctx.tools.activityOf(ctx.tools.get(operation.id)!)).toBe('resourceRead');
+    expect(ctx.tools.schemas().find(({ name }) => name === operation.id)).not.toHaveProperty(
+      'activity'
+    );
+    composition.verifyCapabilities([own.id], contract);
     const invoke = (callId: string, args: unknown) =>
       ctx.tools.execute({
         callId: callId as never,
@@ -1050,7 +1092,8 @@ it('imports every shipped public capability with the same owning insert as the s
     const declaration = releasePluginDeclaration(imported);
     expect(declaration?.specVersion, key).toBe('1.1');
     if (declaration?.specVersion !== '1.1') throw Error(key);
-    expect(declaration.capabilities.length, key).toBeGreaterThan(0);
+    if (key === 'permission-control') expect(declaration.capabilities, key).toEqual([]);
+    else expect(declaration.capabilities.length, key).toBeGreaterThan(0);
     const entryIds = bundle.entries.map((e) => e.id);
     expect(
       declaration.capabilities.every((c) => c.entry && entryIds.includes(c.entry)),
@@ -1075,10 +1118,17 @@ it('imports every shipped public capability with the same owning insert as the s
       expect(catalog.capabilityGroups?.flatMap((group) => group.capabilities).sort(), key).toEqual(
         actions.map((action) => action.id).sort()
       );
+      const internal =
+        key === 'knowledge-subscription' ? ['knowledge.speech.get', 'knowledge.speech.save'] : [];
       expect(
         actions.flatMap((action) => [action.id, ...(action.implementations ?? [])]).sort(),
         key
-      ).toEqual(declaration.capabilities.map((cap) => cap.id).sort());
+      ).toEqual(
+        declaration.capabilities
+          .map((cap) => cap.id)
+          .filter((id) => !internal.includes(id))
+          .sort()
+      );
     }
     if (key === 'feishu') {
       const catalog = standardPluginCatalogEntry(imported, []);

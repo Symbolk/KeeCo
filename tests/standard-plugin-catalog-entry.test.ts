@@ -47,6 +47,24 @@ it('identifies the shipped native agent release without claiming an imported pac
   ).toBeUndefined();
 });
 
+it('follows the current shipped icon when an older release stays installed', async () => {
+  const bundle = await readHostBundle('klein');
+  const current = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  expect(current.icon?.startsWith('data:image/png;base64,')).toBe(true);
+  const installed = standardPluginCatalogEntry(
+    {
+      packageKey: bundle.supply.packageKey,
+      digest: 'sha256:' + 'b'.repeat(64),
+      originalManifest: { name: '@keeco/plugins', icon: 'icon.svg' },
+      components: bundle.supply.components,
+      packageId: 'installed-klein',
+      assets: [{ path: 'icon.svg', artifactId: 'old-klein-icon', digest: 'old', sizeBytes: 17 }]
+    },
+    [bundle]
+  );
+  expect(installed.icon).toBe(current.icon);
+});
+
 it('uses the shipped plan artwork for its iconless revision', async () => {
   const archived = {
     packageKey: 'keeco-command-plan',
@@ -69,9 +87,18 @@ it('attributes usage and documentation to the shipped release, not an imported n
   expect(entry).toMatchObject({
     hostKey: 'feishu',
     publisher: 'KeeCo',
-    name: '飞书',
+    // The manifest's translation reaches clients that pick one language from the entry.
+    name: { 'zh-CN': '飞书', en: 'Feishu' },
+    summary: {
+      'zh-CN':
+        '连接飞书后，可以在会话里读写飞书文档、浏览知识库和云盘，读取电子表格与多维表格，查看任务，并管理日历日程。个人功能使用你授权的飞书账号；部署在企业服务器时，还可以接入机器人消息和组织通讯录。创建或修改文档、修改日程、发送消息这类写操作需要单独授权。',
+      en: 'After connecting Feishu, read and write Feishu documents, browse wikis and Drive folders, read spreadsheets and Base records, look up tasks and manage calendar events in a conversation. Personal features use your own authorized Feishu account; on an enterprise server the plugin can also carry bot messages and the organization directory. Writes, such as creating or editing documents, changing events or sending messages, need a separate grant.'
+    },
     section: 'apps',
-    localizedTags: { 'zh-CN': ['日程', '通讯录'], en: ['Calendars', 'Directory'] },
+    localizedTags: {
+      'zh-CN': ['文档', '日历', '知识库', '电子表格'],
+      en: ['Documents', 'Calendars', 'Wiki', 'Spreadsheets']
+    },
     features: [{ key: 'feishu' }]
   });
   expect(localizedAssetField(entry, 'name', 'zh-CN')).toBe('飞书');
@@ -108,7 +135,10 @@ it('displays the current brand for the archived memory package and preserves its
   expect(standardPluginCatalogEntry(revision, [])).toMatchObject({
     tags: ['LinkeeMem'],
     localizedTags: { 'zh-CN': ['灵玑', '共享记忆'], en: ['LinkeeOS', 'Shared memory'] },
-    summary: { 'zh-CN': 'LinkeeMem' }
+    summary: {
+      'zh-CN': linkeeMemOffer.agentPlugin.originalManifest.description,
+      en: expect.stringMatching(/^[A-Za-z]/)
+    }
   });
   expect(revision.originalManifest.keywords).toEqual([archivedName]);
   const references = standardPluginCatalogEntry(linkeeMemOffer.agentPlugin, []).references;
@@ -149,7 +179,7 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
     await import('@keeco/plugins/documents');
   const bundle = await readHostBundle('documents');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
-  expect(entry.name).toBe('Office');
+  expect(entry.name).toEqual({ 'zh-CN': 'KeeCo Office', en: 'KeeCo Office' });
   expect(entry.contents?.tools).toEqual(OFFICE_TOOLS.map((tool) => tool.name));
   expect(entry.contents?.skills.map((skill) => skill.key)).toEqual(
     officeSkillDefinitions.map((skill) => skill.key)

@@ -13,6 +13,7 @@ export type {
   NativeToolPreparationReference
 } from './native-tool-dispatch.js';
 export * from './model-origin.js';
+export * from './provider-model-capabilities.js';
 export * from './product-rum.js';
 export * from './session-commands.js';
 export * from './research.js';

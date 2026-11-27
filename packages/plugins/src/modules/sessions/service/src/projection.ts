@@ -10,7 +10,11 @@
  */
 
 import { staleProcessCheckpoint } from './process-event-integrity.js';
-import { blindToPluginLifecycle, stalePluginLifecycle } from './plugin-lifecycle.js';
+import {
+  appendPluginLifecycleHistory,
+  blindToPluginLifecycle,
+  stalePluginLifecycle
+} from './plugin-lifecycle.js';
 import { SessionError } from './domain.js';
 import type { SessionItemKind, SessionItemView } from '@keeco/contracts';
 import type {
@@ -66,6 +70,7 @@ export function foldProjectedItem(
       stalePluginLifecycle(previous.payload, incoming))
   )
     return null;
+  const pluginHistory = appendPluginLifecycleHistory(previous?.payload, incoming);
   return {
     itemId: fold.itemId,
     kind: fold.kind,
@@ -77,13 +82,14 @@ export function foldProjectedItem(
       ? {
           ...previous.payload,
           ...incoming,
+          ...pluginHistory,
           firstSeq: previous.payload.firstSeq ?? String(previous.throughSeq),
           timelineAt: previous.payload.timelineAt ?? incoming.timelineAt,
           ...(blindToPluginLifecycle(previous.payload, incoming)
             ? { conversation: previous.payload.conversation }
             : {})
         }
-      : { ...incoming, firstSeq: String(fold.throughSeq) }
+      : { ...incoming, ...pluginHistory, firstSeq: String(fold.throughSeq) }
   };
 }
 
@@ -132,6 +138,7 @@ export interface SessionProjectionStore {
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];

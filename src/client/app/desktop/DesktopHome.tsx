@@ -42,6 +42,7 @@ import { MobileHomeDevices } from './MobileHomeDevices';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 import { MobileHomeActions } from './MobileHomeActions';
 import '../session/session.css';
+import '../session/conversation.css';
 import '../session/projects.css';
 import '../session/personalCompanion.css';
 
@@ -55,6 +56,7 @@ const apps = (
 
 interface DesktopHomeProps {
   unified?: boolean;
+  openingText?: string | undefined;
   background?: boolean;
   docked?: boolean;
   composerHidden?: boolean;
@@ -139,6 +141,7 @@ function HomeSession(props: DesktopHomeProps) {
         contributions={contributions.composer}
         key={generation}
         scope="new"
+        locked={Boolean(props.openingText)}
         freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
         workspaceCommands={whiteboard.commands}
         prefill={drawingPrefill}
@@ -172,7 +175,7 @@ function HomeSession(props: DesktopHomeProps) {
           <DesktopHomeShell
             {...props}
             surface={surface}
-            pendingText={session.pendingFirstMessage}
+            pendingText={session.pendingFirstMessage ?? props.openingText}
           />
         )}
       />
@@ -432,15 +435,19 @@ function DesktopHomeShell({
 
   if (unified && mobile)
     return (
-      <div className="mobile-session-home">
-        {!todoPage && homeMobileHeader}
-        {!todoPage && <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />}
+      <div className="mobile-session-home" data-opening-session={Boolean(pendingText) || undefined}>
+        {(!todoPage || pendingText) && homeMobileHeader}
+        {!todoPage && !pendingText && (
+          <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />
+        )}
         <div className="mobile-home-list">
           {selectedDevice && (
             <MobileDeviceSessions key={selectedDevice} deviceId={selectedDevice} />
           )}
           <div className="mobile-home-overview" hidden={Boolean(selectedDevice)}>
-            {todoPage ? (
+            {pendingText ? (
+              welcome()
+            ) : todoPage ? (
               overviewAvailable ? (
                 <HomeOverview compact active={!selectedDevice} />
               ) : (
@@ -451,7 +458,10 @@ function DesktopHomeShell({
             )}
           </div>
         </div>
-        <div className="mobile-home-composer" hidden={Boolean(selectedDevice) || todoPage}>
+        <div
+          className="mobile-home-composer"
+          hidden={Boolean(selectedDevice) || (todoPage && !pendingText)}
+        >
           {sessionComposeCard}
         </div>
       </div>
@@ -467,20 +477,22 @@ function DesktopHomeShell({
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
             <div
               className="workspace-home-content"
-              data-session-home={!todoPage || undefined}
+              data-session-home={!todoPage || Boolean(pendingText) || undefined}
               data-home-welcome={(!todoPage && !pendingText) || undefined}
+              data-opening-session={Boolean(pendingText) || undefined}
             >
-              {todoPage ? (
+              {pendingText ? (
+                <>
+                  <div className="sess-conversation-header" data-placeholder aria-hidden="true" />
+                  <PendingFirstMessage text={pendingText} />
+                  <div className="workspace-home-composer">{sessionComposeCard}</div>
+                </>
+              ) : todoPage ? (
                 <>
                   <TodoHomeSection active={!background} />
                   <div className="workspace-home-composer" hidden>
                     {sessionComposeCard}
                   </div>
-                </>
-              ) : pendingText ? (
-                <>
-                  <PendingFirstMessage text={pendingText} />
-                  <div className="workspace-home-composer">{sessionComposeCard}</div>
                 </>
               ) : (
                 welcome(!background, welcomeComposer)

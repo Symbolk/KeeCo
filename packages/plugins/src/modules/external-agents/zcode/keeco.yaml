@@ -5,21 +5,29 @@ metadata:
   name: zcode
   version: 0.1.0
   title: ZCode
+  description: 把本机安装的 ZCode 接到 KeeCo。ZCode 擅长辅助编码、项目开发和问题排查。在会话里输入 @zcode 并选择它作为执行者，可以把一段明确的任务交给它在独立的任务目录里执行，结果带回当前会话。安装检测、登录和模型配置在「设置 → 本地智能体」里完成；没有安装或没有授权时，它不会出现在可选的执行者里。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: ZCode
+      description: Connects ZCode on this computer to KeeCo. ZCode is built for coding, project development and troubleshooting. Type @zcode in a conversation and choose it as the executor to hand a clearly stated task to ZCode, which runs it in an isolated task directory and returns the result to the conversation. Installation, sign-in and model setup are handled in Settings → Local agents; until it is installed and authorized it does not appear among the executors you can choose.
+  tags:
+    zh-CN:
+      - 本地智能体
+      - 编程
+    en:
+      - Local agents
+      - Coding
   references:
     - label: ZCode · GitHub
       url: https://github.com/zai-org/ZCode
-  description: 辅助编码、项目开发与问题排查
   icon: icon.png
   source: https://zcode.z.ai/
-  section: builtin
   annotations:
     keeco.dev/mention-aliases: zcode
     keeco.dev/catalog-order: '4'
     keeco.dev/connection-protocol: ZCode App Server
-  i18n:
-    en:
-      title: ZCode
-      description: Develop projects, write code and troubleshoot issues.
 spec:
   patches:
     insert:

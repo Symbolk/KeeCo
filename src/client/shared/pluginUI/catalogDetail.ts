@@ -61,6 +61,7 @@ export interface CatalogDetailContribution {
   capabilitiesInDetails?: boolean;
   body?: ReactNode;
   menuLinks?: readonly PluginDetailMenuLink[];
+  leadingSections?: PluginDetailSection[];
   sections?: PluginDetailSection[];
   primarySections?: string[];
   representedServers?: string[];

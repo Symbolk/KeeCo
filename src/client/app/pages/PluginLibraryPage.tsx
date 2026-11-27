@@ -97,6 +97,7 @@ import { McpRegistry, useMcpRegistry } from './McpRegistry';
 import { PluginCatalogStatus, catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
 import {
   belongsToPackage,
+  arrangePluginShelves,
   catalogSections,
   cordisRowKey,
   isPluginPurpose,
@@ -816,7 +817,7 @@ export function PluginLibraryPage({
   const packageStatus = (pkg: Package) => catalogStatus(installs(pkg), pkg);
   const {
     filters,
-    sections,
+    sections: purposeSections,
     states: catalogStates
   } = catalogSections(
     candidates,
@@ -825,6 +826,13 @@ export function PluginLibraryPage({
     { purpose, origin: sourceFilter, search, status },
     packageStatus
   );
+  // Shelves only change how plugin cards are grouped. Purpose tags stay the filters.
+  const sections = isPluginDirectory
+    ? arrangePluginShelves(
+        purposeSections.flatMap((section) => section.rows),
+        language
+      )
+    : purposeSections;
   const cordisProduct = cordisDetail && catalog.find((pkg) => belongsToPackage(cordisDetail, pkg));
   const moduleFromProduct =
     !!cordisProduct && location.state?.fromPluginDigest === cordisProduct.digest;
@@ -1854,12 +1862,8 @@ export function PluginLibraryPage({
                   />
                 )}
                 {/* One group needs no heading of its own. */}
-                {sections.map(({ key, rows }) => (
-                  <CapabilityList
-                    key={key}
-                    title={copy(groupLabel(key))}
-                    heading={sections.length > 1}
-                  >
+                {sections.map(({ key, label, rows }) => (
+                  <CapabilityList key={key} title={copy(label)} heading={sections.length > 1}>
                     {rows.map(({ name, pkg }) => {
                       const keywords =
                         isPluginDirectory && !pkg.localizedTags

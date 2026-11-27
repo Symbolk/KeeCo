@@ -4,10 +4,21 @@ metadata:
   name: documents
   version: 1.0.0
   icon: icon.svg
-  title: Office
-  description: 创建、检查和修改 Word、Excel 与 PowerPoint 文件。
+  documentation:
+    - path: docs/overview.md
+      title: KeeCo Office 使用说明
+      i18n:
+        en:
+          title: Using Office documents
+  title: KeeCo Office
+  description: 在会话里创建、检查和修改 Word、Excel 和 PowerPoint 文件。可以按模板或主题生成汇报 PPT、公文、项目材料和带公式的数据表，也可以对已有文件提出修改提案，由你逐项确认或驳回后再生效。文件保留修改历史，可以撤销、重做和导出；生成的文档会渲染成页面逐页检查版式后再交付。
   purpose: content
   section: builtin
+  i18n:
+    en:
+      title: KeeCo Office
+
+      description: Create, inspect and edit Word, Excel and PowerPoint files in a conversation. Generate presentation decks, official documents, project papers and formula-driven tables from templates and themes, or propose edits to an existing file that take effect only after you confirm or reject each one. Files keep a revision history you can undo, redo and export, and generated documents are rendered and checked page by page before delivery.
   tags:
     zh-CN:
       - 办公文档
@@ -110,6 +121,7 @@ spec:
           action: documents.read
     office.inspect:
       kind: application
+      activity: fileRead
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · inspect
@@ -122,6 +134,7 @@ spec:
           action: documents.read
     office.render:
       kind: application
+      activity: fileRead
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · render
@@ -206,6 +219,7 @@ spec:
           action: documents.read
     office.create:
       kind: application
+      activity: tool
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · create
@@ -230,6 +244,7 @@ spec:
           action: documents.create
     office.compose:
       kind: application
+      activity: fileWrite
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · compose
@@ -242,6 +257,7 @@ spec:
           action: documents.edit
     office.transact:
       kind: application
+      activity: fileWrite
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · transact
@@ -254,6 +270,7 @@ spec:
           action: documents.edit
     office.undo:
       kind: application
+      activity: fileWrite
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · undo
@@ -266,6 +283,7 @@ spec:
           action: documents.edit
     office.redo:
       kind: application
+      activity: fileWrite
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · redo
@@ -290,6 +308,7 @@ spec:
           action: documents.edit
     office.generatepage:
       kind: application
+      activity: fileWrite
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · generatepage
@@ -302,6 +321,7 @@ spec:
           action: documents.edit
     office.updateoutline:
       kind: application
+      activity: fileWrite
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · updateoutline
@@ -362,6 +382,7 @@ spec:
           action: documents.review
     office.export:
       kind: application
+      activity: tool
       entry: keeco-office
       version: 1.0.0
       title: 办公文档 · export

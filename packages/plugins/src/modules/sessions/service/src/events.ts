@@ -196,7 +196,13 @@ export class SessionEventReader {
     sessionId: string,
     access: SessionEventAccess,
     projection: SessionProjectionStore,
-    options: { afterSeq?: number; beforeSeq?: number; limit?: number; attentionOnly?: boolean } = {}
+    options: {
+      afterSeq?: number;
+      beforeSeq?: number;
+      limit?: number;
+      attentionOnly?: boolean;
+      includeActivePlugins?: boolean;
+    } = {}
   ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
     const items: SessionItemView[] = [];
@@ -241,6 +247,32 @@ export class SessionEventReader {
             items.push(item);
         }
         if (active.length < 200) break;
+      }
+      if (options.includeActivePlugins) {
+        const known = new Set(items.map((item) => item.itemId));
+        const activeLimit = 64;
+        let remaining = activeLimit;
+        let activeBefore = options.beforeSeq;
+        // Only visible mounts missing from the timeline count toward the supplement limit.
+        while (remaining > 0) {
+          const active = await projection.listItems(scope, sessionId, {
+            beforeSeq: activeBefore,
+            activePluginsOnly: true,
+            limit: activeLimit
+          });
+          for (const item of active) {
+            if (
+              known.has(item.itemId) ||
+              !contentVisible(access, item.audience, contentSourceInputSeq(item.payload))
+            )
+              continue;
+            known.add(item.itemId);
+            items.push(item);
+            if (--remaining === 0) break;
+          }
+          if (active.length < activeLimit) break;
+          activeBefore = Number(active.at(-1)!.throughCursor);
+        }
       }
       return {
         items: items.sort((a, b) => Number(a.throughCursor) - Number(b.throughCursor)),

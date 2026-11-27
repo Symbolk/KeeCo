@@ -1815,6 +1815,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
@@ -1842,6 +1843,11 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
          AND (NOT ? OR json_extract(payload,'$.compacted')='true')
          AND (NOT ? OR (kind='question' AND json_extract(payload,'$.status')='open')
            OR (kind='call' AND json_extract(payload,'$.approval.status')='pending'))
+         ${
+           options?.activePluginsOnly
+             ? "AND kind='call' AND json_extract(payload,'$.pluginLifecycle.state') IN ('pending','mounting','mounted','releasing')"
+             : ''
+         }
          ${options?.attentionOnly ? `AND ${attentionSql('sqlite', 'session_items')}` : ''}
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
        LIMIT ?`,

@@ -1,0 +1,58 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: automation
+  title: 自动化任务
+  description: 自动化任务按你设定的时间或周期重复运行一段任务。可以创建、修改、暂停和删除任务，查看每一次运行的结果；创建和修改在保存前会请你确认。
+  i18n:
+    en:
+      title: Automation tasks
+      description: Automation tasks run a job on the schedule you set. Create, change, pause and delete tasks and review the result of each run; creating or changing a task asks for your confirmation before it is saved.
+  tags:
+    zh-CN:
+      - 自动化
+      - 定时
+    en:
+      - Automation
+      - Scheduling
+spec:
+  contains:
+    plugins:
+      - automation-creator
+      - automation-skills
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: automation-creator
+  title: 自动化任务 · 会话服务
+  description: 在会话里创建和管理自动化任务。说出要做的事和时间，KeeCo 整理成任务草稿，改动经你确认后保存。
+  i18n:
+    en:
+      title: Automation creator
+      description: Create and manage automation tasks in a conversation. Say what should happen and when; KeeCo drafts the task, and changes are saved only after you confirm.
+  tags:
+    zh-CN:
+      - 自动化
+      - 创建
+    en:
+      - Automation
+      - Creation
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: automation-skills
+  title: 自动化任务 · 技能
+  description: 自动化任务的配套技能，说明创建和管理任务、处理审批、查询结果的做法。
+  i18n:
+    en:
+      title: Automation task skills
+      description: 'Bundled skills for automation tasks: how to create and manage tasks, handle approvals and look up results.'
+  tags:
+    zh-CN:
+      - 自动化
+      - 任务
+    en:
+      - Automation
+      - Tasks

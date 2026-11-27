@@ -12,6 +12,8 @@ import type {
   SessionStreamEnvelope
 } from '@keeco/contracts';
 import { MemoryCallError, type MemoryCallReader } from '@keeco/execution-plane';
+import { officeSessionActivity } from '@keeco/plugins/documents';
+import { readKleinSessionActivity } from '@keeco/plugins/klein';
 import {
   SessionEventReader,
   withSessionActivity,
@@ -525,6 +527,9 @@ export function registerSessionEventRoutes(
         reader.items(scope, sessionId, probed.access, store, {
           ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
           ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
+          ...(before === Number.MAX_SAFE_INTEGER && query['conversation'] === '1'
+            ? { includeActivePlugins: true }
+            : {}),
           ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
         })
       );
@@ -576,7 +581,12 @@ export function registerSessionEventRoutes(
         ...(Number.isSafeInteger(before) && before >= 0
           ? { through: Math.max(page.through, projected.throughSeq) }
           : {}),
-        items: items.map(withSessionActivity),
+        items: items.map((item) =>
+          withSessionActivity(
+            item,
+            (call) => officeSessionActivity(call) ?? readKleinSessionActivity(call)
+          )
+        ),
         ...(conversationEvents ? { conversationEvents } : {}),
         policyRevision: finalPolicyRevision,
         cursor: finalCursor

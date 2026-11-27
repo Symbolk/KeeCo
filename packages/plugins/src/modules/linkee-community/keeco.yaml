@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 灵玑社区
-  description: 在灵玑社区发现开发者分享的 AI 技能、插件和智能体，也可以投稿自己的作品。
+  description: 连接灵玑社区，在会话里搜索社区市场中的技能、插件和智能体，并查看技能的来源信息。关联社区账号后，可以管理授权、更换凭据或断开连接。通过实名认证并具有投稿权限的账号，还可以提交自己的技能、插件和智能体。
   purpose: integrations
   section: linkee
   i18n:
     en:
       title: Linkee Community
-      description: Search community skills, plugins and agents, and connect an account to submit contributions.
+      description: Connect to the Linkee community to search its markets for skills, plugins and agents in a conversation and inspect where a skill comes from. After linking a community account, manage its authorization, rotate credentials or disconnect. Accounts that passed real-name verification and have publishing access can also submit their own skills, plugins and agents.
   tags:
     zh-CN:
       - 灵玑
@@ -128,58 +128,82 @@ spec:
       order: 1
       metadata:
         i18n:
+          zh-CN:
+            title: 搜索社区市场
+            description: 在社区市场里搜索技能、插件和智能体。
           en:
             title: Search community markets
-            description: Search community markets
+            description: Search the community markets for skills, plugins and agents.
     linkee-community.skillSource:
       order: 2
       metadata:
         i18n:
+          zh-CN:
+            title: 查看技能来源
+            description: 查看一个技能的来源信息。
           en:
             title: Inspect a skill source
-            description: Inspect a skill source
+            description: Show where a skill comes from.
     linkee-community.status:
       order: 3
       metadata:
         i18n:
+          zh-CN:
+            title: 查看社区授权状态
+            description: 查看社区账号当前的关联和授权状态。
           en:
             title: Check authorization
-            description: Check authorization
+            description: Show whether a community account is linked and authorized.
     linkee-community.beginAuthorization:
       order: 4
       metadata:
         i18n:
+          zh-CN:
+            title: 关联社区账号
+            description: 开始关联一个灵玑社区账号。
           en:
             title: Link an account
-            description: Link an account
+            description: Start linking a Linkee community account.
     linkee-community.rotate:
       order: 5
       metadata:
         i18n:
+          zh-CN:
+            title: 更新社区凭据
+            description: 更换社区账号的凭据。
           en:
             title: Rotate credentials
-            description: Rotate credentials
+            description: Replace the credentials of the community account.
     linkee-community.disconnect:
       order: 6
       metadata:
         i18n:
+          zh-CN:
+            title: 断开账号
+            description: 断开社区账号的关联。
           en:
             title: Disconnect an account
-            description: Disconnect an account
+            description: Unlink the community account.
     linkee-community.submitCapability:
       order: 7
       metadata:
         i18n:
+          zh-CN:
+            title: 提交插件或智能体
+            description: 把自己的插件或智能体提交到社区。
           en:
             title: Submit a plugin or agent
-            description: Submit a plugin or agent
+            description: Submit your own plugin or agent to the community.
     linkee-community.publish:
       order: 8
       metadata:
         i18n:
+          zh-CN:
+            title: 提交技能
+            description: 把自己的技能提交到社区。
           en:
             title: Submit a skill
-            description: Submit a skill
+            description: Submit your own skill to the community.
   operationGroups:
     discover:
       order: 1

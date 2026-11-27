@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { deriveSessionActivity } from '../../../../packages/plugins/src/modules/sessions/service/src/activity';
+import { readKleinSessionActivity } from '../../../../packages/plugins/src/modules/klein/session-activity';
 
 it.each(['running', 'succeeded', 'failed'] as const)(
   'presents a canonical application name and operation with the original %s state',
@@ -112,6 +114,13 @@ it('unwraps native success values without treating content envelopes as business
   });
 });
 
+function presentRecordedKleinCall(payload: Record<string, unknown>, language?: string) {
+  return presentCall(
+    { ...payload, activity: deriveSessionActivity(payload, readKleinSessionActivity) },
+    language
+  );
+}
+
 const trialObservation = { path: '/contacts', title: 'Contacts', rows: [['private row']] };
 function nativeTrial(value: unknown, status = 'succeeded') {
   return {
@@ -131,7 +140,7 @@ it('shows the recorded trial verdict and only the exact missing expectations', (
     { rowCell: 'Alice Tan', matched: false }
   ];
   const trial = { status: 'failed', observation: trialObservation, checks };
-  expect(presentCall(nativeTrial(trial))).toMatchObject({
+  expect(presentRecordedKleinCall(nativeTrial(trial))).toMatchObject({
     status: 'succeeded',
     statusLabel: '未满足预期',
     resultSummary: '未找到单元格“Alice Tan”',
@@ -139,7 +148,7 @@ it('shows the recorded trial verdict and only the exact missing expectations', (
     output: trial
   });
   expect(
-    presentCall(
+    presentRecordedKleinCall(
       nativeTrial({ ...trial, checks: checks.map((c) => ({ ...c, matched: false })) }),
       'en-US'
     )
@@ -147,13 +156,16 @@ it('shows the recorded trial verdict and only the exact missing expectations', (
     statusLabel: 'Expectations unmet',
     resultSummary: 'Column header “Contact” was not found · Cell “Alice Tan” was not found'
   });
-  expect(presentCall(nativeTrial({ ...trial, status: 'observed', checks: [] })).statusLabel).toBe(
-    '已观察页面'
-  );
-  const passed = { ...trial, status: 'passed', checks: [checks[0]] };
-  expect(presentCall(nativeTrial(passed)).statusLabel).toBe('试跑通过');
   expect(
-    presentCall({ tool: 'klein.trial', status: 'completed', receipt: { output: passed } }, 'en-US')
+    presentRecordedKleinCall(nativeTrial({ ...trial, status: 'observed', checks: [] })).statusLabel
+  ).toBe('已观察页面');
+  const passed = { ...trial, status: 'passed', checks: [checks[0]] };
+  expect(presentRecordedKleinCall(nativeTrial(passed)).statusLabel).toBe('试跑通过');
+  expect(
+    presentRecordedKleinCall(
+      { tool: 'klein.trial', status: 'completed', receipt: { output: passed } },
+      'en-US'
+    )
   ).toMatchObject({ statusLabel: 'Trial passed', dedicatedToolRow: true });
 });
 
@@ -164,19 +176,20 @@ it('explains handback and unverifiable searches using the trial receipt', () => 
     checks: [{ header: 'Contact', matched: true }],
     observation: { ...trialObservation, message, status: 'needs_input' }
   };
-  expect(presentCall(nativeTrial(trial))).toMatchObject({
+  expect(presentRecordedKleinCall(nativeTrial(trial))).toMatchObject({
     statusLabel: '需要输入或核实',
     resultSummary: message
   });
   expect(
-    presentCall(nativeTrial({ status: 'needs_input', reason: 'resource_busy' }))
+    presentRecordedKleinCall(nativeTrial({ status: 'needs_input', reason: 'resource_busy' }))
   ).toMatchObject({
     statusLabel: '需要输入或核实',
     resultSummary: '标签页正在被控制。交还后先核对原页，再继续试跑。'
   });
   expect(
-    presentCall(nativeTrial({ ...trial, observation: { message: 'arbitrary host text' } }))
-      .resultSummary
+    presentRecordedKleinCall(
+      nativeTrial({ ...trial, observation: { message: 'arbitrary host text' } })
+    ).resultSummary
   ).toBeUndefined();
 });
 
@@ -196,7 +209,7 @@ it.each([
     checks: [{ header: 'Name', matched: true }]
   }
 ])('keeps incomplete or inconsistent trial receipts unverified', (trial) => {
-  expect(presentCall(nativeTrial(trial)).statusLabel).toBe('需要输入或核实');
+  expect(presentRecordedKleinCall(nativeTrial(trial)).statusLabel).toBe('需要输入或核实');
 });
 
 it('preserves running and failed calls and never reads a trial verdict from unrelated tools', () => {
@@ -205,18 +218,20 @@ it('preserves running and failed calls and never reads a trial verdict from unre
     observation: trialObservation,
     checks: [{ header: 'Contact', matched: true }]
   };
-  expect(presentCall(nativeTrial(trial, 'running')).statusLabel).toBe('执行中');
+  expect(presentRecordedKleinCall(nativeTrial(trial, 'running')).statusLabel).toBe('执行中');
   const receipt = { output: { isError: true, value: trial, error: { message: 'web_error' } } };
-  expect(presentCall({ tool: 'klein.trial', status: 'failed', receipt })).toMatchObject({
+  expect(
+    presentRecordedKleinCall({ tool: 'klein.trial', status: 'failed', receipt })
+  ).toMatchObject({
     statusLabel: '执行失败',
     error: 'web_error',
     technical: receipt
   });
-  expect(presentCall({ tool: 'klein.trial', status: 'succeeded', receipt }).statusLabel).toBe(
-    '需要输入或核实'
-  );
   expect(
-    presentCall({
+    presentRecordedKleinCall({ tool: 'klein.trial', status: 'succeeded', receipt }).statusLabel
+  ).toBe('需要输入或核实');
+  expect(
+    presentRecordedKleinCall({
       tool: 'another.trial',
       status: 'succeeded',
       receipt: { parameters: { operation: 'klein.trial' }, output: trial }
@@ -512,6 +527,10 @@ it('groups native file exploration and reports only the observed read window and
     category: 'read',
     dedicatedToolRow: false,
     subject: 'routes/employees.js:181–190'
+  });
+  expect(presentCall({ ...read, toolActivity: 'tool' })).toMatchObject({
+    category: 'tool',
+    dedicatedToolRow: true
   });
   expect(presentCall({ ...read, status: 'failed' }).subject).toBe('routes/employees.js');
   expect(
@@ -964,7 +983,7 @@ it('projects only a successful Office render receipt as a preview attachment', (
 });
 
 it('renders arbitrary task graph nodes from an installed workflow in the Session timeline', () => {
-  const view = presentCall(
+  const view = presentRecordedKleinCall(
     {
       tool: 'plugin.native-installed',
       status: 'succeeded',
@@ -987,14 +1006,12 @@ it('renders arbitrary task graph nodes from an installed workflow in the Session
     'zh-CN'
   );
   expect(view.dedicatedToolRow).toBe(true);
-  expect(view.label).toBe('工作流');
-  expect(view.workflowProgress).toBe(
-    'lookup · 已完成 → optional · 已跳过 → create · 等待原网页接管'
-  );
+  expect(view.label).toBe('Klein · 工作流');
+  expect(view.resultSummary).toBe('lookup · 已完成 → optional · 已跳过 → create · 等待原网页接管');
 });
 
 it('leaves live handback progress to the task graph instead of repeating a stale receipt', () => {
-  const view = presentCall(
+  const view = presentRecordedKleinCall(
     {
       tool: 'plugin.native-installed',
       status: 'succeeded',
@@ -1012,13 +1029,12 @@ it('leaves live handback progress to the task graph instead of repeating a stale
     'zh-CN'
   );
   expect(view.statusLabel).toBe('进度见执行步骤');
-  expect(view.workflowProgress).toBeUndefined();
   expect(view.resultSummary).toBeUndefined();
 });
 
 it('shows an interrupted graph as requiring verification', () => {
   expect(
-    presentCall(
+    presentRecordedKleinCall(
       {
         tool: 'plugin.native-installed',
         status: 'succeeded',

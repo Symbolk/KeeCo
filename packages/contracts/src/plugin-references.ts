@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { ASSET_I18N_NAMESPACE } from './asset-localization.js';
+import { ASSET_I18N_NAMESPACE, assetI18nSchema } from './asset-localization.js';
+import { pluginPackagePathSchema } from './plugin-definition.js';
 
 export function isPluginReferenceUrl(value: string): boolean {
   if (!/^https?:\/\/[^/\s\\]/iu.test(value) || /[\s\\]/u.test(value) || !URL.canParse(value))
@@ -39,6 +40,47 @@ export function releasePluginReferences(release: {
   return (
     resourceReferences.safeParse(host?.descriptor?.references).data ??
     documentPluginReferences(release.originalManifest) ??
+    {}
+  );
+}
+
+/** A package-relative document its author presents on the detail page. The English
+ * variant of a Markdown document is read from en/<path> when the package ships one. */
+export const pluginDocumentDeclarationSchema = z.strictObject({
+  path: z
+    .string()
+    .min(1)
+    .max(1024)
+    .refine(
+      (path) => pluginPackagePathSchema.safeParse(path).success && /\.(?:md|json)$/i.test(path),
+      'Expected a contained Markdown or JSON document'
+    ),
+  title: z.string().trim().min(1).max(256).optional(),
+  i18n: assetI18nSchema.optional()
+});
+export type PluginDocumentDeclaration = z.infer<typeof pluginDocumentDeclarationSchema>;
+const resourceDocuments = z.record(z.string(), z.array(pluginDocumentDeclarationSchema).max(32));
+const documentsExtension = z.object({
+  extensions: z
+    .object({
+      [ASSET_I18N_NAMESPACE]: z.object({ documentation: resourceDocuments }).optional()
+    })
+    .optional()
+});
+
+export function documentPluginDocumentDeclarations(manifest: Record<string, unknown>) {
+  return documentsExtension.safeParse(manifest).data?.extensions?.[ASSET_I18N_NAMESPACE]
+    ?.documentation;
+}
+
+export function releasePluginDocumentDeclarations(release: {
+  originalManifest: Record<string, unknown>;
+  components: readonly { kind: string; descriptor?: Record<string, unknown> }[];
+}) {
+  const host = release.components.find((part) => part.kind === 'bundle-host');
+  return (
+    resourceDocuments.safeParse(host?.descriptor?.documentation).data ??
+    documentPluginDocumentDeclarations(release.originalManifest) ??
     {}
   );
 }

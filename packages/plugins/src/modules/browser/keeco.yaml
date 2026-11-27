@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: browser
+  title: 浏览器操作
+  description: 让智能体使用已连接的浏览器：打开网页，读取页面内容和结构。点击、输入这类会改变页面的操作，需要获准后才会执行。
+  i18n:
+    en:
+      title: Browser control
+      description: 'Lets an agent use a connected browser: open pages and read their content and structure. Actions that change the page, such as clicks and typing, run only when they have been approved.'
+  tags:
+    zh-CN:
+      - 浏览器
+      - 工具
+    en:
+      - Browser
+      - Tools

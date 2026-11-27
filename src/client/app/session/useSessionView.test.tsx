@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   origin: vi.fn(),
   stream: vi.fn(),
   navigate: vi.fn(),
-  location: { search: '' },
+  location: { pathname: '/session', search: '' },
   user: { id: 'owner', tenantId: 'tenant' } as { id: string; tenantId: string } | null
 }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -75,6 +75,7 @@ const item = (id: string, seq: number, revision = 1): SessionItemView => ({
 beforeEach(() => {
   localStorage.clear();
   mocks.user = { id: 'owner', tenantId: 'tenant' };
+  mocks.location.pathname = '/session';
   mocks.location.search = '';
   mocks.detail.mockResolvedValue(detail());
   mocks.stream.mockImplementation(() => new Promise(() => {}));
@@ -791,6 +792,34 @@ describe('bounded Session history loading', () => {
     expect(result.current.state.cursor).toBe('new-event-cursor');
   });
 
+  it('keeps the first message visible from home until the new session has loaded', async () => {
+    const { sendSessionInput } = await import('./submission');
+    const sessionId = 'new-home-session';
+    const text = '你好';
+    const userMessage = { ...item('input:first', 2), sessionId, payload: { text } };
+    vi.mocked(sendSessionInput).mockResolvedValue({ sessionId, disposition: 'scheduled' } as never);
+    let finishItems!: (page: { items: SessionItemView[]; through: number }) => void;
+    mocks.items.mockReturnValue(new Promise((resolve) => (finishItems = resolve)));
+    mocks.detail.mockResolvedValue({
+      ...detail(),
+      session: { ...detail().session, id: sessionId }
+    });
+    mocks.location.pathname = '/';
+    const home = renderHook(() => useSessionView(null));
+    await act(async () => {
+      await home.result.current.submit({ text, attachments: [] });
+    });
+    expect(mocks.navigate).toHaveBeenCalledWith(`/session/${sessionId}`, expect.anything());
+    home.unmount();
+
+    mocks.location.pathname = `/session/${sessionId}`;
+    const session = renderHook(() => useSessionView(sessionId));
+    expect(session.result.current.acceptedFirstMessage).toBe(text);
+    await act(async () => finishItems({ items: [userMessage], through: 2 }));
+    expect(session.result.current.acceptedFirstMessage).toBeUndefined();
+    expect(session.result.current.state.items[userMessage.itemId]).toEqual(userMessage);
+  });
+
   it('preserves accepted first-turn preferences before navigating without copying sent attachments', async () => {
     mocks.location.search = '?panel=files&prompt=starter';
     const { sendSessionInput } = await import('./submission');
@@ -1128,7 +1157,11 @@ describe('bounded Session history loading', () => {
     expect(mocks.stream).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the recent page immediately and loads earlier messages only on demand', async () => {
+  it('fetches the recent page alongside detail and loads earlier messages only on demand', async () => {
+    let finishDetail!: (value: SessionDetail) => void;
+    mocks.detail.mockImplementationOnce(
+      () => new Promise<SessionDetail>((resolve) => (finishDetail = resolve))
+    );
     mocks.items.mockResolvedValueOnce({
       items: [item('recent', 100)],
       through: 100,
@@ -1138,7 +1171,11 @@ describe('bounded Session history loading', () => {
       policyRevision: 1
     });
     const { result } = renderHook(() => useSessionView('s1'));
-    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    await waitFor(() => expect(mocks.items).toHaveBeenCalledTimes(1));
+    expect(result.current.state.status).toBe('loading');
+    expect(result.current.state.itemOrder).toEqual([]);
+    await act(async () => finishDetail(detail()));
+    expect(result.current.state.status).toBe('ready');
     expect(mocks.items).toHaveBeenCalledTimes(1);
     expect(mocks.items.mock.calls[0][1]).toMatchObject({
       before: Number.MAX_SAFE_INTEGER,
@@ -1156,6 +1193,78 @@ describe('bounded Session history loading', () => {
     expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: 81, limit: 40 });
     expect(result.current.state.itemOrder).toEqual(['older', 'recent']);
     expect(result.current.hasOlder).toBe(false);
+  });
+
+  it('keeps the current history when an earlier page fails to advance and retries the same cursor', async () => {
+    mocks.items
+      .mockResolvedValueOnce({
+        items: [item('recent', 100)],
+        through: 100,
+        before: 81,
+        hasMore: true
+      })
+      .mockResolvedValueOnce({
+        items: [item('repeat', 81)],
+        through: 100,
+        before: 81,
+        hasMore: true
+      })
+      .mockResolvedValueOnce({
+        items: [item('older', 80)],
+        through: 100,
+        before: 80,
+        hasMore: false
+      });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+
+    await act(() => result.current.loadOlder());
+    expect(result.current.olderHistoryFailed).toBe(true);
+    expect(result.current.loadingOlder).toBe(false);
+    expect(result.current.state.itemOrder).toEqual(['recent']);
+
+    await act(() => result.current.loadOlder());
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ before: 81 });
+    expect(result.current.olderHistoryFailed).toBe(false);
+    expect(result.current.state.itemOrder).toEqual(['older', 'recent']);
+  });
+
+  it('reads past folded steps and repeated rows under one loading state until an earlier message', async () => {
+    const reply = {
+      ...item('reply', 100),
+      kind: 'agent_message',
+      payload: { runId: 'run', phase: 'final_answer', text: '最新回复' }
+    };
+    const earlierReply = {
+      ...item('same-turn', 75),
+      kind: 'agent_message',
+      payload: { runId: 'run', phase: 'final_answer', text: '同一轮的旧输出' }
+    };
+    const step = { ...item('step', 71), kind: 'call' };
+    const older = item('question', 21);
+    let finish!: (value: unknown) => void;
+    mocks.items
+      .mockResolvedValueOnce({ items: [reply], through: 100, before: 80, hasMore: true })
+      .mockResolvedValueOnce({ items: [step, earlierReply, reply], before: 60, hasMore: true })
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    let load!: Promise<void>;
+    act(() => {
+      load = result.current.loadOlder();
+    });
+    await waitFor(() => expect(mocks.items).toHaveBeenCalledTimes(3));
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ before: 60 });
+    expect(result.current.loadingOlder).toBe(true);
+    expect(result.current.state.itemOrder).toEqual(['reply']);
+    await act(async () => {
+      finish({ items: [older, step], before: 21, hasMore: true });
+      await load;
+    });
+    expect(mocks.items).toHaveBeenCalledTimes(3);
+    expect(result.current.loadingOlder).toBe(false);
+    expect(result.current.state.itemOrder).toEqual(['question', 'step', 'same-turn', 'reply']);
   });
 
   it('fills a normal 40-item page across the fork boundary and pages inherited messages backwards', async () => {

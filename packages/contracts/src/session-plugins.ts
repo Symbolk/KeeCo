@@ -109,6 +109,26 @@ export const sessionPluginLifecycleSchema = z.strictObject({
 });
 export type SessionPluginLifecycle = z.infer<typeof sessionPluginLifecycleSchema>;
 
+export const sessionPluginCheckpointSchema = sessionPluginLifecycleSchema.pick({
+  revision: true,
+  state: true,
+  at: true,
+  phase: true,
+  reason: true
+});
+export type SessionPluginCheckpoint = z.infer<typeof sessionPluginCheckpointSchema>;
+export const sessionPluginCheckpointLimit = 16;
+export const sessionPluginCheckpointsSchema = z
+  .array(sessionPluginCheckpointSchema)
+  .max(sessionPluginCheckpointLimit);
+
+export function sessionPluginCheckpoint(
+  lifecycle: SessionPluginLifecycle
+): SessionPluginCheckpoint {
+  const { revision, state, at, phase, reason } = lifecycle;
+  return { revision, state, at, ...(phase ? { phase } : {}), ...(reason ? { reason } : {}) };
+}
+
 /** Only trusted producers append this event through the existing Session store. */
 export const SESSION_PLUGIN_LIFECYCLE_EVENT = 'plugin.lifecycle';
 

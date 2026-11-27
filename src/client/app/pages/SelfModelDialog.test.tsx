@@ -45,7 +45,11 @@ beforeEach(() => {
     }))
   );
   vi.spyOn(selfMaasProvidersApi, 'discoverModels').mockResolvedValue({
-    data: [{ id: 'kimi-k3' }, { id: 'kimi-k2.6' }, { id: 'custom-model', contextLength: 32000 }]
+    data: [
+      { id: 'kimi-k3' },
+      { id: 'kimi-k2.6', providerCapabilities: ['image-input'] },
+      { id: 'custom-model', contextLength: 32000 }
+    ]
   });
   vi.spyOn(selfMaasCatalogApi, 'create').mockImplementation(
     async (body) =>
@@ -85,6 +89,7 @@ it('adds every switched-on model with only what its directory reported', async (
   expect(screen.queryByRole('radio')).toBeNull();
   // Each model is picked with its own switch; there is no select-all.
   expect(screen.queryByText('全选')).toBeNull();
+  expect((await listed('kimi-k2.6')).closest('li')?.textContent).toContain('图片理解');
   fireEvent.click(await listed('kimi-k3'));
   fireEvent.click(await listed('custom-model'));
   fireEvent.click(screen.getByRole('button', { name: '添加 (2)' }));

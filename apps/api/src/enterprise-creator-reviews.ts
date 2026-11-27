@@ -978,7 +978,7 @@ export async function coordinateReviewedAgentRelease<T>(
           `SELECT 1 FROM agent_revisions v
         JOIN agent_candidates c ON c.tenant_id=v.tenant_id AND c.id=v.candidate_id
         WHERE v.tenant_id=$1 AND v.agent_id=$2 AND v.id=$3
-          AND (c.source_evidence->>'draftVersion')::bigint >= $4 LIMIT 1`,
+          AND (c.source_evidence->>'draftVersion')::bigint = $4 LIMIT 1`,
           [actor.tenantId, agentId, revisionId, row.target_draft_version]
         )
       ).rowCount;

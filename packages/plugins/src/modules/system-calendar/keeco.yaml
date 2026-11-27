@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 系统日历
-  description: 通过获准的设备接口读取和更新系统日历。
+  description: 通过设备的系统日历读取和写入日程。启用后，智能体可以查看你指定范围内的日程安排，并把新建或修改后的日程保存到你选定的系统日历里。每次读写都需要你授权。
   purpose: tasks
   section: builtin
   i18n:
     en:
       title: System calendar
-      description: Read and update system calendars through authorized device interfaces.
+      description: Read and write events through the device's system calendar. Once enabled, an agent can view your schedule over a range you specify and save new or changed events to the system calendar you choose. Each read or write needs your permission.
   tags:
     zh-CN:
       - 系统日历
@@ -28,8 +28,10 @@ spec:
       kind: application
       entry: keeco-system-calendar
       version: 1.0.0
-      title: macOS 日历读取 · list
-      description: macOS 日历读取 · list
+      title: 查看系统日历
+
+      description: 列出 macOS 上可用的系统日历。
+
       operation: list
       availability: host
       permissions:
@@ -40,8 +42,10 @@ spec:
       kind: application
       entry: keeco-system-calendar
       version: 1.0.0
-      title: macOS 日历读取 · read
-      description: macOS 日历读取 · read
+      title: 读取系统日程
+
+      description: 读取 macOS 系统日历里指定范围的日程。
+
       operation: read
       availability: host
       permissions:
@@ -52,8 +56,10 @@ spec:
       kind: application
       entry: keeco-system-calendar
       version: 1.0.0
-      title: 设备 · calendar.list
-      description: 设备 · calendar.list
+      title: 查看日程
+
+      description: 读取设备系统日历里指定范围的日程。
+
       operation: calendar.list
       availability: host
       input:
@@ -66,8 +72,10 @@ spec:
       kind: application
       entry: keeco-system-calendar
       version: 1.0.0
-      title: 设备 · calendar.create
-      description: 设备 · calendar.create
+      title: 新建日程
+
+      description: 在设备系统日历里新建一条日程。
+
       operation: calendar.create
       availability: host
       input:

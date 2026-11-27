@@ -512,8 +512,8 @@ it('updates switch state on a saved connection without creating another provider
 it('refreshes the model list from the provider and leaves new rows switched off', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
     data: [
-      { id: 'kimi-k2.6', contextLength: 262144, vision: true },
-      { id: 'kimi-refresh', contextLength: 1000000, reasoning: true }
+      { id: 'kimi-k2.6', contextLength: 262144, providerCapabilities: ['image-input'] },
+      { id: 'kimi-refresh', contextLength: 1000000, providerCapabilities: ['reasoning'] }
     ]
   });
   const saved = {
@@ -563,7 +563,7 @@ it('refreshes the model list from the provider and leaves new rows switched off'
   expect(screen.getByText('kimi-refresh')).toBeTruthy();
   expect(screen.queryByText('262K')).toBeNull();
   expect(screen.queryByText('1M')).toBeNull();
-  expect(screen.getByText('视觉')).toBeTruthy();
+  expect(screen.getByText('图片理解')).toBeTruthy();
   expect(screen.getByText('推理')).toBeTruthy();
   expect(
     screen.getByRole('switch', { name: '启用 kimi-refresh' }).getAttribute('aria-checked')

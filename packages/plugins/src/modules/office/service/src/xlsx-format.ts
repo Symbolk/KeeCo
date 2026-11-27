@@ -2862,37 +2862,44 @@ function renameUnsupportedReferences(
     for (const part of parts) maintained.add(part);
   const reasons = new Map<string, string>();
   if (catalog.length === 0) return reasons;
-  const decoder = new TextDecoder();
   // One case-insensitive prefilter covering every sheet name keeps the scan a
   // single pass per part instead of one pass per sheet, and the scanner below
   // runs only for parts that mention a sheet name at all.
   const mentioned = new RegExp(
-    catalog.map((sheet) => sheet.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|'),
+    catalog
+      .flatMap((sheet) => [sheet.name, sheet.name.replaceAll("'", "''")])
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+      .join('|'),
     'i'
   );
   for (const name of archive.names()) {
     // Relationship parts are maintained too: a `#` fragment in them is an
     // internal hyperlink target and is rewritten with the sheet it addresses.
     if (maintained.has(name) || name.endsWith('.rels') || renameNeutralPart(name)) continue;
-    // XML quotes attribute values, and the scanner reads a double quote as the
-    // start of a string literal it must leave alone. Swapping the quotes for a
-    // character it copies verbatim keeps attribute values in scope, which is
-    // where an unknown part would hide a reference.
-    const text = decoder.decode(archive.part(name)).replaceAll('"', '`');
-    if (!mentioned.test(text)) continue;
-    // Which worksheets this part addresses, read the way Excel reads a
-    // reference: the scanner consumes whole tokens, so `OtherData!A1` never
-    // counts as a reference to `Data`.
-    const addressed = new Set<string>();
-    rewriteFormulaSheetReferences(text, (token) => {
-      const match = catalog.find((sheet) => sameSheetName(token, sheet.name));
-      if (!match) return undefined;
-      addressed.add(match.name);
-      return '\u0001';
+    // Parse before matching: both the prefilter and the formula scanner must
+    // see decoded entities in text and attributes, just as Excel does. Scan
+    // values separately so XML attribute delimiters are not formula quotes and
+    // references cannot accidentally span unrelated XML nodes.
+    const values: string[] = [];
+    walkElements(parseXml(archive.part(name)), (element) => {
+      for (const attribute of element.attrs) values.push(attribute.value);
+      for (const child of element.children)
+        if (child.kind === 'text') values.push(child.text);
     });
-    if (name.startsWith('xl/queryTables/') || name === 'xl/connections.xml')
-      for (const sheet of catalog)
-        if (sqlSourceReferencesSheet(text, sheet.name)) addressed.add(sheet.name);
+    const addressed = new Set<string>();
+    const sql = name.startsWith('xl/queryTables/') || name === 'xl/connections.xml';
+    for (const value of values) {
+      if (!mentioned.test(value)) continue;
+      rewriteFormulaSheetReferences(value, (token) => {
+        const match = catalog.find((sheet) => sameSheetName(token, sheet.name));
+        if (!match) return undefined;
+        addressed.add(match.name);
+        return '\u0001';
+      });
+      if (sql)
+        for (const sheet of catalog)
+          if (sqlSourceReferencesSheet(value, sheet.name)) addressed.add(sheet.name);
+    }
     for (const sheetName of addressed)
       if (!reasons.has(sheetName)) reasons.set(sheetName, renameUnsupportedReason(name));
   }

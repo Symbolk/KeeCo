@@ -3062,6 +3062,35 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageIntact(new OoxmlPackage(source), archive);
   });
 
+  test.each([
+    ['Q1 & Q2', 'Q1 &amp; Q2'],
+    ["O'Brien", 'O&apos;&apos;Brien'],
+    ['数据', '&#x6570;&#25454;']
+  ])('blocks encoded unsupported references to %s in text and attributes', (name, encoded) => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture());
+    const workbook = new TextDecoder().decode(original.part('xl/workbook.xml'));
+    for (const dependency of [
+      `<x:FmlaLink>'${encoded}'!$A$1</x:FmlaLink>`,
+      `<x:Properties linkedCell="'${encoded}'!$A$1"/>`
+    ]) {
+      const source = original.replaceParts({
+        'xl/workbook.xml': bytes(
+          workbook.replace('name="Data"', `name="${name.replaceAll('&', '&amp;')}"`)
+        ),
+        'xl/drawings/vmlDrawing1.vml': bytes(
+          `<xml xmlns:x="urn:schemas-microsoft-com:office:excel">${dependency}</xml>`
+        )
+      });
+      const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      expect(sheets[0]!.renameBlocked).toBe(true);
+      expect(String(sheets[0]!.renameReason)).toContain('vmlDrawing1.vml');
+      expect(() =>
+        engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
+      ).toThrow(/VML/);
+    }
+  });
+
   test('blocks renaming a worksheet a data connection still sources', () => {
     const engine = new XlsxFormatEngine();
     const original = new OoxmlPackage(structuredWorkbook());

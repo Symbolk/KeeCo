@@ -64,6 +64,11 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
             'feishu_invalid_input',
             '请提供有效的飞书妙记 token（24 位）或 /minutes/ 链接。'
           );
+        if (error instanceof ConnectorInvokeError && error.code === 'feishu_permission_denied')
+          throw new ConnectorInvokeError(
+            'feishu_permission_denied',
+            '当前账号没有该妙记的访问权限，请确认妙记在同一租户，或先在飞书里把转写共享给应用。'
+          );
         if (
           error instanceof ConnectionInvokeError ||
           error instanceof EgressError ||

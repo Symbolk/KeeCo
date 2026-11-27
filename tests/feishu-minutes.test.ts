@@ -70,6 +70,16 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
     });
   });
 
+  it('maps a minute permission denial to a clear message', async () => {
+    const f = fixture(() =>
+      Response.json({ code: 2091005, msg: 'permission deny' }, { status: 403 })
+    );
+    await expect(f.invoke('read-transcript', { minuteToken })).rejects.toMatchObject({
+      code: 'feishu_permission_denied',
+      message: expect.stringContaining('妙记')
+    });
+  });
+
   it('advertises the transcript scope', () => {
     const operation = connector.operations.find((entry) => entry.id === 'read-transcript');
     expect(operation?.inputSchema).toMatchObject({

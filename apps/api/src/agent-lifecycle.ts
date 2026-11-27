@@ -42,6 +42,19 @@ export interface AgentLifecycleRouteOptions {
     command: Parameters<AgentLifecycleService['publishRelease']>[0]
   ) => Promise<{ release: AgentReleaseRecord; replayed: boolean; store: unknown }>;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
+  authorizeEnterprisePublication?: (
+    request: FastifyRequest,
+    actor: AgentPlatformActor,
+    agentId: string
+  ) => Promise<boolean>;
+  coordinateReviewedPublication?: <T>(
+    actor: AgentPlatformActor,
+    agentId: string,
+    revisionId: string,
+    enterprise: boolean,
+    publish: () => Promise<T>
+  ) => Promise<T>;
+  authorizeStoreRevocation?: (actor: AgentPlatformActor, agentId: string) => Promise<boolean>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -284,8 +297,17 @@ export function registerAgentLifecycleRoutes(
   app.get('/api/v1/agents/releases', async (request, reply) => {
     const who = await resolveActor(request);
     try {
-      const releases = await lifecycle.listReleases(who.tenantId, queryOf(request, 'agentId'));
-      return releases.map(toReleaseView);
+      const agentId = queryOf(request, 'agentId');
+      const releases = await lifecycle.listReleaseHistory(who.tenantId, agentId, who.userId);
+      const canManage =
+        releases.some(({ release, revocation }) => release.audience === 'store' && !revocation) &&
+        ((await options.authorizeStoreRevocation?.(who, agentId)) ?? true);
+      return releases.map(({ release, revocation }) => ({
+        ...toReleaseView(release),
+        canRevoke: release.audience === 'store' && !revocation && canManage,
+        revokedAt: revocation?.createdAt.toISOString() ?? null,
+        revocationReasonCode: revocation?.reasonCode ?? null
+      }));
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;
@@ -300,16 +322,21 @@ export function registerAgentLifecycleRoutes(
       releaseNotes?: string;
       i18n?: import('@keeco/contracts').AssetI18n | undefined;
       rolloutConstraints?: string[];
+      publicationTarget?: unknown;
     };
     try {
-      const result = await (
-        options.publish
-          ? (command: Parameters<AgentLifecycleService['publishRelease']>[0]) =>
-              options.publish!(request, command)
-          : lifecycle.publishRelease.bind(lifecycle)
-      )({
+      const agentId = queryOf(request, 'agentId');
+      if (body.publicationTarget !== undefined && body.publicationTarget !== 'enterprise')
+        throw new AgentPlatformError('agent_invalid', 'publicationTarget is invalid');
+      const enterprise = body.publicationTarget === 'enterprise';
+      if (enterprise && !(await options.authorizeEnterprisePublication?.(request, who, agentId)))
+        throw new AgentPlatformError(
+          'agent_admission_forbidden',
+          '当前身份没有此智能体的企业发布权限。'
+        );
+      const command = {
         tenantId: who.tenantId,
-        agentId: queryOf(request, 'agentId'),
+        agentId,
         revisionId: body.revisionId ?? '',
         channel: body.channel ?? 'stable',
         ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
@@ -318,7 +345,20 @@ export function registerAgentLifecycleRoutes(
           ? { rolloutConstraints: body.rolloutConstraints }
           : {}),
         actor: who.userId
-      });
+      } satisfies Parameters<AgentLifecycleService['publishRelease']>[0];
+      const publish = () =>
+        !enterprise && options.publish
+          ? options.publish(request, command)
+          : lifecycle.publishRelease(command);
+      const result = options.coordinateReviewedPublication
+        ? await options.coordinateReviewedPublication(
+            who,
+            agentId,
+            command.revisionId,
+            enterprise,
+            publish
+          )
+        : await publish();
       return reply.code(result.replayed ? 200 : 201).send({
         ...toReleaseView(result.release),
         ...('store' in result ? { store: result.store } : {})
@@ -331,13 +371,22 @@ export function registerAgentLifecycleRoutes(
 
   app.post('/api/v1/agents/releases/revocations', async (request, reply) => {
     const who = await resolveActor(request);
-    const body = (request.body ?? {}) as { reasonCode?: string };
+    const body = (request.body ?? {}) as { reasonCode?: unknown };
+    const resource = (request.query as { agentId?: unknown }).agentId;
     try {
+      if (typeof body.reasonCode !== 'string')
+        throw new AgentPlatformError('agent_invalid', 'reasonCode is required');
+      if (resource !== undefined && (typeof resource !== 'string' || !resource.trim()))
+        throw new AgentPlatformError('agent_invalid', 'agentId is invalid');
       const { revocation, replayed } = await lifecycle.revokeRelease({
         tenantId: who.tenantId,
+        ...(typeof resource === 'string' ? { agentId: resource.trim() } : {}),
         releaseId: queryOf(request, 'releaseId'),
-        reasonCode: body.reasonCode ?? '',
-        actor: who.userId
+        reasonCode: body.reasonCode,
+        actor: who.userId,
+        ...(options.authorizeStoreRevocation
+          ? { authorizeStoreRelease: (agentId) => options.authorizeStoreRevocation!(who, agentId) }
+          : {})
       });
       return reply.code(replayed ? 200 : 201).send(toRevocationView(revocation));
     } catch (error) {

@@ -5,6 +5,8 @@ import { localizedAsset, assetLocalization, type AssetLocalization } from '@keec
 import { Alert, App, Button, Form, Input, Modal, ProductStatus } from '@keeco/components/basic';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useAdminRouteQuery } from '../../routing';
+import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
 import { useCreateTenantSkill, useTenantSkills } from '@keeco/plugins/skills/client/hooks/skills';
 import { QueryState, Select } from '@keeco/components/basic';
@@ -21,6 +23,7 @@ interface CreateSkillForm extends Omit<AssetLocalization, 'name' | 'description'
 }
 
 export default function SkillsPage() {
+  const { tid: tenantId } = useAdminRouteQuery();
   const { message } = App.useApp();
   const [createForm] = Form.useForm<CreateSkillForm>();
   const [createOpen, setCreateOpen] = useState(false);
@@ -154,6 +157,7 @@ export default function SkillsPage() {
             <header className="keeco-skill-header">
               <h1>技能</h1>
               <div className="keeco-skill-actions">
+                <EnterpriseCreatorReviewEntry kind="skill" tenantId={tenantId} />
                 <Button
                   color="primary"
                   loading={skillsQuery.isFetching}

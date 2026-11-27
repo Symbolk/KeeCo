@@ -302,6 +302,7 @@ it('automatically selects an available issuer, isolates pending requests and res
       account: user,
       authorization: { state: 'verified', scopes: ['skills:publish'] },
       settingsUrl: backupOps + '/admin/publish/tokens',
+      submissionsUrl: backupOps + '/admin/publish/mine?face=personal',
       authorizationNotice: null
     });
     expect(JSON.stringify(connected)).not.toMatch(/lkdevice_|lkaccess_|lkrefresh_/);
@@ -309,7 +310,9 @@ it('automatically selects an available issuer, isolates pending requests and res
     verifiedUser = { ...user, username: 'updated author' };
     expect((await restarted.status(actor)).account).toEqual(verifiedUser);
     verifiedUser = { ...user, id: newEntityId() };
-    expect((await service.status(actor)).authorization).toEqual({ state: 'unavailable' });
+    const unverified = await service.status(actor);
+    expect(unverified.authorization).toEqual({ state: 'unavailable' });
+    expect(unverified).not.toHaveProperty('submissionsUrl');
     await expect(service.requireMarketAuthorization(actor)).rejects.toMatchObject({ status: 403 });
     offline = true;
     expect((await service.status(actor)).account).toEqual(user);

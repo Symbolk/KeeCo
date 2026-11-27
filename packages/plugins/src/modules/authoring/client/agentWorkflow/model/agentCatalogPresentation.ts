@@ -29,6 +29,7 @@ const RELEASE_LABELS: Record<
   { label: string; color?: string }
 > = {
   not_released: { label: '未发布' },
+  revoked: { label: '已撤销', color: 'error' },
   stable: { label: '稳定版已发布', color: 'success' },
   beta: { label: '测试版已发布', color: 'processing' },
   canary: { label: '灰度版已发布', color: 'warning' }
@@ -110,15 +111,14 @@ export function presentAgentAuthorization(
 
 export function presentCatalogRelease(status: Agent['releaseStatus']): string {
   if (status === 'stable') return '正式版已发布';
-  if (status === 'beta') return '测试版已发布';
-  if (status === 'canary') return '灰度版已发布';
-  return '未发布';
+  return presentAgentReleaseStatus(status).label;
 }
 
 export function presentReleaseChannel(status: Agent['releaseStatus']): string {
   if (status === 'stable') return '正式版';
   if (status === 'beta') return '测试版';
   if (status === 'canary') return '灰度版';
+  if (status === 'revoked') return '已撤销';
   return '尚未发布';
 }
 

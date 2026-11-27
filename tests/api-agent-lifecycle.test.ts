@@ -51,7 +51,9 @@ describe('agent lifecycle wiring without a database', () => {
   });
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('agent lifecycle wiring (PostgreSQL)', () => {
@@ -296,6 +298,13 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const { server, cookie } = await appWithLifecycle();
     const session = await cookie();
     const { agentId, revisionId } = await approvedAgent(server, session);
+    const enterpriseWithoutManagement = await server.inject({
+      method: 'POST',
+      url: `/api/v1/agents/releases?agentId=${agentId}`,
+      headers: { cookie: session, origin: 'http://localhost' },
+      payload: { revisionId, channel: 'stable', publicationTarget: 'enterprise' }
+    });
+    expect(enterpriseWithoutManagement.statusCode, enterpriseWithoutManagement.body).toBe(403);
     const release = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/releases?agentId=${agentId}`,
@@ -303,6 +312,25 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
       payload: { revisionId, channel: 'stable', releaseNotes: '', rolloutConstraints: [] }
     });
     const releaseId = (release.json() as { id: string }).id;
+    const readHistory = () =>
+      server.inject({
+        url: `/api/v1/agents/releases?agentId=${agentId}`,
+        headers: { cookie: session }
+      });
+    const history = await readHistory();
+    expect(history.statusCode, history.body).toBe(200);
+    expect(history.json()).toEqual([
+      expect.objectContaining({ id: releaseId, canRevoke: true, revokedAt: null })
+    ]);
+    const readDirectory = async () => {
+      const result = await server.inject({ url: '/api/v1/agents', headers: { cookie: session } });
+      expect(result.statusCode, result.body).toBe(200);
+      return (result.json() as Array<{ id: string }>).find((entry) => entry.id === agentId);
+    };
+    expect(await readDirectory()).toMatchObject({
+      releaseStatus: 'stable',
+      publishedAt: expect.any(String)
+    });
 
     const revoked = await server.inject({
       method: 'POST',
@@ -312,6 +340,17 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     });
     expect(revoked.statusCode).toBe(201);
     const revocationId = (revoked.json() as { id: string }).id;
+    const revokedHistory = await readHistory();
+    expect(revokedHistory.statusCode, revokedHistory.body).toBe(200);
+    expect(revokedHistory.json()).toEqual([
+      expect.objectContaining({
+        id: releaseId,
+        canRevoke: false,
+        revokedAt: expect.any(String),
+        revocationReasonCode: 'security-hold'
+      })
+    ]);
+    expect(await readDirectory()).toMatchObject({ releaseStatus: 'revoked' });
 
     const revokeReplay = await server.inject({
       method: 'POST',

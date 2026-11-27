@@ -266,7 +266,7 @@ export function CreatorPluginEditor({
             {copy('取消')}
           </Button>
           {picked && (
-            <Button disabled={busy} onClick={() => void select(null)}>
+            <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
               {copy('重新选择')}
             </Button>
           )}

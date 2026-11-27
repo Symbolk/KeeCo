@@ -1,10 +1,15 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Select, Typography } from '@keeco/components/basic';
 import { useSelfSkills } from '@keeco/plugins/skills/client/hooks/skills';
 import { apiCommand } from '@keeco/shared/api/client';
-import { localizedAsset } from '@keeco/contracts';
+import {
+  linkeeCommunitySubmissionUrl,
+  linkeePublicationStatementVersion,
+  localizedAsset
+} from '@keeco/contracts';
+import { CommunityPublishConsent } from '@keeco/plugins/linkee-community/client';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 interface PublicationForm {
@@ -12,6 +17,7 @@ interface PublicationForm {
   slug: string;
   version: string;
   changelog: string;
+  tags: string[];
   operatingSystems: string[];
   clientTypes: string[];
   forkOfSkillId?: string;
@@ -27,16 +33,21 @@ interface PublicationResult {
   remoteAssetId?: string;
   reviewStatus?: string;
   isListed?: boolean;
+  replayed?: boolean;
 }
 
 export function SkillCommunityContribution({
   skillId,
   attribution,
+  submissionsUrl,
+  reviewStatus,
   open: shown,
   onClose
 }: {
   skillId?: string;
   attribution?: string;
+  submissionsUrl?: string | undefined;
+  reviewStatus?: ReactNode;
   /** A page that opens the drawer itself passes this and gets no button of the drawer's own. */
   open?: boolean;
   onClose?(): void;
@@ -57,12 +68,19 @@ export function SkillCommunityContribution({
     input: Record<string, unknown>;
     result: PublicationResult;
   }>();
+  const [consent, setConsent] = useState(false);
+  const client = useQueryClient();
   const skills = useSelfSkills({ enabled: open });
   const mutation = useMutation({
     mutationFn: async (input: Record<string, unknown>) =>
       (await apiCommand<{ data: PublicationResult }>('/api/v1/skills/hub/contributions', input))
-        .data
+        .data,
+    onSuccess: (result) => {
+      if (result.remoteAssetId)
+        return client.invalidateQueries({ queryKey: ['linkee-work-review'] });
+    }
   });
+  const receipt = review && mutation.data?.reviewStatus ? mutation.data : undefined;
   const choices = (skills.data ?? []).filter(
     (skill) => skill.status === 'active' && skill.latestRevisionId
   );
@@ -76,6 +94,7 @@ export function SkillCommunityContribution({
       slug: values.slug,
       version: values.version,
       changelog: values.changelog ?? '',
+      tags: values.tags,
       compatibility: { operatingSystems: values.operatingSystems, clientTypes: values.clientTypes },
       ...(values.forkOfSkillId?.trim()
         ? {
@@ -85,11 +104,13 @@ export function SkillCommunityContribution({
         : {}),
       confirm: false
     };
+    setConsent(false);
     mutation.mutate(input, { onSuccess: (result) => setReview({ input, result }) });
   };
   const close = () => {
     setOpen(false);
     setReview(undefined);
+    setConsent(false);
     mutation.reset();
   };
   return (
@@ -105,6 +126,7 @@ export function SkillCommunityContribution({
         overlaySize="standard"
         title={interfaceCopy('发布到社区')}
       >
+        {open && reviewStatus}
         {skills.error ? (
           <StatusNotice as="p" tone="error" role="alert">
             {skills.error.message}
@@ -113,15 +135,18 @@ export function SkillCommunityContribution({
         <Form
           form={form}
           layout="vertical"
+          disabled={mutation.isPending || !!receipt}
           onFinish={submit}
           onValuesChange={() => {
             setReview(undefined);
+            setConsent(false);
             mutation.reset();
           }}
           initialValues={{ skillId, version: '1.0.0', changelog: '' }}
         >
           <Form.Item name="skillId" label={interfaceCopy('技能')} rules={[{ required: true }]}>
             <Select
+              disabled={!!skillId || mutation.isPending || !!receipt}
               loading={skills.isLoading}
               showSearch
               optionFilterProp="label"
@@ -147,6 +172,16 @@ export function SkillCommunityContribution({
           </Form.Item>
           <Form.Item name="changelog" label={interfaceCopy('版本更新记录')}>
             <Input.TextArea rows={3} maxLength={8000} />
+          </Form.Item>
+          <Form.Item
+            name="tags"
+            label={interfaceCopy('社区标签')}
+            rules={[
+              { required: true, type: 'array', min: 1, max: 12 },
+              { type: 'array', defaultField: { type: 'string', whitespace: true, max: 32 } }
+            ]}
+          >
+            <Select mode="tags" maxCount={12} />
           </Form.Item>
           <Form.Item
             name="operatingSystems"
@@ -187,7 +222,7 @@ export function SkillCommunityContribution({
             <Input />
           </Form.Item>
           {!review ? (
-            <Button color="primary" htmlType="submit" loading={mutation.isPending}>
+            <Button type="primary" color="primary" htmlType="submit" loading={mutation.isPending}>
               {interfaceCopy('预览')}
             </Button>
           ) : null}
@@ -218,34 +253,63 @@ export function SkillCommunityContribution({
             <Typography.Paragraph>
               {interfaceCopy('提交后将按社区规则审核并公开技能包。')}
             </Typography.Paragraph>
-            {mutation.data?.reviewStatus ? (
-              <StatusNotice as="p" tone="success" role="status">
-                {interfaceCopy(
-                  mutation.data.isListed
-                    ? '已发布到社区'
-                    : mutation.data.reviewStatus === 'rejected'
-                      ? '社区审核未通过'
-                      : '提交成功，等待社区审核'
-                )}{' '}
-                · {mutation.data.remoteAssetId}
-              </StatusNotice>
+            {receipt ? (
+              !reviewStatus && (
+                <StatusNotice
+                  as="p"
+                  tone={
+                    receipt.reviewStatus === 'rejected' && !receipt.replayed ? 'warning' : 'success'
+                  }
+                  role="status"
+                >
+                  {interfaceCopy(
+                    receipt.replayed
+                      ? '投稿已提交'
+                      : receipt.reviewStatus === 'pending'
+                        ? '提交成功，等待社区审核'
+                        : receipt.reviewStatus === 'approved' && receipt.isListed
+                          ? '已发布到社区'
+                          : receipt.reviewStatus === 'rejected'
+                            ? '社区审核未通过'
+                            : '投稿已提交'
+                  )}{' '}
+                  · {receipt.remoteAssetId}
+                </StatusNotice>
+              )
             ) : (
-              <Button
-                type="primary"
-                loading={mutation.isPending}
-                onClick={() =>
-                  mutation.mutate({
-                    ...review.input,
-                    expectedPublisherId: review.result.publisherId,
-                    confirm: true
-                  })
-                }
-              >
-                {interfaceCopy('公开提交')}
-              </Button>
+              <>
+                <CommunityPublishConsent value={consent} onChange={setConsent} />
+                <Button
+                  type="primary"
+                  disabled={!consent}
+                  loading={mutation.isPending}
+                  onClick={() =>
+                    mutation.mutate({
+                      ...review.input,
+                      expectedPublisherId: review.result.publisherId,
+                      authorization: {
+                        agreed: true,
+                        statementVersion: linkeePublicationStatementVersion
+                      },
+                      confirm: true
+                    })
+                  }
+                >
+                  {interfaceCopy('公开提交')}
+                </Button>
+              </>
             )}
           </div>
         ) : null}
+        {submissionsUrl && !(receipt && reviewStatus) && (
+          <Button
+            href={linkeeCommunitySubmissionUrl(submissionsUrl, receipt?.remoteAssetId)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {interfaceCopy('查看社区投稿')}
+          </Button>
+        )}
       </Drawer>
     </>
   );

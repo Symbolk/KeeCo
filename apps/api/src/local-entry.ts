@@ -624,6 +624,7 @@ import { registerLocalAccountConnection } from './local-account-connection.js';
 import { registerLocalAccountResources } from './local-account-resources.js';
 import { mountLocalAgentAttachments } from './local-agent-attachments.js';
 import { openLocalAgents } from './local-agents.js';
+import { registerLocalCreatorReviews } from './local-creator-reviews.js';
 import { mountLocalAsr } from './local-asr.js';
 import { connectedAuthoringModels } from './local-authoring-models.js';
 import { openLocalAuthoring } from './local-authoring.js';
@@ -7563,6 +7564,27 @@ export async function startPersonalLocal(
           : {}),
         actor: resolveActor
       });
+    if (localAgents && options.hostProfile !== 'mobile') {
+      registerLocalCreatorReviews(app, {
+        assets: {
+          agents: localAgents.authoring,
+          skills: localSkills.service,
+          plugins: pluginPlatform.service,
+          artifacts
+        },
+        links: remoteCloudLinks,
+        targets: remoteConnectionTargets,
+        currentOwner: async () => {
+          const actor = await resolveActor();
+          return actor?.ownerId
+            ? { ownerId: actor.ownerId, tenantId: actor.tenantId, userId: actor.userId }
+            : null;
+        },
+        ...(options.outboundEnrollment?.fetchImpl
+          ? { fetchImpl: options.outboundEnrollment.fetchImpl }
+          : {})
+      });
+    }
     if (localAgents) await localPermissionStorage?.migrateNativeExecutors();
     if (localAgents && secrets) {
       const authoringGovernance = {

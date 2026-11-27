@@ -268,19 +268,30 @@ export class AgentLifecycleService {
       (r) => r.revisionId === revision.id && r.channel === input.channel && r.audience === audience
     );
     if (!existing) throw new AgentPlatformError('agent_invalid', 'release replay lookup failed');
+    if (await this.store.getRevocationForRelease(input.tenantId, existing.id))
+      throw new AgentPlatformError('agent_release_revoked', '此版本已撤销，请生成新版本后发布。');
     return { release: existing, replayed: true };
   }
 
   /** Revoke a release; revoking twice returns the original revocation. */
   async revokeRelease(input: {
     tenantId: string;
+    agentId?: string;
     releaseId: string;
     reasonCode: string;
     actor: string;
+    authorizeStoreRelease?: (agentId: string) => Promise<boolean>;
   }): Promise<{ revocation: AgentReleaseRevocationRecord; replayed: boolean }> {
     const release = await this.store.getRelease(input.tenantId, input.releaseId);
-    if (!release) throw new AgentPlatformError('agent_release_not_found', 'release not found');
+    if (!release || (input.agentId !== undefined && release.agentId !== input.agentId))
+      throw new AgentPlatformError('agent_release_not_found', 'release not found');
     requirePersonalReleaseOwner(release, input.actor);
+    if (
+      release.audience === 'store' &&
+      input.authorizeStoreRelease &&
+      !(await input.authorizeStoreRelease(release.agentId))
+    )
+      throw new AgentPlatformError('agent_admission_forbidden', '没有智能体发布管理权限。');
     const reasonCode = input.reasonCode.trim();
     if (reasonCode === '' || reasonCode.length > 128)
       throw new AgentPlatformError('agent_invalid', 'reasonCode is required (≤128 chars)');
@@ -302,6 +313,18 @@ export class AgentLifecycleService {
 
   listReleases(tenantId: string, agentId: string): Promise<AgentReleaseRecord[]> {
     return this.store.listReleases(tenantId, agentId);
+  }
+
+  async listReleaseHistory(tenantId: string, agentId: string, actor: string) {
+    const releases = (await this.listReleases(tenantId, agentId)).filter((release) =>
+      releaseVisibleTo(release, actor)
+    );
+    return Promise.all(
+      releases.map(async (release) => ({
+        release,
+        revocation: await this.store.getRevocationForRelease(tenantId, release.id)
+      }))
+    );
   }
 
   /** Install pins a non-revoked release; reinstall moves the pin under CAS. */

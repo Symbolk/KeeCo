@@ -70,6 +70,8 @@ export function agentStorePublisher(
         release.channel === command.channel &&
         release.audience === 'store'
     );
+    if (existing && (await store.getRevocationForRelease(command.tenantId, existing.id)))
+      throw new AgentPlatformError('agent_release_revoked', '此版本已撤销，请生成新版本后发布。');
     const result = existing
       ? { release: existing, replayed: true }
       : await lifecycle.publishRelease(command);

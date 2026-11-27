@@ -286,6 +286,10 @@ export function pluginResourceRegistration(
             }
           },
           source: {
+            async isAgentPublicationRevoked(itemId, versionId) {
+              if (disposed) throw new AppStoreError('app_store_unavailable');
+              return (await agentSource?.isPublicationRevoked(itemId, versionId)) ?? false;
+            },
             async revalidate(owner, graph) {
               if (disposed) throw new AppStoreError('app_store_unavailable');
               for (const node of graph) {

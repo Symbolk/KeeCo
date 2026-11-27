@@ -10,6 +10,7 @@ import { useContext, useEffect, useRef, useState, type ComponentRef } from 'reac
 import { useSearchParams } from 'react-router-dom';
 import { ManagementScopeContext } from '../../../shared/auth/ManagementScopeContext';
 import { PluginGovernanceDetail } from './PluginGovernanceDetail';
+import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 import './PluginGovernance.css';
 
 const initialFilters = { term: '', source: '', status: '' };
@@ -106,6 +107,7 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
           title="插件"
           actions={
             <>
+              <EnterpriseCreatorReviewEntry kind="plugin" tenantId={tenantId} />
               <Button
                 type="link"
                 ref={filterToggle}

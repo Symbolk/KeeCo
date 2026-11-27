@@ -1,3 +1,4 @@
+import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -250,11 +251,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       Buffer.alloc(0),
       { 'x-amz-copy-source': source }
     );
-    const text = await response.text().catch(() => '');
-    // CopyObject may embed an Error document in a 200 response per the S3 API.
-    if (!response.ok || /<Error>/.test(text)) {
-      throw new Error(`S3 copy failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
-    }
+    await confirmS3Result(response, 'CopyObject');
   }
 
   // --- multipart upload --------------------------------------------------
@@ -315,12 +312,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       Buffer.from(xml, 'utf8'),
       { 'content-type': 'application/xml' }
     );
-    const text = await response.text().catch(() => '');
-    // CompleteMultipartUpload may embed an Error document in a 200 response.
-    if (!response.ok) throw await this.error('complete_multipart_upload', key, response);
-    if (/<Error>/.test(text)) {
-      throw new Error(`S3 complete_multipart_upload failed: ${parseS3ErrorCode(text)}`);
-    }
+    await confirmS3Result(response, 'CompleteMultipartUpload');
   }
 
   private async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
@@ -539,6 +531,30 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       `S3 ${op} failed: ${parseS3ErrorCode(body)} (HTTP ${response.status}) for ${key}`
     );
   }
+}
+
+// These operations can send HTTP 200 and whitespace before S3 knows the outcome.
+async function confirmS3Result(
+  response: Response,
+  operation: 'CopyObject' | 'CompleteMultipartUpload'
+): Promise<void> {
+  const expectedRoot = `${operation}Result`;
+  const text = await response.text();
+  if (!response.ok)
+    throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
+  const root = new DOMParser({ onError: onWarningStopParsing }).parseFromString(
+    text.trimStart(),
+    'application/xml'
+  ).documentElement;
+  if (root?.localName === 'Error')
+    throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
+  if (
+    root?.localName !== expectedRoot ||
+    !Array.from(root.children).some(
+      (child) => child.localName === 'ETag' && child.textContent?.trim()
+    )
+  )
+    throw new Error(`S3 returned an invalid ${expectedRoot}`);
 }
 
 function parseS3ErrorCode(body: string): string {

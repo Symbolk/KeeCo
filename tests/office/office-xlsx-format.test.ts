@@ -3118,6 +3118,43 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageIntact(before, archive);
   });
 
+  test('keeps prose that spells a sheet reference from blocking or changing a rename', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(structuredWorkbook());
+    // Shared strings and cached chart values are prose: they may spell
+    // something that looks exactly like a reference without being one. Excel
+    // keeps both verbatim, and neither may lock the rename of a sheet it
+    // merely mentions.
+    const prose = `<sst xmlns="${SHEET}" count="1" uniqueCount="1"><si><t>见 Data!A1 与 'Summary'!B2 的说明</t></si></sst>`;
+    const source = original.replaceParts({
+      'xl/sharedStrings.xml': bytes(prose),
+      'xl/charts/chart1.xml': bytes(
+        new TextDecoder()
+          .decode(original.part('xl/charts/chart1.xml'))
+          .replace(
+            '<c:pt idx="0"><c:v>标题</c:v></c:pt>',
+            '<c:pt idx="0"><c:v>Data!A1</c:v></c:pt>'
+          )
+      )
+    });
+
+    const inspected = engine.inspect(source).metadata;
+    expect(inspected.sheetRenameEditable).toBe(true);
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]!.renameBlocked).toBeUndefined();
+
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    const archive = new OoxmlPackage(result.document);
+    const before = new OoxmlPackage(source);
+    // The prose stays exactly as it was, while the real references around it
+    // follow the rename.
+    expect(archive.part('xl/sharedStrings.xml')).toEqual(before.part('xl/sharedStrings.xml'));
+    const chart = new TextDecoder().decode(archive.part('xl/charts/chart1.xml'));
+    expect(chart).toContain('<c:pt idx="0"><c:v>Data!A1</c:v></c:pt>');
+    expect(chart).toContain('<c:f>Report!$A$1</c:f>');
+    expectPackageIntact(before, archive);
+  });
+
   test('deleting a referenced worksheet rewrites dependents to #REF! and drops the calc chain', () => {
     const engine = new XlsxFormatEngine();
     const source = referencedWorkbook();

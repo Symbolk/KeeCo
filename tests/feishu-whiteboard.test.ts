@@ -47,38 +47,6 @@ describe('Feishu whiteboard reads through the user connection', () => {
     expect(url.pathname).toBe(`/open-apis/board/v1/whiteboards/${whiteboardId}/nodes`);
   });
 
-  it('exports a preview image as base64 with its mime type', async () => {
-    const bytes = new Uint8Array([137, 80, 78, 71]);
-    const f = fixture(() => new Response(bytes, { headers: { 'content-type': 'image/png' } }));
-    await expect(f.invoke('export-preview', { whiteboardId })).resolves.toEqual({
-      whiteboardId,
-      mimeType: 'image/png',
-      sizeBytes: bytes.byteLength,
-      base64: Buffer.from(bytes).toString('base64')
-    });
-    const url = new URL(f.send.mock.calls[0]![0] as string);
-    expect(url.pathname).toBe(`/open-apis/board/v1/whiteboards/${whiteboardId}/download_as_image`);
-  });
-
-  it('exports an SVG through the export endpoint', async () => {
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>';
-    const f = fixture(async (req) => {
-      const url = new URL(req.url);
-      expect(req.method).toBe('POST');
-      expect(url.pathname).toBe(`/open-apis/board/v1/whiteboards/${whiteboardId}/export`);
-      expect(await req.json()).toEqual({ export_type: 'svg' });
-      return Response.json({
-        code: 0,
-        data: { content: Buffer.from(svg).toString('base64'), mime_type: 'image/svg+xml' }
-      });
-    });
-    await expect(f.invoke('export-svg', { whiteboardId })).resolves.toEqual({
-      whiteboardId,
-      mimeType: 'image/svg+xml',
-      svg
-    });
-  });
-
   it('extracts a single Mermaid source block', async () => {
     const f = fixture(() =>
       Response.json({
@@ -125,13 +93,13 @@ describe('Feishu whiteboard reads through the user connection', () => {
       throw Error('Unexpected endpoint');
     });
     await expect(
-      f.invoke('read-nodes', { whiteboardId: 'https://example.com/whiteboard/board123' })
+      f.invoke('read-nodes', { whiteboardId: 'https://example.com/board/board123' })
     ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
     expect(f.send).not.toHaveBeenCalled();
   });
 
   it('advertises the whiteboard read scope for every operation', () => {
-    for (const id of ['read-nodes', 'export-preview', 'export-svg', 'export-source']) {
+    for (const id of ['read-nodes', 'export-source']) {
       const operation = connector.operations.find((entry) => entry.id === id);
       expect(operation?.requiredScopeAlternatives).toEqual([['board:whiteboard:node:read']]);
       expect(operation?.inputSchema).toMatchObject({ required: ['whiteboardId'] });

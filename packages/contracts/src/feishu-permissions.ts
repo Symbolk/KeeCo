@@ -10,7 +10,7 @@ export const feishuModuleOperations = {
   base: ['read-base-records', 'table-list', 'field-list'],
   tasks: ['read-task', 'get-my-tasks', 'get-related-tasks', 'search', 'list-tasklists'],
   minutes: ['read-transcript'],
-  whiteboard: ['read-nodes', 'export-preview', 'export-svg', 'export-source']
+  whiteboard: ['read-nodes', 'export-source']
 } satisfies Record<string, string[]>;
 
 export function feishuModuleOfOperation(operation: string) {

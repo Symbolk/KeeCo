@@ -10,7 +10,7 @@ import { feishuDomainOperations } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 import { reference } from './workspace.js';
 
-const whiteboardId = z.string().min(1).max(4096).describe('飞书画板 token 或 /whiteboard/ 链接');
+const whiteboardId = z.string().min(1).max(4096).describe('飞书画板 token 或 /board/ 链接');
 const whiteboardInput = z.object({ whiteboardId }).strict();
 
 const readNodesOperation = feishuDomainOperations.find(
@@ -18,11 +18,6 @@ const readNodesOperation = feishuDomainOperations.find(
 );
 if (!readNodesOperation) throw new Error('feishu_whiteboard_operation_missing');
 const readNodes = readNodesOperation.read;
-
-const exportEnvelope = z.object({
-  content: z.string(),
-  mime_type: z.string().optional()
-});
 
 const part = encodeURIComponent;
 
@@ -42,8 +37,7 @@ function extractSyntax(nodes: unknown): { code: string; syntaxType: 'plantuml' |
 }
 
 /** Chat-facing whiteboard reads. The domain reader stays application-only;
- * this connector exposes nodes, preview, SVG and diagram source through the
- * user OAuth lane. */
+ * this connector exposes nodes and diagram source through the user OAuth lane. */
 export function createFeishuWhiteboardConnector(): ConnectorDefinition {
   const scopes: string[][] = [['board:whiteboard:node:read']];
   return {
@@ -54,32 +48,6 @@ export function createFeishuWhiteboardConnector(): ConnectorDefinition {
       {
         id: 'read-nodes',
         title: '读取飞书画板节点',
-        version: '1.0.0',
-        effect: 'none',
-        requiredScopes: [],
-        requiredScopeAlternatives: scopes,
-        resourceType: 'feishu.whiteboard',
-        dataClasses: ['personal-read'],
-        credentialIdentities: ['user'],
-        inputSchema: z.toJSONSchema(whiteboardInput),
-        timeoutMs: 60_000
-      },
-      {
-        id: 'export-preview',
-        title: '导出飞书画板预览图',
-        version: '1.0.0',
-        effect: 'none',
-        requiredScopes: [],
-        requiredScopeAlternatives: scopes,
-        resourceType: 'feishu.whiteboard',
-        dataClasses: ['personal-read'],
-        credentialIdentities: ['user'],
-        inputSchema: z.toJSONSchema(whiteboardInput),
-        timeoutMs: 60_000
-      },
-      {
-        id: 'export-svg',
-        title: '导出飞书画板 SVG',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],
@@ -109,55 +77,12 @@ export function createFeishuWhiteboardConnector(): ConnectorDefinition {
       if (!parsed.success)
         throw new ConnectorInvokeError(
           'feishu_invalid_input',
-          '请提供有效的飞书画板 token 或 /whiteboard/ 链接。'
+          '请提供有效的飞书画板 token 或 /board/ 链接。'
         );
       const id = reference(parsed.data.whiteboardId, 'whiteboard');
       try {
         if (operation === 'read-nodes')
           return await readNodes({ whiteboardId: id }, feishuDomainTransport(exec));
-
-        if (operation === 'export-preview') {
-          exec.signal.throwIfAborted();
-          const response = await exec.fetch(
-            `https://open.feishu.cn/open-apis/board/v1/whiteboards/${part(id)}/download_as_image`,
-            { method: 'GET', signal: exec.signal, headers: { accept: 'image/*' } }
-          );
-          exec.signal.throwIfAborted();
-          if (response.status !== 200) {
-            await response.body?.cancel().catch(() => {});
-            throw new ConnectorInvokeError(
-              'feishu_request_failed',
-              '飞书画板预览下载失败，请稍后重试。'
-            );
-          }
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          if (bytes.byteLength > 5 * 1024 * 1024)
-            throw new ConnectorInvokeError(
-              'feishu_response_invalid',
-              '画板预览图片超过 5MB，无法返回。'
-            );
-          return {
-            whiteboardId: id,
-            mimeType: response.headers.get('content-type')?.split(';')[0] ?? 'image/png',
-            sizeBytes: bytes.byteLength,
-            base64: Buffer.from(bytes).toString('base64')
-          };
-        }
-
-        if (operation === 'export-svg') {
-          const data = exportEnvelope.parse(
-            await feishuDomainTransport(exec).json(
-              `board/v1/whiteboards/${part(id)}/export`,
-              'POST',
-              JSON.stringify({ export_type: 'svg' })
-            )
-          );
-          return {
-            whiteboardId: id,
-            mimeType: data.mime_type ?? 'image/svg+xml',
-            svg: Buffer.from(data.content, 'base64').toString('utf8')
-          };
-        }
 
         if (operation === 'export-source') {
           const { nodes } = z

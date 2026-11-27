@@ -203,12 +203,6 @@ describe('native Feishu calendar', () => {
       'connector.feishu-whiteboard.read-nodes'
     );
     expect(tools.map((tool) => tool.capability)).toContain(
-      'connector.feishu-whiteboard.export-preview'
-    );
-    expect(tools.map((tool) => tool.capability)).toContain(
-      'connector.feishu-whiteboard.export-svg'
-    );
-    expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-whiteboard.export-source'
     );
     for (const tool of tools) {

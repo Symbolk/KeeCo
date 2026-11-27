@@ -467,7 +467,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书画板 token 或 /whiteboard/ 链接"
+          "description": "飞书画板 token 或 /board/ 链接"
         }
       },
       "required": ["whiteboardId"],

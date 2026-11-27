@@ -67,7 +67,8 @@ export function reference(
 ) {
   if (token.safeParse(value).success) return value;
   const url = URL.parse(value);
-  const prefix = '/' + kind + '/';
+  // Feishu exposes whiteboards at /board/{token}; the API path uses /board/v1/whiteboards.
+  const prefix = kind === 'whiteboard' ? '/board/' : '/' + kind + '/';
   if (
     url &&
     url.protocol === 'https:' &&
@@ -82,7 +83,7 @@ export function reference(
   }
   throw new ConnectorInvokeError(
     'feishu_invalid_input',
-    '请提供有效的飞书 /' + kind + '/ 链接或资源 ID。'
+    `请提供有效的飞书 /${kind === 'whiteboard' ? 'board' : kind}/ 链接或资源 ID。`
   );
 }
 
@@ -285,10 +286,14 @@ const operations = [
         nextPageToken: blocks.nextPageToken,
         blocks: blocks.items.map((block) => {
           const text = plainFeishuBlockText(block);
+          const board = z
+            .object({ board: z.object({ token: z.string().min(1) }).optional() })
+            .safeParse(block);
           return {
             blockId: block.block_id,
             blockType: block.block_type,
-            ...(text !== undefined ? { text } : {})
+            ...(text !== undefined ? { text } : {}),
+            ...(board.success && board.data.board ? { boardToken: board.data.board.token } : {})
           };
         })
       };

@@ -265,6 +265,20 @@ describe('Feishu documents and wikis through a single user connection', () => {
     });
   });
 
+  it('returns the embedded whiteboard token from a document block', async () => {
+    const boardToken = 'board1234567890abcdefgh';
+    const f = fixture(() => ({
+      items: [{ block_id: 'block1', block_type: 43, board: { token: boardToken } }],
+      has_more: false
+    }));
+    const listed = await f.invoke('list-document-blocks', { documentId: docId });
+    expect(listed).toEqual({
+      documentId: docId,
+      nextPageToken: null,
+      blocks: [{ blockId: 'block1', blockType: 43, boardToken }]
+    });
+  });
+
   it('rejects extra fields, foreign origins, wrong link types and non-advancing Wiki cursors', async () => {
     const f = fixture(() => ({ items: [], has_more: true, page_token: 'same' }));
     for (const nodeToken of [

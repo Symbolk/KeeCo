@@ -1025,7 +1025,7 @@ spec:
       entry: keeco-feishu
       version: 1.0.0
       title: 查看文档段落
-      description: 分页查看文档块 ID 和可编辑段落的原文。
+      description: 分页查看文档块 ID、可编辑段落的原文，以及嵌入画板的 boardToken。
       connector: feishu-workspace
       operation: list-document-blocks
       effect: none

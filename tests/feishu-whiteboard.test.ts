@@ -36,6 +36,17 @@ describe('Feishu whiteboard reads through the user connection', () => {
     });
   });
 
+  it('accepts a /board/ link and resolves it to the whiteboard token', async () => {
+    const f = fixture(() => Response.json({ code: 0, data: { nodes: [] } }));
+    await expect(
+      f.invoke('read-nodes', {
+        whiteboardId: `https://qcn9qn1dsxkk.feishu.cn/board/${whiteboardId}`
+      })
+    ).resolves.toEqual({ whiteboardId, nodes: [] });
+    const url = new URL(f.send.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe(`/open-apis/board/v1/whiteboards/${whiteboardId}/nodes`);
+  });
+
   it('exports a preview image as base64 with its mime type', async () => {
     const bytes = new Uint8Array([137, 80, 78, 71]);
     const f = fixture(() => new Response(bytes, { headers: { 'content-type': 'image/png' } }));

@@ -106,6 +106,109 @@ it.each(['AXCD', 'AB!CD', 'AB😀CD', 'AD', '', '第一段\n\n最后一段\n'])(
     expect(attributes(group)).toEqual(attributes(acknowledged));
   }
 );
+it('keeps a soft break compact in a single-paragraph live text draft', () => {
+  const source: DisplayParagraph[] = [
+    {
+      align: 'left',
+      level: 0,
+      softBreakOffsets: [2],
+      runs: [{ text: 'AB\nCD', fontSizePt: 18 }]
+    }
+  ];
+  const draft = draftParagraphs(source, 'AB\nCD!');
+  expect(draft).toHaveLength(1);
+  expect(draft[0]!.softBreakOffsets).toEqual([2]);
+  expect(draft[0]!.runs.map((run) => run.text).join('')).toBe('AB\nCD!');
+  const sourceLines = layoutText(source, 0, 0, 400, 200, 't', 1).lines;
+  const draftLines = layoutText(draft, 0, 0, 400, 200, 't', 1).lines;
+  const sourceGap = sourceLines[1]!.baselineY - sourceLines[0]!.baselineY;
+  const draftGap = draftLines[1]!.baselineY - draftLines[0]!.baselineY;
+  expect(draftGap).toBe(sourceGap);
+  expect(draftGap).toBeLessThan(sourceLines[0]!.lineHeight);
+});
+it('keeps an inserted paragraph at normal spacing after a native soft break', () => {
+  const source: DisplayParagraph[] = [
+    {
+      align: 'left',
+      level: 0,
+      softBreakOffsets: [2],
+      runs: [{ text: 'AB\nCD', fontSizePt: 18 }]
+    }
+  ];
+  const draft = draftParagraphs(source, 'AB\nCD\nEF');
+  expect(draft).toHaveLength(2);
+  expect(draft[0]!.softBreakOffsets).toEqual([2]);
+  expect(draft[1]!.softBreakOffsets).toBeUndefined();
+  const lines = layoutText(draft, 0, 0, 400, 200, 't', 1).lines;
+  const softGap = lines[1]!.baselineY - lines[0]!.baselineY;
+  const paragraphGap = lines[2]!.baselineY - lines[1]!.baselineY;
+  expect(softGap / lines[0]!.lineHeight).toBeCloseTo(0.75);
+  expect(paragraphGap / lines[1]!.lineHeight).toBeCloseTo(1);
+});
+it('uses the live input soft-break offsets before the native edit is acknowledged', () => {
+  const source: DisplayParagraph[] = [
+    { align: 'left', level: 0, runs: [{ text: 'ABCD', fontSizePt: 18 }] }
+  ];
+  const draft = draftParagraphs(source, 'AB\nCD', [2]);
+  expect(draft).toHaveLength(1);
+  expect(draft[0]!.softBreakOffsets).toEqual([2]);
+  const lines = layoutText(draft, 0, 0, 400, 200, 't', 1).lines;
+  expect((lines[1]!.baselineY - lines[0]!.baselineY) / lines[0]!.lineHeight).toBeCloseTo(0.75);
+});
+it('keeps the same compact baseline through optimistic SVG draft replacement', () => {
+  const source: DisplayParagraph[] = [
+    {
+      align: 'left',
+      level: 0,
+      softBreakOffsets: [2],
+      runs: [{ text: 'AB\nCD', fontSizePt: 18 }]
+    }
+  ];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape">${renderText(source, 0, 0, 300, 200, 't', 1)}</g></svg>`;
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const group = parsed.querySelector('[data-element]')!;
+  replaceSvgDraftText(
+    parsed,
+    group,
+    {
+      ...element,
+      text: 'AB\nCD',
+      paragraphs: [{ paragraphId: 'p', text: 'AB\nCD' }]
+    },
+    'AB\nCD!'
+  );
+  const lines = [...group.querySelectorAll('text[data-line-index]')];
+  expect(lines).toHaveLength(2);
+  expect(lines.map((line) => line.getAttribute('data-paragraph-index'))).toEqual(['0', '0']);
+  const gap = Number(lines[1]!.getAttribute('y')) - Number(lines[0]!.getAttribute('y'));
+  const lineHeight =
+    Number(lines[0]!.getAttribute('data-line-height')) *
+    Number(lines[0]!.getAttribute('data-font-size'));
+  expect(gap / lineHeight).toBeCloseTo(0.75);
+});
+it('renders a just-inserted soft break compact before the native save is acknowledged', () => {
+  const source: DisplayParagraph[] = [
+    { align: 'left', level: 0, runs: [{ text: 'ABCD', fontSizePt: 18 }] }
+  ];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape">${renderText(source, 0, 0, 300, 200, 't', 1)}</g></svg>`;
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const group = parsed.querySelector('[data-element]')!;
+  replaceSvgDraftText(
+    parsed,
+    group,
+    { ...element, text: 'ABCD', paragraphs: [{ paragraphId: 'p', text: 'ABCD' }] },
+    'AB\nCD',
+    [2]
+  );
+  const lines = [...group.querySelectorAll('text[data-line-index]')];
+  expect(lines).toHaveLength(2);
+  expect(lines.map((line) => line.getAttribute('data-paragraph-index'))).toEqual(['0', '0']);
+  const gap = Number(lines[1]!.getAttribute('y')) - Number(lines[0]!.getAttribute('y'));
+  const lineHeight =
+    Number(lines[0]!.getAttribute('data-line-height')) *
+    Number(lines[0]!.getAttribute('data-font-size'));
+  expect(gap / lineHeight).toBeCloseTo(0.75);
+});
 it('inherits the next run on replacement but the preceding run on boundary insertion', () => {
   const replace = draftParagraphs(paragraphs, 'ABXD')[0]!;
   expect(replace.runs.find((run) => run.text === 'XD')).toMatchObject({
@@ -153,4 +256,25 @@ it('isolates SVG references between scenes and strips executable and remote cont
     expect(scene.querySelector('text')?.getAttribute('font-family')).toBe('Arial');
     expect(scene.querySelector('script,foreignObject,[onload],[href]')).toBeNull();
   });
+});
+
+it.each([
+  ['X\nAB\nCD', [4]],
+  ['AB\nC\nD', [2]],
+  ['ABCD', []]
+])('preserves soft-break structure through a structural draft edit: %s', (text, offsets) => {
+  const source: DisplayParagraph[] = [
+    { align: 'left', level: 0, softBreakOffsets: [2], runs: [{ text: 'AB\nCD', fontSizePt: 18 }] }
+  ];
+  const draft = draftParagraphs(source, text);
+  let start = 0;
+  const actual: number[] = [];
+  for (const paragraph of draft) {
+    actual.push(...(paragraph.softBreakOffsets ?? []).map((offset) => start + offset));
+    start += [...paragraph.runs.map((run) => run.text).join('')].length + 1;
+  }
+  expect(draft.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join('\n')).toBe(
+    text
+  );
+  expect(actual).toEqual(offsets);
 });

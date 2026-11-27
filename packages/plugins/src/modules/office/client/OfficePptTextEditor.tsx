@@ -156,6 +156,18 @@ export function editorText(root: HTMLElement) {
   return chunks.join('');
 }
 
+function editorSoftBreakOffsets(root: HTMLElement, text = editorText(root)) {
+  return [...root.querySelectorAll<HTMLBRElement>('br[data-office-soft-break]')]
+    .map((softBreak) => {
+      const parent = softBreak.parentNode;
+      if (!parent) return undefined;
+      const offset = logicalOffset(root, parent, [...parent.childNodes].indexOf(softBreak));
+      return offset === undefined ? undefined : scalarOffset(text, offset);
+    })
+    .filter((offset): offset is number => offset !== undefined)
+    .sort((left, right) => left - right);
+}
+
 function logicalOffset(root: HTMLElement, target: Node, targetOffset: number): number | undefined {
   const chunks: string[] = [];
   let found = false;
@@ -274,12 +286,12 @@ interface Props {
   autoFocus?: boolean;
   initialPoint?: { x: number; y: number };
   disabled?: boolean;
-  onInput: (text: string) => void;
-  onSoftBreak: (offset: number, text: string) => void;
+  onInput: (text: string, softBreakOffsets: number[]) => void;
+  onSoftBreak: (offset: number, text: string, softBreakOffsets: number[]) => void;
   onSelect: (range?: TextRange) => void;
   onBlur: (event: FocusEvent<HTMLDivElement>) => void;
   onCompositionStart: () => void;
-  onCompositionEnd: (text: string) => void;
+  onCompositionEnd: (text: string, softBreakOffsets: number[]) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
@@ -625,8 +637,9 @@ export function OfficePptTextEditor({
         }}
         onInput={(event) => {
           const text = editorText(event.currentTarget);
+          const softBreakOffsets = editorSoftBreakOffsets(event.currentTarget, text);
           localInput.current = text;
-          onInput(text);
+          onInput(text, softBreakOffsets);
           refresh.current();
         }}
         onCopy={copySelection}
@@ -659,8 +672,9 @@ export function OfficePptTextEditor({
         onCompositionEnd={(event) => {
           composing.current = false;
           const text = editorText(event.currentTarget);
+          const softBreakOffsets = editorSoftBreakOffsets(event.currentTarget, text);
           localInput.current = text;
-          onCompositionEnd(text);
+          onCompositionEnd(text, softBreakOffsets);
           refresh.current();
         }}
         onKeyDown={(event) => {
@@ -673,8 +687,10 @@ export function OfficePptTextEditor({
             event.preventDefault();
             const range = selection.getRangeAt(0);
             const from = range.startContainer;
-            const offset = logicalOffset(root, from, range.startOffset);
-            if (offset === undefined) return;
+            const utf16Offset = logicalOffset(root, from, range.startOffset);
+            if (utf16Offset === undefined) return;
+            const beforeText = editorText(root);
+            const offset = scalarOffset(beforeText, utf16Offset);
             range.deleteContents();
             const softBreak = root.ownerDocument.createElement('br');
             softBreak.dataset.officeSoftBreak = 'true';
@@ -684,9 +700,10 @@ export function OfficePptTextEditor({
             selection.removeAllRanges();
             selection.addRange(range);
             const text = editorText(root);
+            const softBreakOffsets = editorSoftBreakOffsets(root, text);
             localInput.current = text;
-            onInput(text);
-            onSoftBreak(offset, text);
+            onInput(text, softBreakOffsets);
+            onSoftBreak(offset, text, softBreakOffsets);
             refresh.current();
             publishSelection();
             return;

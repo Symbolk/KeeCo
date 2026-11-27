@@ -169,6 +169,7 @@ function composeSlideSvg(
     pendingBounds?: Record<string, Bounds>;
     pendingBaseBounds?: Record<string, Bounds>;
     values: Record<string, string | undefined>;
+    softBreakOffsets?: Record<string, number[]>;
     includePendingBounds: boolean;
   }
 ) {
@@ -235,7 +236,13 @@ function composeSlideSvg(
     }
     const text = options.values[`text:${original.elementId}`];
     if (text !== undefined && text !== original.text)
-      replaceSvgDraftText(parsed, node, original, text);
+      replaceSvgDraftText(
+        parsed,
+        node,
+        original,
+        text,
+        options.softBreakOffsets?.[original.elementId]
+      );
   }
   return new XMLSerializer().serializeToString(parsed);
 }
@@ -411,6 +418,7 @@ export function OfficePptEditor({
   const [painter, setPainter] = useState<PptTextStylePatch>();
   const [textEntryPoint, setTextEntryPoint] = useState<{ x: number; y: number }>();
   const [localText, setLocalText] = useState<Record<string, string>>({});
+  const [localSoftBreakOffsets, setLocalSoftBreakOffsets] = useState<Record<string, number[]>>({});
   const [annotationRequest, setAnnotationRequest] = useState<object>();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragBounds, setDragBounds] = useState<{ id: string; bounds: Bounds }>();
@@ -501,6 +509,15 @@ export function OfficePptEditor({
       return Object.keys(next).length === Object.keys(current).length ? current : next;
     });
   }, [slide.elements]);
+  useEffect(() => {
+    setLocalSoftBreakOffsets((current) => {
+      const next = { ...current };
+      for (const item of slide.elements) {
+        if (localText[`text:${item.elementId}`] === item.text) delete next[item.elementId];
+      }
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [slide.elements, localText]);
   const selected = selectedIds.at(-1) ?? '';
   const element =
     selectedIds.length === 1 ? projected.find((item) => item.elementId === selected) : undefined;
@@ -518,6 +535,7 @@ export function OfficePptEditor({
         pendingBounds,
         pendingBaseBounds,
         values: { ...session.values, ...localText },
+        softBreakOffsets: localSoftBreakOffsets,
         includePendingBounds: true
       }),
     [
@@ -528,7 +546,8 @@ export function OfficePptEditor({
       pendingBounds,
       pendingBaseBounds,
       session.values,
-      localText
+      localText,
+      localSoftBreakOffsets
     ]
   );
   const svgBase = useRef({ slideId: slide.slideId, svg });
@@ -1051,7 +1070,12 @@ export function OfficePptEditor({
   };
   const themePalette = inspect?.theme ?? themes[theme] ?? themes.business;
 
-  const insertSoftBreak = (item: OfficeElement, offset: number, text: string) => {
+  const insertSoftBreak = (
+    item: OfficeElement,
+    offset: number,
+    text: string,
+    softBreakOffsets: number[]
+  ) => {
     const original = slide.elements.find((candidate) => candidate.elementId === item.elementId);
     if (!original || frozen) return;
     let paragraphOffset = 0;
@@ -1067,6 +1091,7 @@ export function OfficePptEditor({
     if (timer) window.clearTimeout(timer);
     textTimers.current.delete(key);
     textDraft.current = { ...textDraft.current, id: item.elementId, text, submitted: text };
+    setLocalSoftBreakOffsets((current) => ({ ...current, [item.elementId]: softBreakOffsets }));
     apply(
       key,
       [
@@ -1101,9 +1126,10 @@ export function OfficePptEditor({
     if (textDraft.current?.id === item.elementId) textDraft.current.submitted = text;
     apply(key, pptTextCommands(original, text), text);
   };
-  const editText = (item: OfficeElement, text: string) => {
+  const editText = (item: OfficeElement, text: string, softBreakOffsets: number[]) => {
     setTextSelection(undefined);
     setLocalText((current) => ({ ...current, [`text:${item.elementId}`]: text }));
+    setLocalSoftBreakOffsets((current) => ({ ...current, [item.elementId]: softBreakOffsets }));
     textDraft.current = { ...textDraft.current, id: item.elementId, text };
     const key = `text:${item.elementId}`;
     const timer = textTimers.current.get(key);
@@ -2340,8 +2366,10 @@ export function OfficePptEditor({
                     initialPoint={textEntryPoint}
                     style={textStyle}
                     disabled={frozen}
-                    onInput={(text) => editText(item, text)}
-                    onSoftBreak={(offset, text) => insertSoftBreak(item, offset, text)}
+                    onInput={(text, softBreakOffsets) => editText(item, text, softBreakOffsets)}
+                    onSoftBreak={(offset, text, softBreakOffsets) =>
+                      insertSoftBreak(item, offset, text, softBreakOffsets)
+                    }
                     onSelect={(range) => {
                       if (composition.current) return;
                       setTextSelection(range ? { id: item.elementId, ...range } : undefined);
@@ -2363,11 +2391,11 @@ export function OfficePptEditor({
                         commitTextNow(item, textDraft.current.text);
                       composition.current = { id: item.elementId, blurred: false };
                     }}
-                    onCompositionEnd={(text) => {
+                    onCompositionEnd={(text, softBreakOffsets) => {
                       if (composition.current?.id !== item.elementId) return;
                       const blurred = composition.current.blurred;
                       composition.current = undefined;
-                      editText(item, text);
+                      editText(item, text, softBreakOffsets);
                       if (blurred) finishText(item);
                     }}
                     onKeyDown={(event) => {

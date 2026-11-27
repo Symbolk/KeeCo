@@ -138,7 +138,7 @@ it.each(['标题', '\nA😀\n\nB\n'])(
     expect(input.style.caretColor).toBe('transparent');
     expect(editorText(input)).toBe(text);
     fireEvent.input(input);
-    expect(onInput).toHaveBeenLastCalledWith(text);
+    expect(onInput).toHaveBeenLastCalledWith(text, []);
     selectEditorText(input, 0, [...text].length);
     expect(onSelect).toHaveBeenLastCalledWith({
       start: 0,
@@ -171,8 +171,8 @@ it('turns Shift+Enter into a soft-break callback at the current scalar caret', (
   const input = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
   selectOfficeTextRange(input, 1, 1);
   fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
-  expect(onSoftBreak).toHaveBeenCalledWith(1, '标\n题');
-  expect(onInput).toHaveBeenLastCalledWith('标\n题');
+  expect(onSoftBreak).toHaveBeenCalledWith(1, '标\n题', [1]);
+  expect(onInput).toHaveBeenLastCalledWith('标\n题', [1]);
   expect(editorText(input)).toBe('标\n题');
 });
 it('keeps the same visible SVG text nodes when entering and leaving editing', () => {

@@ -109,11 +109,18 @@ function Fixture() {
     paragraphs: text.split('\n').map((text, index) => ({ paragraphId: `p-${index}`, text }))
   });
   const [draft, setDraft] = useState<string>();
+  const [softBreakOffsets, setSoftBreakOffsets] = useState<number[]>();
   const [editing, setEditing] = useState(false);
   const [composing, setComposing] = useState(false);
   const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
   if (draft !== undefined && draft !== element.text)
-    replaceSvgDraftText(doc, doc.querySelector('[data-element]')!, element, draft);
+    replaceSvgDraftText(
+      doc,
+      doc.querySelector('[data-element]')!,
+      element,
+      draft,
+      softBreakOffsets
+    );
   const svg = new XMLSerializer().serializeToString(doc);
   const noop = () => {};
   return (
@@ -157,11 +164,16 @@ function Fixture() {
               style={{ fontSize: 24 * scale, fontFamily: 'Arial', lineHeight: 1.2 }}
               ariaLabel="text"
               autoFocus
-              onInput={setDraft}
+              onInput={(text, offsets) => {
+                setDraft(text);
+                setSoftBreakOffsets(offsets);
+              }}
+              onSoftBreak={noop}
               onSelect={noop}
               onBlur={noop}
               onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={(text) => {
+              onCompositionEnd={(text, offsets) => {
+                setSoftBreakOffsets(offsets);
                 setComposing(false);
                 setDraft(text);
               }}

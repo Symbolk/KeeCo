@@ -123,6 +123,7 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setTextBody',
   'replaceText',
   'replaceTextRange',
+  'setSoftBreak',
   'setTextRangeStyle',
   'setElementStyle',
   'setParagraphProps',

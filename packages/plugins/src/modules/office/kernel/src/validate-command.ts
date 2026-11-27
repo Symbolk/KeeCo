@@ -33,6 +33,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'stylePolicy',
     'allowOverflow'
   ],
+  setSoftBreak: ['elementId', 'paragraphId', 'offset', 'expectedText', 'action'],
   setTextRangeStyle: [
     'elementId',
     'range',
@@ -314,6 +315,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'row',
           'sourceRow',
           'column',
+          'offset',
           'rows',
           'columns'
         ].includes(field)
@@ -675,6 +677,16 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         range.startScalar < 0 ||
         range.endScalar < range.startScalar ||
         command.stylePolicy !== 'inheritRangeStart'
+      )
+        invalid();
+    }
+    if (command.type === 'setSoftBreak') {
+      if (
+        typeof command.paragraphId !== 'string' ||
+        !integer(command.offset) ||
+        command.offset < 0 ||
+        typeof command.expectedText !== 'string' ||
+        !['insert', 'remove'].includes(command.action)
       )
         invalid();
     }

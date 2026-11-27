@@ -5,13 +5,119 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import { renderText } from '../packages/plugins/src/modules/office/kernel/src/text.js';
+import {
+  renderText,
+  type DisplayParagraph
+} from '../packages/plugins/src/modules/office/kernel/src/text.js';
+import { draftParagraphs } from '../packages/plugins/src/modules/office/client/officePptTextLayout.js';
 
 const documentStart = process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home';
 
 let browser: Browser;
 let server: Server;
 let origin: string;
+
+test('previews Shift+Enter compactly and Enter at paragraph spacing before acknowledgement', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${origin}/?scripted=1`);
+    await page.locator('#toggle').click();
+    await page.locator('[data-office-text-editor]').waitFor();
+    await page.keyboard.press(documentStart);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('A\nBCD');
+    const readGaps = () =>
+      page.locator('.office-ppt-scene text[data-line-index]').evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          y: Number(node.getAttribute('y')),
+          height:
+            Number(node.getAttribute('data-line-height')) *
+            Number(node.getAttribute('data-font-size')),
+          paragraph: node.getAttribute('data-paragraph-index')
+        }))
+      );
+    const soft = await readGaps();
+    expect(soft).toHaveLength(2);
+    expect(soft[0]!.paragraph).toBe(soft[1]!.paragraph);
+    expect((soft[1]!.y - soft[0]!.y) / soft[0]!.height).toBeCloseTo(0.75);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('A\nB\nCD');
+    const mixed = await readGaps();
+    expect(mixed).toHaveLength(3);
+    expect((mixed[1]!.y - mixed[0]!.y) / mixed[0]!.height).toBeCloseTo(0.75);
+    expect((mixed[2]!.y - mixed[1]!.y) / mixed[1]!.height).toBeCloseTo(1);
+    const before = await page.locator('.office-ppt-scene').screenshot();
+    await page.locator('#ack').click();
+    expect(await page.locator('.office-ppt-scene').screenshot()).toEqual(before);
+  } finally {
+    await page.close();
+  }
+});
+
+test('keeps the native soft-break baseline compact in the optimistic text draft', async () => {
+  const page = await browser.newPage();
+  try {
+    const source: DisplayParagraph[] = [
+      {
+        align: 'left',
+        level: 0,
+        softBreakOffsets: [3],
+        runs: [{ text: '输入3\n42文字', fontSizePt: 18, latin: 'Arial', ea: '微软雅黑' }]
+      }
+    ];
+    const draft = draftParagraphs(source, '输入3\n42文字\n新增段落');
+    expect(draft).toHaveLength(2);
+    expect(draft[0]!.softBreakOffsets).toEqual([3]);
+    expect(draft[1]!.softBreakOffsets).toBeUndefined();
+    const beforeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="180" viewBox="0 0 420 180">${renderText(source, 10, 10, 400, 160, 't', 1)}</svg>`;
+    const draftSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="180" viewBox="0 0 420 180">${renderText(draft, 10, 10, 400, 160, 't', 1)}</svg>`;
+    await page.setContent(`<div id="before">${beforeSvg}</div><div id="draft">${draftSvg}</div>`);
+    const baselines = await page.evaluate(() => {
+      const read = (id: string) =>
+        [...document.querySelectorAll(`#${id} text[data-line-index]`)].map((line) => ({
+          y: Number(line.getAttribute('y')),
+          lineHeight:
+            Number(line.getAttribute('data-line-height')) *
+            Number(line.getAttribute('data-font-size'))
+        }));
+      return { before: read('before'), draft: read('draft') };
+    });
+    expect(baselines.before).toHaveLength(2);
+    expect(baselines.draft).toHaveLength(3);
+    const sourceGap = baselines.before[1]!.y - baselines.before[0]!.y;
+    const draftSoftGap = baselines.draft[1]!.y - baselines.draft[0]!.y;
+    const draftParagraphGap = baselines.draft[2]!.y - baselines.draft[1]!.y;
+    expect(draftSoftGap).toBe(sourceGap);
+    expect(draftSoftGap / baselines.draft[0]!.lineHeight).toBeCloseTo(0.75);
+    expect(draftParagraphGap / baselines.draft[1]!.lineHeight).toBeCloseTo(1);
+    const screenshot = await page.locator('#draft svg').screenshot();
+    const darkPixelRows = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      return Array.from({ length: canvas.height }, (_, y) => {
+        let count = 0;
+        for (let x = 0; x < canvas.width; x++) {
+          const offset = (y * canvas.width + x) * 4;
+          if (pixels[offset + 3]! > 0 && pixels[offset]! < 120 && pixels[offset + 1]! < 120)
+            count++;
+        }
+        return count;
+      }).filter((count) => count > 2).length;
+    }, screenshot.toString('base64'));
+    expect(darkPixelRows).toBeGreaterThan(8);
+  } finally {
+    await page.close();
+  }
+});
 
 test('keeps the highlight palette closed after picking, saving, outside dismissal and rerender', async () => {
   const context = await browser.newContext();

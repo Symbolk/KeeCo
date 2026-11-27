@@ -12,6 +12,7 @@ import type { DocumentCommand } from '../../packages/plugins/src/modules/office/
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 import { capture, testHost } from './host.js';
 import { preserveTextBodyRuns } from '../../packages/plugins/src/modules/office/kernel/src/text-body-edit.js';
+import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
 import {
   parseXml,
@@ -130,6 +131,94 @@ test.each([
     const undone = applyCommands(reopened, saved.inverse, testHost);
     expect(item(openDocument(undone.output, testHost)).paragraphs).toEqual(before);
   }
+});
+
+test('edits text after a native soft break through inspect, UI commands, save and reopen', () => {
+  const initial = openDocument(createPresentation('before'), testHost);
+  const parts = new Map(initial.parts);
+  const slidePart = 'ppt/slides/slide1.xml';
+  const xml = new TextDecoder().decode(parts.get(slidePart));
+  parts.set(
+    slidePart,
+    new TextEncoder().encode(
+      xml.replace(
+        /<a:p>.*?<\/a:p>/,
+        '<a:p><a:r><a:t>第一行</a:t></a:r><a:br/><a:r><a:t>第二行</a:t></a:r></a:p>'
+      )
+    )
+  );
+  const source = openDocument(zipFromParts(Object.fromEntries(parts)), testHost);
+  const view = inspectDocument(source).slides[0]!.elements[0]! as OfficeElement;
+  expect(view.text).toBe('第一行\n第二行');
+  expect(view.capability).toBe('editableVerified');
+  const result = applyCommands(
+    source,
+    pptTextCommands(view, '第一行\n第二行改') as DocumentCommand[],
+    testHost
+  );
+  const reopened = openDocument(result.output, testHost);
+  const after = inspectDocument(reopened).slides[0]!.elements[0]!;
+  expect(after.text).toBe('第一行\n第二行改');
+  expect(after.capability).toBe('editableVerified');
+  expect(new TextDecoder().decode(reopened.parts.get(slidePart))).toContain('<a:br/>');
+});
+
+test('keeps native soft breaks when a structural edit adds ordinary paragraphs', () => {
+  const initial = openDocument(createPresentation('before'), testHost);
+  const parts = new Map(initial.parts);
+  const slidePart = 'ppt/slides/slide1.xml';
+  const xml = new TextDecoder().decode(parts.get(slidePart));
+  parts.set(
+    slidePart,
+    new TextEncoder().encode(
+      xml.replace(
+        /<a:p>.*?<\/a:p>/,
+        '<a:p><a:r><a:t>第一行</a:t></a:r><a:br/><a:r><a:t>第二行</a:t></a:r></a:p>'
+      )
+    )
+  );
+  const source = openDocument(zipFromParts(Object.fromEntries(parts)), testHost);
+  const view = inspectDocument(source).slides[0]!.elements[0]! as OfficeElement;
+  const text = '第一行\n第二行\n新增段落';
+  const commands = pptTextCommands(view, text) as DocumentCommand[];
+  expect(commands[0]).toMatchObject({ type: 'setTextBody', stylePolicy: 'preserveRuns' });
+  const saved = applyCommands(source, commands, testHost);
+  const reopened = openDocument(saved.output, testHost);
+  const after = inspectDocument(reopened).slides[0]!.elements[0]!;
+  expect(after.text).toBe(text);
+  expect(after.paragraphs.map((paragraph) => paragraph.text)).toEqual([
+    '第一行\n第二行',
+    '新增段落'
+  ]);
+  expect(new TextDecoder().decode(reopened.parts.get(slidePart))).toContain('<a:br/>');
+});
+
+test('inserts a native soft break at a paragraph offset and can undo it', () => {
+  const source = fixture();
+  const element = source.model.slides[0]!.elements[0]!;
+  const paragraph = element.paragraphs[0]!;
+  const result = applyCommands(
+    source,
+    [
+      {
+        type: 'setSoftBreak',
+        elementId: element.elementId,
+        paragraphId: paragraph.paragraphId,
+        offset: 2,
+        expectedText: paragraph.text,
+        action: 'insert'
+      }
+    ],
+    testHost
+  );
+  const reopened = openDocument(result.output, testHost);
+  const after = inspectDocument(reopened).slides[0]!.elements[0]!;
+  expect(after.text).toBe('AB\n😀CD\nTAIL');
+  expect(new TextDecoder().decode(reopened.parts.get(element.partName))).toContain('<a:br');
+  const undone = applyCommands(reopened, result.inverse, testHost);
+  expect(inspectDocument(openDocument(undone.output, testHost)).slides[0]!.elements[0]!.text).toBe(
+    'AB😀CD\nTAIL'
+  );
 });
 
 test('inherits inserted multiline text from the insertion run and retains unaffected suffixes', () => {

@@ -2415,7 +2415,9 @@ export class OfficeService {
       ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand'].includes(operation);
     const explicitWrite =
       providedBase &&
-      ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand', 'updateoutline'].includes(operation);
+      ['transact', 'propose', 'compose', 'undo', 'redo', 'applybrand', 'updateoutline'].includes(
+        operation
+      );
     if (
       (nativeWrite ||
         (explicitWrite && reviews.length === 0) ||
@@ -3036,6 +3038,7 @@ export class OfficeService {
             isPlainObject(command) &&
             (command['type'] === 'replaceTextRange' ||
               command['type'] === 'setHyperlink' ||
+              command['type'] === 'setBookmark' ||
               command['type'] === 'splitParagraph' ||
               (command['type'] === 'setRunStyle' && command['start'] !== undefined))
         )
@@ -3046,6 +3049,7 @@ export class OfficeService {
               isPlainObject(command) &&
               (command['type'] === 'replaceTextRange' ||
                 command['type'] === 'setHyperlink' ||
+                command['type'] === 'setBookmark' ||
                 command['type'] === 'splitParagraph' ||
                 (command['type'] === 'setRunStyle' && command['start'] !== undefined))
           ) &&

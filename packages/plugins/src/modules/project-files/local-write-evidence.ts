@@ -3,9 +3,13 @@ import { constants, linkSync, lstatSync, renameSync, unlinkSync, rmdirSync } fro
 import { isUtf8 } from 'node:buffer';
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { NativeToolDispatchReference, ProjectFileView } from '@keeco/contracts';
+import type {
+  NativeToolDispatchReference,
+  ProjectFileChange,
+  ProjectFileView
+} from '@keeco/contracts';
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { ProjectError, type ProjectActor } from '../sessions/index.js';
+import { ProjectError, lineChangeStat, type ProjectActor } from '../sessions/index.js';
 
 const conflict = () =>
   new ProjectError('project_file_version_conflict', '文件或写入凭据已变化，请核对项目文件。');
@@ -43,6 +47,8 @@ type Evidence = {
   stage: string;
   stageDirectory: string;
   staged: NonNullable<ReturnType<typeof stat>>;
+  /** Lines the first execution added and removed; a replay returns the same figure. */
+  changes?: ReturnType<typeof lineChangeStat>;
 };
 
 /** Reclaim only the exact host-created private stage in its original parent.
@@ -150,7 +156,7 @@ export async function writeLocalFileOnce(input: {
   read(): Promise<{ bytes: Buffer; mode: number } | null>;
   observe(bytes: Buffer | null): Promise<ProjectFileView>;
   validate(): Promise<void>;
-}) {
+}): Promise<ProjectFileChange> {
   const { db, dispatch, absolute, content, expectedVersion } = input;
   const ref = dispatch.native;
   const keys = [ref.runId, ref.callId];
@@ -226,7 +232,8 @@ export async function writeLocalFileOnce(input: {
       before,
       stage,
       stageDirectory: privateStat.identity,
-      staged: created
+      staged: created,
+      changes: lineChangeStat(original ? original.bytes.toString('utf8') : null, content)
     };
     try {
       await file.close();
@@ -349,7 +356,10 @@ export async function writeLocalFileOnce(input: {
   )
     throw conflict();
   await input.validate();
-  const file = await input.observe(verified.bytes);
+  const file: ProjectFileChange = {
+    ...(await input.observe(verified.bytes)),
+    ...(evidence.changes ? { changes: evidence.changes } : {})
+  };
   await db.query(
     'UPDATE local_folder_write_evidence SET file_result=? WHERE run_id=? AND call_id=?',
     [JSON.stringify(file), ...keys]

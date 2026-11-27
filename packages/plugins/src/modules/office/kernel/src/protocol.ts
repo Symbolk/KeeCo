@@ -87,6 +87,15 @@ export interface ReplaceTextRangeCommand {
   allowOverflow?: boolean;
 }
 
+export interface SetSoftBreakCommand {
+  type: 'setSoftBreak';
+  elementId: string;
+  paragraphId: string;
+  offset: number;
+  expectedText: string;
+  action: 'insert' | 'remove';
+}
+
 export interface SetTextBodyCommand {
   type: 'setTextBody';
   elementId: string;
@@ -418,6 +427,7 @@ export type DocumentCommand =
   | ReplaceTextCommand
   | ReplaceAllTextCommand
   | ReplaceTextRangeCommand
+  | SetSoftBreakCommand
   | SetTextBodyCommand
   | SetNotesCommand
   | InsertSlideCommand
@@ -466,6 +476,10 @@ export const COMMAND_REGISTRY: Record<
   replaceTextRange: {
     edit: true,
     description: 'Replace a Unicode-scalar text range.'
+  },
+  setSoftBreak: {
+    edit: true,
+    description: 'Insert or remove a native PowerPoint soft line break at a paragraph text offset.'
   },
   setTextBody: {
     edit: true,

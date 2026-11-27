@@ -216,7 +216,9 @@ export function AgentConversationEntry({
         modelsLoading={models.isFetching}
         modelsError={models.error ? '模型列表加载失败，请重试。' : undefined}
         modelUnavailableReason={modelId === 'auto' ? defaultModel.errorMessage : undefined}
-        onModelsConfigure={() => (signedIn ? setModelSetupOpen(true) : requestLogin('manual'))}
+        onModelsConfigure={() =>
+          signedIn ? navigate('/settings/models?tab=services') : requestLogin('manual')
+        }
         onModelsReload={() => {
           void models.refetch();
           models.reloadProviders();

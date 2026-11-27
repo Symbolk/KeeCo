@@ -13,6 +13,7 @@
 // modified in the repo; tampering happens inside os.tmpdir copies only.
 
 import {
+  copyFileSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -34,6 +35,7 @@ import { copyProtocolFixtures } from '../scripts/protocols/copy-protocol-fixture
 const repoRoot = path.resolve(__dirname, '..');
 const fixtureRoot = path.join(repoRoot, 'tests', 'fixtures', 'protocols');
 const validator = path.join(repoRoot, 'scripts', 'protocols', 'validate-protocol-fixtures.mjs');
+const collector = path.join(repoRoot, 'scripts', 'protocols', 'collect-protocol-sources.mjs');
 
 const tempDirs: string[] = [];
 
@@ -93,6 +95,40 @@ afterEach(() => {
     const dir = tempDirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe('protocol source collection', () => {
+  it.each(['checkout', 'checkout with spaces'])('reads the lock under %s', (name) => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'keeco-protocol-collection-'));
+    tempDirs.push(directory);
+    const checkout = path.join(directory, name);
+    const script = path.join(checkout, 'scripts', 'protocols', path.basename(collector));
+    const lock = path.join(checkout, 'tests', 'fixtures', 'protocols', 'sources.lock.json');
+    const output = path.join(directory, 'output');
+    const contents = 'pinned protocol bytes';
+    mkdirSync(path.dirname(script), { recursive: true });
+    mkdirSync(path.dirname(lock), { recursive: true });
+    copyFileSync(collector, script);
+    writeFileSync(
+      lock,
+      JSON.stringify({
+        entries: [
+          {
+            kind: 'official-schema',
+            path: 'schema.json',
+            origin: { url: `data:text/plain,${encodeURIComponent(contents)}` },
+            sha256: createHash('sha256').update(contents).digest('hex')
+          }
+        ]
+      })
+    );
+    const stdout = execFileSync(process.execPath, [script, '--save', output], {
+      cwd: directory,
+      encoding: 'utf8'
+    });
+    expect(stdout).toContain('1/1 sources re-downloaded and digest-verified, 0 failed');
+    expect(readFileSync(path.join(output, 'schema.json'), 'utf8')).toBe(contents);
+  });
 });
 
 describe('protocol fixture validation', () => {

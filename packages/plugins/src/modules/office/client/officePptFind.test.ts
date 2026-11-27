@@ -20,6 +20,7 @@ function slideWith(text: string, capability = 'editableVerified'): OfficeSlide {
 
 it('counts non-overlapping matches inside one paragraph', () => {
   expect(countMatches([slideWith('记录记录')], '记录')).toEqual({ matchCount: 2, unsafe: false });
+  expect(countMatches([slideWith('aaaaa')], 'aa')).toEqual({ matchCount: 2, unsafe: false });
 });
 
 it('ignores an empty query and paragraph breaks', () => {
@@ -48,11 +49,47 @@ it('keeps matches that sit on grapheme boundaries safe', () => {
   });
 });
 
-it('marks a match that starts inside a ZWJ emoji sequence unsafe', () => {
+it('marks matches that start or end inside a ZWJ emoji sequence unsafe', () => {
   // 👩‍👩‍👧 is a single grapheme built from five scalars joined by ZWJ.
   const family = 'a\u{1F469}\u200D\u{1F469}\u200D\u{1F467}b';
-  expect(countMatches([slideWith(family)], '\u{1F469}').unsafe).toBe(true);
+  // Ends inside the cluster.
+  expect(countMatches([slideWith(family)], '\u{1F469}')).toEqual({
+    matchCount: 2,
+    unsafe: true
+  });
+  // Starts inside the cluster while ending on a grapheme boundary.
+  expect(countMatches([slideWith(family)], '\u{1F467}')).toEqual({
+    matchCount: 1,
+    unsafe: true
+  });
   expect(countMatches([slideWith(family)], 'b')).toEqual({ matchCount: 1, unsafe: false });
+});
+
+it('marks lone-surrogate matches that split a supplementary character unsafe', () => {
+  expect(countMatches([slideWith('\u{1F600}')], '\uD83D')).toEqual({
+    matchCount: 1,
+    unsafe: true
+  });
+  expect(countMatches([slideWith('\u{1F600}')], '\uDE00')).toEqual({
+    matchCount: 1,
+    unsafe: true
+  });
+  expect(countMatches([slideWith('\u{10437}a')], '\uDC37a')).toEqual({
+    matchCount: 1,
+    unsafe: true
+  });
+  expect(countMatches([slideWith('\u{1F600}')], '\u{1F600}')).toEqual({
+    matchCount: 1,
+    unsafe: false
+  });
+});
+
+it('keeps Unicode 17 combining marks aligned with the kernel segmenter', () => {
+  expect(countMatches([slideWith('a\u1ACF')], 'a')).toEqual({ matchCount: 1, unsafe: true });
+  expect(countMatches([slideWith('a\u1ACF')], 'a\u1ACF')).toEqual({
+    matchCount: 1,
+    unsafe: false
+  });
 });
 
 it('counts dense matches across supplementary and combining characters', () => {

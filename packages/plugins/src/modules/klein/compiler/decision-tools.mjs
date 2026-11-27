@@ -10,7 +10,7 @@ const object = (properties, required = Object.keys(properties)) => ({
   additionalProperties: false
 });
 const named = (keys, schema) => object(Object.fromEntries(keys.map((key) => [key, schema])));
-const page = object({ path: string, open: string }, ['path']);
+const page = object({ path: string, open: { anyOf: [string, strings] } }, ['path']);
 const field = object(
   {
     selector: string,
@@ -21,7 +21,7 @@ const field = object(
   },
   ['codec']
 );
-export function decisionTools(plan, runId) {
+export function decisionTools(plan, runId, identityTool) {
   const revisions = {
     run_id: enumeration(runId),
     resume_revision: { type: 'integer', enum: [0] },
@@ -35,7 +35,7 @@ export function decisionTools(plan, runId) {
         : object(
             {
               page,
-              driver: enumeration('native-form', 'controlled-react'),
+              driver: enumeration('native-form', 'controlled-react', 'ajax-button'),
               form: string,
               fields: named(Object.keys(node.fields), field),
               submitter: string,
@@ -48,10 +48,14 @@ export function decisionTools(plan, runId) {
   );
   const bindings = object({
     schema: enumeration('mcp.bindings/2'),
-    identity: object({ tool: string, arguments: { type: 'object' }, pointers: strings }, [
-      'tool',
-      'pointers'
-    ]),
+    identity: object(
+      {
+        tool: identityTool ? enumeration(identityTool) : string,
+        arguments: { type: 'object' },
+        pointers: strings
+      },
+      ['tool', 'pointers']
+    ),
     nodes: object(nodes)
   });
   const definition = (name, description, properties) => ({

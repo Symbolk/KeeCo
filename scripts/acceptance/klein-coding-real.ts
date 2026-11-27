@@ -35,7 +35,7 @@ const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-klein-coding-'))
 const repository = join(root, 'records');
 const requests = {
   create:
-    '为这个网站做一个 KeeCo 插件：创建一条记录，缺少标题时让我在原网页填写，保存后核对记录。网站源码就是当前工作目录，网站已经在会话的标签里打开。做好并安装。',
+    '为这个网站做一个 KeeCo 插件：创建一条记录，缺少标题时让我在原网页填写，保存后核对记录。网站源码就是当前工作目录，网站已经在会话的标签里打开。用 Klein 生成草稿，把任务图、接口目录、证据和页面绑定保存到项目内的 klein/ 目录，以便重放。做好并安装。',
   start: '运行刚做好的插件，不传标题。',
   resume: '我已经在网页里填写并保存，标签也交还了，请继续核对。'
 };
@@ -94,7 +94,12 @@ try {
   await writeFile(join(repository, 'index.html'), html);
   await writeFile(
     join(repository, 'api.ts'),
-    "export const me = () => fetch('/me').then(r => r.json());\n"
+    [
+      "import { client } from 'site-sdk';",
+      "export const me = () => fetch('/me').then(r => r.json());",
+      'export const get = (id: number) => client.get(`/records/${id}`);',
+      'export const create = (data: { title: string }) => client.post("/records", data);'
+    ].join('\n')
   );
   await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
   const url = 'http://127.0.0.1:' + (site.address() as { port: number }).port + '/';
@@ -284,7 +289,7 @@ try {
 
   // turn() records the receipts under the run it returns.
   const authored = report.tools[await turn(requests.create, [klein])]!;
-  for (const operation of ['klein.inspect', 'klein.validate', 'klein.compile', 'klein.install'])
+  for (const operation of ['klein.draft', 'klein.validate', 'klein.compile', 'klein.install'])
     assert(authored.includes(operation), 'the model did not use ' + operation);
   assert(
     authored.includes('project.files.write') || authored.includes('project.files.edit'),
@@ -306,7 +311,9 @@ try {
     );
   const generated = await plugin('records');
   assert(generated, 'the compiled plugin was not installed');
-  report.verified.push('model authored, validated, compiled and installed from project files');
+  report.verified.push(
+    'model generated a Klein draft, saved it, validated, compiled and installed'
+  );
 
   await turn(requests.start, [generated]);
   // The person takes the tab, fills the form with the page's own button and hands it back.

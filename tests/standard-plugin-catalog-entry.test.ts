@@ -167,25 +167,27 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   ).toBeUndefined();
 });
 
-it('shows the Skills shipped in a matching host bundle', async () => {
+it('shows the same upstream workflow skill in Klein contents and documentation', async () => {
   const bundle = await readHostBundle('klein');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
-  const file = bundle.supply.files.find((f) => f.path === 'skills/klein-compile/SKILL.md')!;
-  const skill = parseAgentSkill(file.content, 'klein-compile');
-  const author = bundle.supply.files.find((f) => f.path === 'skills/klein-author/SKILL.md')!;
-  expect(entry.contents?.skills).toContainEqual(
+  const path = 'skills/web-app-workflow/SKILL.md';
+  const file = bundle.supply.files.find((f) => f.path === path)!;
+  const skill = parseAgentSkill(file.content, 'web-app-workflow');
+  expect(entry.contents?.skills).toEqual([
     expect.objectContaining({
-      key: 'skill:klein-author',
-      instruction: parseAgentSkill(author.content, 'klein-author').body
-    })
-  );
-  expect(entry.contents?.skills).toContainEqual(
-    expect.objectContaining({
-      key: 'skill:klein-compile',
-      summary: expect.objectContaining({ 'zh-CN': skill.metadata['description'] }),
+      key: 'skill:web-app-workflow',
       instruction: skill.body
     })
-  );
+  ]);
+  expect(entry.documentationFiles).toEqual([
+    expect.objectContaining({
+      path,
+      content: new TextDecoder().decode(file.content),
+      digest: file.digest
+    })
+  ]);
+  expect(skill.body).toContain('klein.draft');
+  expect(skill.body).toContain('## 上游流程');
   expect(
     standardPluginCatalogEntry({ ...bundle.supply, digest: 'other' }, [bundle]).contents
   ).toBeUndefined();
@@ -220,4 +222,151 @@ it('publishes the installed MCPWorkflow task and its operation', async () => {
   expect(entry.features).toMatchObject([
     { key: 'run_workflow', name: { 'zh-CN': 'records.create' }, summary: { en: 'Create a record' } }
   ]);
+});
+
+it('isolates cached catalog entries across tenant-scoped assets, origin and host metadata', async () => {
+  const skillComponent = {
+    id: 'skill:check',
+    kind: 'agent-skill' as const,
+    name: 'check',
+    assetPaths: ['skills/check/SKILL.md'],
+    descriptor: {}
+  };
+  const shared = {
+    packageKey: 'tenant-scoped-pack',
+    digest: 'sha256:' + 'c'.repeat(64),
+    originalManifest: {
+      name: 'Tenant Pack',
+      icon: 'icon.svg'
+    },
+    components: [skillComponent]
+  };
+  const first = standardPluginCatalogEntry(
+    {
+      ...shared,
+      packageId: 'pkg-tenant-a',
+      assets: [
+        { path: 'icon.svg', artifactId: 'art-icon-a', digest: 'd1', sizeBytes: 12 },
+        { path: 'skills/check/SKILL.md', artifactId: 'art-doc-a', digest: 'd2', sizeBytes: 24 }
+      ]
+    },
+    []
+  );
+  const second = standardPluginCatalogEntry(
+    {
+      ...shared,
+      packageId: 'pkg-tenant-b',
+      assets: [
+        { path: 'icon.svg', artifactId: 'art-icon-b', digest: 'd1', sizeBytes: 12 },
+        { path: 'skills/check/SKILL.md', artifactId: 'art-doc-b', digest: 'd2', sizeBytes: 24 }
+      ]
+    },
+    []
+  );
+  expect(first.icon).toBe('/api/v1/standard-plugins/packages/pkg-tenant-a/icons/art-icon-a');
+  expect(second.icon).toBe('/api/v1/standard-plugins/packages/pkg-tenant-b/icons/art-icon-b');
+  expect(first.components[0]).toMatchObject({ documentArtifactId: 'art-doc-a' });
+  expect(second.components[0]).toMatchObject({ documentArtifactId: 'art-doc-b' });
+  expect(standardPluginCatalogEntry(shared, []).origin).toBe('user');
+  expect(
+    standardPluginCatalogEntry({ ...shared, acquisition: { channel: 'market' } }, []).origin
+  ).toBe('community');
+
+  const bundle = await readHostBundle('feishu');
+  const hostA = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  const hostB = standardPluginCatalogEntry(bundle.supply, [
+    { ...bundle, hostRequirement: 'desktop-host' }
+  ]);
+  expect(hostA.hostRequirement).toBeUndefined();
+  expect(hostB.hostRequirement).toBe('desktop-host');
+
+  // Identical digest (files/directories only) with differing manifest/components must not collide.
+  const digestOnlyA = standardPluginCatalogEntry(
+    {
+      packageKey: 'bundle-projection',
+      digest: 'sha256:' + 'e'.repeat(64),
+      originalManifest: { name: 'First Bundle', description: 'First summary' },
+      components: []
+    },
+    []
+  );
+  const digestOnlyB = standardPluginCatalogEntry(
+    {
+      packageKey: 'bundle-projection',
+      digest: 'sha256:' + 'e'.repeat(64),
+      originalManifest: { name: 'Second Bundle', description: 'Second summary' },
+      components: []
+    },
+    []
+  );
+  const digestOnlyC = standardPluginCatalogEntry(
+    {
+      packageKey: 'bundle-projection',
+      digest: 'sha256:' + 'e'.repeat(64),
+      originalManifest: { name: 'First Bundle', description: 'First summary' },
+      components: [skillComponent]
+    },
+    []
+  );
+  expect(digestOnlyA.name).toEqual({ 'zh-CN': 'First Bundle', en: 'First Bundle' });
+  expect(digestOnlyB.name).toEqual({ 'zh-CN': 'Second Bundle', en: 'Second Bundle' });
+  expect(digestOnlyB.components).toHaveLength(0);
+  expect(digestOnlyC.components).toHaveLength(1);
+
+  // Mutating a returned catalog entry must not corrupt future cache hits.
+  digestOnlyA.components.push({
+    id: 'tampered',
+    kind: 'agent-skill',
+    name: 'tampered',
+    displayName: { 'zh-CN': 'tampered', en: 'tampered' },
+    summary: { 'zh-CN': 'tampered', en: 'tampered' }
+  });
+  expect(
+    standardPluginCatalogEntry(
+      {
+        packageKey: 'bundle-projection',
+        digest: 'sha256:' + 'e'.repeat(64),
+        originalManifest: { name: 'First Bundle', description: 'First summary' },
+        components: []
+      },
+      []
+    ).components
+  ).toHaveLength(0);
+});
+
+it('clones oversize catalog entries that bypass the static entry cache', async () => {
+  const { officeSkillDefinitions } = await import('@keeco/plugins/documents');
+  const bundle = await readHostBundle('documents');
+  const oversized = standardPluginCatalogEntry(
+    {
+      ...bundle.supply,
+      assets: [
+        {
+          path: 'extra/' + 'a'.repeat(513 * 1024),
+          artifactId: 'oversize-1',
+          digest: 'sha256:' + 'c'.repeat(64),
+          sizeBytes: 1
+        }
+      ]
+    },
+    [bundle]
+  );
+  expect(oversized.contents?.skills).toHaveLength(officeSkillDefinitions.length);
+  oversized.contents?.skills.pop();
+
+  const secondOversized = standardPluginCatalogEntry(
+    {
+      ...bundle.supply,
+      assets: [
+        {
+          path: 'extra/' + 'a'.repeat(513 * 1024),
+          artifactId: 'oversize-2',
+          digest: 'sha256:' + 'c'.repeat(64),
+          sizeBytes: 1
+        }
+      ]
+    },
+    [bundle]
+  );
+  expect(secondOversized.contents?.skills).toHaveLength(officeSkillDefinitions.length);
 });

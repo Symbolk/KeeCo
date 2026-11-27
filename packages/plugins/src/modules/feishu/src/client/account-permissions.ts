@@ -85,7 +85,8 @@ export function feishuAccountPermissionGroups(
     ['calendar', copy('日历访问权限')],
     ['documents', copy('文档访问权限')],
     ['document-writing', copy('文档写入权限')],
-    ['wiki', copy('知识库访问权限')]
+    ['wiki', copy('知识库访问权限')],
+    ['minutes', copy('妙记访问权限')]
   ] as const) {
     if (legacyCalendarAccount && id !== 'calendar') continue;
     const group = pkg.capabilityGroups?.find((item) => item.id === id);

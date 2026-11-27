@@ -666,8 +666,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       if (
         String(raced['payload_digest']) !== input.payloadDigest &&
         !(
-          raced['receipt'] &&
-          String(raced['payload_digest']) === input.legacyEmptyApplicationsDigest
+          raced['receipt'] && input.legacyAcceptedDigests?.includes(String(raced['payload_digest']))
         )
       ) {
         await client.query('ROLLBACK');

@@ -45,6 +45,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
         (row) =>
           (row.status === 'uploading' || row.status === 'verifying') && row.updatedAt < before
       )
+      .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime() || a.id.localeCompare(b.id))
       .slice(0, limit)
       .map(clone);
   }

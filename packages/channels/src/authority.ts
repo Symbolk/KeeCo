@@ -6,7 +6,7 @@ import type {
   ChannelCredentialScope
 } from './credentials.js';
 import type { OutboundDelivery } from './outbound.js';
-import type { ChannelAdapter } from './registry.js';
+import type { ChannelAdapter, ChannelDecodeOutcome } from './registry.js';
 
 export type CaptureMessagingInstallation = (
   provider: string,
@@ -18,6 +18,14 @@ export const messagingCredentialScope = () => current.getStore()?.scope;
 export const assertMessagingDispatch = async () => {
   await current.getStore()?.check();
 };
+
+type MessageOutcome = Extract<
+  ChannelDecodeOutcome,
+  { readonly message: import('./types.js').InboundMessage }
+>;
+function isMessageOutcome(outcome: ChannelDecodeOutcome): outcome is MessageOutcome {
+  return outcome.message !== undefined;
+}
 
 /** Checks compose: a transport cannot escape its installation or Cordis lifetime. */
 export function withMessagingAuthority<T>(
@@ -137,11 +145,16 @@ export function authorizeMessagingAdapter(
             decode: (hostname, headers, body) =>
               enter(headers.credentialScope, async (view, key) => {
                 const outcome = await decoder.decode(hostname, headers, body);
+                if (isMessageOutcome(outcome)) {
+                  return {
+                    ...outcome,
+                    message: { ...outcome.message, authorizationKey: key },
+                    credentialTenantId: view.tenantId,
+                    assertActive: current.getStore()!.check
+                  };
+                }
                 return {
                   ...outcome,
-                  ...(outcome.message
-                    ? { message: { ...outcome.message, authorizationKey: key } }
-                    : {}),
                   credentialTenantId: view.tenantId,
                   assertActive: current.getStore()!.check
                 };

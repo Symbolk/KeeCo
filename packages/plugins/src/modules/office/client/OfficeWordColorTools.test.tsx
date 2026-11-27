@@ -42,7 +42,7 @@ it('clears the fill through 无颜色 and stays inert without a handler', async 
   const change = vi.fn();
   render(<OfficeWordColorTool kind="shading" value="#FFFF00" onChange={change} />);
   fireEvent.click(screen.getByRole('button', { name: '底纹颜色 更多选项' }));
-  fireEvent.click(await screen.findByRole('button', { name: '无颜色' }));
+  fireEvent.click(await screen.findByRole('button', { name: '无底纹颜色' }));
   expect(change).toHaveBeenLastCalledWith('none');
 
   cleanup();
@@ -56,17 +56,22 @@ it('clears the fill through 无颜色 and stays inert without a handler', async 
   );
 });
 
-it('resets the text color to the inherited color through 默认', async () => {
+it('resets the text color to the inherited color through 默认文字颜色 and keeps keyboard focus in the loop', async () => {
   const change = vi.fn();
   render(<OfficeWordColorTool kind="text" value="#2972F4" onChange={change} />);
-  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
-  const reset = await screen.findByRole('button', { name: '默认' });
+  const more = screen.getByRole('button', { name: '文字颜色 更多选项' });
+  more.focus();
+  fireEvent.click(more);
+  const reset = await screen.findByRole('button', { name: '默认文字颜色' });
   expect(reset.hasAttribute('disabled')).toBe(false);
+  expect(reset.parentElement?.hasAttribute('tabindex')).toBe(false);
+  expect(document.activeElement).toBe(reset);
   fireEvent.click(reset);
   expect(change).toHaveBeenLastCalledWith('none');
+  expect(document.activeElement).toBe(more);
 });
 
-it('does not treat a cleared color as the current swatch', async () => {
+it('does not treat a cleared color as the current swatch or pass none to the custom picker', async () => {
   render(<OfficeWordColorTool kind="text" value="none" recent={['#FF0000']} onChange={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
   const tones = await screen.findByRole('listbox', { name: '文字颜色分级色' });
@@ -76,6 +81,11 @@ it('does not treat a cleared color as the current swatch', async () => {
       .getAllByRole('option')
       .filter((option) => option.getAttribute('aria-selected') === 'true')
   ).toHaveLength(0);
+  fireEvent.click(await screen.findByRole('button', { name: '文字颜色更多颜色' }));
+  const custom = await screen.findByRole('region', { name: '文字颜色更多颜色调色板' });
+  expect((within(custom).getByRole('textbox') as HTMLInputElement).value.toLowerCase()).toBe(
+    '263445'
+  );
 });
 
 it('opens the existing custom picker from More colors and returns focus without applying a color', async () => {

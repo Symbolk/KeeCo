@@ -25,9 +25,7 @@
 .root[data-state='running'] .row::after {
   content: '';
   position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 300px;
+  inset: 0;
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -36,15 +34,16 @@
   );
   animation: dsh-reasoning-row-sweep 2.6s ease-out infinite;
   pointer-events: none;
+  will-change: transform;
 }
 
 @keyframes dsh-reasoning-row-sweep {
   0% {
-    left: -300px;
+    transform: translateX(-100%);
   }
   90%,
   100% {
-    left: 100%;
+    transform: translateX(100%);
   }
 }
 
@@ -94,11 +93,6 @@
   text-overflow: clip;
 }
 
-.root:not([data-preview]) .separator,
-.root:not([data-preview]) .summary {
-  display: none;
-}
-
 .thinkBody {
   /* Indent under the title, which starts at leading (16 + delta) + gap 6. */
   padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
@@ -108,5 +102,6 @@
 @media (prefers-reduced-motion: reduce) {
   .root[data-state='running'] .row::after {
     animation: none;
+    content: none;
   }
 }

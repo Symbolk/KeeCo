@@ -22,6 +22,8 @@ export interface ToolCapability {
     readonly provider: import('@keeco/contracts').AssetText;
     readonly operation: import('@keeco/contracts').AssetText;
   };
+  /** The activity its owner declares for this tool; recorded on each call. */
+  readonly activity?: import('@keeco/contracts').SessionActivity['action'];
   readonly id: string;
   readonly version: string;
   /** Conservative bound used when an input cannot be classified. */

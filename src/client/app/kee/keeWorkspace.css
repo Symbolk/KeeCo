@@ -371,8 +371,9 @@
   text-decoration: none;
   background: var(--kee-paper);
 }
-/* The shared composer provides its focus feedback on the rounded outer surface. */
-.kee-home :focus-visible:not([data-agent-composer-input]) {
+/* Keep (0,2,0) fallback specificity so >= (0,2,1) component focus rules own their styles;
+   the shared composer provides its focus feedback on the rounded outer surface. */
+.kee-home :focus-visible:where(:not([data-agent-composer-input])) {
   outline: 2px solid var(--kee-ink);
   outline-offset: 2px;
 }

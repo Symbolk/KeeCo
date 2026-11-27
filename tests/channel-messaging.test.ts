@@ -19,6 +19,15 @@ import {
   type OutboundEnqueueRequest,
   type StartConversationRequest
 } from '@keeco/channels';
+
+it.each(['null', '[]', '{', '{"text":4}'])(
+  'rejects a malformed durable channel envelope (%s)',
+  (value) => {
+    expect(() => decodeChannelPayload(Buffer.from('\0keeco-channel:1\n' + value))).toThrow(
+      'payload_unreadable'
+    );
+  }
+);
 import { Context } from '@keeco/cordis';
 import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {

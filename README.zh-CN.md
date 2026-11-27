@@ -37,7 +37,7 @@ KeeCo 围绕**个人智能体、能力组合、协作、群体智能**四个方�
 
 <a id="personal-agents"></a>
 
-### 个人智能体 · 连接与延续 ![连接：测试中](https://img.shields.io/badge/%E8%BF%9E%E6%8E%A5-%E6%B5%8B%E8%AF%95%E4%B8%AD-2563eb?style=flat-square) ![延续：实验中](https://img.shields.io/badge/%E5%BB%B6%E7%BB%AD-%E5%AE%9E%E9%AA%8C%E4%B8%AD-d97706?style=flat-square)
+### 个人智能体 · 连接与延续 ![连接：测试中](docs/assets/readme/connect-testing.zh-CN.svg) ![延续：实验中](docs/assets/readme/continue-experimental.zh-CN.svg)
 
 Lin[**KeeCo**](#personal-agents)nnect 研究个人、智能体、资料与外部系统之间的上下文连接，为能力发现和资源访问提供基础。KeeCo 现有的本机身份、会话、资料管理与外部能力接入构成这一方向的实现基础。研究重点是保持资源来源、可见范围与使用权限的一致性，使智能体能够依据明确的上下文执行任务。
 
@@ -47,7 +47,7 @@ Lin[**KeeCo**](#personal-agents)nnect 研究个人、智能体、资料与外部
 
 <a id="capability-composition"></a>
 
-### 能力组合 · 面向任务组织能力 ![测试中](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%AD-2563eb?style=flat-square)
+### 能力组合 · 面向任务组织能力 ![测试中](docs/assets/readme/testing.zh-CN.svg)
 
 Lin[**KeeCo**](#capability-composition)mpose 研究面向任务的能力组合，将模型、Skill、工具、插件与记忆组织为可配置的执行条件。资料研读涉及检索、引用与综合分析，代码修改涉及工作区访问、执行与验证，外部业务操作则依赖相应的系统连接和授权。KeeCo 通过会话级能力选择、Cordis 插件与模型网关组织这些能力，并通过 MCP 等协议接入外部工具。
 
@@ -57,7 +57,7 @@ Lin[**KeeCo**](#capability-composition)mpose 研究面向任务的能力组合�
 
 <a id="collaboration"></a>
 
-### 协作 · 从共同理解到共同成果 ![实验中](https://img.shields.io/badge/%E5%AE%9E%E9%AA%8C%E4%B8%AD-d97706?style=flat-square)
+### 协作 · 从共同理解到共同成果 ![实验中](docs/assets/readme/experimental.zh-CN.svg)
 
 Lin[**KeeCo**](#collaboration)llaborate 研究人与智能体、智能体与智能体之间的目标协同和上下文共享。KeeCo 以会话、资料与智能体连接为基础，支持围绕任务组织信息与反馈。该方向关注参与者对目标、材料和已有进展的共同理解，并保持身份、可见范围与资源权限的一致性。
 
@@ -69,7 +69,7 @@ Lin[**KeeCo**](#collaboration)-create 研究协作过程与工作成果之间的
 
 <a id="collective-intelligence"></a>
 
-### 群体智能 · 共同判断与经验演进 ![探索中](https://img.shields.io/badge/%E6%8E%A2%E7%B4%A2%E4%B8%AD-7c3aed?style=flat-square)
+### 群体智能 · 共同判断与经验演进 ![探索中](docs/assets/readme/exploring.zh-CN.svg)
 
 Lin[**KeeCo**](#collective-intelligence)llective Intelligence 研究不同知识、角色与方法的参与者如何形成可追溯的共同判断。研究过程包括独立分析、证据比较、交叉评议与结果综合，重点考察观点差异的保留、结论的证据基础，以及分工与交流机制对判断质量的影响。
 
@@ -79,18 +79,7 @@ Lin[**KeeCo**](#collective-intelligence)-evolve 围绕经过验证的经验开�
 
 **状态说明**：“测试中”表示已有实现，正在验证行为与兼容性；“实验中”表示围绕具体任务验证方法与效果；“探索中”表示处于研究与机制设计阶段。标签反映各方向的当前阶段，具体插件和平台的可用范围以相应文档与验证记录为准。
 
-```mermaid
-flowchart TB
-    Person[人] <-->|Connect · Continue| Agent[个人智能体]
-    Capabilities[模型 · Skill · 插件 · 记忆] -->|Compose| Agent
-    Agent <-->|Collaborate · Coordinate| Work[共享任务与上下文]
-    Peers[人类伙伴与其他智能体] <--> Work
-    Work -->|Co-create| Results[文档 · 代码 · 工作成果]
-    Work -. Collective Intelligence .-> Review[多视角评议与实验验证]
-    Results --> Review
-    Review -. Co-evolve .-> Experience[经过验证的经验]
-    Experience -.-> Agent
-```
+![核心探索方向与反馈路径](docs/assets/readme/core-explorations.zh-CN.svg)
 
 上述方向在同一工作空间内相互关联。图中实线表示工作关系，虚线表示尚待验证的群体评议与经验反馈路径。
 
@@ -100,20 +89,7 @@ flowchart TB
 
 桌面端与浏览器端共享客户端界面和 Session 会话体系。后端统一管理身份、执行、资源访问与存储，模型网关和插件体系负责具体能力的接入与组织。
 
-```mermaid
-flowchart TB
-    Desktop[桌面客户端] --> UI[共享客户端 · Session]
-    Browser[浏览器] --> UI
-    UI --> Host[KeeCo 后端]
-    Host --> Runtime[智能体运行时]
-    Runtime --> Gateway[模型网关]
-    Runtime --> Plugins[Cordis 插件 · Skill · 工具]
-    Gateway --> Models[模型服务]
-    Plugins --> Resources[文件 · 记忆 · 外部系统 · 其他智能体]
-    Host --> Storage[存储与资源管理]
-    Storage --> SQLite[个人本机：SQLite 与本机文件]
-    Storage --> Postgres[独立 Web 部署：PostgreSQL 与附件存储]
-```
+![KeeCo 架构与部署方式](docs/assets/readme/architecture.zh-CN.svg)
 
 个人本机模式使用 SQLite、本地文件存储与操作系统钥匙串，浏览器可连接同一本机宿主。Web 部署独立配置 PostgreSQL、附件存储和账号服务。发送至外部模型与工具的请求由相应服务处理，实际可用能力取决于安装、配置和授权状态。
 
@@ -121,51 +97,77 @@ flowchart TB
 
 ## 能力清单契约
 
-一个发行包在包根目录用一份 `keeco.yaml` 声明一个可复用的能力。文件采用 YAML 1.2，每个文档定义一个资源，多个文档用 `---` 分隔，整包恰好有一个根资源。智能体沿用同一套清单格式，根资源写 `kind: Agent`。组合出来的智能体也可以被另一个智能体包含，或被其他发行包作为依赖引用。
+包根目录的 `keeco.yaml` 声明**随包交付哪些资源、资源使用谁，以及宿主按什么条件绑定和调用它们**。当前作者格式为 `keeco.dev/v1alpha1`（Alpha）。[清单标准](docs/standards/keeco-manifest/v1alpha1/README.md) · [逐文档 JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)
 
-每个资源文档必填 `apiVersion: keeco.dev/v1alpha1`、区分大小写的 `kind`（`Agent`、`Plugin`、`Skill`、`Mcp` 或 `Workflow`）以及 `metadata.name`。包内资源由类型、`metadata.namespace` 和名称共同标识，例如 `Agent/editorial/reviewer`。每份文档独立声明命名空间，省略时取 `default`，沿用原有的 `Kind/name` 资源键。可用 `metadata.title`、`metadata.description` 和 `metadata.icon` 填写展示标题、简介和图标。`spec` 的结构由资源类型决定，例如 Skill 指向自己的 `SKILL.md`，宿主原生 Agent 声明对外提供的操作。[清单标准](docs/standards/keeco-manifest/v1alpha1/README.md) · [JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)
+### 包与资源
 
-| 字段                | 契约                                                                                                                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spec.contains`     | Agent 或 Plugin 声明随包交付的成员。每个成员恰好有一个直接所有者，允许多层嵌套，归属关系必须无环。                                                                         |
-| `spec.uses`         | 任何资源都可以按类型、命名空间和名称引用成员。多个资源可以共用同一个技能或智能体。                                                                                         |
-| `spec.dependencies` | 根资源为外部依赖指定别名。别名可以直接指向内置的 `keeco://plugins/<name>/keeco.yaml` 或 HTTPS 清单地址。作者也可以按包名和 SemVer 版本范围声明依赖，或用摘要固定发行修订。 |
+清单使用 YAML 1.2，每份文档声明一个资源，文档之间用 `---` 分隔。每份文档必填 `apiVersion`、区分大小写的 `kind` 和 `metadata.name`。整包恰好有一个无所有者的根资源，需要声明整包 SemVer 发行版本时，只能填写根资源的 `metadata.version`。
 
-下面的 `review-team` 和它包含的审阅智能体 `reviewer` 都属于 `editorial`。审阅智能体通过依赖引用内置包中 `keeco` 命名空间的 Codex。
+资源在包内按 `Kind/namespace/name` 寻址，例如 `Agent/editorial/reviewer`。命名空间逐文档声明，默认值为 `default`，对应简写 `Kind/name`。安装 ID 由宿主分配。
+
+| `kind`     | 资源提供的内容                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `Plugin`   | 组织随包成员，可通过 `spec.patches` 装配 Cordis 模块，通过 `spec.operations` 声明原生操作。                  |
+| `Agent`    | 用 `spec.path` 指向智能体图，通过 `spec.operations` 声明原生操作，或通过 `contains` 和 `uses` 组合能力。     |
+| `Skill`    | 用 `spec.path` 指向技能的 `SKILL.md`。其中的 `name` 须匹配 `spec.sourceName`，省略时须匹配 `metadata.name`。 |
+| `Mcp`      | 用 `spec.path` 指向 MCP 配置。用 `spec.sourceName` 选择 `mcpServers` 中的键，省略时使用 `metadata.name`。    |
+| `Workflow` | 用 `spec.path` 指向工作流图，执行顺序由图定义。                                                              |
+
+实现路径相对于包根目录，且必须位于发行包内。[五类资源的写法](docs/standards/keeco-manifest/v1alpha1/authoring.md#五类资源)
+
+### 归属、引用与依赖
+
+| 字段                | 契约                                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spec.contains`     | Agent 或 Plugin 声明直接拥有的本包成员。每个非根资源有且只有一个直接所有者，所有归属组成一棵树。                                                   |
+| `spec.uses`         | 每类资源都可以按类型、命名空间和名称引用本包或依赖包的成员。多个调用方可共用同一成员。短名称同时匹配本包成员和依赖别名时，必须用映射明确选择来源。 |
+| `spec.dependencies` | 仅根资源声明，按别名确定提供方。可用内置或 HTTPS 清单地址，也可按包名和 SemVer 范围查找已安装的发行包。可用 `sha256:` 发行摘要固定具体修订。       |
+
+包内引用默认使用调用方的命名空间，外部引用默认使用提供方根资源的命名空间。跨命名空间时在引用中显式填写 `namespace`。
+
+下面的 `review-team` 随包交付并引用同一命名空间下的 `reviewer`。审阅者用本地引用名 `code-review` 选择依赖 `codex-provider` 提供的 `Agent/keeco/codex`。
 
 ```yaml
 apiVersion: keeco.dev/v1alpha1
 kind: Agent
-metadata: { namespace: editorial, name: review-team }
+metadata: { namespace: editorial, name: review-team, version: 1.0.0 }
 spec:
-  contains: { agents: [reviewer] }
-  uses: { agents: [reviewer] }
+  contains:
+    agents: [reviewer]
+  uses:
+    agents: [reviewer]
   dependencies:
-    codex: keeco://plugins/codex/keeco.yaml
+    codex-provider: keeco://plugins/codex/keeco.yaml
 ---
 apiVersion: keeco.dev/v1alpha1
 kind: Agent
 metadata: { namespace: editorial, name: reviewer }
 spec:
-  uses: { agents: { codex: { dependency: codex, namespace: keeco } } }
+  uses:
+    agents:
+      code-review: { dependency: codex-provider, namespace: keeco, name: codex }
 ```
 
-KeeCo 在预览时解析成员归属和类型引用。安装依赖时，宿主核对被引用的成员，以及清单指定的包名、版本和摘要，再安装或复用匹配的修订。需要跨安装绑定或拥有子插件的父资源，目前支持装配与预览。实际执行由宿主支持，并按操作核验授权。[组合智能体、插件与技能的完整示例](docs/standards/keeco-manifest/v1alpha1/authoring.md#通过清单地址组合能力)
+### 校验、安装与运行
 
-本机外部智能体目录从十个独立发行的智能体清单读取展示信息。Codex 声明了任务执行操作，Kimi Work 声明了本机项目与会话历史的只读操作。[Codex 清单](packages/plugins/src/modules/external-agents/codex/keeco.yaml) · [Kimi Work 清单](packages/plugins/src/modules/external-agents/kimi-work/keeco.yaml)
+1. **导入预览**校验文档结构、所有权树和包内引用，并读取包内实现。重名、重复归属、找不到目标的引用和越界路径会报错。
+2. **依赖绑定**核对声明的来源、包名、版本范围、发行摘要，以及目标成员的类型、命名空间和名称。成功的绑定记录提供方的安装 ID 和实际修订，供后续调用和审计。
+3. **运行**由支持相应能力的宿主接管。原生操作通过 `spec.operations` 声明操作 ID、版本、实现入口和所需权限，宿主按当前主体、安装和目标资源核验调用。上面的组合示例描述可预览的资源关系。要执行审阅任务，还需要宿主支持的实现及实际授权。
+
+[完整组合示例](docs/standards/keeco-manifest/v1alpha1/authoring.md#通过清单地址组合能力) · [Codex 任务执行清单](packages/plugins/src/modules/external-agents/codex/keeco.yaml) · [Kimi Work 本机项目与会话只读清单](packages/plugins/src/modules/external-agents/kimi-work/keeco.yaml)
 
 ## 协议与插件兼容
 
 KeeCo 通过协议适配器连接外部智能体与工具，通过插件格式导入可复用能力。下表列明当前实现的支持范围。协议能力在建立连接时协商，插件能力由安装内容与宿主支持范围共同确定。
 
-| 协议或格式                                                                                                                | KeeCo 的接入与支持范围                                                                                                                                                                                        | 参考                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                          | A2A 1.0 双向适配：通过 Agent Card 发现外部智能体，以 HTTP JSON-RPC 与 SSE 收发任务和流式结果。                                                                                                                | [适配说明](packages/protocol-a2a/README.md)                                                                                    |
-| [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                            | ACP v1 客户端与 Agent 角色，支持 stdio 连接、会话交互、权限请求与会话恢复；可用能力通过握手协商。                                                                                                             | [适配说明](packages/protocol-acp/README.md)                                                                                    |
-| [**ATI**](src/documentation/content/app/agent-creation.md)                                                                | 已纳入智能体接入规划。当前文档标注为“等待接通”，尚无可用接入流程。 ![探索中](https://img.shields.io/badge/%E6%8E%A2%E7%B4%A2%E4%B8%AD-7c3aed?style=flat-square)                                               | [接入现状](src/documentation/content/app/agent-creation.md)                                                                    |
-| [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                           | 通过官方 SDK 接入工具服务，支持 stdio 与 HTTP 连接、工具发现及调用；连接、凭据和调用授权由宿主管理。                                                                                                          | [适配说明](packages/protocol-mcp/README.md)                                                                                    |
-| [**Agent Plugins**](https://agent-plugins.org/)                                                                           | 解析 `plugin.json`、`skills/` 与 `mcp.json`，导入并装配已支持的 Skill 和 MCP 成员，保留来源与诊断信息。                                                                                                       | [组件接入](docs/integration/component-admission.md) · [KeeCo 清单与格式转换](docs/standards/keeco-manifest/v1alpha1/README.md) |
-| [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness（**DSH**） | 支持识别 DSH 历史 Bundle 格式并适配 Cordis 装配；客户端兼容范围限于当前适配器已实现的服务契约与插槽。 ![部分兼容](https://img.shields.io/badge/%E9%83%A8%E5%88%86%E5%85%BC%E5%AE%B9-d97706?style=flat-square) | [组件接入](docs/integration/component-admission.md) · [客户端适配范围](src/client/app/plugins/dshClientAdapter.ts)             |
+| 协议或格式                                                                                                                | KeeCo 的接入与支持范围                                                                                                                                                | 参考                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                          | A2A 1.0 双向适配：通过 Agent Card 发现外部智能体，以 HTTP JSON-RPC 与 SSE 收发任务和流式结果。                                                                        | [适配说明](packages/protocol-a2a/README.md)                                                                                    |
+| [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                            | ACP v1 客户端与 Agent 角色，支持 stdio 连接、会话交互、权限请求与会话恢复；可用能力通过握手协商。                                                                     | [适配说明](packages/protocol-acp/README.md)                                                                                    |
+| [**ATI**](src/documentation/content/app/agent-creation.md)                                                                | 已纳入智能体接入规划。当前文档标注为“等待接通”，尚无可用接入流程。 ![探索中](docs/assets/readme/exploring.zh-CN.svg)                                                  | [接入现状](src/documentation/content/app/agent-creation.md)                                                                    |
+| [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                           | 通过官方 SDK 接入工具服务，支持 stdio 与 HTTP 连接、工具发现及调用；连接、凭据和调用授权由宿主管理。                                                                  | [适配说明](packages/protocol-mcp/README.md)                                                                                    |
+| [**Agent Plugins**](https://agent-plugins.org/)                                                                           | 解析 `plugin.json`、`skills/` 与 `mcp.json`，导入并装配已支持的 Skill 和 MCP 成员，保留来源与诊断信息。                                                               | [组件接入](docs/integration/component-admission.md) · [KeeCo 清单与格式转换](docs/standards/keeco-manifest/v1alpha1/README.md) |
+| [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness（**DSH**） | 支持识别 DSH 历史 Bundle 格式并适配 Cordis 装配；客户端兼容范围限于当前适配器已实现的服务契约与插槽。 ![部分兼容](docs/assets/readme/partial-compatibility.zh-CN.svg) | [组件接入](docs/integration/component-admission.md) · [客户端适配范围](src/client/app/plugins/dshClientAdapter.ts)             |
 
 接入的能力统一纳入安装管理、会话级选择、权限检查与调用记录。原生插件开发见 [Cordis 插件指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)，不同来源插件的许可边界见[插件生态](#插件生态)。
 
@@ -191,7 +193,7 @@ npm run setup
 npm run dev
 ```
 
-默认启动个人桌面宿主，应用地址为 **http://127.0.0.1:9900**。`npm run setup` 创建本机配置并保留已有设置。桌面平台依赖及 Windows/WSL 配置见[桌面开发文档](apps/desktop/README.md)，Linux 浏览器依赖见[开发环境说明](CONTRIBUTING.md#checks)。
+默认启动个人桌面宿主，应用地址为 **<http://127.0.0.1:9900>**。`npm run setup` 创建本机配置并保留已有设置。桌面平台依赖及 Windows/WSL 配置见[桌面开发文档](apps/desktop/README.md)，Linux 浏览器依赖见[开发环境说明](CONTRIBUTING.md#checks)。
 
 | 启动方式               | 命令               |
 | ---------------------- | ------------------ |

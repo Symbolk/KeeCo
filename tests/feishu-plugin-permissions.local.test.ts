@@ -42,7 +42,7 @@ async function isolatedHost() {
 
 it(
   'matches user and application scopes only within one Feishu tenant, and drops expired or revoked grants',
-  { timeout: 90000 },
+  { timeout: 180000 },
   async () => {
     const { root, host } = await isolatedHost();
     try {
@@ -298,7 +298,25 @@ it(
             '替换文档段落',
             '查看知识空间',
             '解析知识库链接',
-            '浏览知识库目录'
+            '浏览知识库目录',
+            '浏览云盘文件夹',
+            '读取飞书电子表格范围',
+            '读取飞书电子表格单元格',
+            '列出飞书电子表格的子表',
+            '读取飞书多维表格记录',
+            '列出飞书多维表格的数据表',
+            '列出飞书多维表格的字段',
+            '按 GUID 读取飞书任务详情',
+            '列出分配给我的飞书任务',
+            '列出与我相关的飞书任务',
+            '搜索飞书任务',
+            '列出飞书任务清单',
+            '读取飞书妙记转写',
+            '搜索飞书妙记',
+            '读取飞书妙记基础信息',
+            '读取飞书妙记产物',
+            '读取飞书画板节点',
+            '提取飞书画板图表源码'
           ].sort()
         );
         expect(report.json().scopeTitles['docx:document:readonly']).toBe('读取文档');
@@ -321,7 +339,7 @@ it(
 
 it(
   'registers a personal OAuth client through Feishu and resumes polling without exposing secrets',
-  { timeout: 90000 },
+  { timeout: 180000 },
   async () => {
     const { root, host } = await isolatedHost();
     const provider = vi

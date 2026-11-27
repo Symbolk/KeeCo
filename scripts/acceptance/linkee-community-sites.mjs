@@ -16,6 +16,8 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const adminBuild = process.argv[3]?.startsWith('--') ? undefined : process.argv[3];
+const authorizationOnly = process.argv.includes('--authorization-only');
 assert.match(fixture.local, /^http:\/\/127\.0\.0\.1:\d+$/);
 const hosts = { primary: 'ops.linkee.ac.cn', backup: 'ops.linkee.tlaic.ac.cn' };
 const dir = await mkdtemp(join(tmpdir(), 'keeco-sites-'));
@@ -123,7 +125,7 @@ const link = 'linkee-community',
   accounts = {};
 // With a built admin bundle, exercise the real login and consent components on the loopback TLS fixture.
 async function browserApproval(url, site) {
-  const root = resolve(process.argv[3]);
+  const root = resolve(adminBuild);
   const browser = await chromium.launch();
   let page;
   const lifetime = new AbortController();
@@ -169,16 +171,43 @@ async function browserApproval(url, site) {
         await route.fulfill({ status: 404, body: '' });
       }
     });
+    async function signIn(destination, username) {
+      await page.goto(destination, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('tab', { name: '密码登录' }).click();
+      await page.getByPlaceholder('请输入手机号、用户名或邮箱').fill(username);
+      await page.getByPlaceholder('请输入密码').fill(fixture.password);
+      await page.getByRole('checkbox', { name: '我已阅读隐私政策并同意用户协议' }).check();
+      await page.locator('button[type=submit]').click();
+    }
     console.log('Checking browser login on ' + hosts[site]);
-    await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-    await page.getByPlaceholder('请输入手机号、用户名或邮箱').fill('member');
-    await page.getByPlaceholder('请输入密码').fill(fixture.password);
-    await page.getByRole('checkbox', { name: '我已阅读隐私政策并同意用户协议' }).check();
-    await page.locator('button[type=submit]').click();
-    await page.getByRole('heading', { name: '允许 KeeCo 以你的社区账号投稿？' }).waitFor();
+    await signIn(url.href, 'member');
+    await page.getByRole('heading', { name: '允许 KeeCo 连接你的社区账号？' }).waitFor();
+    await page.getByRole('checkbox', { name: '投稿技能', exact: true }).check();
+    await page.getByRole('checkbox', { name: '投稿插件和智能体', exact: true }).check();
     await page.getByRole('button', { name: '允许授权' }).focus();
     await page.keyboard.press('Enter');
     await page.getByText('已授权 KeeCo', { exact: true }).waitFor();
+    await page.getByRole('link', { name: '查看我的授权' }).click();
+    await page.getByRole('button', { name: '新建授权' }).click();
+    const linkInput = page.getByRole('textbox', { name: 'KeeCo 授权链接' });
+    await linkInput.fill(url.href);
+    await linkInput.press('Enter');
+    await page.getByText('已授权 KeeCo', { exact: true }).waitFor();
+    if (site === 'primary' && authorizationOnly) {
+      await page.evaluate(() => {
+        globalThis.localStorage.clear();
+        globalThis.sessionStorage.clear();
+      });
+      await page.context().clearCookies();
+      await signIn(url.origin + '/admin/system/keeco-authorizations', 'admin');
+      await page.getByRole('heading', { name: 'KeeCo 授权查询' }).waitFor();
+      await page
+        .getByRole('row')
+        .filter({ hasText: 'member' })
+        .filter({ hasText: '等待 KeeCo 接收' })
+        .first()
+        .waitFor();
+    }
   } catch (error) {
     console.error(
       'Consent page ' + (page ? new URL(page.url()).pathname : 'unavailable'),
@@ -202,7 +231,7 @@ async function authorize(site, owner) {
   const path = '/keeco/authorization/' + url.searchParams.get('keeco');
   assert.equal((await ops(site, path, owner)).state, 'pending');
   assert.ok((await api(link)).authorizationRequest);
-  if (process.argv[3]) await browserApproval(url, site);
+  if (adminBuild) await browserApproval(url, site);
   else await ops(site, path, owner, { decision: 'approved' });
   const linked = await api(link);
   assert.equal(linked.authorizationRequest, null);
@@ -294,12 +323,27 @@ try {
     assert.equal(linked.authorization.state, 'verified');
     assert.equal(linked.authorization.canPublish, true);
     assert.deepEqual(linked.authorization.scopes.toSorted(), [
+      'account:read',
       'capabilities:submit',
+      'market:read',
       'skills:publish'
     ]);
     await api(link + '/rotate', {});
     await ops(site, '/keeco/connections/' + row.id + '/renew', owner, {});
     assert.equal((await api(link)).authorization.state, 'verified');
+    if (authorizationOnly) {
+      const management = await ops(
+        site,
+        '/admin/keeco-connections?account=member&status=active',
+        admin
+      );
+      assert.equal(management.items.find((item) => item.id === row.id)?.account, 'member');
+      await ops(site, '/keeco/connections/' + row.id, owner, undefined, 'DELETE');
+      assert.equal((await api(link)).account, null);
+      await api(link + '/disconnect', {});
+      console.log('PASS desktop consent, scope query, renewal and revocation on ' + hosts[site]);
+      continue;
+    }
     for (const kind of ['plugin', 'agent']) {
       const body = {
         expectedPublisherId: linked.account.id,

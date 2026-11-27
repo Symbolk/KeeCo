@@ -704,6 +704,9 @@ export class LocalProjectFolders {
       entries: result.text.trimEnd().split('\n').filter(Boolean)
     };
   }
+  gitMetadata(root: string, readSubmoduleIndex = false) {
+    return localGitMetadata(root, (path) => this.identify(path), readSubmoduleIndex);
+  }
   dispose() {
     this.active = false;
     this.lifetime.abort();

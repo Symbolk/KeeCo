@@ -1,5 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type ReactNode } from 'react';
+import type { UnderlineStyle } from '@keeco/shared/api/types/office';
+import { underlineStyle } from './OfficeWordStyle';
 import { Button, Checkbox, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, List, ListOrdered } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
@@ -36,7 +38,7 @@ function SplitMenu({
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}
           >
-            <ChevronDown size={10} aria-hidden />
+            <ChevronDown size={12} aria-hidden />
           </Button>
         )}
       >
@@ -46,7 +48,8 @@ function SplitMenu({
   );
 }
 
-const underlineStyles = [
+/** The underline line styles, in menu order, with their display labels. */
+export const underlineStyles = [
   ['single', '单下划线'],
   ['double', '双下划线'],
   ['thick', '粗下划线'],
@@ -89,15 +92,16 @@ export function OfficeWordUnderlineMenu({
   action,
   disabled,
   underlined,
-  onSingle
+  onSelect
 }: {
   action: ReactNode;
   disabled: boolean;
-  underlined: boolean | 'mixed';
-  onSingle: () => void;
+  underlined: boolean | UnderlineStyle | 'mixed' | undefined;
+  onSelect: (style: UnderlineStyle) => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
+  const current = underlined === 'mixed' ? undefined : underlineStyle(underlined);
   return (
     <SplitMenu label={interfaceCopy('下划线')} action={action} open={open} onOpenChange={setOpen}>
       <div
@@ -105,31 +109,25 @@ export function OfficeWordUnderlineMenu({
         role="group"
         aria-label={interfaceCopy('下划线样式')}
       >
-        {underlineStyles.map(([style, label]) => {
-          const pending = style !== 'single';
-          const title = pending
-            ? interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })
-            : interfaceCopy(label);
-          return (
-            <Tooltip title={title} key={style}>
-              <span tabIndex={pending ? 0 : undefined} aria-label={pending ? title : undefined}>
-                <Button
-                  type="text"
-                  aria-label={interfaceCopy(label)}
-                  aria-pressed={!pending && underlined === true}
-                  disabled={pending || disabled}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    onSingle();
-                    setOpen(false);
-                  }}
-                >
-                  <UnderlinePreview lineStyle={style} />
-                </Button>
-              </span>
-            </Tooltip>
-          );
-        })}
+        {underlineStyles.map(([style, label]) => (
+          <Tooltip title={interfaceCopy(label)} key={style}>
+            <span>
+              <Button
+                type="text"
+                aria-label={interfaceCopy(label)}
+                aria-pressed={underlined !== 'mixed' && current === style}
+                disabled={disabled}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  onSelect(style);
+                  setOpen(false);
+                }}
+              >
+                <UnderlinePreview lineStyle={style} />
+              </Button>
+            </span>
+          </Tooltip>
+        ))}
       </div>
     </SplitMenu>
   );

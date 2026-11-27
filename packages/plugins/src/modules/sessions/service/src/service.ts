@@ -9,6 +9,7 @@ import type {
 } from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { debugAgentOf, isPromotedInput } from './admission.js';
+import { inputPluginHistory } from './plugin-history.js';
 import { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 import type {
   SessionPluginSelection,
@@ -43,7 +44,12 @@ export interface SessionExecutionPort {
     idempotencyKey: string;
     prompt: string;
     actor: SessionActorRef;
-    plugins: readonly SessionPluginSelection[];
+    /** Omitted means "no explicit selection": ordinary host plugin defaults
+     *  apply. An explicit empty list opts a `queue` turn out of plugin
+     *  admission, so it receives no host defaults, on-demand plugin context, or
+     *  inherited session-plugin tools (agent, debug and workflow bindings keep
+     *  their own sealed binding). */
+    plugins?: readonly SessionPluginSelection[];
     attachmentVersionIds?: readonly string[];
     /** T6 connector selections: the submitter's own authorized external-service
      *  accounts; the port re-validates each authorization live and seals only
@@ -184,6 +190,10 @@ export interface SessionServiceOptions {
       inputSeq: number;
       actor: SessionActorRef;
       text: string;
+      /** Public names of the plugins the person attached, as the timeline shows them. */
+      plugins?: readonly string[];
+      /** The same plugins as selected, for host-side context only; never shown or recorded. */
+      selections?: readonly SessionPluginSelection[];
     }
   ) => void;
   /** G1: fan a multi-agent input's selection out to per-agent delegations
@@ -242,6 +252,10 @@ export type SubmitBody = {
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
+  /** Omitted keeps the ordinary host session-plugin defaults. An explicit
+   *  empty list on a `queue` turn is its own plugin admission: no host
+   *  defaults, no on-demand plugin context, and no session-plugin tools
+   *  inherited from the target run (agent/debug/workflow keep their sealed binding). */
   plugins?: SessionPluginSelection[] | undefined;
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
@@ -688,10 +702,12 @@ export class SessionService {
         : {}),
       content: body.content ?? body.text ?? null,
       attachmentVersionIds: body.attachmentVersionIds ?? [],
-      // Older clients sent an empty applications list. Reserve its original
-      // position for exact-byte receipt replay; new hashes omit this property.
+      // Older clients sent an empty applications list and treated omitted/empty
+      // plugins alike. Keep omitted (`null`) and explicit empty (`'none'`)
+      // distinct from both each other and legacy `[]` receipts.
       applications: undefined,
-      plugins: body.plugins ?? [],
+      plugins:
+        body.plugins === undefined ? null : body.plugins.length === 0 ? 'none' : body.plugins,
       connectors: body.connectors ?? [],
       skills: body.skills ?? [],
       modelId: body.modelId ?? null,
@@ -819,7 +835,7 @@ export class SessionService {
           actor: acceptedActor,
           ...(continuationRunId ? { continuationRunId } : {}),
           ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
-          plugins: body.plugins ?? [],
+          ...(body.plugins === undefined ? {} : { plugins: body.plugins }),
           ...(body.attachmentVersionIds?.length
             ? { attachmentVersionIds: body.attachmentVersionIds }
             : {}),
@@ -1017,7 +1033,20 @@ export class SessionService {
         submissionToken: body.submissionToken,
         payloadDigest,
         ...(prior?.status === 'accepted'
-          ? { legacyEmptyApplicationsDigest: digestOf({ ...submissionFacts, applications: [] }) }
+          ? {
+              legacyAcceptedDigests: [
+                digestOf({
+                  ...submissionFacts,
+                  applications: undefined,
+                  plugins: body.plugins ?? []
+                }),
+                digestOf({
+                  ...submissionFacts,
+                  applications: [],
+                  plugins: body.plugins ?? []
+                })
+              ]
+            }
           : {}),
         ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
         ...(body.projectId ? { projectId: body.projectId } : {}),
@@ -1053,7 +1082,11 @@ export class SessionService {
         inputId: mapped.inputId,
         inputSeq: mapped.inputSeq,
         actor: acceptedActor,
-        text: prompt
+        text: prompt,
+        plugins: (inputPluginHistory(acceptedActor.authorityCeiling).plugins ?? []).map(
+          (plugin) => plugin.name
+        ),
+        selections: body.plugins ?? []
       });
 
     if (mapped.disposition === 'scheduled') onScheduled?.(mapped);
@@ -2082,7 +2115,7 @@ function routedInput(
 
 function goalExecutionOf(body: SubmitBody): SessionGoalExecution {
   return {
-    plugins: body.plugins ?? [],
+    ...(body.plugins === undefined ? {} : { plugins: body.plugins }),
     connectors: body.connectors ?? [],
     attachmentVersionIds: body.attachmentVersionIds ?? [],
     ...(body.modelId ? { modelId: body.modelId } : {}),

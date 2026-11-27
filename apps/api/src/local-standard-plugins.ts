@@ -195,7 +195,14 @@ export async function openLocalStandardPlugins(options: {
         integration: 'linkeemem',
         idempotencyKey: 'hosted-linkeemem-v1'
       });
-      const revision = await standard.importPackage(actor, supply, packageKey + ':import', null);
+      const revision = await standard.importPackage(
+        actor,
+        supply,
+        packageKey + ':import',
+        null,
+        undefined,
+        { channel: 'builtin' }
+      );
       const installation = await standard.install(actor, {
         packageId: revision.packageId,
         idempotencyKey: packageKey + ':install',

@@ -6,9 +6,10 @@ import { ArrowRight } from 'lucide-react';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
+import { canAccessCommunityMarkets } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CommunityAuthorization } from './CommunityAuthorization';
-import { connectionPhase, useCommunityConnection, useCommunityTime } from './connection';
+import { useCommunityConnection, useCommunityTime } from './connection';
 
 const markets = [
   {
@@ -72,23 +73,37 @@ export function CommunityHome() {
         {introduction}
       </div>
     );
+  const canBrowse = canAccessCommunityMarkets(status, now);
   const directory = (
     <nav key="markets" className="community-markets" aria-label={copy('社区市场')}>
       <h2>{copy('社区市场')}</h2>
       <ul>
-        {markets.map(({ key, label, hub, icon, description }) => (
-          <li key={key}>
-            <Link to={'/market/' + key + '?view=community'}>
+        {markets.map(({ key, label, hub, icon, description }) => {
+          const content = (
+            <>
               <SpectrumIcon name={icon} size={32} />
               <span>
                 <strong>{copy(label)}</strong>
                 <small>{hub}</small>
                 <span className="community-market-description">{copy(description)}</span>
               </span>
-              <ArrowRight size={16} aria-hidden />
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+          return (
+            <li key={key}>
+              {canBrowse ? (
+                <Link className="community-market-row" to={'/market/' + key + '?view=community'}>
+                  {content}
+                  <ArrowRight size={16} aria-hidden />
+                </Link>
+              ) : (
+                <div className="community-market-row" aria-disabled="true">
+                  {content}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );
@@ -103,11 +118,10 @@ export function CommunityHome() {
       />
     </PluginConnectionSection>
   );
-  const active = connectionPhase(status, now) === 'active';
   return (
     <div className="community-home">
-      {active ? directory : account}
-      {active ? account : directory}
+      {account}
+      {directory}
       {introduction}
     </div>
   );

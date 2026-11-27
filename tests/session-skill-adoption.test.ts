@@ -265,3 +265,24 @@ it('projects the sealed tool display on legacy calls without using model argumen
   expect(first[0]?.payload).toMatchObject({ tool: 'tool', toolDisplay: display });
   expect(await f.project('call.updated')).toEqual(first);
 });
+
+it('records the activity a tool declared for itself on each of its calls', async () => {
+  const declared = await fixture({}, 'tool', false, [
+    {
+      capability: 'tool',
+      capabilityVersion: '1',
+      plugin: null,
+      operations: [],
+      activity: 'fileWrite'
+    }
+  ]);
+  expect((await declared.project('call.updated'))[0]?.payload).toMatchObject({
+    tool: 'tool',
+    toolActivity: 'fileWrite'
+  });
+  // A tool that declared none leaves nothing behind for the host to guess.
+  const plain = await fixture({}, 'tool', false, [
+    { capability: 'tool', capabilityVersion: '1', plugin: null, operations: [] }
+  ]);
+  expect((await plain.project('call.updated'))[0]?.payload).not.toHaveProperty('toolActivity');
+});

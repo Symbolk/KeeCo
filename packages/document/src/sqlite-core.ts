@@ -126,23 +126,48 @@ export class SqliteDocumentStore implements DocumentStore {
       document_id TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL CHECK(json_valid(state)))`
       }
     ]);
-    // Rebuild only missing projections, preserving authoritative revision history.
-    const rows = (
-      await this.db.query(
-        'SELECT tenant_id,owner_user_id,document_id,state,revision FROM local_document_states WHERE metadata IS NULL'
-      )
-    ).rows;
-    for (const row of rows) {
-      const state = new DocumentState(this.contentStore);
-      state.importState(String(row.state));
-      const actor = { tenantId: String(row.tenant_id), userId: String(row.owner_user_id) };
-      const metadata = await this.metadata(state, actor, String(row.document_id));
-      await this.db.query(
-        'UPDATE local_document_states SET metadata=? WHERE tenant_id=? AND owner_user_id=? AND document_id=? AND revision=?',
-        [metadata, actor.tenantId, actor.userId, String(row.document_id), Number(row.revision)]
-      );
+    // Page identities, not complete states: legacy inline histories can exceed
+    // the worker's combined byte limit even when every document is readable.
+    // Advance by the immutable composite key so rows without a revision (and
+    // therefore without a projection) cannot stall recovery or shift an OFFSET.
+    let after: [string, string, string] | undefined;
+    while (true) {
+      const keys = (
+        await this.db.query(
+          `SELECT tenant_id,owner_user_id,document_id FROM local_document_states
+          WHERE metadata IS NULL${after ? ' AND (tenant_id,owner_user_id,document_id)>(?,?,?)' : ''}
+          ORDER BY tenant_id,owner_user_id,document_id LIMIT 128`,
+          after ?? []
+        )
+      ).rows;
+      const last = keys.at(-1);
+      if (!last) break;
+      after = [String(last.tenant_id), String(last.owner_user_id), String(last.document_id)];
+      const updates: SqliteStatement[] = [];
+      for (const key of keys) {
+        const params = [String(key.tenant_id), String(key.owner_user_id), String(key.document_id)];
+        const row = (
+          await this.db.query(
+            'SELECT state,revision FROM local_document_states WHERE tenant_id=? AND owner_user_id=? AND document_id=? AND metadata IS NULL',
+            params
+          )
+        ).rows[0];
+        if (!row) continue;
+        const state = new DocumentState(this.contentStore);
+        state.importState(String(row.state));
+        const actor = { tenantId: params[0]!, userId: params[1]! };
+        const metadata = await this.metadata(state, actor, params[2]!);
+        if (metadata === null) continue;
+        updates.push({
+          sql: 'UPDATE local_document_states SET metadata=? WHERE tenant_id=? AND owner_user_id=? AND document_id=? AND revision=? AND metadata IS NULL',
+          params: [metadata, ...params, Number(row.revision)]
+        });
+      }
+      // Only small projections cross this bounded transaction, not the states.
+      if (updates.length) await this.db.transaction(updates);
     }
   }
+
   private async metadata(state: DocumentState, actor: DocumentActor, id: string) {
     try {
       const d = await state.readDocument(actor, id, 0);

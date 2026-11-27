@@ -44,6 +44,86 @@ export type CallStatus =
   | 'waiting'
   | 'superseded';
 
+const lineChangesSchema = z.object({
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative()
+});
+
+/** Files a whole-content write creates or replaces, and anchors a precise edit applies. */
+const WRITE_TOOLS = ['files.write', 'write_file', 'project.files.write'];
+const EDIT_TOOLS = ['project.files.edit', 'apply_patch'];
+const REMOVE_TOOLS = ['project.files.remove', 'project.files.remove_node'];
+
+/** KeeCo project tools keep their meaning when a live payload carries no session activity
+ * yet and DSH files them under generic tool use. */
+const CHANGE_TOOLS = [...WRITE_TOOLS, ...EDIT_TOOLS, ...REMOVE_TOOLS];
+const EXPLORE_TOOLS = [
+  'project.files.read',
+  'project.material.read',
+  'project.files.list',
+  'project.files.glob',
+  'project.files.search'
+];
+const RUN_TOOLS = ['project.process.run'];
+
+export interface CallClause {
+  clause: 'explore' | 'run' | 'change';
+  /** DSH counts this call as generic tool use until its session activity arrives. */
+  generic: boolean;
+}
+
+/** Which counted clause a call reads under: reads, runs and changes, by category or by tool. */
+export function callClause(view: ReturnType<typeof presentCall>): CallClause | undefined {
+  if (view.category === 'edit') return { clause: 'change', generic: false };
+  if (view.category === 'command') return { clause: 'run', generic: false };
+  if (['read', 'search', 'web'].includes(view.category))
+    return { clause: 'explore', generic: false };
+  if (CHANGE_TOOLS.includes(view.identity)) return { clause: 'change', generic: true };
+  if (EXPLORE_TOOLS.includes(view.identity)) return { clause: 'explore', generic: true };
+  if (RUN_TOOLS.includes(view.identity)) return { clause: 'run', generic: true };
+  return undefined;
+}
+
+/** A call whose subject is one file: a read or a change, before or after its activity arrives. */
+export function callFileCategory(
+  view: ReturnType<typeof presentCall>
+): 'read' | 'edit' | undefined {
+  if (callClause(view)?.clause === 'change') return 'edit';
+  return view.category === 'read' ||
+    ['project.files.read', 'project.material.read'].includes(view.identity)
+    ? 'read'
+    : undefined;
+}
+
+/**
+ * The row verb of a read, change, command or search: in progress while running, in the past
+ * once done. Other tools keep their conversation label, as does any call that did not finish.
+ */
+export function callVerb(view: ReturnType<typeof presentCall>, language = i18n.language): string {
+  const phrase = (progress: string, past: string) =>
+    view.status === 'running'
+      ? interfaceCopy(progress, {}, language)
+      : view.status === 'succeeded' || view.status === 'completed'
+        ? interfaceCopy(past, {}, language)
+        : view.label;
+  const picture = view.identity === 'read_image' || view.identity === 'view_image';
+  if (picture) return phrase('正在查看', '已查看');
+  const clause = callClause(view);
+  if (!clause) return view.label;
+  if (clause.clause === 'change')
+    return REMOVE_TOOLS.includes(view.identity)
+      ? phrase('正在删除', '已删除')
+      : WRITE_TOOLS.includes(view.identity)
+        ? phrase('正在写入', '已写入')
+        : phrase('正在编辑', '已编辑');
+  if (clause.clause === 'run') return phrase('正在执行', '已执行');
+  // Browsing a folder keeps its own name: it lists a place rather than looks something up.
+  if (view.identity === 'project.files.list') return view.label;
+  if (view.category === 'web') return phrase('正在抓取', '网页抓取');
+  if (view.category === 'search') return phrase('正在搜索', '已搜索');
+  return phrase('正在读取', '已读取');
+}
+
 export function hasPendingApproval(payload: unknown): boolean {
   const value = record(payload);
   return (
@@ -76,7 +156,9 @@ export function callPresentationRole(value: unknown): 'call' | 'skill-context' |
   const payload = record(value);
   const receipt = record(decode(payload?.receipt ?? payload?.detail));
   if (
-    ['graph.sealed', 'plugin.applied'].includes(String(payload?.lastEventType)) ||
+    ['graph.sealed', 'plugin.applied', 'plugin.lifecycle'].includes(
+      String(payload?.lastEventType)
+    ) ||
     receipt?.adoption === 'execution_binding' ||
     // The plan card itself shows every plan update; the header shows the title.
     payload?.tool === 'agent.plan' ||
@@ -588,10 +670,12 @@ export function presentCall(value: unknown, language = i18n.language) {
     graphStatus === 'needs_review'
       ? interfaceCopy('结果待核对', {}, language)
       : graphStatus === 'waiting_user'
-        ? interfaceCopy('等待原网页接管', {}, language)
+        ? interfaceCopy('进度见执行步骤', {}, language)
         : undefined;
+  // This receipt is immutable. After handback the plugin's persisted task graph
+  // owns live progress; repeating the old waiting steps here would contradict it.
   const graphSteps =
-    graphWorkflow && status === 'succeeded'
+    graphWorkflow && status === 'succeeded' && graphStatus !== 'waiting_user'
       ? z.array(z.object({ id: z.string(), status: z.string() })).safeParse(resultFields?.steps)
       : undefined;
   const graphSummary = graphSteps?.success
@@ -624,6 +708,8 @@ export function presentCall(value: unknown, language = i18n.language) {
       : identity !== 'model.generate' && shortResult
         ? shortResult.replace(/\s+/g, ' ').slice(0, 110)
         : undefined;
+  // Lines a file mutation added and removed, as the file owner reported them.
+  const changeStat = lineChangesSchema.safeParse(record(output)?.changes);
   return {
     role: callPresentationRole(payload),
     label: graphWorkflow && !toolDisplay ? interfaceCopy('工作流', {}, language) : label,
@@ -705,6 +791,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,
     callResult,
+    changeStat: changeStat.success ? changeStat.data : undefined,
     documentFacts,
     documentText,
     surfaceStreams,
@@ -815,17 +902,93 @@ export function parallelDelegations(items: Parameters<typeof delegationGroups>[0
   return new Set(delegationGroups(items).keys());
 }
 
+interface CallHierarchyIndex {
+  byParent: Map<string, number[]>;
+  indicesById: Map<string, number[]>;
+}
+
+const callHierarchyCache = new WeakMap<
+  readonly { itemId: string; parentItemId: string | null }[],
+  CallHierarchyIndex
+>();
+
+function callHierarchyIndex(
+  all: readonly { itemId: string; parentItemId: string | null }[]
+): CallHierarchyIndex {
+  let cached = callHierarchyCache.get(all);
+  if (cached) return cached;
+  const byParent = new Map<string, number[]>();
+  const indicesById = new Map<string, number[]>();
+  for (let index = 0; index < all.length; index++) {
+    const item = all[index]!;
+    const idIndices = indicesById.get(item.itemId);
+    if (idIndices) idIndices.push(index);
+    else indicesById.set(item.itemId, [index]);
+    if (item.parentItemId) {
+      const children = byParent.get(item.parentItemId);
+      if (children) children.push(index);
+      else byParent.set(item.parentItemId, [index]);
+    }
+  }
+  cached = { byParent, indicesById };
+  callHierarchyCache.set(all, cached);
+  return cached;
+}
+
 export function callFamily<T extends { itemId: string; parentItemId: string | null }>(
   roots: readonly T[],
   all: readonly T[]
 ): T[] {
-  const included = new Set(roots.map((item) => item.itemId));
-  for (;;) {
-    const size = included.size;
-    for (const item of all) {
-      if (item.parentItemId && included.has(item.parentItemId)) included.add(item.itemId);
+  if (!roots.length || !all.length) return [];
+  const { byParent, indicesById } = callHierarchyIndex(all);
+  const included = new Set<string>();
+  const queue: string[] = [];
+  for (const root of roots) {
+    if (!included.has(root.itemId)) {
+      included.add(root.itemId);
+      queue.push(root.itemId);
     }
-    if (size === included.size) break;
   }
-  return all.filter((item) => included.has(item.itemId));
+  for (let head = 0; head < queue.length; head++) {
+    const childIndices = byParent.get(queue[head]!);
+    if (!childIndices) continue;
+    for (const childIndex of childIndices) {
+      const childId = all[childIndex]!.itemId;
+      if (!included.has(childId)) {
+        included.add(childId);
+        queue.push(childId);
+      }
+    }
+  }
+  const matchedIndices: number[] = [];
+  for (const id of included) {
+    const indices = indicesById.get(id);
+    if (indices) matchedIndices.push(...indices);
+  }
+  matchedIndices.sort((a, b) => a - b);
+  return matchedIndices.map((index) => all[index]!);
+}
+
+const EMPTY_DIRECT_CHILDREN: readonly never[] = Object.freeze([]);
+const directCallChildCache = new WeakMap<
+  readonly { itemId: string; parentItemId: string | null; kind?: string }[],
+  Map<string, unknown[]>
+>();
+
+/** Group direct child calls by parent once per ordered array so sibling subtrees resolve in O(1). */
+export function directCallChildren<
+  T extends { itemId: string; parentItemId: string | null; kind?: string }
+>(parentItemId: string, all: readonly T[]): readonly T[] {
+  let byParent = directCallChildCache.get(all);
+  if (!byParent) {
+    byParent = new Map<string, T[]>();
+    for (const row of all) {
+      if (row.kind !== 'call' || !row.parentItemId) continue;
+      const bucket = byParent.get(row.parentItemId);
+      if (bucket) bucket.push(row);
+      else byParent.set(row.parentItemId, [row]);
+    }
+    directCallChildCache.set(all, byParent);
+  }
+  return (byParent.get(parentItemId) as readonly T[] | undefined) ?? EMPTY_DIRECT_CHILDREN;
 }

@@ -123,6 +123,7 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setTextBody',
   'replaceText',
   'replaceTextRange',
+  'setSoftBreak',
   'setTextRangeStyle',
   'setElementStyle',
   'setParagraphProps',
@@ -348,6 +349,7 @@ export function scopeAuthorizeCommand(
         'setParagraphStyle',
         'setRunStyle',
         'setHyperlink',
+        'setBookmark',
         'splitParagraph',
         'deleteParagraph'
       ].includes(command.type)
@@ -573,11 +575,13 @@ export function hasDocxTextRange(scope: ReviewScope): boolean {
 function docxRangeAuthorizes(scope: ReviewScope, command: ScopedCommand): boolean {
   return (
     command.blockId === scope.blockId &&
-    ['replaceTextRange', 'setRunStyle', 'setHyperlink'].includes(command.type) &&
+    ['replaceTextRange', 'setRunStyle', 'setHyperlink', 'setBookmark'].includes(command.type) &&
     Number.isSafeInteger(command.start) &&
     Number.isSafeInteger(command.count) &&
     command.start! >= (scope.startCharacter ?? 0) &&
-    command.count! >= (command.type === 'replaceTextRange' ? 0 : 1) &&
+    // A bookmark may be a caret point (count 0); the other ranged edits need text.
+    command.count! >=
+      (command.type === 'replaceTextRange' || command.type === 'setBookmark' ? 0 : 1) &&
     command.start! + command.count! <= scope.endCharacter! &&
     (command.type !== 'replaceTextRange' || typeof command.text === 'string')
   );

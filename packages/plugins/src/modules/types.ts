@@ -27,6 +27,9 @@ export interface BuiltinToolContribution {
   readonly description: string;
   readonly schema: z.ZodObject;
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  /** What this tool does in a conversation, such as reading a file or running a command.
+   * The host records it on each call and groups calls by it; it never infers it from the id. */
+  readonly activity?: import('@keeco/contracts').SessionActivity['action'];
   /** Allows this owner’s non-interactive read to overlap the streaming model response. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;

@@ -106,6 +106,36 @@ function externalActivityProfile(payload: unknown): { name: string; avatarUrl?: 
   return externalAgentProfile(record(record(payload)?.externalActivity)?.provider);
 }
 
+const runAgentProfileCache = new WeakMap<
+  readonly SessionItemView[],
+  Map<string, { name: string; avatarUrl?: string } | null>
+>();
+
+function runAgentProfileMap(items: readonly SessionItemView[]) {
+  let map = runAgentProfileCache.get(items);
+  if (map) return map;
+  map = new Map<string, { name: string; avatarUrl?: string } | null>();
+  for (const item of items) {
+    const payload = record(item.payload);
+    const runId = payload?.runId;
+    if (typeof runId !== 'string' || map.has(runId)) continue;
+    if (record(payload?.externalActivity)) {
+      map.set(runId, externalActivityProfile(payload));
+      continue;
+    }
+    const profile = record(payload?.agentProfile);
+    if (
+      typeof profile?.agentId === 'string' &&
+      typeof profile.name === 'string' &&
+      profile.name.trim()
+    ) {
+      map.set(runId, { name: profile.name });
+    }
+  }
+  runAgentProfileCache.set(items, map);
+  return map;
+}
+
 /** Attribution comes from this run's server-verified binding, never @ text or
  * the agent currently selected for a future message. */
 export function turnAgentProfile(
@@ -118,19 +148,7 @@ export function turnAgentProfile(
   if (record(answerPayload?.externalActivity) && (!runId || answerPayload?.runId === runId))
     return externalActivityProfile(answerPayload);
   if (!runId) return undefined;
-  for (const item of items) {
-    const payload = record(item.payload);
-    if (payload?.runId !== runId) continue;
-    if (record(payload.externalActivity)) return externalActivityProfile(payload);
-    const profile = record(payload.agentProfile);
-    if (
-      typeof profile?.agentId === 'string' &&
-      typeof profile.name === 'string' &&
-      profile.name.trim()
-    )
-      return { name: profile.name };
-  }
-  return undefined;
+  return runAgentProfileMap(items).get(runId) ?? undefined;
 }
 
 /** Live detail uses runId; earlier projections carried id or only mainRunId. */
@@ -208,10 +226,11 @@ function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefi
 
 export function assembleSessionConversation(
   state: SessionViewState,
-  assembler = new ConversationAssembler()
+  assembler = new ConversationAssembler(),
+  ordered?: readonly SessionItemView[]
 ): ConversationSnapshot {
   return assembler.replace(
-    orderedItems(state),
+    ordered ?? orderedItems(state),
     visibleConversationPreviews(state).flatMap(([itemId, preview]) => {
       return [
         {
@@ -234,7 +253,8 @@ export function presentationEntries(
   state: SessionViewState,
   snapshot = assembleSessionConversation(state),
   failureKinds?: ReadonlyMap<string, ReplyFailureKind>,
-  connectionRequests: readonly ConnectionInteractionView[] = []
+  connectionRequests: readonly ConnectionInteractionView[] = [],
+  ordered?: readonly SessionItemView[]
 ): PresentationEntry[] {
   const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
@@ -361,7 +381,7 @@ export function presentationEntries(
         : []
     )
   );
-  const questions = new Set(openQuestions(state).map((item) => item.itemId));
+  const questions = new Set(openQuestions(state, ordered).map((item) => item.itemId));
   for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
     const runIds = [
       ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))

@@ -14,6 +14,7 @@ export interface ProviderView {
   tenantId: string;
   providerKey?: string;
   name: string;
+  alias?: string;
   /** @deprecated Use providerKey. */
   kind?: ProviderKind;
   baseUrl: string;
@@ -35,6 +36,7 @@ export type SelfMaasProviderView = ProviderView;
 export interface CreateProviderRequest {
   providerKey?: string;
   name: string;
+  alias?: string;
   /** @deprecated Use providerKey. */
   kind?: ProviderKind;
   baseUrl: string;
@@ -46,6 +48,7 @@ export interface CreateProviderRequest {
 
 export interface UpdateProviderRequest {
   name?: string;
+  alias?: string;
   baseUrl?: string;
   /** Omit to leave the stored credential untouched. */
   apiKey?: string;

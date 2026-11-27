@@ -1,13 +1,16 @@
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
-import { tagListForLanguage, type PluginCatalogTags, type PluginReference } from '@keeco/contracts';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import type { CatalogPlatformState } from '@keeco/shared/pluginUI/catalogDetail';
 import {
-  isProductTagLabel,
-  type ProductTagKind,
-  productTagLabel
-} from '@keeco/components/basic/ProductTags';
+  isLocalSkillPackage,
+  tagListForLanguage,
+  type PluginCatalogTags,
+  type PluginReference
+} from '@keeco/contracts';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { isProductTagLabel } from '@keeco/components/basic/ProductTags';
 import type { CatalogCategory } from '../workspace/capabilitySections';
-import { linkeeHostProduct, pluginProductTags } from '../plugins/catalog/pluginProductTags';
+import { linkeeHostProduct } from '../plugins/catalog/pluginProductTags';
+import { capabilityOriginLabel, packageOrigin } from './capabilityOrigin';
 import type { CatalogInstall } from './capabilityInventory';
 import { pluginScenarios } from '../plugins/catalog/pluginScenarios';
 
@@ -70,8 +73,10 @@ export type PluginPackage = {
   resource?: import('@keeco/shared/api/pluginResources').PluginResourceDetail;
   sharesMcpTools?: boolean;
   builtin?: string;
+  /** The host's origin decision for this entry. */
+  origin?: import('@keeco/contracts').CapabilityOrigin;
   hostKey?: string;
-  platformState?: 'active' | 'failed';
+  platformState?: CatalogPlatformState;
   hostRequirement?: 'desktop-host';
   command?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
@@ -84,6 +89,8 @@ export type PluginPackage = {
   source?: Localized;
   tags?: string[];
   generatedBy?: string;
+  /** The host's user developed this package and saved it from the creator center. */
+  authored?: true;
   features?: Feature[];
   contents?: {
     tools: string[];
@@ -163,15 +170,6 @@ export type BuiltinOffer = Partial<PluginPackage> & {
   digest: string;
   version: string | null;
 };
-export const groups = {
-  connections: '连接与日程',
-  collaboration: '内容与协作',
-  tasks: '会议与任务',
-  commands: '会话指令',
-  other: '其他插件'
-} as const;
-export const catalogGroups = { linkee: '灵玑专区', builtin: 'KeeCo 内置', ...groups } as const;
-
 export function suppliesCategory(
   pkg: Pick<PluginPackage, 'components' | 'contents' | 'sharesMcpTools' | 'clientMembers'>,
   category: CatalogCategory
@@ -195,23 +193,6 @@ export function suppliesCategory(
   }
 }
 
-export function packageProductTags(
-  pkg: PluginPackage,
-  category: CatalogCategory
-): ProductTagKind[] {
-  const host = pkg.hostKey ?? pkg.builtin;
-  if (category === 'plugins') {
-    if (pkg.section === 'linkee' || bundledCatalogDisplay(host)?.section === 'linkee')
-      return ['linkee'];
-    if (host || pkg.command) return ['builtin'];
-    return pkg.generatedBy === 'Klein' ? ['klein-generated'] : [];
-  }
-  return pluginProductTags(
-    !!(host || pkg.command),
-    pkg.section === 'linkee' || bundledCatalogDisplay(host)?.section === 'linkee'
-  );
-}
-
 export function packageKeywords(pkg: PluginPackage, category: CatalogCategory, language: string) {
   return pkg.localizedTags
     ? catalogTagLabels(pkg.localizedTags, language)
@@ -226,14 +207,17 @@ function legacyKeywords(pkg: PluginPackage, category: CatalogCategory) {
   });
 }
 
-function catalogGroup(pkg: PluginPackage): keyof typeof catalogGroups {
-  const host = pkg.hostKey ?? pkg.builtin;
-  if (pkg.section === 'linkee' || linkeeHostProduct(host)) return 'linkee';
-  if (host || pkg.command) return 'builtin';
-  return pluginGroup(pkg);
-}
-
 export type CatalogRow = { name: string; pkg: PluginPackage };
+
+/** What the plugin directory lists: not an external agent's adapter, a skill package, an MCP connector or a published agent. */
+export function pluginDirectoryEntry(pkg: PluginPackage, installations: readonly CatalogInstall[]) {
+  return (
+    !pkg.externalAgentProvider &&
+    pkg.resource?.item.kind !== 'agent' &&
+    !isLocalSkillPackage(pkg.packageKey) &&
+    !installations.some((row) => row.standaloneMcp && row.revision.packageKey === pkg.packageKey)
+  );
+}
 
 export function catalogRowMatches(
   row: CatalogRow,
@@ -249,6 +233,7 @@ export function catalogRowMatches(
     pkg.packageKey,
     localText(pkg.summary, language),
     pkg.command,
+    capabilityOriginLabel(packageOrigin(pkg)),
     ...(pkg.declaredCapabilities ?? []).flatMap((capability) => [
       capability.id,
       capability.title,
@@ -258,7 +243,8 @@ export function catalogRowMatches(
     ...pkg.components.map((c) => c.name),
     ...(pkg.contents?.skills ?? []).map((c) => localText(c.name, language)),
     ...(pkg.contents?.agents ?? []).map((c) => localText(c.name, language)),
-    ...packageProductTags(pkg, category).map(productTagLabel),
+    // Searching a generator's name finds what it produced, as its former product tag did.
+    ...(pkg.generatedBy ? [pkg.generatedBy] : []),
     ...legacyKeywords(pkg, category),
     ...Object.values(pkg.localizedTags ?? {}).flatMap((tag) => Object.values(tag))
   ]
@@ -266,77 +252,10 @@ export function catalogRowMatches(
     .toLocaleLowerCase()
     .includes(term);
 }
-
-export function pluginLibrarySections(
-  packages: PluginPackage[],
-  category: CatalogCategory,
-  language: string,
-  group: string | null,
-  search: string
-) {
-  const term = search.trim().toLocaleLowerCase();
-  const sections = Object.entries(catalogGroups).map(([key, label]) => {
-    const rows = packages
-      .filter((pkg) => catalogGroup(pkg) === key)
-      .map((pkg) => ({ name: pluginName(pkg, language), pkg }));
-    return { key, label, rows };
-  });
-  return {
-    filters: Object.entries(catalogGroups).filter(
-      ([key]) =>
-        sections.some((s) => s.key === key && s.rows.length) ||
-        packages.some((pkg) => pluginGroup(pkg) === key)
-    ),
-    sections: sections
-      .map((section) => ({
-        ...section,
-        rows: section.rows.filter(
-          (row) =>
-            (!group || section.key === group || pluginGroup(row.pkg) === group) &&
-            catalogRowMatches(row, category, language, term)
-        )
-      }))
-      .filter((s) => s.rows.length)
-  };
-}
-export function pluginGroup(pkg: PluginPackage): keyof typeof groups {
-  const host = pkg.hostKey ?? pkg.builtin ?? '';
-  if (
-    [
-      'calendar',
-      'contacts',
-      'directory',
-      'feishu',
-      'enterprise-link',
-      'device-link',
-      'github',
-      'gitee',
-      'linkee-community',
-      'http-request',
-      'tencent-meeting',
-      'sms'
-    ].includes(host)
-  )
-    return 'connections';
-  if (['agenda', 'todos', 'meeting', 'notifications'].includes(host)) return 'tasks';
-  if (['documents', 'data', 'files', 'projects', 'whiteboard', 'sessions', 'photos'].includes(host))
-    return 'collaboration';
-  if (pkg.components.some((c) => c.kind === 'session-command')) return 'commands';
-  return 'other';
-}
 export function catalogTagLabels(tags: PluginCatalogTags, language: string) {
   return Array.isArray(tags)
     ? tags.map((tag) => localText(tag, language))
     : tagListForLanguage(tags, language);
-}
-/** Developer and declared source for a catalog card. Publisher fills in when the manifest omits a developer. */
-export function packageAttribution(pkg: PluginPackage, language: string) {
-  return [
-    localText(pkg.developer, language) || pkg.publisher || '',
-    localText(pkg.source, language)
-  ]
-    .filter(Boolean)
-    .join(' · ');
 }
 export function localText(value: Localized | undefined, language: string) {
   return typeof value === 'string'

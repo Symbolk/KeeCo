@@ -15,6 +15,23 @@ const METHOD = /^(GET|POST|PUT|PATCH|DELETE)$/;
 const READING = new Set(['GET', 'HEAD']);
 const UNRESOLVED = '\u0000';
 
+function usesDomMapping(value) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Object.hasOwn(value, 'literal') ||
+    Object.hasOwn(value, 'arg')
+  )
+    return false;
+  const dom = value.dom;
+  return (
+    (dom &&
+      typeof dom === 'object' &&
+      (typeof dom.selector === 'string' || Object.hasOwn(dom, 'script_text'))) ||
+    Object.values(value).some(usesDomMapping)
+  );
+}
+
 /** The runtime-shaped entry of an extracted tool. `blocking` names what the compiler knows
  * about the request but the runtime cannot execute; it is empty when the entry is the whole
  * request. `reads` tells a read node may use the tool without proving its effect. */
@@ -33,6 +50,8 @@ export function runtimeEntry(tool) {
     if (key === 'response') continue;
     blocking.push(key);
   }
+  for (const key of ['body', 'query'])
+    if (usesDomMapping(request[key])) blocking.push(key + '.dom');
   return {
     entry: { name: tool?.name, request: kept },
     blocking,

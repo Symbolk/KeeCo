@@ -16,6 +16,7 @@ import {
   pluginAccessChangeSchema,
   pluginPointerValue,
   type PluginAccessChange,
+  type PluginAcquisition,
   type PluginPackageMetadata,
   type PluginPermissionChoice,
   type PluginOwner
@@ -51,6 +52,7 @@ import type {
   StandardResourceOwner,
   StandardResourceContext,
   StandardAcquisition,
+  StandardAudit,
   StandardControl
 } from './standard-types.js';
 import type { StandardComponent } from './standard-types.js';
@@ -336,13 +338,15 @@ export class StandardPluginService {
     return owner.kind === expected.kind && owner.id === expected.id;
   }
 
-  /** Supply must be produced by the imports parser/reader adapter, never request-body descriptors. */
+  /** Supply must be produced by the imports parser/reader adapter, never request-body descriptors.
+   * The caller states how the bytes reached the host; a replay only fills a channel never recorded. */
   async importPackage(
     actor: StandardActor,
     supplied: StandardPackageSupply,
     idempotencyKey: string,
     expectedHeadDigest: string | null = null,
-    expectedOwner?: PluginOwner
+    expectedOwner?: PluginOwner,
+    acquisition?: PluginAcquisition
   ): Promise<StandardRevision> {
     // Copy before the first await: a caller cannot mutate uploaded bytes/descriptors mid-import.
     const supply = structuredClone(supplied);
@@ -439,7 +443,15 @@ export class StandardPluginService {
           (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
         );
         let result = same && restoreManifestIndex(state, same, manifestIndex);
-        if (!result) {
+        if (result) {
+          // Authoring names what the host's user developed: it claims a plain local import and nothing else.
+          if (
+            acquisition &&
+            (!result.acquisition ||
+              (acquisition.channel === 'authored' && result.acquisition.channel === 'local'))
+          )
+            result.acquisition = acquisition;
+        } else {
           const head = state.revisions
             .filter((row) => row.packageKey === supply.packageKey)
             .sort((a, b) => b.sequence - a.sequence)[0];
@@ -460,6 +472,7 @@ export class StandardPluginService {
             directories: supply.directories,
             components: supply.components,
             assets,
+            ...(acquisition ? { acquisition } : {}),
             createdAt: this.now().toISOString()
           };
           state.revisions.push(result);
@@ -1024,24 +1037,21 @@ export class StandardPluginService {
   }
   async iconAsset(actor: StandardActor, packageId: string, artifactId: string) {
     await this.authorize(actor, 'read', { packageId });
-    const { packageKey, asset, mediaType } = await this.readStandard(
-      actor.tenantId,
-      (state) => {
-        const release = revision(state, packageId);
-        const asset = release.assets.find((file) => file.artifactId === artifactId);
-        if (!asset) return fail('not_found', 'Package icon not found');
-        for (const ref of Object.values(releaseIconReferences(release))) {
-          const icon = parseResourceIcon(ref);
-          if (icon && 'path' in icon && icon.path === asset.path)
-            return {
-              packageKey: release.packageKey,
-              asset: structuredClone(asset),
-              mediaType: icon.mediaType
-            };
-        }
-        return fail('not_found', 'Package icon not found');
+    const { packageKey, asset, mediaType } = await this.readStandard(actor.tenantId, (state) => {
+      const release = revision(state, packageId);
+      const asset = release.assets.find((file) => file.artifactId === artifactId);
+      if (!asset) return fail('not_found', 'Package icon not found');
+      for (const ref of Object.values(releaseIconReferences(release))) {
+        const icon = parseResourceIcon(ref);
+        if (icon && 'path' in icon && icon.path === asset.path)
+          return {
+            packageKey: release.packageKey,
+            asset: structuredClone(asset),
+            mediaType: icon.mediaType
+          };
       }
-    );
+      return fail('not_found', 'Package icon not found');
+    });
     await this.authorize(actor, 'read', { packageId, packageKey });
     return { asset, mediaType };
   }
@@ -1887,7 +1897,134 @@ export class StandardPluginService {
     if (current.installation.observedState === 'failed') return this.disable(actor, id, expected);
     return current.installation;
   }
-  /** Internal recovery only: clean interrupted activation or finish a durable release. */
+  /** Whether a disabled installation was last stopped by the system's cleanup of an interrupted
+   * activation, which no actor chose. */
+  async stoppedByActivationCleanup(actor: StandardActor, id: string): Promise<boolean> {
+    await this.authorize(actor, 'read', { installationId: id });
+    return this.readStandard(actor.tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      return row.desiredState === 'disabled' && !!this.systemStop(state, row, control, false);
+    });
+  }
+  /** The actor that last enabled an installation which is not running although no actor stopped
+   * it: the system's cleanup disabled it, or its own restore then failed to activate it. An actor's
+   * disable, revoke or failed enable stands on its own, and so does a trust withdrawal for the
+   * package since that enable request. */
+  private systemStop(
+    state: StandardState,
+    row: StandardState['installations'][number],
+    control: StandardControl,
+    unrestored: boolean
+  ): StandardActor | null {
+    if (control.phase !== 'idle') return null;
+    if (
+      unrestored
+        ? row.desiredState !== 'enabled' || row.observedState !== 'failed'
+        : row.desiredState !== 'disabled' || row.observedState !== 'installed_disabled'
+    )
+      return null;
+    const own = state.audits.filter((audit: StandardAudit) => audit.installationId === row.id);
+    const enabled = own.findLastIndex((audit) => audit.action === 'enable_requested');
+    if (enabled < 0) return null;
+    if (unrestored) {
+      // Only the system's own restore is retried; an actor's failed enable is theirs to retry.
+      if (own[enabled - 1]?.action !== 'system_restore_requested') return null;
+    } else {
+      const stop = own.findLast((audit) =>
+        ['disable_requested', 'revoke_requested', 'activation_cleanup_requested'].includes(
+          audit.action
+        )
+      );
+      if (stop?.action !== 'activation_cleanup_requested' || stop.detail.initiatedBy !== 'system')
+        return null;
+    }
+    const key = storedBuiltinPackageName(revision(state, row.packageId).packageKey);
+    const lineage = new Set(
+      state.revisions
+        .filter((rev) => storedBuiltinPackageName(rev.packageKey) === key)
+        .map((rev) => rev.packageId)
+    );
+    const enabledAt = state.audits.findLastIndex(
+      (audit) => audit.installationId === row.id && audit.action === 'enable_requested'
+    );
+    if (
+      state.audits.some(
+        (audit, index) =>
+          index > enabledAt &&
+          audit.action === 'code_revoked' &&
+          lineage.has(String(audit.detail.packageId))
+      )
+    )
+      return null;
+    const requested = state.audits[enabledAt]!;
+    return {
+      tenantId: requested.tenantId,
+      subjectId: requested.actorId,
+      subjectKind: requested.actorKind
+    };
+  }
+  /** One automatic restore per process and installation. A component that cannot be acquired
+   * now is left to the next start instead of being retried in this one. */
+  private readonly restores = new Set<string>();
+  private async restoreStopped(
+    tenantId: string,
+    id: string,
+    approvedDigest?: string
+  ): Promise<PluginInstallationRecord | null> {
+    const key = JSON.stringify([tenantId, id]);
+    if (this.restores.has(key)) return null;
+    const stop = await this.readStandard(tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      return this.systemStop(state, row, control, row.observedState === 'failed');
+    });
+    if (!stop) return null;
+    this.restores.add(key);
+    const { installation: current } = await this.inspect(stop, id);
+    await this.store.transactStandard(tenantId, (state) => {
+      const { row } = installation(state, id);
+      this.audit(state, stop, 'system_restore_requested', row, { initiatedBy: 'system' });
+    });
+    return this.enable(stop, id, current.controlVersion, approvedDigest);
+  }
+  /** Re-enable what the system stopped, under the actor that last enabled it. Only a Bundle's
+   * shipped digest may be approved here; nothing else about trust changes. */
+  async restoreSystemStop(
+    actor: StandardActor,
+    id: string,
+    approvedDigest?: string
+  ): Promise<PluginInstallationRecord | null> {
+    await this.authorize(actor, 'read', { installationId: id });
+    return this.restoreStopped(actor.tenantId, id, approvedDigest);
+  }
+  /** Restore, once per process, every installation in the actor's tenant that the system stopped
+   * and no actor keeps stopped. A host calls this once its owners have resumed. */
+  async recoverSystemStopped(actor: StandardActor): Promise<void> {
+    await this.authorize(actor, 'read');
+    const stopped = await this.readStandard(actor.tenantId, (state) =>
+      state.installations.flatMap((row) =>
+        row.observedState !== 'tombstoned' &&
+        (row.desiredState === 'disabled' || row.observedState === 'failed')
+          ? [row.id]
+          : []
+      )
+    );
+    for (const id of stopped) await this.restoreCleaned(actor.tenantId, id);
+  }
+  /** A Bundle returns through provisioning, which knows its shipped digest. */
+  private async restoreCleaned(tenantId: string, id: string): Promise<void> {
+    try {
+      const bundle = await this.readStandard(tenantId, (state) =>
+        revision(state, installation(state, id).row.packageId).components.some(
+          (component) => component.kind === 'bundle-host'
+        )
+      );
+      if (!bundle) await this.restoreStopped(tenantId, id);
+    } catch {
+      // The durable system stop stands, and the next start tries again.
+    }
+  }
+  /** Internal recovery only: clean interrupted activation or finish a durable release. An
+   * activation the system cleaned up is then restored once. */
   async reconcileTransitions(limit = 50): Promise<{
     completed: number;
     draining: number;
@@ -1898,6 +2035,7 @@ export class StandardPluginService {
       draining: 0,
       failed: [] as { tenantId: string; installationId: string; message: string }[]
     };
+    const cleaned: { tenantId: string; installationId: string }[] = [];
     const targets = await this.store.pendingStandardTransitions(
       limit,
       this.standardTransitionCursor ?? undefined
@@ -1905,19 +2043,21 @@ export class StandardPluginService {
     for (const target of targets) {
       this.standardTransitionCursor = target;
       try {
-        const row = await this.store.withStandardTransitionLock(
+        const settled = await this.store.withStandardTransitionLock(
           target.tenantId,
           target.installationId,
           async () => {
-            const pending = await this.readStandard(target.tenantId, (state) => {
+            // Interrupted activation records its cleanup here: this must commit, not read a snapshot.
+            const pending = await this.store.transactStandard(target.tenantId, (state) => {
               const { row, control } = installation(state, target.installationId);
               if (!control.operationId || !control.operation) return null;
-              const initiatingAction =
-                control.phase === 'activating' || control.phase === 'activation_failed'
-                  ? 'enable_requested'
-                  : control.phase === 'releasing'
-                    ? `${control.operation}_requested`
-                    : null;
+              const interrupted =
+                control.phase === 'activating' || control.phase === 'activation_failed';
+              const initiatingAction = interrupted
+                ? 'enable_requested'
+                : control.phase === 'releasing'
+                  ? `${control.operation}_requested`
+                  : null;
               if (!initiatingAction) return null;
               const requested = state.audits.findLast(
                 (audit) =>
@@ -1933,17 +2073,13 @@ export class StandardPluginService {
                 return fail('operation_pending', 'Transition has no initiating audit');
               // Older API processes did not hold this lock during activation.
               // Their in-flight work cannot be distinguished from a crash here.
-              if (
-                (control.phase === 'activating' || control.phase === 'activation_failed') &&
-                requested.detail.operationId !== control.operationId
-              )
-                return null;
+              if (interrupted && requested.detail.operationId !== control.operationId) return null;
               const actor: StandardActor = {
                 tenantId: target.tenantId,
                 subjectId: requested.actorId,
                 subjectKind: requested.actorKind
               };
-              if (control.phase === 'activating' || control.phase === 'activation_failed') {
+              if (interrupted) {
                 const failedOperationId = control.operationId;
                 const operationId = newEntityId();
                 row.controlVersion++;
@@ -1961,22 +2097,31 @@ export class StandardPluginService {
                   failedOperationId,
                   initiatedBy: 'system'
                 });
-                return { actor, operationId };
+                return { actor, operationId, cleanedUp: true };
               }
-              return { actor, operationId: control.operationId };
+              return {
+                actor,
+                operationId: control.operationId,
+                cleanedUp: requested.action === 'activation_cleanup_requested'
+              };
             });
             if (!pending) return null;
-            return this.finishReleaseLocked(
+            const row = await this.finishReleaseLocked(
               pending.actor,
               target.installationId,
               pending.operationId,
               true
             );
+            return { row, cleanedUp: pending.cleanedUp };
           }
         );
-        if (!row) continue;
+        if (!settled) continue;
+        const { row, cleanedUp } = settled;
         if (row.observedState === 'releasing') result.draining++;
-        else result.completed++;
+        else {
+          result.completed++;
+          if (cleanedUp) cleaned.push(target);
+        }
       } catch (error) {
         if (
           error instanceof StandardPluginError &&
@@ -1990,13 +2135,12 @@ export class StandardPluginService {
         });
       }
     }
+    for (const { tenantId, installationId } of cleaned)
+      await this.restoreCleaned(tenantId, installationId);
     return result;
   }
   /** Read-only snapshot under the same partition invariants as a transaction. */
-  private async readStandard<T>(
-    tenantId: string,
-    read: (state: StandardState) => T
-  ): Promise<T> {
+  private async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
     return this.store.readStandard
       ? this.store.readStandard(tenantId, read)
       : this.store.transactStandard(tenantId, read);

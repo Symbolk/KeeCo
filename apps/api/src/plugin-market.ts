@@ -259,7 +259,10 @@ export class PluginMarketAcquisition {
         : await this.options.service.importPackage(
             actor,
             release,
-            input.idempotencyKey + ':import'
+            input.idempotencyKey + ':import',
+            null,
+            undefined,
+            { channel: 'manifest', source: input.source }
           );
     const installation = await this.options.service.install(
       actor,
@@ -369,7 +372,9 @@ export class PluginMarketAcquisition {
         actor,
         supply,
         input.idempotencyKey,
-        input.expectedHeadDigest
+        input.expectedHeadDigest,
+        undefined,
+        { channel: 'market', source: input.indexUrl }
       );
       return {
         status: 'imported' as const,

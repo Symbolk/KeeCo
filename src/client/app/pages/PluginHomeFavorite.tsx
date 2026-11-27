@@ -14,16 +14,20 @@ import {
 } from '../../shared/systemAppearance/homeFavorites';
 import './PluginHomeFavorite.css';
 
-/** Pins a capability plugin onto the home. The same control removes it. */
+/** Pins the panels offered by a capability plugin onto the home. */
 export function PluginHomeFavoriteButton({
   packageKey,
   name,
+  nameZh = name,
+  nameEn = nameZh,
   hostKey,
   icon,
   installationIds = []
 }: {
   packageKey: string;
   name: string;
+  nameZh?: string;
+  nameEn?: string;
   hostKey?: string | undefined;
   icon?: string | undefined;
   installationIds?: readonly string[] | undefined;
@@ -39,14 +43,17 @@ export function PluginHomeFavoriteButton({
     () =>
       homeFavoriteRecord({
         packageKey,
-        name,
+        name: nameZh,
+        ...(nameEn !== nameZh
+          ? { i18n: { defaultLocale: 'zh-CN', translations: { en: { name: nameEn } } } }
+          : {}),
         href: `/market/plugins?plugin=${encodeURIComponent(packageKey)}`,
         ...(hostKey ? { hostKey } : {}),
         ...(icon ? { icon } : {}),
         ...(applicationId ? { applicationId } : {}),
         installationIds: installationKey ? installationKey.split('\0') : []
       }),
-    [applicationId, hostKey, icon, installationKey, name, packageKey]
+    [applicationId, hostKey, icon, installationKey, nameEn, nameZh, packageKey]
   );
   const saved = favorites.find((item) => item.packageKey === packageKey);
   const savedKey = JSON.stringify(saved ?? null);

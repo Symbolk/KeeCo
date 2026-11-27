@@ -2110,7 +2110,7 @@ describe('tool calls without a wire id', () => {
         model: 'm',
         apiKey: 'k',
         dispatch: async (native) => {
-          const sent = translateProtocolRequest(native, upstream, 'upstream-model', true);
+          const sent = translateProtocolRequest(native, upstream, 'upstream-model');
           const response = await fetch(`${baseUrl}/upstream`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...sent.headers },
@@ -2511,7 +2511,7 @@ describe('tool calls that repeat an earlier wire id', () => {
       model: 'm',
       apiKey: 'k',
       dispatch: async (native) => {
-        const sent = translateProtocolRequest(native, provider, 'upstream-model', true);
+        const sent = translateProtocolRequest(native, provider, 'upstream-model');
         const response = await fetch(`${mock.baseUrl}/upstream`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...sent.headers },

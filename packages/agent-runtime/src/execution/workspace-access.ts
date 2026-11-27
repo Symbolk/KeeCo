@@ -188,22 +188,23 @@ export function walkUnfollowed(absolute: string, lastMayMissing: boolean): strin
     throw new WorkspaceAccessError('path_denied', 'workspace paths must be absolute on POSIX');
   }
   const parts = absolute.split(sep).filter((part) => part.length > 0 && part !== '.');
+  if (parts.includes('..')) {
+    throw new WorkspaceAccessError(
+      'path_denied',
+      'parent segments are not resolved after containment'
+    );
+  }
+  const normalized = parts.length === 0 ? sep : `${sep}${parts.join(sep)}`;
   let current: string = sep;
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index]!;
-    if (part === '..') {
-      throw new WorkspaceAccessError(
-        'path_denied',
-        'parent segments are not resolved after containment'
-      );
-    }
     current = current === sep ? `${sep}${part}` : join(current, part);
     const last = index === parts.length - 1;
     let stat: ReturnType<typeof lstatSync>;
     try {
       stat = lstatSync(current);
-    } catch {
-      if (lastMayMissing) return absolute;
+    } catch (error) {
+      if (lastMayMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return normalized;
       throw new WorkspaceAccessError('path_denied', `path does not exist: ${current}`);
     }
     if (stat.isSymbolicLink()) {

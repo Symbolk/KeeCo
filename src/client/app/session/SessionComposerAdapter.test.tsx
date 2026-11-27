@@ -37,6 +37,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionComposerAdapter from './SessionComposerAdapter';
 import { setMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
+import { homeRecentScope } from '../../shared/systemAppearance/homeRecentUsage';
 import type { SessionDraftScope } from './sessionDraft';
 import { initialSessionViewState } from './sessionReducer';
 import type { UseSessionViewResult } from './useSessionView';
@@ -1007,7 +1008,7 @@ it.each(['accepted', 'attached', 'queued'])(
     fireEvent.click(screen.getByText('send'));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
-        expect.objectContaining({ text: '补充说明', kind: 'advance' })
+        expect.objectContaining({ text: '补充说明', kind: 'queue' })
       )
     );
     await waitFor(() =>
@@ -1185,6 +1186,9 @@ function renderWithProps(
     agentInstallationRevisionId?: string;
     onAgentChange?: React.ComponentProps<typeof SessionComposerAdapter>['onAgentChange'];
     commands?: import('@keeco/contracts').SessionCreatorCommand[];
+    onCreatorHumanInput?: React.ComponentProps<
+      typeof SessionComposerAdapter
+    >['onCreatorHumanInput'];
     prefill?: import('react').ComponentProps<typeof SessionComposerAdapter>['prefill'];
     queueEditRequest?: import('react').ComponentProps<
       typeof SessionComposerAdapter
@@ -1215,6 +1219,7 @@ function renderWithProps(
             onAgentChange={props.onAgentChange}
             {...(props.agentId ? { agentId: props.agentId } : {})}
             {...(props.commands ? { commands: props.commands } : {})}
+            onCreatorHumanInput={props.onCreatorHumanInput}
             {...(props.prefill ? { prefill: props.prefill } : {})}
             queueEditRequest={props.queueEditRequest}
             onQueueEditSettled={props.onQueueEditSettled}
@@ -1247,6 +1252,7 @@ function renderWithProps(
                 onAgentChange={next.onAgentChange}
                 {...(next.agentId ? { agentId: next.agentId } : {})}
                 {...(next.commands ? { commands: next.commands } : {})}
+                onCreatorHumanInput={next.onCreatorHumanInput}
                 {...(next.prefill ? { prefill: next.prefill } : {})}
                 queueEditRequest={next.queueEditRequest}
                 onQueueEditSettled={next.onQueueEditSettled}
@@ -1475,6 +1481,13 @@ describe('unified session composer', () => {
     });
     const submit = okSubmit();
     const view = renderWithProps(hookWith(submit), {});
+    const usageScope = homeRecentScope({
+      id: 'user',
+      accountId: 'user',
+      name: '',
+      email: '',
+      roles: []
+    })!;
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     fireEvent.click(await screen.findByRole('button', { name: '加入组合 Office' }));
     fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
@@ -1482,6 +1495,7 @@ describe('unified session composer', () => {
       expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything())
     );
     await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
+    expect(localStorage.getItem(usageScope)).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '创建 Word 文档' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -1510,6 +1524,12 @@ describe('unified session composer', () => {
           }
         ]
       })
+    );
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(usageScope) ?? 'null')).toEqual([
+        { kind: 'agent', id: 'published-agent', name: '已发布智能体' },
+        { kind: 'plugin', packageKey: 'office', name: 'Office' }
+      ])
     );
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     fireEvent.click(await screen.findByRole('button', { name: '移除 Office' }));
@@ -1974,7 +1994,8 @@ describe('unified session composer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toMatchObject({
-      kind: 'advance',
+      // Queueing while the run is live is an explicit queue admission.
+      kind: 'queue',
       skills: [
         {
           skillId: '019f0000-0000-7000-8000-000000000001',
@@ -2108,7 +2129,7 @@ describe('unified session composer', () => {
       knowledgeBaseIds: preferences.knowledgeBaseIds,
       runtimeMode: preferences.runtimeMode,
       executionOptions: { approvalMode: 'on_demand' },
-      kind: 'advance',
+      kind: 'queue',
       agentId: 'agent-next'
     });
     expect(submit.mock.calls[1]![0]).not.toHaveProperty('modelId');
@@ -4307,6 +4328,48 @@ it('opens a review in the originating session and submits the confirmed version 
   );
 });
 
+it.each(['queue', 'immediate'] as const)(
+  'queues when waiting to start with no live run under %s append mode',
+  async (mode) => {
+    act(() => setMessageAppendMode(mode, 'user'));
+    const submit = okSubmit();
+    renderComposer(
+      hookWith(submit, {
+        liveRun: null,
+        inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'queued' }]
+      })
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: `等待队列-${mode}` } });
+    expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: `等待队列-${mode}`,
+          kind: 'queue',
+          plugins: []
+        })
+      )
+    );
+  }
+);
+
+it('still routes typed creator decisions while an unrelated input is waiting to start', async () => {
+  const submit = okSubmit();
+  const onCreatorHumanInput = vi.fn(async (text: string) => text.trim() === '确认发布');
+  renderWithProps(
+    hookWith(submit, {
+      liveRun: null,
+      inputs: [{ id: 'in-1', inputSeq: '1', kind: 'advance', status: 'accepted' }]
+    }),
+    { onCreatorHumanInput }
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '确认发布' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(onCreatorHumanInput).toHaveBeenCalledExactlyOnceWith('确认发布'));
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it('queues what is typed while a task runs and offers no delivery switch', async () => {
   const submit = okSubmit();
   renderComposer(hookWith(submit, { liveRun: { runId: 'running' } }));
@@ -4319,7 +4382,8 @@ it('queues what is typed while a task runs and offers no delivery switch', async
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '另一个任务', kind: 'advance' })
+      // A queued send is an explicit queue admission, not an advance.
+      expect.objectContaining({ text: '另一个任务', kind: 'queue' })
     )
   );
   await waitFor(() =>
@@ -4350,7 +4414,8 @@ it('follows the immediate append setting and queues one send when the modifier r
   fireEvent.click(screen.getByRole('button', { name: 'send-modified' }));
   await waitFor(() =>
     expect(submit).toHaveBeenLastCalledWith(
-      expect.objectContaining({ text: '另一个任务', kind: 'advance' })
+      // The modifier's queue delivery is the same queue admission.
+      expect.objectContaining({ text: '另一个任务', kind: 'queue' })
     )
   );
 });
@@ -4389,7 +4454,7 @@ it('offers no reversed delivery without a running task', () => {
 });
 
 it.each(['finished', 'canceling', 'paused', 'locked'])(
-  'keeps the draft and returns to an ordinary send when the task becomes %s',
+  'keeps the draft and leaves steer mode when the task becomes %s',
   async (transition) => {
     act(() => setMessageAppendMode('immediate', 'user'));
     const submit = okSubmit();
@@ -4407,15 +4472,22 @@ it.each(['finished', 'canceling', 'paused', 'locked'])(
       };
     view.rerenderWith({ locked: transition === 'locked' });
     expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这条补充');
+    if (transition === 'canceling') {
+      expect(screen.getByTestId('submit-label').textContent).toBe('加入队列');
+    }
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     if (transition === 'locked') {
       expect(submit).not.toHaveBeenCalled();
     } else {
       await waitFor(() =>
         expect(submit).toHaveBeenCalledWith(
-          expect.objectContaining({ text: '保留这条补充', kind: 'advance' })
+          expect.objectContaining({
+            text: '保留这条补充',
+            kind: transition === 'canceling' ? 'queue' : 'advance'
+          })
         )
       );
+      expect(submit.mock.calls[0]?.[0]?.targetRunId).toBeUndefined();
     }
   }
 );
@@ -4585,7 +4657,93 @@ it('releases the editor when the message leaves the queue and keeps its text as 
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   await waitFor(() =>
     expect(submit).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '十点出发', kind: 'advance' })
+      // The run is still live, so the resend is a queue admission.
+      expect.objectContaining({ text: '十点出发', kind: 'queue' })
     )
   );
+});
+
+it('preserves the original stashed draft when switching between queued message edits', () => {
+  const secondQueuedMessage = {
+    ...queuedMessage,
+    id: 'q2',
+    inputSeq: 3,
+    text: '十二点到达'
+  } as const;
+  const onQueueEditSettled = vi.fn();
+  const session = {
+    ...hookWith(okSubmit(), {
+      liveRun: { runId: 'run' },
+      inputs: [queuedMessage, secondQueuedMessage]
+    }),
+    editQueued: vi.fn()
+  };
+  const view = renderWithProps(session, {});
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '还没发的草稿' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q1', key: 1 }, onQueueEditSettled });
+  expect(input.value).toBe('十点出发');
+  fireEvent.change(input, { target: { value: '十点半出发' } });
+  view.rerenderWith({ queueEditRequest: { inputId: 'q2', key: 2 }, onQueueEditSettled });
+  expect(input.value).toBe('十二点到达');
+  fireEvent.click(screen.getByRole('button', { name: '取消编辑排队消息' }));
+  expect(input.value).toBe('还没发的草稿');
+});
+
+it('blocks duplicate queued-edit submissions while an edit request is in flight', async () => {
+  let finishEdit!: () => void;
+  const editQueued = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishEdit = resolve;
+      })
+  );
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  renderWithProps(session, {
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled: vi.fn()
+  });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '十一点出发' } });
+  const sendButton = screen.getByRole('button', { name: 'send' });
+  fireEvent.click(sendButton);
+  fireEvent.click(sendButton);
+  expect(editQueued).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(sendButton.hasAttribute('disabled')).toBe(true));
+  expect(screen.getByRole('button', { name: '取消编辑排队消息' }).hasAttribute('disabled')).toBe(
+    true
+  );
+  finishEdit();
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+  );
+});
+
+it('does not leak a failed queued-edit error after switching to another session scope', async () => {
+  let failEdit!: (error: Error) => void;
+  const editQueued = vi.fn().mockImplementation(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        failEdit = reject;
+      })
+  );
+  const session = {
+    ...hookWith(okSubmit(), { liveRun: { runId: 'run' }, inputs: [queuedMessage] }),
+    editQueued
+  };
+  const view = renderWithProps(session, {
+    scope: 'session:one',
+    queueEditRequest: { inputId: 'q1', key: 1 },
+    onQueueEditSettled: vi.fn()
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(editQueued).toHaveBeenCalledTimes(1));
+  view.rerenderWith({ scope: 'session:two' });
+  await act(async () => {
+    failEdit(new Error('旧会话编辑失败'));
+    await Promise.resolve();
+  });
+  expect(screen.queryByText('旧会话编辑失败')).toBeNull();
 });

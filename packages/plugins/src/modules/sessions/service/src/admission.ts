@@ -91,8 +91,8 @@ export interface AcceptSubmissionInput {
   submissionToken: string;
   /** sha256 of the canonical request body (service computes it). */
   payloadDigest: string;
-  /** Receipt replay after retiring an empty selection field. Never written to new receipts. */
-  legacyEmptyApplicationsDigest?: string;
+  /** Accepted receipt digests from prior canonicalizations; never written to new receipts. */
+  legacyAcceptedDigests?: readonly string[];
   /** Target session; absent = create on first accept. */
   sessionId?: string;
   projectId?: string;

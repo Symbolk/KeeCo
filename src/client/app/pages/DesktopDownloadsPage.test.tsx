@@ -69,6 +69,37 @@ it('shows platform titles and direct installer links', async () => {
   expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ credentials: 'omit', cache: 'no-store' });
 });
 
+it.each([
+  {
+    platform: 'iPhone',
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15',
+    maxTouchPoints: 5,
+    isDesktopMac: false
+  },
+  {
+    platform: 'iPad in desktop mode',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15',
+    maxTouchPoints: 5,
+    isDesktopMac: false
+  },
+  {
+    platform: 'Mac',
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15',
+    maxTouchPoints: 0,
+    isDesktopMac: true
+  }
+])('badges the current desktop platform on $platform', async (entry) => {
+  vi.stubGlobal('navigator', {
+    userAgent: entry.userAgent,
+    maxTouchPoints: entry.maxTouchPoints
+  });
+  stubCatalog(vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) })));
+  render(<DesktopDownloadsPage />);
+
+  await screen.findByRole('button', { name: 'macOS 客户端' });
+  expect(Boolean(screen.queryByText('当前平台'))).toBe(entry.isDesktopMac);
+});
+
 it('shows a retry and stable download directory on network failure', async () => {
   vi.stubGlobal('keecoHost', undefined);
   const fetcher = vi

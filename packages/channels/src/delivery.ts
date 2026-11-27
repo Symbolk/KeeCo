@@ -27,7 +27,11 @@ export async function channelRequestJson(
 ): Promise<Record<string, unknown>> {
   try {
     await assertMessagingDispatch();
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(25_000) });
+    if (init.signal?.aborted)
+      throw new ConfirmedDeliveryRejection('delivery_failed', { cause: init.signal.reason });
+    const deadline = AbortSignal.timeout(25_000);
+    const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+    const response = await fetch(url, { ...init, signal });
     if (!response.ok) {
       if (response.status >= 400 && response.status < 500)
         throw new ConfirmedDeliveryRejection('delivery_failed');

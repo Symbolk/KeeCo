@@ -73,7 +73,12 @@ export function OfficeWordTools({
   tableTool,
   toolbarToggle,
   linkTools,
+  symbolTool,
+  bookmarkTool,
+  commentTool,
   pageBreakTool,
+  dividerTool,
+  tocTool,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -91,7 +96,12 @@ export function OfficeWordTools({
   tableTool?: ReactNode;
   toolbarToggle?: ReactNode;
   linkTools?: ReactNode;
+  symbolTool?: ReactNode;
+  bookmarkTool?: ReactNode;
+  commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  dividerTool?: ReactNode;
+  tocTool?: ReactNode;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -158,7 +168,17 @@ export function OfficeWordTools({
       {
         key: 'insert',
         label: interfaceCopy('插入'),
-        children: wordInsertItems({ pictureTool, tableTool, linkTool: linkTools, pageBreakTool })
+        children: wordInsertItems({
+          pictureTool,
+          tableTool,
+          linkTool: linkTools,
+          symbolTool,
+          bookmarkTool,
+          commentTool,
+          pageBreakTool,
+          dividerTool,
+          tocTool
+        })
       },
       {
         key: 'page',

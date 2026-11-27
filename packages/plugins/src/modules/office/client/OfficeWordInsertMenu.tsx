@@ -95,12 +95,22 @@ export function wordInsertItems({
   pictureTool,
   tableTool,
   linkTool,
-  pageBreakTool
+  symbolTool,
+  bookmarkTool,
+  commentTool,
+  pageBreakTool,
+  dividerTool,
+  tocTool
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
   linkTool?: ReactNode;
+  symbolTool?: ReactNode;
+  bookmarkTool?: ReactNode;
+  commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  dividerTool?: ReactNode;
+  tocTool?: ReactNode;
 }): WordMenuItem[] {
   return [
     {
@@ -113,10 +123,31 @@ export function wordInsertItems({
     { key: 'table', label: tableTool ?? interfaceCopy('表格'), icon: Table2, disabled: !tableTool },
     { ...pending('text-box', '文本框'), icon: TextCursorInput },
     { key: 'link', label: linkTool ?? interfaceCopy('链接'), icon: Link2, disabled: !linkTool },
-    { ...pending('bookmark', '书签'), icon: Bookmark },
-    { ...pending('symbol', '符号'), icon: Omega },
-    { ...pending('comment', '批注'), icon: MessageSquarePlus },
-    { ...pending('split-line', '分隔线'), icon: Minus, groupStart: true },
+    {
+      key: 'bookmark',
+      label: bookmarkTool ?? interfaceCopy('书签'),
+      icon: Bookmark,
+      disabled: !bookmarkTool
+    },
+    {
+      key: 'symbol',
+      label: symbolTool ?? interfaceCopy('符号'),
+      icon: Omega,
+      disabled: !symbolTool
+    },
+    {
+      key: 'comment',
+      label: commentTool ?? interfaceCopy('批注'),
+      icon: MessageSquarePlus,
+      disabled: !commentTool
+    },
+    {
+      key: 'divider',
+      label: dividerTool ?? interfaceCopy('分隔线'),
+      icon: Minus,
+      disabled: !dividerTool,
+      groupStart: true
+    },
     {
       key: 'header-footer',
       label: interfaceCopy('页眉页脚'),
@@ -129,7 +160,12 @@ export function wordInsertItems({
       icon: SeparatorHorizontal,
       children: wordBreakItems(pageBreakTool)
     },
-    { ...pending('toc', '文档目录'), icon: List },
+    {
+      key: 'toc',
+      label: tocTool ?? interfaceCopy('文档目录'),
+      icon: List,
+      disabled: !tocTool
+    },
     { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
     { ...pending('caption', '题注'), icon: AlignLeft },
     { key: 'page-number', label: interfaceCopy('页码'), icon: Hash, children: wordPageNumberItems }

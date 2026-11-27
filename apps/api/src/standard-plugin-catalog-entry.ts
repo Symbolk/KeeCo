@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import {
+  capabilityOrigin,
   documentAssetLocalization,
   localizedAssetField,
   pluginCatalogTags,
@@ -6,6 +8,8 @@ import {
   pluginDeclarationDisplay,
   pluginReleaseIcons,
   releasePluginReferences,
+  storedBuiltinPackageName,
+  type CapabilityOrigin,
   type PluginReference
 } from '@keeco/contracts';
 import { parseAgentSkill } from '@keeco/imports';
@@ -15,6 +19,7 @@ import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
 import { externalAgentPlugins } from '@keeco/plugins/external-agents';
 import {
   archivedLinkeeMemCatalogSupply,
+  isShippedLinkeeMemDigest,
   previousLinkeeMemDigest
 } from '@keeco/plugins/memory/host/offer';
 import { z } from 'zod';
@@ -22,7 +27,8 @@ import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { bundledPluginEnglish } from './bundled-plugin-translations.js';
-import { shippedSessionCommand } from './session-command-plugins.js';
+import { isShippedSessionCommand, shippedSessionCommand } from './session-command-plugins.js';
+import { creationPackage } from './keeco-creation-materials.js';
 
 function skillPresentation(
   skill: (typeof officeSkillDefinitions)[number] | (typeof meetingSkillDefinitions)[number]
@@ -124,14 +130,92 @@ export function pluginPackageTags(manifest: Record<string, unknown>): string[] {
   ];
 }
 
-/** Display only public manifest fields. A package name alone never identifies a shipped plugin. */
+const catalogEntryCache = new Map<string, ReturnType<typeof buildStandardPluginCatalogEntry>>();
+const catalogEntryCacheLimit = 256;
+
+/** Display public manifest fields for the exact release, with origin from host records. */
 export function standardPluginCatalogEntry(
+  revision: Pick<
+    StandardPackageSupply,
+    'packageKey' | 'digest' | 'originalManifest' | 'components'
+  > &
+    Partial<Pick<StandardRevision, 'acquisition' | 'assets' | 'packageId' | 'manifestIndex'>>,
+  bundles: readonly HostBundle[],
+  shippedPackage?: StandardPackageSupply
+): ReturnType<typeof buildStandardPluginCatalogEntry> {
+  const matches = (supply: StandardPackageSupply) =>
+    supply.packageKey === revision.packageKey && supply.digest === revision.digest;
+  const host = bundles.find((bundle) => matches(bundle.supply));
+  const shipped = !host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined;
+  // Earlier built-in releases predate the acquisition record. An import with a
+  // recorded channel keeps its origin unless it is itself a shipped release.
+  const origin = capabilityOrigin({
+    acquisition: revision.acquisition,
+    shipped:
+      !!host ||
+      !!shippedSessionCommand(revision.packageKey, revision.digest) ||
+      isShippedLinkeeMemDigest(revision.digest) ||
+      shippedPackage?.packageKey === revision.packageKey ||
+      (!revision.acquisition &&
+        (bundles.some(
+          (bundle) =>
+            storedBuiltinPackageName(bundle.supply.packageKey) ===
+            storedBuiltinPackageName(revision.packageKey)
+        ) ||
+          isShippedSessionCommand(revision.packageKey)))
+  });
+  const rawKey = JSON.stringify([
+    revision.packageKey,
+    revision.digest,
+    origin,
+    revision.packageId ?? '',
+    revision.manifestIndex ?? null,
+    revision.originalManifest,
+    revision.components,
+    (revision.assets ?? []).map((asset) => [
+      asset.path,
+      asset.artifactId,
+      asset.digest,
+      asset.sizeBytes
+    ]),
+    host
+      ? [
+          host.supply.packageKey,
+          host.supply.digest,
+          host.hostRequirement ?? '',
+          host.entries.map((entry) => String(entry.id)),
+          host.supply.files.map((file) => [file.path, file.digest])
+        ]
+      : null,
+    shipped
+      ? [shipped.packageKey, shipped.digest, shipped.files.map((file) => [file.path, file.digest])]
+      : null
+  ]);
+  if (rawKey.length > 512 * 1024)
+    return structuredClone(
+      buildStandardPluginCatalogEntry(revision, bundles, origin, shippedPackage)
+    );
+  const key = createHash('sha256').update(rawKey).digest('hex');
+  const cached = catalogEntryCache.get(key);
+  if (cached) return structuredClone(cached);
+  const entry = buildStandardPluginCatalogEntry(revision, bundles, origin, shippedPackage);
+  if (catalogEntryCache.size >= catalogEntryCacheLimit) {
+    const oldest = catalogEntryCache.keys().next().value;
+    if (oldest !== undefined) catalogEntryCache.delete(oldest);
+  }
+  catalogEntryCache.set(key, entry);
+  return structuredClone(entry);
+}
+
+/** Revisions are immutable per digest, so a published entry can be shared between reads. */
+function buildStandardPluginCatalogEntry(
   revision: Pick<
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'
   > &
     Partial<Pick<StandardRevision, 'assets' | 'packageId' | 'manifestIndex'>>,
   bundles: readonly HostBundle[],
+  origin: CapabilityOrigin,
   shippedPackage?: StandardPackageSupply
 ) {
   const matches = (supply: StandardPackageSupply) =>
@@ -257,7 +341,7 @@ export function standardPluginCatalogEntry(
             .filter(
               (file) =>
                 file.path ===
-                (hostKey === 'klein' ? 'skills/klein-compile/SKILL.md' : 'guides/appweave.md')
+                (hostKey === 'klein' ? 'skills/web-app-workflow/SKILL.md' : 'guides/appweave.md')
             )
             .map((file) => ({
               path: file.path,
@@ -272,6 +356,7 @@ export function standardPluginCatalogEntry(
     ...(host?.hostRequirement ? { hostRequirement: host.hostRequirement } : {}),
     ...(command ? { command: command.command } : {}),
     ...(publisher ? { publisher } : {}),
+    origin,
     name: host
       ? { 'zh-CN': hostTitle ?? hostKey, en: features[0]?.name.en ?? hostKey }
       : labelOnly
@@ -309,3 +394,19 @@ export function standardPluginCatalogEntry(
     })
   };
 }
+
+/** The host owns the workbench lifecycle and its four release destinations. */
+export const keecoCreationCatalogProduct = {
+  entries: [{ id: 'keeco-creation', name: '@keeco/plugins/authoring' }],
+  inactiveState: 'unavailable' as const,
+  product: {
+    ...standardPluginCatalogEntry(creationPackage, [], creationPackage),
+    key: 'keeco-creation',
+    packageKey: '@keeco/plugins/authoring',
+    digest: creationPackage.digest,
+    version: creationPackage.originalVersion,
+    publisher: 'KeeCo',
+    developer: 'KeeCo',
+    purpose: 'agents' as const
+  }
+};

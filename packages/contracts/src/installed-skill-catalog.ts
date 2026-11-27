@@ -1,4 +1,5 @@
 import type { AssetLocalization } from './asset-localization.js';
+import type { CapabilityOrigin } from './capability-origin.js';
 import type { AppStoreSessionSelection } from './plugin-resources.js';
 
 export type CatalogSkillPin = Pick<
@@ -42,6 +43,8 @@ export interface InstalledSkillEntry extends AssetLocalization {
   icon?: string;
   name: string;
   source: InstalledSkillSource;
+  /** Host decision from the source record and the package's acquisition. Absent on older hosts. */
+  origin?: CapabilityOrigin;
   skillId: string | null;
   state: string;
   invocation?: { model: boolean; user: boolean };

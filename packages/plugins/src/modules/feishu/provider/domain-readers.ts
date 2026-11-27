@@ -46,9 +46,60 @@ async function boundedText(
   }
 }
 
+// Feishu business codes observed by lark-cli's Drive error contract. Unknown
+// codes stay on the generic path with the provider message attached.
+const folderNotFoundCodes = new Set([981003, 1061044, 1061007]);
+const scopeMissingCodes = new Set([99991672, 99991679]);
+const rateLimitCodes = new Set([99991400]);
+const invalidParameterCodes = new Set([1061002]);
+const errorEnvelope = z.object({
+  code: z.number(),
+  msg: z.string().optional(),
+  data: z.unknown().optional()
+});
+
+function feishuApiError(code: number, message?: string): ConnectorInvokeError {
+  if (folderNotFoundCodes.has(code))
+    return new ConnectorInvokeError(
+      'feishu_folder_not_found',
+      '飞书文件夹不存在或链接无效，请确认后重试。'
+    );
+  if (scopeMissingCodes.has(code))
+    return new ConnectorInvokeError(
+      'feishu_scope_missing',
+      '飞书账号未授予云盘读取权限，请在插件详情中重新授权云盘访问权限。'
+    );
+  if (code === 981004 || code === 2091005)
+    return new ConnectorInvokeError(
+      'feishu_permission_denied',
+      '飞书拒绝了读取请求，当前账号没有该资源的访问权限。'
+    );
+  if (rateLimitCodes.has(code))
+    return new ConnectorInvokeError('feishu_rate_limited', '飞书请求过于频繁，请稍后重试。');
+  if (invalidParameterCodes.has(code))
+    return new ConnectorInvokeError(
+      'feishu_invalid_input',
+      '飞书拒绝了请求参数，请确认文件夹链接后重试。'
+    );
+  return new ConnectorInvokeError(
+    'feishu_request_failed',
+    message ? `飞书读取失败：${message}` : '飞书读取失败，请稍后重试。'
+  );
+}
+
 export function feishuDomainTransport(exec: ConnectorExec): FeishuDomainTransport {
   // All pages share one budget, so a bounded page count cannot multiply memory usage.
   const budget = { remainingBytes: maximumResponseBytes };
+  const failure = async (response: Response): Promise<ConnectorInvokeError> => {
+    const raw = await boundedText(response, exec.signal, budget).catch(() => '');
+    try {
+      const parsed = errorEnvelope.safeParse(JSON.parse(raw));
+      if (parsed.success) return feishuApiError(parsed.data.code, parsed.data.msg);
+    } catch {
+      // A non-JSON error body keeps the generic provider failure.
+    }
+    return new ConnectorInvokeError('feishu_request_failed', '飞书读取失败，请稍后重试。');
+  };
   const request = async (path: string, method: 'GET' | 'POST' = 'GET', body?: string) => {
     exec.signal.throwIfAborted();
     const response = await exec.fetch(`https://open.feishu.cn/open-apis/${path}`, {
@@ -61,22 +112,18 @@ export function feishuDomainTransport(exec: ConnectorExec): FeishuDomainTranspor
       ...(body === undefined ? {} : { body })
     });
     exec.signal.throwIfAborted();
-    if (response.status !== 200) {
-      await response.body?.cancel().catch(() => {});
-      throw new ConnectorInvokeError(
-        'feishu_request_failed',
-        '飞书读取失败，请检查权限或稍后重试。'
-      );
-    }
+    if (response.status !== 200) throw await failure(response);
     return response;
   };
   return {
     async json(path, method, body) {
       const response = await request(path, method, body);
-      const envelope = z
-        .object({ code: z.literal(0), data: z.unknown() })
-        .parse(JSON.parse(await boundedText(response, exec.signal, budget)));
-      return envelope.data;
+      const envelope = errorEnvelope.safeParse(
+        JSON.parse(await boundedText(response, exec.signal, budget))
+      );
+      if (!envelope.success) throw invalidResponse();
+      if (envelope.data.code !== 0) throw feishuApiError(envelope.data.code, envelope.data.msg);
+      return envelope.data.data;
     },
     async text(path) {
       const response = await request(path);

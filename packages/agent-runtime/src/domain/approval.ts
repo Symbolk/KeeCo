@@ -235,7 +235,9 @@ export function createCallApproval(
   )
     return null;
   if (rule === 'allow' && waiver !== 'persistent-grant') return null;
-  if (disposition === 'allow')
+  // A persistent grant is a prior authorization for this exact call. It
+  // satisfies the mode's confirmation and remains re-checkable at dispatch.
+  if (disposition === 'allow' || waiver === 'persistent-grant')
     return {
       requestDigest: approvalDigest(run, call),
       status: 'approved',

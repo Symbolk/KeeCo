@@ -125,6 +125,7 @@ it.each(['标题', '\nA😀\n\nB\n'])(
         style={{}}
         ariaLabel="编辑 标题"
         onInput={onInput}
+        onSoftBreak={vi.fn()}
         onSelect={onSelect}
         onBlur={vi.fn()}
         onCompositionStart={vi.fn()}
@@ -137,7 +138,7 @@ it.each(['标题', '\nA😀\n\nB\n'])(
     expect(input.style.caretColor).toBe('transparent');
     expect(editorText(input)).toBe(text);
     fireEvent.input(input);
-    expect(onInput).toHaveBeenLastCalledWith(text);
+    expect(onInput).toHaveBeenLastCalledWith(text, []);
     selectEditorText(input, 0, [...text].length);
     expect(onSelect).toHaveBeenLastCalledWith({
       start: 0,
@@ -147,6 +148,33 @@ it.each(['标题', '\nA😀\n\nB\n'])(
     });
   }
 );
+it('turns Shift+Enter into a soft-break callback at the current scalar caret', () => {
+  const element = elements[0]!;
+  const onInput = vi.fn();
+  const onSoftBreak = vi.fn();
+  const { container } = render(
+    <OfficePptTextEditor
+      element={element}
+      svg="<svg/>"
+      svgScale={1}
+      style={{}}
+      ariaLabel="编辑 标题"
+      onInput={onInput}
+      onSoftBreak={onSoftBreak}
+      onSelect={vi.fn()}
+      onBlur={vi.fn()}
+      onCompositionStart={vi.fn()}
+      onCompositionEnd={vi.fn()}
+      onKeyDown={vi.fn()}
+    />
+  );
+  const input = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
+  selectOfficeTextRange(input, 1, 1);
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+  expect(onSoftBreak).toHaveBeenCalledWith(1, '标\n题', [1]);
+  expect(onInput).toHaveBeenLastCalledWith('标\n题', [1]);
+  expect(editorText(input)).toBe('标\n题');
+});
 it('keeps the same visible SVG text nodes when entering and leaving editing', () => {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="1">标</tspan></text><text data-paragraph-index="0"><tspan data-text-start="1" data-text-end="2">题</tspan></text></g></svg>';
@@ -157,6 +185,28 @@ it('keeps the same visible SVG text nodes when entering and leaving editing', ()
   for (const line of lines) expect(line.getAttribute('visibility')).toBeNull();
   fireEvent.keyDown(textEditor(), { key: 'Escape' });
   expect([...mounted.container.querySelectorAll('.office-ppt-scene text')]).toEqual(lines);
+});
+it('routes Shift+Enter to the native soft-break command', () => {
+  vi.mocked(session.apply).mockClear();
+  render(workspace());
+  fireEvent.doubleClick(object());
+  const input = textEditor();
+  selectOfficeTextRange(input, 1, 1);
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+  expect(session.apply).toHaveBeenCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setSoftBreak',
+        elementId: 'shape-0',
+        paragraphId: 'paragraph-0',
+        offset: 1,
+        expectedText: '标题',
+        action: 'insert'
+      })
+    ],
+    '标\n题'
+  );
 });
 it('paints draft text immediately and keeps it through blur until acknowledged', () => {
   const svg =

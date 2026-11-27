@@ -107,6 +107,74 @@
       },
       "required": ["listing", "name"]
     },
+    "knowledge.sources.update": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": ["sourceId", "name"]
+    },
+    "knowledge.sources.remove": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": ["sourceId"]
+    },
+    "knowledge.plans.remove": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "planId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": ["planId"]
+    },
+    "knowledge.config.get": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "knowledge.config.save": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ffmpeg": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "ffprobe": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "networkHosts": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 253
+          }
+        }
+      },
+      "required": ["ffmpeg", "ffprobe", "networkHosts"]
+    },
     "knowledge.speech.get": {
       "type": "object",
       "additionalProperties": false,

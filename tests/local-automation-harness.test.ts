@@ -70,7 +70,7 @@ it.each(['loop', 'graph', 'plugin'])(
       ...(kind === 'plugin'
         ? {
             knowledgeSubscription: {
-              networkHosts: ['example.org'],
+              // Extra hosts are page-owned now; the custom listing host is admitted at run time.
               configuration: {
                 sourcesPath,
                 sourcesSha256: createHash('sha256').update(sources).digest('hex')

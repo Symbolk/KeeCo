@@ -141,3 +141,40 @@
 .knowledge-plans-heading {
   flex-wrap: wrap;
 }
+.knowledge-plan-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+.knowledge-source-list {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.knowledge-source-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.knowledge-source-list a {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  overflow-wrap: anywhere;
+}
+.knowledge-source-list span {
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-label);
+  overflow-wrap: anywhere;
+}
+.knowledge-host-settings {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.knowledge-host-settings .knowledge-speech-form > div:last-child {
+  display: flex;
+  justify-content: flex-start;
+}

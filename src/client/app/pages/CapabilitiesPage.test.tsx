@@ -495,6 +495,12 @@ it.each(['form', 'chat', 'custom source'])(
     vi.mocked(pluginApiGet).mockImplementation(async (path) => {
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources, plans, videoAvailable: true } as never;
+      if (path === '/api/v1/knowledge-subscription/host-settings')
+        return {
+          ffmpeg: '/usr/bin/ffmpeg',
+          ffprobe: '/usr/bin/ffprobe',
+          networkHosts: []
+        } as never;
       if (path.endsWith('/packages')) return { packages: [pkg] } as never;
       if (path === '/api/v1/standard-plugins/installations')
         return [
@@ -529,8 +535,15 @@ it.each(['form', 'chat', 'custom source'])(
             operations: [
               'knowledge.plans.list',
               'knowledge.plans.save',
+              'knowledge.plans.remove',
               'knowledge.sources.preview',
-              'knowledge.sources.add'
+              'knowledge.sources.add',
+              'knowledge.sources.update',
+              'knowledge.sources.remove',
+              'knowledge.config.get',
+              'knowledge.config.save',
+              'knowledge.speech.get',
+              'knowledge.speech.save'
             ]
           }
         ]
@@ -572,7 +585,15 @@ it.each(['form', 'chat', 'custom source'])(
     expect(screen.getByLabelText('location').textContent).toBe('/session');
     expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toMatchObject({
       sessionPlugins: [
-        { config: { planId: id(34) }, operations: ['knowledge.brief', 'knowledge.video'] }
+        {
+          config: { planId: id(34) },
+          operations: [
+            'knowledge.brief',
+            'knowledge.video',
+            'knowledge.speech.get',
+            'knowledge.speech.save'
+          ]
+        }
       ]
     });
   }

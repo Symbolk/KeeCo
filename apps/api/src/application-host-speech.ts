@@ -4,6 +4,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { speechDiagnosticOf } from './gateway-tts.js';
 
 const exec = promisify(execFile);
 const requestSchema = z.strictObject({
@@ -114,12 +115,27 @@ export async function synthesizeApplicationSpeech(
       await options.assertCurrent();
       const audio = join(root, `${index}.${gateway ? 'mp3' : 'aiff'}`);
       if (gateway) {
-        const speech = await gateway.synthesize({
-          text,
-          model: gateway.modelId,
-          voice: gateway.voice,
-          signal: options.signal
-        });
+        const speech = await gateway
+          .synthesize({
+            text,
+            model: gateway.modelId,
+            voice: gateway.voice,
+            signal: options.signal
+          })
+          .catch((cause: unknown) => {
+            if (options.signal.aborted) throw cause;
+            // Tag which utterance failed so the host log can point at the
+            // request without recording the narration itself. A non-Error
+            // rejection from a misbehaving provider is normalized to the
+            // host's "invalid upstream audio" code instead of leaking through.
+            const position = { segmentIndex: index, segmentCount: segments.length };
+            const error =
+              cause instanceof Error ? cause : new Error('app_host_speech_upstream_invalid');
+            const diagnostic = speechDiagnosticOf(error);
+            throw Object.assign(error, {
+              speechDiagnostic: { ...diagnostic, ...position }
+            });
+          });
         if (!speech?.length || speech.length > 8000000)
           throw new Error('app_host_speech_upstream_invalid');
         await writeFile(audio, speech, { mode: 0o600 });

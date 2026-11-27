@@ -156,6 +156,101 @@
       }
     },
     {
+      "name": "knowledge.sources.update",
+      "description": "按用户要求修改自定义来源的标题。修改会同步更新引用该来源的所有订阅方案。要修改网址时不能用它：先删除来源，再用 knowledge.sources.preview 预览新网址并 knowledge.sources.add 重新添加。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "knowledge.plans.list 返回的 customSources 里的来源标识"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "新的来源名称"
+          }
+        },
+        "required": ["sourceId", "name"]
+      }
+    },
+    {
+      "name": "knowledge.sources.remove",
+      "description": "按用户要求删除自定义来源，并从引用它的所有订阅方案中同步移除；方案失去全部来源时会连同方案一起删除。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "knowledge.plans.list 返回的 customSources 里的来源标识"
+          }
+        },
+        "required": ["sourceId"]
+      }
+    },
+    {
+      "name": "knowledge.plans.remove",
+      "description": "按用户要求删除一个订阅方案。只删除方案本身，来源仍保留在目录中。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "knowledge.plans.list 返回的方案标识"
+          }
+        },
+        "required": ["planId"]
+      }
+    },
+    {
+      "name": "knowledge.config.get",
+      "description": "查看本机知识订阅运行配置：FFmpeg/FFprobe 绝对路径、额外放行的图片 CDN 域名列表。用户想查看或修改这些配置时先调用。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "knowledge.config.save",
+      "description": "保存本机知识订阅运行配置。ffmpeg 与 ffprobe 必须是绝对路径且成对出现，留空表示不启用视频；networkHosts 是额外放行的公网主机名数组（不含 https:// 和路径），整体替换原列表。保存即生效，无需重启。",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ffmpeg": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "ffmpeg 可执行文件的绝对路径；留空表示不启用视频"
+          },
+          "ffprobe": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "ffprobe 可执行文件的绝对路径；与 ffmpeg 成对出现"
+          },
+          "networkHosts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "maxItems": 64,
+            "uniqueItems": true,
+            "description": "额外放行的公网主机名；整体替换原列表，内置来源域名无需填写"
+          }
+        },
+        "required": ["ffmpeg", "ffprobe", "networkHosts"]
+      }
+    },
+    {
       "name": "knowledge.speech.get",
       "description": "查看当前视频配音、每个模型已记住的音色 voices，以及可选语音模型。同一轮修改只调用一次。用户已经回答要改配音方式、语音模型或音色后，不要再次调用，也不要再问「要修改哪一项」。配音方式和模型用 session.question 的 options 让用户选择，只有音色用无 options 的提问。模型超过 5 个时 options 只放前 5 个，并请用户直接输入其余模型的名称。目标模型已在 voices 中则直接用该音色保存，不要重问。",
       "inputSchema": {

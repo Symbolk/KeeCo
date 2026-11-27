@@ -4,10 +4,12 @@ import {
   KnowledgeSubscriptionError,
   type KnowledgeSubscriptionPlans
 } from '@keeco/plugins/knowledge-subscription/host/plans';
+import type { KnowledgeSubscriptionHost } from '@keeco/plugins/knowledge-subscription/host/service';
 
 export function registerKnowledgePlanRoutes(
   app: FastifyInstance,
-  plans: KnowledgeSubscriptionPlans
+  plans: KnowledgeSubscriptionPlans,
+  host: KnowledgeSubscriptionHost
 ) {
   const owner = (actor: LocalActor | null) => {
     if (!actor) throw new KnowledgeSubscriptionError('请先登录。', 401);
@@ -31,6 +33,18 @@ export function registerKnowledgePlanRoutes(
   app.post('/api/v1/knowledge-subscription/sources', options, (request) =>
     plans.addSource(owner(request.localActor), request.body)
   );
+  app.post('/api/v1/knowledge-subscription/sources/update', options, (request) =>
+    plans.updateSource(owner(request.localActor), request.body)
+  );
+  app.post('/api/v1/knowledge-subscription/sources/remove', options, (request) =>
+    plans.removeSource(owner(request.localActor), request.body)
+  );
+  app.post('/api/v1/knowledge-subscription/plans/remove', options, (request) => {
+    const planId = (request.body as { planId?: unknown } | undefined)?.planId;
+    if (typeof planId !== 'string')
+      throw new KnowledgeSubscriptionError('请指明要删除的方案。', 400);
+    return plans.removePlan(owner(request.localActor), planId);
+  });
   app.get('/api/v1/knowledge-subscription/plans', options, (request) =>
     plans.list(owner(request.localActor))
   );
@@ -49,6 +63,15 @@ export function registerKnowledgePlanRoutes(
     plans.saveSpeechPrefs(owner(request.localActor), request.body)
   );
   app.get('/api/v1/knowledge-subscription/speech-defaults', options, () => plans.speechDefaults());
+  // Host facts are operator-scoped: only the authenticated local owner may read or write them.
+  app.get('/api/v1/knowledge-subscription/host-settings', options, (request) => {
+    owner(request.localActor);
+    return host.hostSettingsView();
+  });
+  app.post('/api/v1/knowledge-subscription/host-settings', options, (request) => {
+    owner(request.localActor);
+    return host.applyHostSettings(request.body);
+  });
 }
 
 /** Authorized TTS model list for the plugin page voice picker. */

@@ -14,14 +14,14 @@ import {
   subscriptionPlanSchema,
   type SubscriptionPlan
 } from '@keeco/contracts';
-import type { SqliteDatabase, SqliteValue } from '@keeco/storage';
+import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
 import { z } from 'zod';
 import type {
   LocalActor,
   LocalPluginAdmission
 } from '../../../composition/local-authority-contracts.js';
 
-type Settings = { configuration: Record<string, string>; networkHosts: string[] };
+type Settings = { configuration: Record<string, string> };
 export class KnowledgeSubscriptionError extends Error {
   constructor(
     message: string,
@@ -43,6 +43,12 @@ export class KnowledgeSubscriptionPlans {
   private readonly previews = new Map<string, number>();
   /** Authorized TTS model ids; injected by the host assembly for save validation. */
   ttsModelIds: (actor: LocalActor) => Promise<string[]> = async () => [];
+  /**
+   * Whether video is available right now. The host assembly injects the live
+   * check (paths still present on disk); the default only reads the setting so
+   * a plan store built without a host keeps its documented behaviour.
+   */
+  videoAvailable: () => Promise<boolean> = async () => Boolean(this.settings.configuration.ffmpeg);
   constructor(
     private db: SqliteDatabase,
     private settings: Settings,
@@ -105,16 +111,14 @@ export class KnowledgeSubscriptionPlans {
   }
 
   private async builtinSources() {
-    const { configuration: c, networkHosts } = this.settings;
+    const { configuration: c } = this.settings;
     try {
       const path = c.sourcesPath ?? join(c.crawlerRoot!, 'tech_news', 'sources.json');
       const bytes = await readFile(path);
       if (c.sourcesPath && createHash('sha256').update(bytes).digest('hex') !== c.sourcesSha256)
         throw Error('sources_changed');
-      const sources = sourceCatalog.parse(
-        JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
-      );
-      return sources.filter((s) => networkHosts.includes(new URL(s.listing).hostname));
+      // Every built-in listing host is always admitted, so no host filter is needed here.
+      return sourceCatalog.parse(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')));
     } catch {
       throw new KnowledgeSubscriptionError('订阅来源无法读取，请检查本机知识订阅配置后重试。', 503);
     }
@@ -224,6 +228,137 @@ export class KnowledgeSubscriptionPlans {
     });
   }
 
+  /** Rename a custom source; plans referencing the old name follow atomically. */
+  updateSource(actor: LocalActor, body: unknown) {
+    return this.admitted(actor, async () => {
+      const fields = z
+        .strictObject({
+          sourceId: z.uuidv7(),
+          name: z.string().trim().min(1).max(100)
+        })
+        .safeParse(body);
+      if (!fields.success)
+        throw new KnowledgeSubscriptionError('请检查要修改的来源和新的来源名称。', 400);
+      const { sourceId, name } = fields.data;
+      const current = (await this.customSources(actor.ownerId)).find(
+        (source) => source.id === sourceId
+      );
+      if (!current) throw new KnowledgeSubscriptionError('该来源已不存在，请刷新后重试。', 404);
+      if (current.name === name) return current;
+      if (
+        (await this.builtinSources()).some((source) => source.name === name) ||
+        (await this.customSources(actor.ownerId)).some(
+          (source) => source.id !== sourceId && source.name === name
+        )
+      )
+        throw new KnowledgeSubscriptionError('该来源名称已被使用，请换一个名称。', 409);
+      await this.db.coordinate('knowledge-subscription-sources:' + actor.ownerId, async () => {
+        const plans = (
+          await this.db.query(
+            `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? AND sources LIKE ?`,
+            [actor.ownerId, `%"${current.name}"%`]
+          )
+        ).rows.map(readPlan);
+        const statements: {
+          sql: string;
+          params?: (string | number | null | Uint8Array)[];
+        }[] = [
+          {
+            sql: 'UPDATE knowledge_subscription_sources SET name=? WHERE owner_id=? AND id=?',
+            params: [name, actor.ownerId, sourceId]
+          }
+        ];
+        for (const plan of plans)
+          if (plan.sources.includes(current.name))
+            statements.push({
+              sql: 'UPDATE knowledge_subscription_plans SET sources=?,version=version+1 WHERE owner_id=? AND id=? AND version=?',
+              params: [
+                JSON.stringify(
+                  plan.sources.map((source) => (source === current.name ? name : source))
+                ),
+                actor.ownerId,
+                plan.id,
+                plan.version
+              ]
+            });
+        const failed = await this.db.transaction(statements).then(
+          () => false,
+          () => true
+        );
+        if (failed)
+          throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
+      });
+      return (await this.customSources(actor.ownerId)).find((source) => source.id === sourceId);
+    });
+  }
+
+  /** Remove a custom source and drop it from every plan that references it. */
+  removeSource(actor: LocalActor, body: unknown) {
+    return this.admitted(actor, async () => {
+      const fields = z.strictObject({ sourceId: z.uuidv7() }).safeParse(body);
+      if (!fields.success) throw new KnowledgeSubscriptionError('请指明要删除的来源。', 400);
+      const sourceId = fields.data.sourceId;
+      const current = (await this.customSources(actor.ownerId)).find(
+        (source) => source.id === sourceId
+      );
+      if (!current) return { removed: true };
+      return await this.db.coordinate(
+        'knowledge-subscription-sources:' + actor.ownerId,
+        async () => {
+          const plans = (
+            await this.db.query(
+              `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? AND sources LIKE ?`,
+              [actor.ownerId, `%"${current.name}"%`]
+            )
+          ).rows.map(readPlan);
+          const statements: SqliteStatement[] = [
+            {
+              sql: 'DELETE FROM knowledge_subscription_sources WHERE owner_id=? AND id=?',
+              params: [actor.ownerId, sourceId]
+            }
+          ];
+          const affected: SubscriptionPlan[] = [];
+          for (const plan of plans) {
+            if (!plan.sources.includes(current.name)) continue;
+            const sources = plan.sources.filter((source) => source !== current.name);
+            // A plan without sources cannot run; removing the source removes the plan.
+            if (!sources.length) {
+              statements.push({
+                sql: 'DELETE FROM knowledge_subscription_plans WHERE owner_id=? AND id=? AND version=?',
+                params: [actor.ownerId, plan.id, plan.version]
+              });
+              affected.push(plan);
+            } else
+              statements.push({
+                sql: 'UPDATE knowledge_subscription_plans SET sources=?,version=version+1 WHERE owner_id=? AND id=? AND version=?',
+                params: [JSON.stringify(sources), actor.ownerId, plan.id, plan.version]
+              });
+          }
+          const failed = await this.db.transaction(statements).then(
+            () => false,
+            () => true
+          );
+          if (failed)
+            throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
+          return { removed: true, removedPlanIds: affected.map((plan) => plan.id) };
+        }
+      );
+    });
+  }
+
+  /** Delete a saved plan. Sources stay available for other plans. */
+  removePlan(actor: LocalActor, planId: string) {
+    return this.admitted(actor, async () => {
+      if (!isEntityId(planId)) throw new KnowledgeSubscriptionError('请指明要删除的方案。', 400);
+      const { rows } = await this.db.query(
+        'DELETE FROM knowledge_subscription_plans WHERE owner_id=? AND id=? RETURNING id',
+        [actor.ownerId, planId]
+      );
+      if (!rows[0]) throw new KnowledgeSubscriptionError('该方案已不存在，请刷新后重试。', 404);
+      return { removed: true };
+    });
+  }
+
   selectedCustomSources(actor: LocalActor, names: string[]) {
     return this.admitted(actor, async () => {
       await this.checkSources(actor.ownerId, names);
@@ -243,7 +378,7 @@ export class KnowledgeSubscriptionPlans {
           )
         ],
         ...(customSources.length ? { customSources } : {}),
-        videoAvailable: Boolean(this.settings.configuration.ffmpeg),
+        videoAvailable: await this.videoAvailable(),
         plans: (
           await this.db.query(
             `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id`,
@@ -262,6 +397,7 @@ export class KnowledgeSubscriptionPlans {
     };
     const binding = await this.plugin.resolve(principal);
     if (!binding) return [];
+    const videoAvailable = await this.videoAvailable();
     return this.plugin.withCommit(principal, binding, async () => {
       const { rows } = await this.db.query(
         'SELECT id,name FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id',
@@ -270,10 +406,7 @@ export class KnowledgeSubscriptionPlans {
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
-        selection: knowledgePlanSelection(
-          String(row.id),
-          Boolean(this.settings.configuration.ffmpeg)
-        )
+        selection: knowledgePlanSelection(String(row.id), videoAvailable)
       }));
     });
   }
@@ -339,9 +472,12 @@ export class KnowledgeSubscriptionPlans {
   }
 
   /** Narration exists only for video. Without FFmpeg the speech tools are not registered. */
-  private requireVideo() {
-    if (!this.settings.configuration.ffmpeg)
-      throw new KnowledgeSubscriptionError('本机未配置 FFmpeg，视频配音不可用。', 409);
+  private async requireVideo() {
+    if (!(await this.videoAvailable()))
+      throw new KnowledgeSubscriptionError(
+        '本机未配置可用的 FFmpeg，视频配音不可用。请到「能力 → 插件 → 知识订阅」页面的“本机运行配置”区域检查 ffmpeg 与 ffprobe 的路径后重试。',
+        409
+      );
   }
 
   private async rememberedVoices(ownerId: string) {
@@ -359,8 +495,8 @@ export class KnowledgeSubscriptionPlans {
 
   /** Per-owner video narration preferences; operator config is the fallback. */
   speechPrefs(actor: LocalActor) {
-    this.requireVideo();
     return this.admitted(actor, async () => {
+      await this.requireVideo();
       const voices = await this.rememberedVoices(actor.ownerId);
       const { rows } = await this.db.query(
         'SELECT provider, model_id, voice FROM knowledge_subscription_speech_prefs WHERE owner_id=?',
@@ -390,8 +526,8 @@ export class KnowledgeSubscriptionPlans {
   }
 
   saveSpeechPrefs(actor: LocalActor, body: unknown) {
-    this.requireVideo();
     return this.admitted(actor, async () => {
+      await this.requireVideo();
       const parsed = z
         .strictObject({
           provider: z.enum(['gateway-tts', 'macos-speech']),
@@ -412,10 +548,7 @@ export class KnowledgeSubscriptionPlans {
         // actually resolved as an authorized openai.audio.speech route.
         const authorized = await this.ttsModelIds(actor);
         if (!authorized.includes(modelId))
-          throw new KnowledgeSubscriptionError(
-            '所选语音模型不可用，请从可用列表中重新选择。',
-            400
-          );
+          throw new KnowledgeSubscriptionError('所选语音模型不可用，请从可用列表中重新选择。', 400);
       }
       const remembered = (await this.rememberedVoices(actor.ownerId)).find(
         (row) => row.provider === provider && row.modelId === modelId

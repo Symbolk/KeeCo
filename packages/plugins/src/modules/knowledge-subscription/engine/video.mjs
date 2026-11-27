@@ -1,6 +1,3 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 /* global AbortSignal */
 
@@ -135,13 +132,20 @@ export async function generateVideo({ host, signal: callerSignal, assertCurrent 
     title: '知识订阅 · 简报视频',
     partial: false
   });
+  const seconds = Math.round(Number(rendered.duration));
+  const durationText = `约 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+  // A ready-to-relay Chinese summary. The model reports this result to the
+  // user as-is, so the wording must already be in the user-facing form rather
+  // than raw seconds, identifiers or codec names it would otherwise echo.
+  const summary = `视频已生成，时长${durationText}，已交付到当前对话，可以播放或下载。`;
   return {
     isError: false,
-    content: [
-      { type: 'text', text: '成片已通过宿主播放器交付到当前对话，包含配音、字幕和下载链接。' }
-    ],
+    content: [{ type: 'text', text: summary }],
     structuredContent: {
       status: 'delivered',
+      summary,
+      durationText,
+      // Machine facts for the evidence record and tests; not user-facing copy.
       video,
       evidence,
       duration: Number(rendered.duration)

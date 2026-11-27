@@ -202,7 +202,11 @@ import type { PluginEngineCall } from './plugin-engine-host.js';
 import { PluginEngineHost } from './plugin-engine-host.js';
 import { PluginUnavailableError } from './plugin-errors.js';
 import { registerFeishuCalendarSources } from './plugin-feishu-calendar-sources.js';
-import { createPluginHostCapabilities, pluginHostErrorCode } from './plugin-host-capabilities.js';
+import {
+  createPluginHostCapabilities,
+  pluginHostErrorCode,
+  pluginHostErrorLogFields
+} from './plugin-host-capabilities.js';
 import { registerPluginMcpSharing } from './plugin-mcp-sharing.js';
 import { externalArtifactCipher } from './plugin-resource-external.js';
 import {
@@ -1919,7 +1923,9 @@ export async function startPersonalLocal(
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
   let ttsSpeechList:
-    | ((actor: LocalActor) => Promise<
+    | ((
+        actor: LocalActor
+      ) => Promise<
         Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
       >)
     | undefined;
@@ -3541,6 +3547,7 @@ export async function startPersonalLocal(
   if (options.hostProfile !== 'mobile') await pluginBrowser.initialize();
   let kleinPlugins: KleinPluginHost | undefined;
   let appweavePlugins: AppWeaveHost | undefined;
+  let knowledgeHostRef: KnowledgeSubscriptionHost | undefined;
   const producerContributions: Awaited<ReturnType<typeof kleinTools>> = [];
 
   let pluginProjectSource:
@@ -3669,13 +3676,38 @@ export async function startPersonalLocal(
                     return knowledgePlans.preview(owner, input.arguments, input.signal);
                   if (operation === 'knowledge.sources.add')
                     return knowledgePlans.addSource(owner, input.arguments);
+                  if (operation === 'knowledge.sources.update')
+                    return knowledgePlans.updateSource(owner, input.arguments);
+                  if (operation === 'knowledge.sources.remove')
+                    return knowledgePlans.removeSource(owner, input.arguments);
+                  if (operation === 'knowledge.plans.remove') {
+                    const planId = z
+                      .uuidv7()
+                      .parse((input.arguments as { planId?: unknown }).planId);
+                    return knowledgePlans.removePlan(owner, planId);
+                  }
+                  if (operation === 'knowledge.config.get') {
+                    if (!knowledgeHostRef) throw Error('app_host_capability_unavailable');
+                    return Promise.resolve(knowledgeHostRef.hostSettingsView());
+                  }
+                  if (operation === 'knowledge.config.save') {
+                    if (!knowledgeHostRef) throw Error('app_host_capability_unavailable');
+                    return knowledgeHostRef.applyHostSettings(input.arguments);
+                  }
                   if (operation === 'knowledge.speech.get')
                     return Promise.all([
                       knowledgePlans.speechPrefs(owner),
                       Promise.resolve(
                         ttsSpeechList
                           ? ttsSpeechList(owner)
-                          : Promise.resolve([] as { modelId: string; name: string; source: string; upstreamModelId: string }[])
+                          : Promise.resolve(
+                              [] as {
+                                modelId: string;
+                                name: string;
+                                source: string;
+                                upstreamModelId: string;
+                              }[]
+                            )
                       ),
                       Promise.resolve(knowledgePlans.speechDefaults()),
                       Promise.resolve(process.platform === 'darwin')
@@ -3692,12 +3724,22 @@ export async function startPersonalLocal(
                 },
                 artifactContext: () => briefContext.context(),
                 readArtifact: (id) => briefContext.read(id),
-                videoRender: (value) => {
-                  const { ffmpeg, ffprobe } = registration.configuration;
-                  if (!ffmpeg || !ffprobe) throw new Error('app_host_video_unavailable');
+                // The sandboxed adapter asks before starting a video, so it can
+                // stop early when the page cleared the paths or the files went
+                // away instead of failing after narration was synthesized.
+                videoAvailability: async () => {
+                  if (!knowledgeHostRef) throw new Error('app_host_capability_unavailable');
+                  return { available: Boolean(await knowledgeHostRef.videoPaths()) };
+                },
+                videoRender: async (value) => {
+                  // Read the live settings, never the registration snapshot:
+                  // the plugin page owns these paths and applies edits at once.
+                  if (!knowledgeHostRef) throw new Error('app_host_capability_unavailable');
+                  const paths = await knowledgeHostRef.videoPaths();
+                  if (!paths) throw new Error('app_host_video_unavailable');
                   return renderHostVideo({
-                    ffmpeg,
-                    ffprobe,
+                    ffmpeg: paths.ffmpeg,
+                    ffprobe: paths.ffprobe,
                     input: renderHostVideoInput(value),
                     signal: input.signal,
                     assertCurrent: input.assertCurrent
@@ -3714,8 +3756,7 @@ export async function startPersonalLocal(
                     provider === 'gateway-tts'
                       ? (prefs?.modelId ?? registration.configuration['speechTtsModel'])
                       : undefined;
-                  const voice =
-                    prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
+                  const voice = prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
                   // An explicitly saved-but-empty voice means the user reset it
                   // by switching provider/model and has not picked a new one.
                   if (prefs && !voice) {
@@ -3727,7 +3768,12 @@ export async function startPersonalLocal(
                   const effectiveVoice =
                     voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
                   let gatewayTts;
-                  if (provider === 'gateway-tts' && ttsModel && secrets && catalogServices.get()?.catalog) {
+                  if (
+                    provider === 'gateway-tts' &&
+                    ttsModel &&
+                    secrets &&
+                    catalogServices.get()?.catalog
+                  ) {
                     const resolved = await resolveGatewayTts(
                       {
                         store: catalogServices.get()!.catalog,
@@ -3752,23 +3798,17 @@ export async function startPersonalLocal(
                     else {
                       // A selected model that no longer resolves must surface as an
                       // actionable speech error, not a generic backend failure.
-                      throw Object.assign(
-                        new Error('app_host_speech_route_changed'),
-                        {
-                          userGuidance:
-                            '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
-                        }
-                      );
+                      throw Object.assign(new Error('app_host_speech_route_changed'), {
+                        userGuidance:
+                          '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
+                      });
                     }
                   }
                   if (provider === 'gateway-tts' && !ttsModel) {
-                    throw Object.assign(
-                      new Error('app_host_speech_unavailable'),
-                      {
-                        userGuidance:
-                          '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
-                      }
-                    );
+                    throw Object.assign(new Error('app_host_speech_unavailable'), {
+                      userGuidance:
+                        '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
+                    });
                   }
                   return synthesizeApplicationSpeech(value, {
                     configuration: {
@@ -3964,10 +4004,14 @@ export async function startPersonalLocal(
                   ]);
                 },
                 onError: (operation, error) =>
+                  // `detail` carries host-authored facts about the failure
+                  // (endpoint, upstream model/voice, classified transport
+                  // reason, HTTP status). Never credentials or narration.
                   app.log.warn(
                     {
                       operation,
-                      code: pluginHostErrorCode(error)
+                      code: pluginHostErrorCode(error),
+                      ...(pluginHostErrorLogFields(error) as Record<string, unknown>)
                     },
                     'plugin host port failed'
                   ),
@@ -4060,7 +4104,8 @@ export async function startPersonalLocal(
         options: ProducerToolContext & { readonly directory: string }
       ) => Awaited<ReturnType<typeof kleinTools>> | Promise<Awaited<ReturnType<typeof kleinTools>>>,
       createPlugin: typeof createAppWeavePlugin | typeof createKleinPlugin,
-      guidePath: string
+      guidePath: string,
+      additionalGuidePaths: readonly string[] = []
     ) => {
       const bundle = await readHostBundle(name);
       const assets = await host.initialize(bundle);
@@ -4077,8 +4122,12 @@ export async function startPersonalLocal(
         // Producers that read their own sealed files resolve them beside the materialized Bundle.
         directory: assets.directory
       });
-      const guide = bundle.supply.files.find((file) => file.path === guidePath);
-      if (!guide) throw Error(`${name}_guide_missing`);
+      const guides = [guidePath, ...additionalGuidePaths].map((path) => {
+        const file = bundle.supply.files.find((row) => row.path === path);
+        if (!file) throw Error(`${name}_guide_missing`);
+        return new TextDecoder().decode(file.content);
+      });
+      const instructions = guides.map((text) => text.trim()).join('\n\n');
       await runtime.composition.mountAll([
         {
           name: bundle.supply.packageKey,
@@ -4086,7 +4135,7 @@ export async function startPersonalLocal(
           ...(name === 'klein' ? { projection: kleinProjection } : {}),
           plugin: createPlugin(
             tools.map((tool) => tool.id),
-            new TextDecoder().decode(guide.content),
+            instructions,
             () => {
               const scope = pluginEngines.fork();
               bridge = scope;
@@ -4102,14 +4151,26 @@ export async function startPersonalLocal(
     };
     const knowledgeHost = new KnowledgeSubscriptionHost(
       join(layout.root, 'knowledge-subscription'),
-      config.knowledgeSubscription
+      config.knowledgeSubscription,
+      database
     );
+    knowledgeHostRef = knowledgeHost;
     await mountProducer(
       'knowledge-subscription',
       knowledgeHost,
-      (opts) => knowledgeTools(opts, knowledgeHost.settings.networkHosts, () => knowledgePlans!),
+      (opts) =>
+        knowledgeTools(
+          opts,
+          () => [...knowledgeHost.networkHosts],
+          () => knowledgePlans!
+        ),
       createKnowledgeSubscriptionPlugin,
-      'skills/knowledge-subscription/SKILL.md'
+      'skills/knowledge-subscription/plans/SKILL.md',
+      [
+        'skills/knowledge-subscription/sources/SKILL.md',
+        'skills/knowledge-subscription/speech/SKILL.md',
+        'skills/knowledge-subscription/delivery/SKILL.md'
+      ]
     );
     knowledgePlans = new KnowledgeSubscriptionPlans(
       database,
@@ -4120,10 +4181,14 @@ export async function startPersonalLocal(
     );
     // Voice-model saves must reference an authorized TTS route (selection,
     // not free text). Same resolver the tts-models listing route uses.
-    if (ttsSpeechList) knowledgePlans.ttsModelIds = async (actor) =>
-      (await ttsSpeechList(actor)).map((model) => model.modelId);
+    if (ttsSpeechList)
+      knowledgePlans.ttsModelIds = async (actor) =>
+        (await ttsSpeechList(actor)).map((model) => model.modelId);
+    // The page and every render path must agree on whether video is possible:
+    // both consult the live settings and the files on disk, never a snapshot.
+    knowledgePlans.videoAvailable = async () => Boolean(await knowledgeHost.videoPaths());
     await knowledgePlans.initialize();
-    registerKnowledgePlanRoutes(app, knowledgePlans);
+    registerKnowledgePlanRoutes(app, knowledgePlans, knowledgeHost);
     if (ttsSpeechList) registerKnowledgeTtsModelsRoute(app, ttsSpeechList);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({

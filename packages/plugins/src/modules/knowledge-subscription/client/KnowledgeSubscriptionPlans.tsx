@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
-import { Check, Clock3, MessageSquare, Pencil, Plus } from 'lucide-react';
+import { Check, Clock3, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
 import { knowledgePlanSelection } from '@keeco/contracts';
@@ -17,8 +17,7 @@ import {
   Modal,
   SaveButton,
   Select,
-  TextArea,
-  Disclosure
+  TextArea
 } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -39,6 +38,12 @@ interface TtsModelView {
   name: string;
   source: string;
   upstreamModelId: string;
+}
+/** Operator-editable host facts. `modelTimeoutMs` is fixed in code and not returned. */
+export interface KnowledgeHostSettings {
+  ffmpeg: string;
+  ffprobe: string;
+  networkHosts: string[];
 }
 
 export function useKnowledgePlans(enabled = true) {
@@ -132,8 +137,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [providerPreview, setProviderPreview] = useState<SpeechPrefs['provider'] | null>(null);
-  const provider =
-    providerPreview ?? prefs.data?.provider ?? defaults.data?.provider ?? '';
+  const provider = providerPreview ?? prefs.data?.provider ?? defaults.data?.provider ?? '';
   const modelId = prefs.data?.modelId ?? defaults.data?.modelId ?? '';
   const savedVoice = prefs.data?.voice ?? defaults.data?.voice ?? '';
   const voices = prefs.data?.voices ?? [];
@@ -316,6 +320,114 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   );
 }
 
+/** Operator-editable host facts: FFmpeg paths and extra allowed CDN hosts. */
+function HostSettings() {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
+  const settings = useQuery({
+    queryKey: [hostSettingsPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
+  const [ffmpeg, setFfmpeg] = useState('');
+  const [ffprobe, setFfprobe] = useState('');
+  const [hosts, setHosts] = useState('');
+  const [synced, setSynced] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const data = settings.data;
+  const serialized = data ? JSON.stringify([data.ffmpeg, data.ffprobe, data.networkHosts]) : '';
+  if (data && serialized !== synced) {
+    setSynced(serialized);
+    setFfmpeg(data.ffmpeg);
+    setFfprobe(data.ffprobe);
+    setHosts((data.networkHosts ?? []).join('\n'));
+  }
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    setSaved(false);
+    try {
+      await apiCommand(hostSettingsPath, {
+        ffmpeg: ffmpeg.trim(),
+        ffprobe: ffprobe.trim(),
+        networkHosts: hosts
+          .split(/[\n,]/)
+          .map((host) => host.trim().toLowerCase())
+          .filter(Boolean)
+      });
+      await client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
+      await client.invalidateQueries({
+        queryKey: [path, authSubjectId(user), user?.tenantId]
+      });
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="knowledge-host-settings" aria-label={copy('本机运行配置')}>
+      <h2 className="knowledge-speech-title">{copy('本机运行配置')}</h2>
+      <div className="knowledge-speech-form">
+        <div className="knowledge-speech-field">
+          <span>{copy('ffmpeg 路径')}</span>
+          <Input
+            value={ffmpeg}
+            maxLength={4096}
+            disabled={saving}
+            placeholder={copy('FFmpeg 可执行文件的绝对路径，留空不启用视频')}
+            onChange={(e) => setFfmpeg(e.target.value)}
+          />
+        </div>
+        <div className="knowledge-speech-field">
+          <span>{copy('ffprobe 路径')}</span>
+          <Input
+            value={ffprobe}
+            maxLength={4096}
+            disabled={saving}
+            placeholder={copy('FFprobe 可执行文件的绝对路径，与 ffmpeg 成对')}
+            onChange={(e) => setFfprobe(e.target.value)}
+          />
+        </div>
+        <div className="knowledge-speech-field">
+          <span>{copy('额外放行的域名')}</span>
+          <TextArea
+            rows={4}
+            value={hosts}
+            maxLength={16000}
+            disabled={saving}
+            placeholder={copy('每行一个公网主机名，例如图片 CDN 域名')}
+            onChange={(e) => setHosts(e.target.value)}
+          />
+        </div>
+        <small>
+          {copy(
+            '保存后立即生效，无需重启。域名只写主机名（不带 https:// 和路径）；内置来源域名无需填写。'
+          )}
+        </small>
+        {settings.isError ? <PlanLoadError retry={() => void settings.refetch()} /> : null}
+        {saved && !error ? (
+          <StatusNotice as="p" tone="success">
+            {copy('配置已保存。')}
+          </StatusNotice>
+        ) : null}
+        {error && <Alert type="error" title={error} />}
+        <div>
+          <SaveButton loading={saving} disabled={settings.isLoading} onClick={() => void save()}>
+            {copy('保存配置')}
+          </SaveButton>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function KnowledgePlanManager() {
   const plans = useKnowledgePlans();
   const { user } = useAuth();
@@ -323,11 +435,69 @@ export function KnowledgePlanManager() {
   const go = useNavigate();
   const choices = useAutomationResourceChoices(Boolean(plans.data?.plans.length));
   const [addingSource, setAddingSource] = useState(false);
+  const [managingSources, setManagingSources] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
+  const [removingSource, setRemovingSource] = useState<{ id: string; name: string }>();
+  const [removingPlan, setRemovingPlan] = useState<SubscriptionPlan>();
+  const [sourceError, setSourceError] = useState('');
+  const [sourceBusy, setSourceBusy] = useState(false);
   const [editing, setEditing] = useState<SubscriptionPlan>();
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const formId = useId();
+  const planKey = [path, authSubjectId(user), user?.tenantId];
+  const refreshDirectory = () => {
+    void client.invalidateQueries({ queryKey: planKey });
+    void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+  };
+  const renameSource = async () => {
+    if (!renaming || !renaming.name.trim() || sourceBusy) return;
+    setSourceBusy(true);
+    setSourceError('');
+    try {
+      await apiCommand('/api/v1/knowledge-subscription/sources/update', {
+        sourceId: renaming.id,
+        name: renaming.name.trim()
+      });
+      refreshDirectory();
+      setRenaming(undefined);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSourceBusy(false);
+    }
+  };
+  const removeSource = async () => {
+    if (!removingSource || sourceBusy) return;
+    setSourceBusy(true);
+    setSourceError('');
+    try {
+      await apiCommand('/api/v1/knowledge-subscription/sources/remove', {
+        sourceId: removingSource.id
+      });
+      refreshDirectory();
+      setRemovingSource(undefined);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSourceBusy(false);
+    }
+  };
+  const removePlan = async () => {
+    if (!removingPlan || sourceBusy) return;
+    setSourceBusy(true);
+    setSourceError('');
+    try {
+      await apiCommand('/api/v1/knowledge-subscription/plans/remove', { planId: removingPlan.id });
+      refreshDirectory();
+      setRemovingPlan(undefined);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSourceBusy(false);
+    }
+  };
   const start = (plan?: SubscriptionPlan) => {
     setEditing(plan);
     setDraft(
@@ -385,8 +555,13 @@ export function KnowledgePlanManager() {
                       operations: [
                         'knowledge.plans.list',
                         'knowledge.plans.save',
+                        'knowledge.plans.remove',
                         'knowledge.sources.preview',
                         'knowledge.sources.add',
+                        'knowledge.sources.update',
+                        'knowledge.sources.remove',
+                        'knowledge.config.get',
+                        'knowledge.config.save',
                         ...(plans.data?.videoAvailable
                           ? ['knowledge.speech.get', 'knowledge.speech.save']
                           : [])
@@ -399,8 +574,8 @@ export function KnowledgePlanManager() {
           >
             {copy('在会话中配置')}
           </Button>
-          <Button disabled={!plans.data} onClick={() => setAddingSource(true)}>
-            {copy('添加来源')}
+          <Button disabled={!plans.data} onClick={() => setManagingSources(true)}>
+            {copy('配置来源')}
           </Button>
           <Button
             variant="outlined"
@@ -416,23 +591,6 @@ export function KnowledgePlanManager() {
       {plans.isError && <PlanLoadError retry={() => void plans.refetch()} />}
       {plans.data && !plans.isError && (
         <>
-          {!!plans.data.customSources?.length && (
-            <Disclosure className="knowledge-saved-sources">
-              <Disclosure.Summary>
-                {copy('已添加的来源（{{v0}}）', { v0: plans.data.customSources.length })}
-              </Disclosure.Summary>
-              <ul className="knowledge-source-preview">
-                {plans.data.customSources.map((source) => (
-                  <li key={source.id}>
-                    <a href={source.listing} target="_blank" rel="noreferrer">
-                      {source.name}
-                    </a>{' '}
-                    · {new URL(source.listing).host}
-                  </li>
-                ))}
-              </ul>
-            </Disclosure>
-          )}
           {!available.length && <Alert type="warning" title={copy('暂无已授权的数据源')} />}
           {!plans.data.plans.length && (
             <StatusNotice as="p" tone="neutral" className="knowledge-plans-empty">
@@ -444,15 +602,29 @@ export function KnowledgePlanManager() {
               <div className="knowledge-plan-content">
                 <div className="knowledge-plan-heading">
                   <strong>{plan.name}</strong>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<Pencil size={15} />}
-                    aria-label={copy('编辑 {{v0}}', { v0: plan.name })}
-                    onClick={() => start(plan)}
-                  >
-                    {copy('编辑')}
-                  </Button>
+                  <div className="knowledge-plan-heading-actions">
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<Pencil size={15} />}
+                      aria-label={copy('编辑 {{v0}}', { v0: plan.name })}
+                      onClick={() => start(plan)}
+                    >
+                      {copy('编辑')}
+                    </Button>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<Trash2 size={15} />}
+                      aria-label={copy('删除 {{v0}}', { v0: plan.name })}
+                      onClick={() => {
+                        setSourceError('');
+                        setRemovingPlan(plan);
+                      }}
+                    >
+                      {copy('删除')}
+                    </Button>
+                  </div>
                 </div>
                 <dl className="knowledge-plan-fields">
                   <dt>{copy('数据源')}</dt>
@@ -509,6 +681,7 @@ export function KnowledgePlanManager() {
             </article>
           ))}
           <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />
+          <HostSettings />
         </>
       )}
       {addingSource && (
@@ -538,6 +711,181 @@ export function KnowledgePlanManager() {
             setAddingSource(false);
           }}
         />
+      )}
+      {managingSources && !addingSource && !renaming && !removingSource && (
+        <Modal
+          open
+          onCancel={() => {
+            if (!sourceBusy) {
+              setManagingSources(false);
+              setSourceError('');
+            }
+          }}
+          title={copy('配置来源')}
+          overlaySize="compact"
+          footer={
+            <>
+              <Button type="text" disabled={sourceBusy} onClick={() => setAddingSource(true)}>
+                {copy('添加来源')}
+              </Button>
+              <Button
+                variant="solid"
+                disabled={sourceBusy}
+                onClick={() => {
+                  setManagingSources(false);
+                  setSourceError('');
+                }}
+              >
+                {copy('完成')}
+              </Button>
+            </>
+          }
+        >
+          {plans.data?.customSources?.length ? (
+            <ul className="knowledge-source-list">
+              {plans.data.customSources.map((source) => (
+                <li key={source.id}>
+                  <a href={source.listing} target="_blank" rel="noreferrer">
+                    {source.name}
+                  </a>
+                  <span>{new URL(source.listing).host}</span>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<Pencil size={14} />}
+                    aria-label={copy('重命名 {{v0}}', { v0: source.name })}
+                    disabled={sourceBusy}
+                    onClick={() => {
+                      setSourceError('');
+                      setRenaming({ id: source.id, name: source.name });
+                    }}
+                  >
+                    {copy('重命名')}
+                  </Button>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<Trash2 size={14} />}
+                    aria-label={copy('删除 {{v0}}', { v0: source.name })}
+                    disabled={sourceBusy}
+                    onClick={() => {
+                      setSourceError('');
+                      setRemovingSource({ id: source.id, name: source.name });
+                    }}
+                  >
+                    {copy('删除')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <StatusNotice as="p" tone="neutral">
+              {copy('还没有自定义来源。点击「添加来源」输入栏目、RSS 或 Atom 网址。')}
+            </StatusNotice>
+          )}
+          <small>{copy('改名会同步所有引用它的方案；删除来源也会从方案中移除。')}</small>
+          {sourceError && <Alert type="error" title={sourceError} />}
+        </Modal>
+      )}
+      {renaming && !addingSource && (
+        <Modal
+          open
+          onCancel={() => {
+            if (!sourceBusy) setRenaming(undefined);
+          }}
+          title={copy('重命名来源')}
+          overlaySize="compact"
+          footer={
+            <>
+              <Button type="text" disabled={sourceBusy} onClick={() => setRenaming(undefined)}>
+                {copy('取消')}
+              </Button>
+              <SaveButton
+                variant="solid"
+                icon={null}
+                loading={sourceBusy}
+                disabled={!renaming.name.trim()}
+                onClick={() => void renameSource()}
+              >
+                {copy('保存')}
+              </SaveButton>
+            </>
+          }
+        >
+          <p>{copy('改名后，所有引用它的订阅方案会同步使用新名称。')}</p>
+          <Input
+            autoFocus
+            maxLength={100}
+            value={renaming.name}
+            disabled={sourceBusy}
+            onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || !renaming.name.trim() || sourceBusy) return;
+              e.preventDefault();
+              void renameSource();
+            }}
+          />
+          {sourceError && <Alert type="error" title={sourceError} />}
+        </Modal>
+      )}
+      {removingSource && !addingSource && (
+        <Modal
+          open
+          onCancel={() => {
+            if (!sourceBusy) setRemovingSource(undefined);
+          }}
+          title={copy('删除来源')}
+          overlaySize="compact"
+          footer={
+            <>
+              <Button
+                type="text"
+                disabled={sourceBusy}
+                onClick={() => setRemovingSource(undefined)}
+              >
+                {copy('取消')}
+              </Button>
+              <Button variant="solid" loading={sourceBusy} onClick={() => void removeSource()}>
+                {copy('删除')}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            {copy(
+              '删除「{{v0}}」后，引用它的订阅方案会同步移除该来源；方案失去全部来源时会连同方案一起删除。',
+              { v0: removingSource.name }
+            )}
+          </p>
+          {sourceError && <Alert type="error" title={sourceError} />}
+        </Modal>
+      )}
+      {removingPlan && !addingSource && (
+        <Modal
+          open
+          onCancel={() => {
+            if (!sourceBusy) setRemovingPlan(undefined);
+          }}
+          title={copy('删除订阅方案')}
+          overlaySize="compact"
+          footer={
+            <>
+              <Button type="text" disabled={sourceBusy} onClick={() => setRemovingPlan(undefined)}>
+                {copy('取消')}
+              </Button>
+              <Button variant="solid" loading={sourceBusy} onClick={() => void removePlan()}>
+                {copy('删除')}
+              </Button>
+            </>
+          }
+        >
+          <p>
+            {copy('删除「{{v0}}」后不可恢复。已保存的来源仍保留在目录中。', {
+              v0: removingPlan.name
+            })}
+          </p>
+          {sourceError && <Alert type="error" title={sourceError} />}
+        </Modal>
       )}
       {draft && !addingSource && (
         <Modal

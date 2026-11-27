@@ -679,10 +679,15 @@ export const configSchema = z.strictObject({
     .default(null),
   knowledgeSubscription: z
     .strictObject({
-      configuration: z.record(z.string().min(1).max(128), z.string().max(4096)),
-      networkHosts: z.array(z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/)).max(64)
+      configuration: z.record(z.string().min(1).max(128), z.string().max(4096))
     })
     .optional(),
+  /** knowledgeSubscription note: configuration.ffmpeg, configuration.ffprobe and the
+   *  former networkHosts list are not configuration any more — FFmpeg and the extra
+   *  CDN allowlist are set on the plugin page (or via knowledge.config.save) and
+   *  persisted in the local database. configuration.modelTimeoutMs is fixed in code.
+   *  Older files that still carry those keys are accepted; see
+   *  stripRetiredKnowledgeSettings. */
   /** Installed-MCP serving (P25d, round-22 wiring): the standard package keys
    *  this process exposes to the model as plugin.<key> capabilities through
    *  the installed-MCP owner. Outbound MCP is operator-approved, so the served
@@ -1413,7 +1418,8 @@ function upgradeRetiredHostAdapters(value: unknown): unknown {
   if (!configObject(value) || !configObject(value.mcp) || !Array.isArray(value.mcp.executables))
     return value;
   const executables = [];
-  let settings = value.knowledgeSubscription;
+  let settings = value.knowledgeSubscription as
+    { configuration: Record<string, string> } | undefined;
   for (const program of value.mcp.executables) {
     if (!configObject(program) || !Object.hasOwn(program, 'hostAdapter')) {
       executables.push(program);
@@ -1464,13 +1470,32 @@ function upgradeRetiredHostAdapters(value: unknown): unknown {
       required.some((operation) => !capabilities.includes(operation))
     )
       continue;
-    settings = { configuration: adapter.configuration, networkHosts: adapter.networkHosts ?? [] };
+    settings = { configuration: adapter.configuration as Record<string, string> };
   }
   return {
     ...value,
     mcp: { ...value.mcp, executables },
     ...(settings === undefined ? {} : { knowledgeSubscription: settings })
   };
+}
+
+/** ffmpeg, ffprobe and the CDN allowlist moved from config.yaml to the plugin page
+ *  (persisted locally), and modelTimeoutMs is fixed in code. Older files may still
+ *  carry them; drop the retired keys so a strict schema keeps accepting the file
+ *  instead of failing the whole startup. */
+function stripRetiredKnowledgeSettings(value: unknown): unknown {
+  if (!configObject(value)) return value;
+  const settings = value.knowledgeSubscription;
+  if (!configObject(settings)) return value;
+  const { networkHosts: _retiredHosts, ...rest } = settings;
+  if (!configObject(rest.configuration)) return { ...value, knowledgeSubscription: rest };
+  const configuration = { ...rest.configuration };
+  // Page-owned: a stale file value must never resurrect a path the user cleared on the page.
+  delete configuration.ffmpeg;
+  delete configuration.ffprobe;
+  // Fixed in code: a file value must never override the built-in timeout.
+  delete configuration.modelTimeoutMs;
+  return { ...value, knowledgeSubscription: { ...rest, configuration } };
 }
 
 export async function loadConfig(filename: string): Promise<AppConfig> {
@@ -1532,7 +1557,9 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
       throw new Error('Runtime credentials unavailable or invalid; values are not logged.');
     }
   }
-  const result = configSchema.safeParse(upgradeRetiredHostAdapters(data));
+  const result = configSchema.safeParse(
+    stripRetiredKnowledgeSettings(upgradeRetiredHostAdapters(data))
+  );
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
     throw new Error(`Invalid configuration fields: ${fields}`);

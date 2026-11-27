@@ -20,10 +20,15 @@ export const applicationDomains = {
     'knowledge.video',
     'knowledge.plans.list',
     'knowledge.plans.save',
+    'knowledge.plans.remove',
     'knowledge.sources.preview',
     'knowledge.sources.add',
+    'knowledge.sources.update',
+    'knowledge.sources.remove',
     'knowledge.speech.get',
-    'knowledge.speech.save'
+    'knowledge.speech.save',
+    'knowledge.config.get',
+    'knowledge.config.save'
   ],
   klein: ['klein.inspect', 'klein.validate', 'klein.compile', 'klein.observe', 'klein.install'],
   appweave: [

@@ -98,6 +98,71 @@ spec:
         knowledge-subscription:
           resourceType: knowledge-subscription
           action: knowledge.sources.add
+    knowledge.sources.update:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 修改新闻来源
+      description: 修改自定义来源的标题，并同步更新引用它的所有订阅方案。修改网址需先删除来源再预览新网址重新添加。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.sources.update
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.sources.update
+    knowledge.sources.remove:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 删除新闻来源
+      description: 删除自定义来源，并从引用它的所有订阅方案中同步移除；方案失去全部来源时会连同方案一起删除。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.sources.remove
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.sources.remove
+    knowledge.plans.remove:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 删除订阅方案
+      description: 删除一个订阅方案。只删除方案本身，来源仍保留在目录中。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.plans.remove
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.plans.remove
+    knowledge.config.get:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 查看本机运行配置
+      description: 查看本机知识订阅运行配置：FFmpeg/FFprobe 绝对路径、额外放行的图片 CDN 域名列表。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.config.get
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.config.get
+    knowledge.config.save:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 保存本机运行配置
+      description: 保存本机知识订阅运行配置（FFmpeg/FFprobe 绝对路径、额外放行的图片 CDN 域名）。保存即生效，无需重启。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.config.save
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.config.save
     knowledge.speech.get:
       kind: session
       entry: keeco-knowledge-subscription
@@ -145,8 +210,28 @@ spec:
           en:
             title: Add a source
             description: Save a previewed source to your personal directory.
-    knowledge.plans.list:
+    knowledge.sources.update:
       order: 3
+      metadata:
+        i18n:
+          zh-CN:
+            title: 修改新闻来源
+            description: 修改自定义来源的标题，同步更新引用它的方案。
+          en:
+            title: Rename a source
+            description: Rename a custom source and update the plans that use it.
+    knowledge.sources.remove:
+      order: 4
+      metadata:
+        i18n:
+          zh-CN:
+            title: 删除新闻来源
+            description: 删除自定义来源，并从引用它的方案中移除。
+          en:
+            title: Remove a source
+            description: Remove a custom source and drop it from the plans that use it.
+    knowledge.plans.list:
+      order: 5
       metadata:
         i18n:
           zh-CN:
@@ -156,7 +241,7 @@ spec:
             title: List subscription plans
             description: See available sources, saved plans and the topics they follow.
     knowledge.plans.save:
-      order: 4
+      order: 6
       metadata:
         i18n:
           zh-CN:
@@ -165,8 +250,38 @@ spec:
           en:
             title: Save a plan
             description: Choose sources and topics to create or update a subscription plan.
+    knowledge.plans.remove:
+      order: 7
+      metadata:
+        i18n:
+          zh-CN:
+            title: 删除订阅方案
+            description: 删除不再需要的订阅方案。
+          en:
+            title: Remove a plan
+            description: Remove a subscription plan you no longer need.
+    knowledge.config.get:
+      order: 8
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看本机运行配置
+            description: 查看 FFmpeg 路径与额外放行的域名。
+          en:
+            title: View host settings
+            description: View FFmpeg paths and extra allowed hosts.
+    knowledge.config.save:
+      order: 9
+      metadata:
+        i18n:
+          zh-CN:
+            title: 保存本机运行配置
+            description: 修改 FFmpeg 路径与额外放行的域名，保存即生效。
+          en:
+            title: Save host settings
+            description: Update FFmpeg paths and extra allowed hosts; applies immediately.
     knowledge.brief:
-      order: 5
+      order: 10
       metadata:
         i18n:
           zh-CN:
@@ -176,7 +291,7 @@ spec:
             title: Generate a news brief
             description: Generate a brief in a session with images and links to the original articles.
     knowledge.video:
-      order: 6
+      order: 11
       metadata:
         i18n:
           zh-CN:
@@ -198,10 +313,25 @@ spec:
       operations:
         - knowledge.sources.preview
         - knowledge.sources.add
+        - knowledge.sources.update
+        - knowledge.sources.remove
         - knowledge.plans.list
         - knowledge.plans.save
-    delivery:
+        - knowledge.plans.remove
+    host:
       order: 2
+      title: 本机运行配置
+      summary: 查看和修改 FFmpeg 路径与额外放行的图片 CDN 域名。
+      metadata:
+        i18n:
+          en:
+            title: Host settings
+            summary: View and edit FFmpeg paths and extra allowed image CDN hosts.
+      operations:
+        - knowledge.config.get
+        - knowledge.config.save
+    delivery:
+      order: 3
       title: 简报与视频
       summary: 在会话里生成带原文链接的简报，并可将简报制作成视频。
       metadata:

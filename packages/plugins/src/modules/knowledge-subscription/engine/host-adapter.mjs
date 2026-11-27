@@ -16,6 +16,83 @@ const errorCode = (error) => {
   const code = error.message.split(':', 1)[0];
   return /^(?:knowledge|app_host)_[a-z0-9_]+$/.test(code) ? code : error.name;
 };
+/**
+ * Operator diagnostics a trusted host port attached to an error (see
+ * `SpeechDiagnostic` in the host). The video path hands the host's own Error
+ * object to this adapter, so the fields arrive intact. Only known diagnostic
+ * keys are read and only bounded primitives are kept: the narration text and
+ * the credential never travel on this object, and an unexpected property
+ * cannot carry them into the log.
+ */
+const diagnosticKeys = [
+  'url',
+  'model',
+  'voice',
+  'inputChars',
+  'status',
+  'reason',
+  'upstreamMessage',
+  'segmentIndex',
+  'segmentCount'
+];
+const videoFailureDetail = (error) => {
+  const detail = error instanceof Error ? error.speechDiagnostic : undefined;
+  if (!detail || typeof detail !== 'object') return undefined;
+  const kept = {};
+  for (const key of diagnosticKeys) {
+    const value = detail[key];
+    if (typeof value === 'number' && Number.isFinite(value)) kept[key] = value;
+    else if (typeof value === 'string' && value.length <= 300) kept[key] = value;
+  }
+  return Object.keys(kept).length ? kept : undefined;
+};
+/**
+ * User-facing next step for a failed video. Each message names the action
+ * that can actually fix its failure class, so a transport problem never tells
+ * the user to change the voice, and a refused voice never tells them to
+ * check FFmpeg. The matching host codes are defined in `apps/api/src/gateway-tts.ts`
+ * and `application-host-speech.ts`.
+ */
+export function videoFailureGuidance(code) {
+  const speechPage = '请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域';
+  if (
+    code === 'knowledge_video_host_unavailable' ||
+    code === 'app_host_video_unavailable' ||
+    code === 'host_video_paths_invalid'
+  )
+    return '本机当前没有可用的 FFmpeg，无法生成视频。请到「能力 → 插件 → 知识订阅」页面的“本机运行配置”区域检查 ffmpeg 与 ffprobe 的路径：两项都需填写绝对路径，且文件必须真实存在（路径已删除、移动或留空时视频不可用）。修改后保存即生效，无需重启。';
+  if (code === 'app_host_speech_unavailable' || code === 'app_host_speech_route_changed')
+    return `视频配音尚未配置或所选语音模型不可用。${speechPage}选择语音模型和音色后重试。`;
+  if (code === 'app_host_speech_budget_exhausted')
+    return '本次口播文本超出了单次配音的长度上限。请先生成一份更短的简报，再做视频。';
+  if (
+    code === 'app_host_speech_upstream_rejected_400' ||
+    code === 'app_host_speech_upstream_rejected_422'
+  )
+    return `语音供应商不接受当前配音参数（模型或音色）。${speechPage}换成该模型支持的音色后再试。本机 FFmpeg 已配置，不是这次失败的原因。`;
+  if (
+    code === 'app_host_speech_upstream_rejected_401' ||
+    code === 'app_host_speech_upstream_rejected_403'
+  )
+    return '语音供应商拒绝了身份验证。请到「能力 → 模型」检查该语音模型所属供应商的密钥和授权状态后再试。';
+  if (code === 'app_host_speech_upstream_rejected_404')
+    return '语音供应商找不到所选的配音模型或接口地址。请到「能力 → 模型」检查该语音模型的接口地址和模型名后再试。';
+  if (code.startsWith('app_host_speech_upstream_rejected_'))
+    return '语音供应商暂时无法完成这次配音（服务端错误或限流）。请稍后重试；如果持续出现，请到「能力 → 模型」检查该语音模型所属供应商的状态。';
+  if (code === 'app_host_speech_upstream_unreachable')
+    return '无法连接到语音供应商，请求没有送达。请检查本机网络或代理是否能访问该供应商的接口地址后重试。这与音色设置无关，本机 FFmpeg 已配置，不是这次失败的原因。';
+  if (code === 'app_host_speech_upstream_interrupted')
+    return '语音供应商返回的音频在传输中途断开了。请稍后重试；如果持续出现，请检查本机网络或代理的稳定性。这与音色设置无关。';
+  if (code === 'app_host_speech_upstream_invalid' || code === 'app_host_speech_duration_invalid')
+    return '语音供应商返回的音频无法使用（内容为空或时长异常）。请稍后重试；如果持续出现，请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域换一个音色后再试。';
+  if (code === 'app_host_speech_size_limit')
+    return '这次配音的总时长超出了单次视频的上限。请先生成一份更短的简报，再做视频。';
+  if (code === 'app_host_speech_endpoint_invalid')
+    return '所选语音模型的接口地址不是有效的 HTTPS 地址。请到「能力 → 模型」检查该供应商的接口地址后再试。';
+  if (code === 'app_host_brief_context_missing' || code === 'knowledge_video_script_invalid')
+    return '当前对话还没有可用的图文简报。请先生成一份简报，再说“把这份简报做成视频”。';
+  return '本次视频未完成。请检查本机 FFmpeg 与配音配置，或稍后重试。本轮不自动重试。';
+}
 async function runWorker({
   configuration,
   moduleName,
@@ -193,10 +270,15 @@ export async function createPluginEngine({ configuration }) {
       if (
         toolName === 'knowledge.plans.list' ||
         toolName === 'knowledge.plans.save' ||
+        toolName === 'knowledge.plans.remove' ||
         toolName === 'knowledge.sources.preview' ||
         toolName === 'knowledge.sources.add' ||
+        toolName === 'knowledge.sources.update' ||
+        toolName === 'knowledge.sources.remove' ||
         toolName === 'knowledge.speech.get' ||
-        toolName === 'knowledge.speech.save'
+        toolName === 'knowledge.speech.save' ||
+        toolName === 'knowledge.config.get' ||
+        toolName === 'knowledge.config.save'
       ) {
         await assertCurrent();
         callerSignal.throwIfAborted();
@@ -211,7 +293,17 @@ export async function createPluginEngine({ configuration }) {
         const key = runId + ':video';
         if (failures.get(key)?.expires > Date.now()) return failures.get(key).result;
         try {
-          if (!configuration.ffmpeg) throw Error('knowledge_video_host_unavailable');
+          // Ask the host whether video is possible right now. The host re-reads
+          // the plugin page settings and checks the files on every call, so a
+          // path cleared on the page or deleted afterwards stops the video
+          // here, before any narration is synthesized. A host that cannot
+          // answer is treated the same as "no": the stale snapshot is never
+          // trusted to start a render.
+          const available = await host.call('video.availability', {}).then(
+            (answer) => answer?.available === true,
+            () => false
+          );
+          if (!available) throw Error('knowledge_video_host_unavailable');
           const { generateVideo } = await import('./video.mjs');
           return await generateVideo({ host, configuration, signal: callerSignal, assertCurrent });
         } catch (error) {
@@ -224,20 +316,7 @@ export async function createPluginEngine({ configuration }) {
             error instanceof Error && typeof error.userGuidance === 'string'
               ? error.userGuidance
               : undefined;
-          const guidance =
-            attached ??
-            (code === 'knowledge_video_host_unavailable' ||
-            code === 'app_host_video_unavailable' ||
-            code === 'host_video_paths_invalid'
-              ? '本机未配置 FFmpeg，无法生成视频。请管理员在宿主配置中提供 ffmpeg 与 ffprobe 的绝对路径后重试。'
-              : code === 'app_host_speech_unavailable' || code === 'app_host_speech_route_changed'
-                ? '视频配音尚未配置或所选语音模型不可用。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色后重试。'
-                : code.startsWith('app_host_speech_upstream_')
-                  ? '语音供应商拒绝了这次配音。请到「能力 → 插件 → 知识订阅」的“视频配音”里换成该模型支持的音色后再试。本机 FFmpeg 已配置，不是这次失败的原因。'
-                  : code === 'app_host_brief_context_missing' ||
-                      code === 'knowledge_video_script_invalid'
-                    ? '当前对话还没有可用的图文简报。请先生成一份简报，再说“把这份简报做成视频”。'
-                    : '本次视频未完成。请检查本机 FFmpeg 与配音配置，或稍后重试。本轮不自动重试。');
+          const guidance = attached ?? videoFailureGuidance(code);
           const result = {
             isError: true,
             content: [
@@ -261,7 +340,16 @@ export async function createPluginEngine({ configuration }) {
             message: guidance
           });
           // Preserve bounded diagnostics in the trusted host log, not user-visible provider output.
-          console.error('knowledge video failed:', errorCode(error));
+          // The host port has already logged its own classified detail for the
+          // failing operation; this line ties it to the video run and stage.
+          console.error(
+            'knowledge video failed:',
+            JSON.stringify({
+              code,
+              tool: toolName,
+              ...((detail) => (detail ? { detail } : {}))(videoFailureDetail(error))
+            })
+          );
           return result;
         }
       }

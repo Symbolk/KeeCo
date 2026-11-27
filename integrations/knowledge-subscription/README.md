@@ -2,9 +2,11 @@
 
 复用团队的科技爬虫与 VideoAgent 内核。应用不配置模型 API Key，不自行选择模型提供方。`knowledge.brief` 抓取、分析并交付图文简报；同一对话中说“把这份简报做成视频”，`knowledge.video` 复用简报配图生成带配音、字幕的视频，并由宿主交付播放器。
 
-在桌面端打开「能力 → 插件 → 知识订阅」，点击「启用知识订阅」。在同一页新建方案，选择新闻来源，填写关注点并保存。点击「在会话中使用」会打开已选中该方案的会话草稿，发送后开始采集。
+在桌面端打开「能力 → 插件 → 知识订阅」，点击「启用知识订阅」。在同一页新建方案，选择新闻来源，填写关注点并保存，也可删除不再需要的方案。点击「在会话中使用」会打开已选中该方案的会话草稿，发送后开始采集。
 
-点击「添加来源」，粘贴公开 HTTPS 栏目、RSS 或 Atom 地址。预览会读取同站文章，显示能提取正文和发布日期的样例。确认来源名称后可与内置来源一起使用，每个方案最多选择 12 个来源。添加或使用自定义来源无需重启。
+点击「配置来源」管理自定义来源：粘贴公开 HTTPS 栏目、RSS 或 Atom 地址后预览同站文章，确认来源名称即可与内置来源一起使用，每个方案最多选择 12 个来源；已添加的来源可重命名或删除，改动会同步所有引用它的方案（删除来源会把该来源从方案中移除，方案失去全部来源时连同方案一起删除）。要修改来源网址，先删除再预览新网址重新添加。添加或修改自定义来源无需重启。
+
+插件页「本机运行配置」区域可直接配置 FFmpeg/FFprobe 绝对路径和额外放行的图片 CDN 域名，保存即生效、无需重启，也可在会话中让助手调用 `knowledge.config.get` / `knowledge.config.save` 修改。
 
 也可以点击「在会话中配置」，直接告诉 KeeCo “把量子位和机器之心保存为 AI 观察，关注模型发布”。会话用同一个方案目录查询来源和版本，保存后可在插件页继续编辑。定时运行由用户在方案的「设置定时任务」中指定时间。
 
@@ -42,7 +44,7 @@ python3.12 -m venv /absolute/path/knowledge-venv
 
 ## 视频运行环境
 
-向 `knowledgeRegistration` 传入可选 `video: { ffmpeg, ffprobe }` 和 `speech: { provider, model?, voice? }`。视频渲染由宿主的 `video.render` 能力完成（Node 直接调用 FFmpeg），不再依赖 Python 渲染器或 VideoAgent 源码 checkout；FFmpeg 需要 libx264、libmp3lame、libass。操作员只需在本机配置 ffmpeg 与 ffprobe 的绝对路径即可启用视频。
+向 `knowledgeRegistration` 传入可选 `video: { ffmpeg, ffprobe }` 和 `speech: { provider, model?, voice? }`。视频渲染由宿主的 `video.render` 能力完成（Node 直接调用 FFmpeg），不再依赖 Python 渲染器或 VideoAgent 源码 checkout；FFmpeg 需要 libx264、libmp3lame、libass。ffmpeg 与 ffprobe 的绝对路径只在插件页「本机运行配置」区域或会话中（`knowledge.config.save`）配置并持久化到本机数据库，保存即生效、无需重启；`config.yaml` 中的同名键不再被读取，清空保存即为关闭视频，不会回退到配置文件。
 
 配音支持两种后端：`gateway-tts` 从个人模型目录解析任意 `openai.audio.speech` 路由（DashScope 兼容模式 qwen3-tts、OpenRouter 等），凭据保留在宿主可信边界内，请求只携带模型、文本、音色和 `response_format`；`macos-speech` 保留 macOS 系统语音。口播使用当前任务绑定的宿主模型，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。语音模型与音色可在插件页「视频配音」区域或会话中直接配置；音色按「供应商+模型」记忆，未配置 FFmpeg 时配音工具不可用。
 

@@ -868,6 +868,60 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     h = crashed;
   });
 
+  it.each(['already expired', 'expires while waiting'])(
+    'rechecks cleanup evidence when the owner lease %s',
+    async (boundary) => {
+      await h.owner.close();
+      const durable = new InMemoryInstalledMcpStore();
+      const store: InstalledMcpStore = {
+        durability: 'sqlite',
+        transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
+        listRecoverable: (at) => durable.listRecoverable(at)
+      };
+      h = harness({ installedStore: store });
+      const { row } = await activate(h, peer);
+      const ctx = await contextOf(h, row);
+      await h.owner.close();
+      const expired = new Date(Date.now() - 1_000).toISOString();
+      const waitForExpiry = boundary === 'expires while waiting';
+      await durable.transact(actor.tenantId, (state) => {
+        const binding = state.bindings[0]!;
+        binding.state = 'releasing';
+        binding.ownerId = 'previous-owner';
+        binding.ownerLeaseUntil = waitForExpiry
+          ? new Date(Date.now() + 60_000).toISOString()
+          : expired;
+      });
+      const transact = store.transact;
+      let transactions = 0;
+      store.transact = async (tenantId, mutate) => {
+        const index = ++transactions;
+        if (index === (waitForExpiry ? 3 : 2)) {
+          store.transact = transact;
+          await durable.transact(tenantId, (state) => {
+            state.bindings[0]!.failure = 'cleanup_unconfirmed';
+          });
+        }
+        const result = await transact(tenantId, mutate);
+        if (waitForExpiry && index === 1)
+          await durable.transact(tenantId, (state) => {
+            state.bindings[0]!.ownerLeaseUntil = expired;
+          });
+        return result;
+      };
+      const next = harness({ installedStore: store });
+      try {
+        expect(await code(next.owner.release(ctx))).toBe('owner_cleanup_unconfirmed');
+        expect(durable.snapshot(actor.tenantId).bindings[0]).toMatchObject({
+          state: 'releasing',
+          failure: 'cleanup_unconfirmed'
+        });
+      } finally {
+        await next.owner.close();
+      }
+    }
+  );
+
   it('an owner that cannot close a fenced connection records it, so its expiring lease is not read as a receipt', async () => {
     await h.owner.close();
     const durable = new InMemoryInstalledMcpStore();
@@ -921,6 +975,52 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     expect(durable.snapshot(actor.tenantId).bindings[0]!.state).toBe('releasing');
     await next.owner.close();
     h = holding;
+  });
+
+  it('keeps the fence when a live owner is still closing at the takeover boundary', async () => {
+    await h.owner.close();
+    const durable = new InMemoryInstalledMcpStore();
+    const store: InstalledMcpStore = {
+      durability: 'sqlite',
+      transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
+      listRecoverable: (at) => durable.listRecoverable(at)
+    };
+    h = harness({ installedStore: store, limits: { closeTimeoutMs: 1_000 } });
+    const { row } = await activate(h, peer);
+    const ctx = await contextOf(h, row);
+    const { live } = h.owner as unknown as {
+      live: Map<string, { runtime: { close(): Promise<void> } }>;
+    };
+    const { runtime } = [...live.values()][0]!;
+    const realClose = runtime.close.bind(runtime);
+    const closing = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    runtime.close = async () => {
+      closing.resolve();
+      await finish.promise;
+      await realClose();
+    };
+    const release = h.owner.release(ctx);
+    const next = harness({ installedStore: store, limits: { closeTimeoutMs: 20 } });
+    try {
+      await closing.promise;
+      await store.transact(actor.tenantId, (state) => {
+        state.bindings[0]!.ownerLeaseUntil = new Date(Date.now() - 1_000).toISOString();
+      });
+      expect(await code(next.owner.release(ctx))).toBe('owner_cleanup_unconfirmed');
+      expect(durable.snapshot(actor.tenantId).bindings[0]).toMatchObject({
+        state: 'releasing',
+        failure: 'cleanup_pending'
+      });
+    } finally {
+      finish.resolve();
+      await release;
+      await next.owner.close();
+    }
+    expect(durable.snapshot(actor.tenantId).bindings[0]).toMatchObject({
+      state: 'released',
+      failure: null
+    });
   });
 });
 

@@ -27,17 +27,27 @@ export interface ChannelEventHeaders {
   readonly query: Readonly<Record<string, string | string[] | undefined>>;
 }
 
-/** Exactly one of challenge / message / ignored / binding. Application decoders
- * normalize protocol data; the host adds the verified owner and live authority. */
-export interface ChannelDecodeOutcome {
+type ChannelDecodeResults = {
+  readonly challenge: string;
+  readonly message: import('./types.js').InboundMessage;
+  readonly ignored: string;
+  readonly binding: ChannelBindingRequest;
+};
+
+/** Host-owned fields carried alongside every decoder outcome. */
+type ChannelDecodeContext = {
   /** Host-owned guard retained across identity resolution and admission awaits. */
   readonly assertActive?: () => Promise<void>;
   readonly credentialTenantId?: string;
-  readonly challenge?: string;
-  readonly message?: import('./types.js').InboundMessage;
-  readonly ignored?: string;
-  readonly binding?: ChannelBindingRequest;
-}
+};
+
+/** A decoder produces exactly one callback outcome at the adapter boundary. */
+export type ChannelDecodeOutcome = {
+  [Kind in keyof ChannelDecodeResults]: ChannelDecodeContext &
+    Pick<ChannelDecodeResults, Kind> & {
+      readonly [Other in Exclude<keyof ChannelDecodeResults, Kind>]?: never;
+    };
+}[keyof ChannelDecodeResults];
 
 /** A binding-code command detected by the application's message protocol. */
 export interface ChannelBindingRequest {

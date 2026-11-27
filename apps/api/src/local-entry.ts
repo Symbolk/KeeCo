@@ -5605,7 +5605,16 @@ export async function startPersonalLocal(
           connect: async (actor, id, url, consent, version) =>
             localMcp?.connectMemory(actor, id, url, consent, version),
           engineAvailable: () => !!runtime.context.get('memory')?.available,
-          restoreFailed: () => app.log.warn('Could not restore the installed LinkeeMem service')
+          restoreFailed: (error, step) => {
+            const { code } = (error ?? {}) as { code?: unknown };
+            app.log.warn(
+              {
+                step,
+                code: typeof code === 'string' && /^[a-z0-9_]+$/i.test(code) ? code : undefined
+              },
+              'Could not restore the installed LinkeeMem service'
+            );
+          }
         })
       : undefined;
 

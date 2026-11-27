@@ -798,6 +798,130 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await h.owner.release(ctx);
     expect(snapshotOf(h).bindings[0]!.state).toBe('released');
   });
+
+  it("a release fenced before a crashed owner's lease expires is confirmed once that lease has expired", async () => {
+    const { row } = await activate(h, peer);
+    // The process that owns the binding exits without suspending it.
+    const crashed = h.owner;
+    const next = harness({
+      platformStore: h.platformStore,
+      installedStore: h.installedStore,
+      intents: h.intents,
+      secrets: h.secrets,
+      artifacts: h.artifacts,
+      limits: { timeoutMs: 2_000 }
+    });
+    const ctx = await contextOf(next, row);
+    // The restart comes while the lease the crashed process last renewed is still valid.
+    expect(await code(next.owner.release(ctx))).toBe('owner_cleanup_unconfirmed');
+    expect(snapshotOf(next).bindings[0]!.state).toBe('releasing');
+    // The next attempt must not be stranded by the fence the earlier one left behind.
+    await next.installedStore.transact(actor.tenantId, (state) => {
+      state.bindings[0]!.ownerLeaseUntil = new Date(Date.now() - 1_000).toISOString();
+    });
+    await next.owner.release(ctx);
+    expect(snapshotOf(next).bindings[0]!.state).toBe('released');
+    expect(snapshotOf(next).bindings[0]!.ownerLeaseUntil).toBeNull();
+    await next.owner.close();
+    await crashed.close();
+    h = next;
+  });
+
+  it("without an owner router a release waits for a crashed owner's lease rather than giving up", async () => {
+    await h.owner.close();
+    const durable = new InMemoryInstalledMcpStore();
+    const store: InstalledMcpStore = {
+      durability: 'sqlite',
+      transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
+      listRecoverable: (at) => durable.listRecoverable(at)
+    };
+    const options = {
+      installedStore: store,
+      limits: { timeoutMs: 2_000, closeTimeoutMs: 40 },
+      ownerLeaseTtlMs: 400,
+      ownerLeaseRenewMs: 50
+    };
+    const crashed = harness(options);
+    const { row } = await activate(crashed, peer);
+    await crashed.owner.close();
+    // A crashed process leaves no `suspended` row. This is the shape an earlier release
+    // left behind when it arrived before that process's lease had expired.
+    const lease = Date.now() + 250;
+    await store.transact(actor.tenantId, (state) => {
+      const binding = state.bindings[0]!;
+      binding.state = 'releasing';
+      binding.ownerId = 'crashed-owner';
+      binding.ownerLeaseUntil = new Date(lease).toISOString();
+    });
+    const next = harness({
+      ...options,
+      platformStore: crashed.platformStore,
+      intents: crashed.intents,
+      secrets: crashed.secrets,
+      artifacts: crashed.artifacts
+    });
+    // The cleanup deadline is far shorter than the lease: giving up there strands the fence.
+    await next.owner.release(await contextOf(next, row));
+    expect(Date.now()).toBeGreaterThanOrEqual(lease);
+    expect(durable.snapshot(actor.tenantId).bindings[0]!.state).toBe('released');
+    await next.owner.close();
+    h = crashed;
+  });
+
+  it('an owner that cannot close a fenced connection records it, so its expiring lease is not read as a receipt', async () => {
+    await h.owner.close();
+    const durable = new InMemoryInstalledMcpStore();
+    const store: InstalledMcpStore = {
+      durability: 'sqlite',
+      transact: (tenantId, mutate) => durable.transact(tenantId, mutate),
+      listRecoverable: (at) => durable.listRecoverable(at)
+    };
+    const diagnostics: string[] = [];
+    const holding = harness({
+      installedStore: store,
+      limits: { timeoutMs: 500, closeTimeoutMs: 30 },
+      ownerLeaseTtlMs: 400,
+      ownerLeaseRenewMs: 50,
+      onOwnerDiagnostic: (event) => diagnostics.push(event.name)
+    });
+    const { row } = await activate(holding, peer);
+    // A hanging runtime close on this owner's live binding.
+    const live = (
+      holding.owner as unknown as { live: Map<string, { runtime: { close(): Promise<void> } }> }
+    ).live;
+    const entry = [...live.values()][0]!;
+    const realClose = entry.runtime.close.bind(entry.runtime);
+    entry.runtime.close = () => new Promise<void>(() => undefined);
+    // Another process fenced the key durably; this owner's next renewal sees the fence
+    // and cannot confirm the close.
+    await store.transact(actor.tenantId, (state) => {
+      state.bindings[0]!.state = 'releasing';
+    });
+    await until(
+      () => durable.snapshot(actor.tenantId).bindings[0]!.failure === 'cleanup_unconfirmed'
+    );
+    expect(durable.snapshot(actor.tenantId).bindings[0]!.state).toBe('releasing');
+    expect(diagnostics).toContain('lease_cleanup_failed');
+    entry.runtime.close = realClose;
+    // Once that lease has expired, a process without a router still may not call it closed.
+    await store.transact(actor.tenantId, (state) => {
+      state.bindings[0]!.ownerLeaseUntil = new Date(Date.now() - 1_000).toISOString();
+    });
+    const next = harness({
+      installedStore: store,
+      platformStore: holding.platformStore,
+      intents: holding.intents,
+      secrets: holding.secrets,
+      artifacts: holding.artifacts,
+      limits: { timeoutMs: 500, closeTimeoutMs: 30 }
+    });
+    expect(await code(next.owner.release(await contextOf(next, row)))).toBe(
+      'owner_cleanup_unconfirmed'
+    );
+    expect(durable.snapshot(actor.tenantId).bindings[0]!.state).toBe('releasing');
+    await next.owner.close();
+    h = holding;
+  });
 });
 
 it('returns an installation the system cleanup stopped, with the approval it already had', async () => {

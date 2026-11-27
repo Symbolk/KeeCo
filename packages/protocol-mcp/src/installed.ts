@@ -284,12 +284,16 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       try {
         await this.options.store.transact(live.context.actor.tenantId, (state) => {
           const binding = state.bindings.find((row) => row.id === live.id);
-          if (
-            !binding ||
-            binding.ownerId !== this.ownerId ||
-            (binding.state !== 'preparing' && binding.state !== 'ready')
-          )
+          if (!binding || binding.ownerId !== this.ownerId) return;
+          if (binding.state === 'releasing') {
+            // The fence stays. Record that this owner could not confirm its IO, so its
+            // expiring lease is not mistaken for a closure receipt.
+            binding.failure = 'cleanup_unconfirmed';
+            binding.tools = [];
+            binding.updatedAt = now();
             return;
+          }
+          if (binding.state !== 'preparing' && binding.state !== 'ready') return;
           binding.state = 'failed';
           binding.failure = 'cleanup_unconfirmed';
           binding.tools = [];
@@ -1678,11 +1682,19 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     if (fenced.previous === 'released') return;
     // `suspended` and (non-cleanup) `failed` rows were persisted only after their owner
     // confirmed all IO closed; every other live state needs this process or a receipt.
+    // The fence replaces the row's state but keeps its lease and failure. A row it fenced
+    // from `preparing`/`ready` therefore stays confirmable once that lease has expired,
+    // and one it fenced from a closed state stays confirmable at once: a release that
+    // arrives early must not strand the key in `releasing` for good.
+    const cleanupUnconfirmed = fenced.row.failure === 'cleanup_unconfirmed';
+    const leased = fenced.row.ownerLeaseUntil !== null;
+    const boundary = !cleanupUnconfirmed && (!leased || this.leaseExpired(fenced.row));
     const confirmedClosed =
       fenced.previous === 'suspended' ||
-      (fenced.previous === 'failed' && fenced.row.failure !== 'cleanup_unconfirmed') ||
+      (fenced.previous === 'failed' && !cleanupUnconfirmed) ||
       ((fenced.previous === 'preparing' || fenced.previous === 'ready') &&
-        this.leaseExpired(fenced.row));
+        this.leaseExpired(fenced.row)) ||
+      (fenced.previous === 'releasing' && boundary);
     try {
       if (fenced.row.ownerId === this.ownerId) {
         const live = this.live.get(id);
@@ -1712,16 +1724,32 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   private async remoteRelease(row: InstalledMcpBinding): Promise<void> {
     // The live owner observes the durable release fence during renewal and
     // acknowledges only after its transport has actually closed. Lease expiry
-    // alone is never a cleanup receipt.
+    // alone is never a cleanup receipt for an owner that found it could not close.
     if (!this.options.remoteRelease && this.options.store.durability !== 'memory') {
-      const deadline = Date.now() + this.closeTimeoutMs;
-      while (Date.now() < deadline) {
-        const closed = await this.options.store.transact(row.tenantId, (state) => {
-          const current = state.bindings.find((binding) => binding.id === row.id);
-          if (!current || current.ownerId !== row.ownerId) return denied('binding_changed');
-          return current.state === 'released';
+      // Without an owner router no other process can vouch for that owner. For a row
+      // that was live under a lease, the lease is the durable boundary: an owner that
+      // is still running acknowledges before it expires (or records that it could not),
+      // and one that has crashed never will. Wait for that boundary instead of giving
+      // up while it is still ahead.
+      const leaseBoundary = (binding: InstalledMcpBinding): number =>
+        binding.ownerLeaseUntil !== null && binding.failure !== 'cleanup_unconfirmed'
+          ? Date.parse(binding.ownerLeaseUntil)
+          : NaN;
+      const remaining = leaseBoundary(row) - Date.now();
+      const deadline =
+        Date.now() + Math.max(this.closeTimeoutMs, Number.isFinite(remaining) ? remaining : 0);
+      for (;;) {
+        const current = await this.options.store.transact(row.tenantId, (state) => {
+          const found = state.bindings.find((binding) => binding.id === row.id);
+          if (!found || found.ownerId !== row.ownerId) return denied('binding_changed');
+          return structuredClone(found);
         });
-        if (closed) return;
+        if (current.state === 'released') return;
+        // Nothing further can arrive for a row whose owner could not confirm its IO.
+        const boundary = leaseBoundary(current);
+        if (!Number.isFinite(boundary)) break;
+        if (boundary <= Date.now()) return;
+        if (Date.now() >= deadline) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       denied('owner_cleanup_unconfirmed');

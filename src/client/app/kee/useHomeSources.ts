@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import type { KeeEvent, KeeActivity } from '@keeco/contracts';
 import { getSessionDetail, getSessionItems, listSessionGoals } from '../session/sessionApi';
 import { personalCompanionApi } from '../session/personalCompanionApi';
@@ -40,6 +41,28 @@ async function readSession(
     throw new Error('会话权限已变化，请重新读取。');
   return { detail, goals: goals.goals, memory, items: [...items.values()], more: !!page.hasMore };
 }
+const homeEventsRefetchInterval = adaptiveRefetchInterval<{
+  events: KeeEvent[];
+  subjectId: string;
+  activity: KeeActivity[];
+}>({
+  activeMs: 6000,
+  maxMs: 30_000,
+  isActive: (data) => Boolean(data?.events.some((event) => event.state === 'pending'))
+});
+
+const homeChatRefetchInterval = adaptiveRefetchInterval({ activeMs: 6000, maxMs: 30_000 });
+const homeSessionRefetchInterval = adaptiveRefetchInterval<SessionFacts>({
+  activeMs: 6000,
+  maxMs: 30_000,
+  isActive: (facts) =>
+    Boolean(
+      facts?.detail?.liveRun &&
+      facts.detail.session.lifecycle === 'open' &&
+      !facts.detail.session.dispatchPaused
+    )
+});
+
 export function useHomeSources(
   owner: string | undefined,
   tenant: string | undefined,
@@ -48,9 +71,10 @@ export function useHomeSources(
   pages: Record<string, number>
 ) {
   const scope = [owner, tenant, userId];
-  const options = { enabled, retry: false as const, gcTime: 0, refetchInterval: 6000 };
+  const options = { enabled, retry: false as const, gcTime: 0 };
   const events = useQuery({
     ...options,
+    refetchInterval: homeEventsRefetchInterval,
     queryKey: ['kee-events', ...scope, 'home'],
     queryFn: ({ signal }) =>
       apiGet<{ events: KeeEvent[]; subjectId: string; activity: KeeActivity[] }>(
@@ -60,6 +84,7 @@ export function useHomeSources(
   });
   const chat = useQuery({
     ...options,
+    refetchInterval: homeChatRefetchInterval,
     queryKey: ['kee-private-session', ...scope],
     queryFn: personalCompanionApi.read
   });
@@ -93,7 +118,7 @@ export function useHomeSources(
   const sessions = useQueries({
     queries: sources.map((s) => ({
       ...options,
-      refetchInterval: s.reviewInputs ? 60_000 : options.refetchInterval,
+      refetchInterval: s.reviewInputs ? 60_000 : homeSessionRefetchInterval,
       queryKey: [
         'kee-home-session',
         ...scope,

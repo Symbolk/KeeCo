@@ -147,10 +147,44 @@ export function PeerConnectDialog({
       active = false;
     };
   }, [initialCode]);
+  const activeDeadlineMs = Math.max(
+    Number.isFinite(invitation ? Date.parse(invitation.expiresAt) : NaN)
+      ? Date.parse(invitation!.expiresAt)
+      : Number.NEGATIVE_INFINITY,
+    Number.isFinite(preview ? Date.parse(preview.expiresAt) : NaN)
+      ? Date.parse(preview!.expiresAt)
+      : Number.NEGATIVE_INFINITY
+  );
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!Number.isFinite(activeDeadlineMs)) return;
+    const initialNow = Date.now();
+    setNow(initialNow);
+    if (initialNow >= activeDeadlineMs) return;
+    let timer: number | undefined;
+    const syncAndArm = () => {
+      const current = Date.now();
+      setNow(current);
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+      if (current >= activeDeadlineMs || document.visibilityState === 'hidden') return;
+      timer = window.setInterval(() => {
+        const tick = Date.now();
+        setNow(tick);
+        if (tick >= activeDeadlineMs && timer !== undefined) {
+          window.clearInterval(timer);
+          timer = undefined;
+        }
+      }, 1000);
+    };
+    syncAndArm();
+    document.addEventListener('visibilitychange', syncAndArm);
+    return () => {
+      document.removeEventListener('visibilitychange', syncAndArm);
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [activeDeadlineMs]);
   const services = useQuery({
     queryKey: ['peer-network-services'],
     enabled: remoteAvailable && (remote || Boolean(preview?.remote || remoteReference)),

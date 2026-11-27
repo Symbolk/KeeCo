@@ -63,9 +63,39 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
       setInvitation(null);
       void issue();
     }
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
   }, [open]);
+  const invitationExpiresAt = invitation?.expiresAt;
+  useEffect(() => {
+    if (!open || !invitationExpiresAt) return;
+    const deadline = Date.parse(invitationExpiresAt);
+    const initialNow = Date.now();
+    setNow(initialNow);
+    if (!Number.isFinite(deadline) || initialNow >= deadline) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const syncAndArm = () => {
+      const current = Date.now();
+      setNow(current);
+      if (timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+      if (current >= deadline || document.visibilityState === 'hidden') return;
+      timer = setInterval(() => {
+        const tick = Date.now();
+        setNow(tick);
+        if (tick >= deadline && timer !== undefined) {
+          clearInterval(timer);
+          timer = undefined;
+        }
+      }, 1000);
+    };
+    syncAndArm();
+    document.addEventListener('visibilitychange', syncAndArm);
+    return () => {
+      document.removeEventListener('visibilitychange', syncAndArm);
+      if (timer !== undefined) clearInterval(timer);
+    };
+  }, [open, invitationExpiresAt]);
   const expired = invitation && Date.parse(invitation.expiresAt) <= now;
   const link =
     invitation && window.location.protocol === 'https:'

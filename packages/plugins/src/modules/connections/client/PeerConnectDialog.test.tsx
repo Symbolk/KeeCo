@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -387,4 +387,51 @@ it('generates the local QR code immediately on desktop without asking for its ex
   expect(screen.queryByLabelText('这台设备的名称')).toBeNull();
   expect(request.mock.calls.filter(([url]) => url.endsWith('/prepare'))).toHaveLength(1);
   expect(request.mock.calls.filter(([url]) => url.endsWith('/invite'))).toHaveLength(1);
+});
+
+it('pauses the 1s expiry timer while hidden and catches up immediately when visible again', async () => {
+  vi.unstubAllGlobals();
+  let visibility: DocumentVisibilityState = 'visible';
+  const visibilitySpy = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockImplementation(() => visibility);
+  const setIntervalSpy = vi.spyOn(window, 'setInterval');
+  const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
+  const baseTime = new Date('2030-01-01T00:00:00Z').getTime();
+  let fakeNow = baseTime;
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+  try {
+    request.mockImplementation(async (url: string) =>
+      url.endsWith('/invite')
+        ? { code: 'invitation', expiresAt: new Date(baseTime + 10_000).toISOString() }
+        : { pairs: [] }
+    );
+    mount();
+    await screen.findByRole('button', { name: '复制连接码' });
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(1);
+
+    visibility = 'hidden';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(clearIntervalSpy).toHaveBeenCalled();
+
+    visibility = 'visible';
+    fakeNow = baseTime + 5000;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(2);
+
+    fakeNow = baseTime + 12_000;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await screen.findByText('连接码已过期，请重新生成。');
+  } finally {
+    nowSpy.mockRestore();
+    visibilitySpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+    setIntervalSpy.mockRestore();
+  }
 });

@@ -50,6 +50,7 @@ export interface NativeToolSpec {
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
+  readonly activity?: NonNullable<ToolDefinition['activity']>;
   readonly id: string;
   readonly description: string;
   /** JSON Schema for the arguments (already model-facing). */
@@ -164,6 +165,7 @@ export function defineNativeTargetToolDefinitions(input: {
       {
         id: capability.id,
         ...(capability.display ? { display: capability.display } : {}),
+        ...(capability.activity ? { activity: capability.activity } : {}),
         description: capability.description ?? capability.id,
         schema: capability.inputSchema,
         sideEffect: capability.sideEffect
@@ -302,6 +304,7 @@ export function defineNativeToolDefinitions(
     const definition: ToolDefinition = {
       name,
       ...(display ? { display } : {}),
+      ...(spec.activity ? { activity: spec.activity } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
       ...(spec.taskReadScope && spec.sideEffect === 'none'

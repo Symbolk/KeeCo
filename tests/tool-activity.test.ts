@@ -49,6 +49,9 @@ describe('a tool states its own activity where it is defined', () => {
     expect(bind({ activity: 'fileRead' }).tools[0]).toMatchObject({ activity: 'fileRead' });
     expect(bind({}).tools[0]?.activity).toBeUndefined();
     expect(() => bind({ activity: 'teleport' })).toThrow(/tool\.activity/);
+    expect(() => bind({ operationActivities: { read: 'teleport' } })).toThrow(
+      /operationActivities/
+    );
   });
 
   it('decides the activity of a call without regard to the tool id', () => {

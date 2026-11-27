@@ -7,7 +7,8 @@ import {
   InMemorySessionStore,
   SessionEventReader,
   SessionItemProjection,
-  SessionPreviewHub
+  SessionPreviewHub,
+  pluginLifecycleEvent
 } from '@keeco/session';
 import {
   registerSessionEventRoutes,
@@ -65,6 +66,75 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty 
 }
 
 describe('Session event route read boundaries', () => {
+  it('includes mounted plugins outside a fresh timeline page until they are released', async () => {
+    const { app, store, scope } = await fixture({}, true);
+    const sessionId = 'stream-session';
+    const now = new Date();
+    const checkpoint = {
+      revision: 1,
+      state: 'mounted' as const,
+      at: now.toISOString(),
+      pluginId: 'fixture',
+      installationId: 'installed-fixture',
+      controlVersion: 1,
+      dependencies: [],
+      effects: { provided: [], capabilities: 1 }
+    };
+    const mounted = pluginLifecycleEvent('run', checkpoint, '载入插件 Fixture', 1);
+    const privateMount = pluginLifecycleEvent(
+      'run',
+      { ...checkpoint, installationId: 'private' },
+      '载入插件 Private',
+      1
+    );
+    try {
+      await store.appendEvents(scope, sessionId, [
+        mounted,
+        { ...privateMount, audience: 'owner' },
+        {
+          eventId: 'recent',
+          type: 'input.accepted',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: sessionId, eventId: 'recent' },
+          itemId: 'input:recent',
+          payload: { inputSeq: 2, text: 'A recent message' },
+          occurredAt: now
+        }
+      ]);
+      const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=1&before=${Number.MAX_SAFE_INTEGER}`;
+      const initial = await app.inject({ url });
+      expect(initial.statusCode).toBe(200);
+      expect(initial.json().items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        mounted.itemId,
+        'input:recent'
+      ]);
+      await store.appendEvents(scope, sessionId, [
+        pluginLifecycleEvent(
+          'run',
+          { ...checkpoint, revision: 2, state: 'released' },
+          '载入插件 Fixture',
+          1
+        ),
+        {
+          eventId: 'next',
+          type: 'input.accepted',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: sessionId, eventId: 'next' },
+          itemId: 'input:next',
+          payload: { inputSeq: 3 },
+          occurredAt: now
+        }
+      ]);
+      const released = await app.inject({ url });
+      expect(released.statusCode).toBe(200);
+      expect(released.json().items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        'input:next'
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('starts an empty JSON and SSE tail before event zero and delivers the first rename', async () => {
     const { app, store, scope } = await fixture({ heartbeatMs: 20 }, true);
     const abort = new AbortController();

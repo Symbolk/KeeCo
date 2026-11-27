@@ -100,6 +100,7 @@ export function callFileCategory(
  * once done. Other tools keep their conversation label, as does any call that did not finish.
  */
 export function callVerb(view: ReturnType<typeof presentCall>, language = i18n.language): string {
+  if (view.rowDisplay?.category) return view.label;
   const phrase = (progress: string, past: string) =>
     view.status === 'running'
       ? interfaceCopy(progress, {}, language)
@@ -368,7 +369,13 @@ export function presentCall(value: unknown, language = i18n.language) {
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const office = Boolean(officeReceipt);
   const officeLabel = office ? officeOperationLabel(operation, language) : undefined;
-  const fileActivity = projectFileActivity(identity);
+  const sealedAction = sessionActivitySchema.shape.action.safeParse(payload.toolActivity).data;
+  // Historical snapshots could carry the generic action before a tool had a declaration.
+  const declaredAction =
+    activity?.action === 'tool' && !sealedAction ? undefined : (activity?.action ?? sealedAction);
+  const recordedFileAction = projectFileActivity(identity);
+  const fileActivity =
+    !declaredAction || declaredAction === recordedFileAction ? recordedFileAction : undefined;
   const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
   const label =
     (identity === 'model.generate'
@@ -398,7 +405,7 @@ export function presentCall(value: unknown, language = i18n.language) {
               : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
                 humanTitle ??
                 fallbackToolLabel(tool, language)));
-  const semanticAction = fileActivity ?? activity?.action;
+  const semanticAction = declaredAction ?? fileActivity;
   const category = ['tools.load', 'capabilities.search'].includes(identity)
     ? 'discovery'
     : identity === 'model.generate'
@@ -664,8 +671,14 @@ export function presentCall(value: unknown, language = i18n.language) {
       }
     }
   }
+  const verdict =
+    status === 'succeeded'
+      ? (activity?.outcome ??
+        sessionActivitySchema.shape.outcome.safeParse(payload.toolOutcome).data)
+      : undefined;
   const graphWorkflow = identity === 'run_workflow' && tool?.startsWith('plugin.native-');
-  const graphStatus = graphWorkflow && status === 'succeeded' ? resultFields?.status : undefined;
+  const graphStatus =
+    graphWorkflow && status === 'succeeded' && !verdict ? resultFields?.status : undefined;
   const graphLabel =
     graphStatus === 'needs_review'
       ? interfaceCopy('结果待核对', {}, language)
@@ -695,7 +708,8 @@ export function presentCall(value: unknown, language = i18n.language) {
         .join(' → ')
     : undefined;
   const presentResult = kleinCallPresenter(tool);
-  const resultView = status === 'succeeded' ? presentResult?.(output, language) : undefined;
+  const resultView =
+    status === 'succeeded' && !verdict ? presentResult?.(output, language) : undefined;
   const shortResult =
     typeof output === 'string'
       ? output
@@ -722,9 +736,13 @@ export function presentCall(value: unknown, language = i18n.language) {
     rowDisplay,
     workflowProgress: graphSummary,
     dedicatedToolRow:
-      !!graphWorkflow || office || !!presentResult || (category === 'tool' && !!toolDisplay),
+      !!verdict ||
+      !!resultView ||
+      graphWorkflow ||
+      (category === 'tool' && (office || !!toolDisplay)),
     renderPreview,
     activity,
+    activityAction: semanticAction,
     subject: graphWorkflow
       ? undefined
       : fileActivity
@@ -756,37 +774,39 @@ export function presentCall(value: unknown, language = i18n.language) {
             : typeof target === 'string'
               ? summary
               : undefined,
-    resultSummary:
-      (graphStatus === 'needs_review' &&
-        interfaceCopy('步骤已中断，请先核对页面结果。', {}, language)) ||
-      graphSummary ||
-      (resultView ? resultView.summary : fileActivity ? matchSummary : activity?.result),
-    resultTone: graphStatus === 'needs_review' ? ('warning' as const) : resultView?.tone,
+    resultSummary: verdict
+      ? localizedAssetField(verdict, 'summary', language) || undefined
+      : (graphStatus === 'needs_review' &&
+          interfaceCopy('步骤已中断，请先核对页面结果。', {}, language)) ||
+        graphSummary ||
+        (resultView ? resultView.summary : fileActivity ? matchSummary : activity?.result),
+    resultTone:
+      verdict?.tone ?? (graphStatus === 'needs_review' ? ('warning' as const) : resultView?.tone),
     summary,
     identity,
     status,
     statusLabel:
-      graphLabel ??
+      (verdict && localizedAssetField(verdict, 'label', language)) ||
+      graphLabel ||
+      resultView?.label ||
       (exited
         ? interfaceCopy(
             '命令结束 · 退出码 {{code}}',
             { code: String(externalResult?.exitCode) },
             language
           )
-        : resultView
-          ? resultView.label
-          : externalResult?.outcome === 'declined'
-            ? interfaceCopy('未获准执行', {}, language)
-            : {
-                running: interfaceCopy('执行中', {}, language),
-                completed: interfaceCopy('已结束', {}, language),
-                succeeded: interfaceCopy('已完成', {}, language),
-                failed: interfaceCopy('执行失败', {}, language),
-                cancelled: interfaceCopy('已取消', {}, language),
-                unknown: interfaceCopy('结果待核对', {}, language),
-                waiting: interfaceCopy('等待回应', {}, language),
-                superseded: interfaceCopy('已由新输入接续', {}, language)
-              }[status]),
+        : externalResult?.outcome === 'declined'
+          ? interfaceCopy('未获准执行', {}, language)
+          : {
+              running: interfaceCopy('执行中', {}, language),
+              completed: interfaceCopy('已结束', {}, language),
+              succeeded: interfaceCopy('已完成', {}, language),
+              failed: interfaceCopy('执行失败', {}, language),
+              cancelled: interfaceCopy('已取消', {}, language),
+              unknown: interfaceCopy('结果待核对', {}, language),
+              waiting: interfaceCopy('等待回应', {}, language),
+              superseded: interfaceCopy('已由新输入接续', {}, language)
+            }[status]),
     input,
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,

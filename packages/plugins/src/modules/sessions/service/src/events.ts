@@ -196,7 +196,13 @@ export class SessionEventReader {
     sessionId: string,
     access: SessionEventAccess,
     projection: SessionProjectionStore,
-    options: { afterSeq?: number; beforeSeq?: number; limit?: number; attentionOnly?: boolean } = {}
+    options: {
+      afterSeq?: number;
+      beforeSeq?: number;
+      limit?: number;
+      attentionOnly?: boolean;
+      includeActivePlugins?: boolean;
+    } = {}
   ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
     const items: SessionItemView[] = [];
@@ -241,6 +247,21 @@ export class SessionEventReader {
             items.push(item);
         }
         if (active.length < 200) break;
+      }
+      if (options.includeActivePlugins) {
+        const active = await projection.listItems(scope, sessionId, {
+          beforeSeq: options.beforeSeq,
+          activePluginsOnly: true,
+          limit: 64
+        });
+        const known = new Set(items.map((item) => item.itemId));
+        items.push(
+          ...active.filter(
+            (item) =>
+              !known.has(item.itemId) &&
+              contentVisible(access, item.audience, contentSourceInputSeq(item.payload))
+          )
+        );
       }
       return {
         items: items.sort((a, b) => Number(a.throughCursor) - Number(b.throughCursor)),

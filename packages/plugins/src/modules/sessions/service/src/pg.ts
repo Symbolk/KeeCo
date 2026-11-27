@@ -1727,6 +1727,7 @@ export class PgSessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
@@ -1748,6 +1749,11 @@ export class PgSessionStore
          AND (NOT $8::boolean OR payload->>'compacted'='true')
          AND (NOT $6::boolean OR (kind='question' AND payload->>'status'='open')
            OR (kind='call' AND payload->'approval'->>'status'='pending'))
+         ${
+           options?.activePluginsOnly
+             ? "AND kind='call' AND payload->'pluginLifecycle'->>'state' IN ('pending','mounting','mounted','releasing')"
+             : ''
+         }
          ${options?.attentionOnly ? `AND ${attentionSql('pg', 'session_items')}` : ''}
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
        LIMIT $4`,

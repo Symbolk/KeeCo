@@ -512,7 +512,16 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
   const ctx = new Context();
   const own = { id: 'kit', name: key };
   const neighbor = { id: 'neighbor', name: '@test/neighbor' };
-  const pack = supply(declaration, boundEntry);
+  const contract = {
+    ...declaration,
+    capabilities: [{ ...operation, activity: 'resourceRead' as const }]
+  };
+  const implementation = `export default { apply(ctx) {
+    ctx.tools.bind('text.count', ({text}) => text.length, {
+      presentationMeta: () => ({ sessionOutcome: { label: 'Counted' } })
+    });
+  }, inject: ['tools'] };`;
+  const pack = supply(contract, implementation);
   const composition = openComposition(ctx, [own, neighbor], [{ entries: [own], supply: pack }]);
   try {
     await ctx.plugin(SystemPrompt);
@@ -521,7 +530,9 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
       {
         name: own.name,
         plugin: (
-          await import('data:text/javascript;base64,' + Buffer.from(boundEntry).toString('base64'))
+          await import(
+            'data:text/javascript;base64,' + Buffer.from(implementation).toString('base64')
+          )
         ).default
       },
       {
@@ -535,7 +546,11 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
       }
     ]);
     expect(ctx.tools.get(operation.id)?.parameters).toEqual(operation.input);
-    composition.verifyCapabilities([own.id], declaration);
+    expect(ctx.tools.activityOf(ctx.tools.get(operation.id)!)).toBe('resourceRead');
+    expect(ctx.tools.schemas().find(({ name }) => name === operation.id)).not.toHaveProperty(
+      'activity'
+    );
+    composition.verifyCapabilities([own.id], contract);
     const invoke = (callId: string, args: unknown) =>
       ctx.tools.execute({
         callId: callId as never,

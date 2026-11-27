@@ -109,6 +109,7 @@ function isExternalUnknownResult(value: unknown): value is PluginExternalUnknown
 export interface PluginOperation {
   readonly name: string;
   readonly sideEffect: SideEffect;
+  readonly activity?: import('@keeco/contracts').SessionActivityAction;
   handler(
     context: PluginOperationContext
   ): Promise<Record<string, unknown> | PluginExternalUnknownResult>;
@@ -383,11 +384,15 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const executor = this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
     if (!executor) return null;
     const operations = executor.operations.map((operation) => operation.name);
+    const operationActivities = Object.fromEntries(
+      executor.operations.flatMap(({ name, activity }) => (activity ? [[name, activity]] : []))
+    );
     const sideEffect = strongestSideEffect(executor.operations);
     return {
       id: capabilityId,
       version: executor.version,
       sideEffect,
+      ...(Object.keys(operationActivities).length ? { operationActivities } : {}),
       sideEffectForInput(input) {
         const operation = input['operation'];
         return typeof operation === 'string'

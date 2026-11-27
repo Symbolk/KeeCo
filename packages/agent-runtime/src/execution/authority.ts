@@ -3709,8 +3709,8 @@ function uncoveredScopeDimensions(
  */
 export function executorSealFacts(
   targets: readonly ExecutionTarget[],
-  capability: Pick<ToolCapability, 'inputSchema'>
-): { executorEpoch?: number; schemaDigest?: string } {
+  capability: Pick<ToolCapability, 'inputSchema' | 'activity' | 'operationActivities'>
+): Pick<BoundTool, 'executorEpoch' | 'schemaDigest' | 'activity' | 'operationActivities'> {
   const registryTarget = targets.find(
     (target): target is PluginExecutionTarget =>
       target instanceof PluginExecutionTarget && target.executorRegistry !== null
@@ -3721,7 +3721,13 @@ export function executorSealFacts(
     facts.schemaDigest = `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(
       stableSchemaText(capability.inputSchema)
     )}`;
-  return facts;
+  return {
+    ...facts,
+    ...(capability.activity ? { activity: capability.activity } : {}),
+    ...(capability.operationActivities
+      ? { operationActivities: capability.operationActivities }
+      : {})
+  };
 }
 
 /** Deterministic text for a capability schema: sorted keys, no key order leaks. */

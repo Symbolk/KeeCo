@@ -118,6 +118,7 @@ export function defineOperationTool(
         ? builtinCapabilityProvider({ name: 'office.inspect' })!
         : { id: executor.pluginKey, name: executor.pluginKey, kind: 'plugin' },
     executionPin: { capability: `plugin.${executor.pluginKey}`, operation: operation.name },
+    ...(operation.activity ? { activity: operation.activity } : {}),
     sideEffect: operation.sideEffect,
     description: operation.name,
     parameters: {

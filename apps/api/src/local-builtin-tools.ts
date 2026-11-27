@@ -633,6 +633,7 @@ export async function mountLocalBuiltinTools(input: {
     schema: z.fromJSONSchema(spec.schema) as z.ZodObject,
     sideEffect: spec.sideEffect,
     ...(spec.display ? { display: spec.display } : {}),
+    ...(spec.activity ? { activity: spec.activity } : {}),
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
   return {

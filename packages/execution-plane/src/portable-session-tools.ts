@@ -40,6 +40,8 @@ export class PortableSessionTools implements ExecutionTarget {
           description: tool.description,
           inputSchema: z.toJSONSchema(tool.schema, { io: 'input' }),
           ...(tool.display ? { display: migrateToolDisplay(tool.display) } : {}),
+          ...(tool.activity ? { activity: tool.activity } : {}),
+          ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
           ...(tool.executionTimeoutMs ? { executionTimeoutMs: tool.executionTimeoutMs } : {}),
           run: async () => {
             throw new Error('native_tool_dispatch_required');

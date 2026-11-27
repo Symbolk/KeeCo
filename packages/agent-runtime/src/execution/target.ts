@@ -24,6 +24,10 @@ export interface ToolCapability {
   };
   /** The activity its owner declares for this tool; recorded on each call. */
   readonly activity?: import('@keeco/contracts').SessionActivity['action'];
+  /** Activity by operation when one capability dispatches multiple operations. */
+  readonly operationActivities?: Readonly<
+    Record<string, import('@keeco/contracts').SessionActivityAction>
+  >;
   readonly id: string;
   readonly version: string;
   /** Conservative bound used when an input cannot be classified. */

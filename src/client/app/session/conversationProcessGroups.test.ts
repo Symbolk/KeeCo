@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { ConversationProcessGroups } from './conversationProcessGroups';
+import { closedGroupTitle, summarizeGroup } from './processStatistics';
 import type { TimelineEntry } from './timelinePresentation';
 const entry = (
   id: string,
@@ -209,6 +210,31 @@ it('gives named business operations a direct row and keeps background work folda
     call.item.payload = { ...tool, status: 'failed' };
     expect(groups.replace([call], true)[0]?.kind).toBe('node');
     const background = groups.replace([call], true, undefined, true)[0];
-    expect(background?.kind === 'group' && background.hasFailure).toBe(true);
+    expect(background?.kind === 'group' && background.entries).toEqual([call]);
   }
+});
+
+it('groups Office and project calls by shared activity without counting a failure as a read', () => {
+  const fileOperation = (tool: string, action: 'fileRead' | 'fileWrite', status = 'succeeded') => {
+    const call = entry(tool) as Extract<TimelineEntry, { kind: 'item' }>;
+    call.item.payload = {
+      tool,
+      status,
+      activity: { version: 1, action, source: 'call', identity: tool }
+    };
+    return call;
+  };
+  const read = fileOperation('project.files.read', 'fileRead');
+  const edit = fileOperation('office.transact', 'fileWrite');
+  const render = fileOperation('office.render', 'fileRead');
+  const failed = fileOperation('office.inspect', 'fileRead', 'failed');
+  const seats = new ConversationProcessGroups().replace([read, edit, render, failed], true);
+  expect(seats).toHaveLength(1);
+  const group = seats[0];
+  if (group?.kind !== 'group') throw new Error('Expected shared process group');
+  expect(group.entries).toEqual([read, edit, render, failed]);
+  const statistics = summarizeGroup(group);
+  expect(statistics.explore).toBe(2);
+  expect(statistics.failed).toBe(1);
+  expect(closedGroupTitle(statistics)).toContain('1 项失败');
 });

@@ -356,11 +356,7 @@ function paragraphsFrom(
 // projection no longer has a one-to-one byte mapping. Keep such shapes
 // readable, but do not advertise them as safely editable.
 function hasUnsupportedTextMapping(txBody: XmlElement): boolean {
-  if (
-    elementsByNs(txBody, NS.drawing, 'fld').length ||
-    elementsByNs(txBody, NS.drawing, 'br').length
-  )
-    return true;
+  if (elementsByNs(txBody, NS.drawing, 'fld').length) return true;
   for (const paragraph of directChildren(txBody, NS.drawing, 'p')) {
     const all = elementsByNs(paragraph, NS.drawing, 't');
     const ordinary = directChildren(paragraph, NS.drawing, 'r').flatMap((run) =>

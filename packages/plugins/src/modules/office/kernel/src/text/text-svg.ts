@@ -110,6 +110,7 @@ export interface TextLayoutLine {
   paragraphIndex: number;
   lineIndex: number;
   startScalar: number;
+  softBreak?: boolean;
   /** Width to stretch this line to. Set only for non-final justified lines. */
   justifyWidth?: number;
   /** Advance of the bullet marker, which is excluded from justifyWidth. */
@@ -153,7 +154,8 @@ export function layoutText(
   const totalHeight = blocks.reduce(
     (sum, block) =>
       sum +
-      block.wrapped.length * block.lineHeight +
+      block.wrapped.length * block.lineHeight -
+      (block.paragraph.softBreakOffsets?.length ?? 0) * block.lineHeight * 0.25 +
       (block.paragraph.spaceBeforePx ?? 0) +
       (block.paragraph.spaceAfterPx ?? 0),
     0
@@ -310,11 +312,15 @@ export function layoutText(
         paragraphIndex,
         lineIndex,
         startScalar: lineStartScalar,
+        ...(paragraph.softBreakOffsets?.includes(lineStartScalar - 1) ? { softBreak: true } : {}),
         ...(justified ? { justifyWidth: width - indent - bulletAdvance } : {}),
         ...(justified && bulletAdvance ? { bulletAdvance } : {}),
         spans
       });
-      offsetY += lineHeight;
+      const currentLineEndScalar = [...paragraphText.slice(0, paragraphTextCursor)].length;
+      const currentLineEndsWithSoftBreak =
+        paragraph.softBreakOffsets?.includes(currentLineEndScalar);
+      offsetY += currentLineEndsWithSoftBreak ? lineHeight * 0.75 : lineHeight;
       lineIndex += 1;
     }
     offsetY += paragraph.spaceAfterPx ?? 0;

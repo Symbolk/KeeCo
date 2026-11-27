@@ -1036,7 +1036,15 @@ function applyReplaceTextRange(
   const txBody = findTxBody(root, element);
   const paragraph = directChildren(txBody, NS.drawing, 'p')[paragraphIndex];
   if (!paragraph) throw new OfficeError('targetMissing', 'Paragraph is missing.');
-  const textNodes = elementsByNs(paragraph, NS.drawing, 't');
+  const textNodes: XmlElement[] = [];
+  const collectTextNodes = (node: XmlElement) => {
+    for (const child of node.children) {
+      if (child.kind !== 'element' || child.ns !== NS.drawing) continue;
+      if (child.localName === 'br' || child.localName === 't') textNodes.push(child);
+      else collectTextNodes(child);
+    }
+  };
+  collectTextNodes(paragraph);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   let cursor = 0;
   let remaining = command.text;
@@ -1066,6 +1074,16 @@ function applyReplaceTextRange(
     started = true;
   }
   for (const node of textNodes) {
+    if (node.localName === 'br') {
+      const breakStart = cursor;
+      cursor += 1;
+      if (command.range.startScalar < cursor && command.range.endScalar > breakStart)
+        throw new OfficeError(
+          'unsupportedFeature',
+          'Text edits cannot replace a native soft break.'
+        );
+      continue;
+    }
     const nodeText = node.children
       .filter((child) => child.kind === 'text')
       .map((child) => (child.kind === 'text' ? child.text : ''))

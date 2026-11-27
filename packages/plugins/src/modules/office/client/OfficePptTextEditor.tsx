@@ -82,10 +82,18 @@ function escapeHtml(value: string) {
 }
 
 /** The native DOM is an input buffer, not another visible text renderer. */
-function inputHtml(text: string) {
-  return text
-    .split('\n')
-    .map((line) => `<div data-office-paragraph="true">${escapeHtml(line) || '<br>'}</div>`)
+function inputHtml(element: OfficeElement) {
+  const sourceText = element.paragraphs.map((paragraph) => paragraph.text).join('\n');
+  if (sourceText !== element.text || !element.paragraphs.length)
+    return element.text
+      .split('\n')
+      .map((line) => `<div data-office-paragraph="true">${escapeHtml(line) || '<br>'}</div>`)
+      .join('');
+  return element.paragraphs
+    .map((paragraph) => {
+      const content = escapeHtml(paragraph.text).replaceAll('\n', '<br>');
+      return `<div data-office-paragraph="true">${content || '<br>'}</div>`;
+    })
     .join('');
 }
 
@@ -302,7 +310,7 @@ export function OfficePptTextEditor({
   const affinity = useRef<number | undefined>(undefined);
   const autoFocusedElement = useRef('');
   const previousHtml = useRef<string | undefined>(undefined);
-  const html = useMemo(() => inputHtml(element.text), [element.text]);
+  const html = useMemo(() => inputHtml(element), [element]);
   const localInput = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const node = ref.current;

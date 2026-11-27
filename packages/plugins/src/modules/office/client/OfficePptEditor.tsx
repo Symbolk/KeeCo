@@ -1214,8 +1214,7 @@ export function OfficePptEditor({
       </TextButton>
     </>
   );
-  const textStyleEnabled =
-    element?.capability === 'editableVerified' && element.paragraphs.length > 0;
+  const textStyleEnabled = element?.capability === 'editableVerified';
   const styleDisabled = locked;
   const spacingValues = new Set(
     element?.paragraphs.flatMap((paragraph) =>
@@ -2228,8 +2227,7 @@ export function OfficePptEditor({
             // but it is still selectable and its text is still editable. Gating the
             // whole overlay on it made built-in titles unselectable (#184).
             if (!item.cxEmu || !item.cyEmu || item.parentId) return null;
-            const textEditable =
-              item.capability === 'editableVerified' && item.paragraphs.length > 0;
+            const textEditable = item.capability === 'editableVerified';
             const annotationTarget = selectionForElement(item);
             const locatedAnnotations = annotationTarget
               ? annotations.filter(

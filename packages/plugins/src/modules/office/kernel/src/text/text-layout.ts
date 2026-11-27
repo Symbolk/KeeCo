@@ -41,6 +41,8 @@ export interface DisplayParagraph {
   bullet?: DisplayBullet;
   marginLeftPx?: number;
   lineSpacing?: number;
+  /** Scalar offsets of native soft breaks inside a paragraph. */
+  softBreakOffsets?: number[];
   spaceBeforePx?: number | undefined;
   spaceAfterPx?: number | undefined;
 }

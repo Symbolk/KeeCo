@@ -12,6 +12,7 @@ import type { DocumentCommand } from '../../packages/plugins/src/modules/office/
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 import { capture, testHost } from './host.js';
 import { preserveTextBodyRuns } from '../../packages/plugins/src/modules/office/kernel/src/text-body-edit.js';
+import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
 import {
   parseXml,
@@ -130,6 +131,36 @@ test.each([
     const undone = applyCommands(reopened, saved.inverse, testHost);
     expect(item(openDocument(undone.output, testHost)).paragraphs).toEqual(before);
   }
+});
+
+test('edits text after a native soft break through inspect, UI commands, save and reopen', () => {
+  const initial = openDocument(createPresentation('before'), testHost);
+  const parts = new Map(initial.parts);
+  const slidePart = 'ppt/slides/slide1.xml';
+  const xml = new TextDecoder().decode(parts.get(slidePart));
+  parts.set(
+    slidePart,
+    new TextEncoder().encode(
+      xml.replace(
+        /<a:p>.*?<\/a:p>/,
+        '<a:p><a:r><a:t>第一行</a:t></a:r><a:br/><a:r><a:t>第二行</a:t></a:r></a:p>'
+      )
+    )
+  );
+  const source = openDocument(zipFromParts(Object.fromEntries(parts)), testHost);
+  const view = inspectDocument(source).slides[0]!.elements[0]! as OfficeElement;
+  expect(view.text).toBe('第一行\n第二行');
+  expect(view.capability).toBe('editableVerified');
+  const result = applyCommands(
+    source,
+    pptTextCommands(view, '第一行\n第二行改') as DocumentCommand[],
+    testHost
+  );
+  const reopened = openDocument(result.output, testHost);
+  const after = inspectDocument(reopened).slides[0]!.elements[0]!;
+  expect(after.text).toBe('第一行\n第二行改');
+  expect(after.capability).toBe('editableVerified');
+  expect(new TextDecoder().decode(reopened.parts.get(slidePart))).toContain('<a:br/>');
 });
 
 test('inherits inserted multiline text from the insertion run and retains unaffected suffixes', () => {

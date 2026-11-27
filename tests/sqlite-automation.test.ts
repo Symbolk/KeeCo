@@ -188,6 +188,10 @@ it('orders listRuns by createdAt DESC, id DESC across limit and task filters inc
       JSON.stringify({ ...rawFacts, deep: nested }),
       newest.id
     ]);
+    expect(
+      (await db.query('SELECT json_valid(facts) AS v FROM automation_runs WHERE id=?', [newest.id]))
+        .rows[0]?.v
+    ).toBe(0);
     await db.query("INSERT INTO automation_runs VALUES('corrupt-id',?,?,?,'2026-10-04','{bad')", [
       t1.id,
       actor.tenantId,
@@ -208,6 +212,27 @@ it('orders listRuns by createdAt DESC, id DESC across limit and task filters inc
     const limitedAfterDeep = await store.listRuns(actor, undefined, 2);
     expect(limitedAfterDeep.map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
     expect((await store.listRuns(actor, '', 2)).map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
+    expect((await store.listRuns(actor, undefined, 1, newest.id)).map((r) => r.id)).toEqual([
+      newest.id
+    ]);
+    // Mismatched embedded run.taskId with valid JSON must not truncate a task-scoped page to empty.
+    await db.query("INSERT INTO automation_runs VALUES('mismatched-task',?,?,?,'2026-10-06',?)", [
+      t2.id,
+      actor.tenantId,
+      actor.userId,
+      JSON.stringify({
+        ...rawFacts,
+        run: {
+          ...rawFacts.run,
+          id: 'mismatched-task',
+          taskId: t1.id,
+          createdAt: '2026-10-06T00:00:00.000Z'
+        }
+      })
+    ]);
+    const t2Filtered = await store.listRuns(actor, t2.id, 1);
+    expect(t2Filtered).toHaveLength(1);
+    expect(t2Filtered[0]?.taskId).toBe(t2.id);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

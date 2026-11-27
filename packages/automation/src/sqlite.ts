@@ -546,24 +546,36 @@ export class SqliteAutomationStore implements AutomationStore {
           .filter((r) => !taskFilter || r.run.taskId === taskFilter)
           .slice(0, pageSize);
       }
-      const sql = taskFilter
+      const baseSql = taskFilter
         ? `SELECT facts FROM automation_runs
            WHERE tenant_id=? AND owner_user_id=? AND task_id=? AND json_valid(facts)
-           ORDER BY ${runCreatedAtExpr} DESC, id DESC
-           LIMIT ?`
+           ORDER BY ${runCreatedAtExpr} DESC, id DESC`
         : `SELECT facts FROM automation_runs
            WHERE tenant_id=? AND owner_user_id=? AND json_valid(facts)
-           ORDER BY ${runCreatedAtExpr} DESC, id DESC
-           LIMIT ?`;
-      const params = taskFilter
-        ? [actor.tenantId, actor.userId, taskFilter, pageSize]
-        : [actor.tenantId, actor.userId, pageSize];
-      const sqlRows = (await this.db.query(sql, params)).rows
-        .flatMap((row) => {
+           ORDER BY ${runCreatedAtExpr} DESC, id DESC`;
+      const baseParams: SqliteValue[] = taskFilter
+        ? [actor.tenantId, actor.userId, taskFilter]
+        : [actor.tenantId, actor.userId];
+      const sqlRows: StoredRun[] = [];
+      let offset = 0;
+      for (;;) {
+        const sql =
+          offset === 0
+            ? `${baseSql}\n           LIMIT ?`
+            : `${baseSql}\n           LIMIT ? OFFSET ?`;
+        const params: SqliteValue[] =
+          offset === 0 ? [...baseParams, pageSize] : [...baseParams, pageSize, offset];
+        const rawRows = (await this.db.query(sql, params)).rows;
+        for (const row of rawRows) {
           const parsed = parseNonSqlJson<StoredRun>(row.facts);
-          return parsed?.run ? [parsed] : [];
-        })
-        .filter((r) => !taskFilter || r.run.taskId === taskFilter);
+          if (parsed?.run && parsed?.input && (!taskFilter || parsed.run.taskId === taskFilter)) {
+            sqlRows.push(parsed);
+            if (sqlRows.length >= pageSize) break;
+          }
+        }
+        if (sqlRows.length >= pageSize || rawRows.length < pageSize) break;
+        offset += rawRows.length;
+      }
       const nonSql = (await this.nonSqlRuns(taskFilter, false, actor)).filter(
         (r) =>
           r.run.tenantId === actor.tenantId &&

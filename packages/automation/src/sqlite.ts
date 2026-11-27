@@ -71,6 +71,7 @@ const legacyDueWhere = `${activeTaskWhere}
   AND ${nextDueAtUtcExpr} IS NULL`;
 const availableAtExpr =
   "CASE WHEN json_valid(facts) THEN CASE WHEN json_type(facts, '$.availableAt') = 'null' THEN 0 ELSE json_extract(facts, '$.availableAt') END END";
+const runCreatedAtExpr = jsonFieldExpr('facts', '$.run.createdAt');
 const normalizeAvailableAt = (value: number | null | undefined): number | null =>
   value === null ? 0 : typeof value === 'number' ? value : null;
 const isActiveRun = ({ run }: StoredRun) => run.status === 'pending' || run.status === 'running';
@@ -175,6 +176,17 @@ export class SqliteAutomationStore implements AutomationStore {
             },
             {
               sql: 'CREATE INDEX IF NOT EXISTS automation_tasks_non_sql_json_idx ON automation_tasks(id) WHERE NOT json_valid(facts)'
+            }
+          ]
+        },
+        {
+          version: 3,
+          statements: [
+            {
+              sql: `CREATE INDEX IF NOT EXISTS automation_runs_owner_created_idx ON automation_runs(tenant_id, owner_user_id, ${runCreatedAtExpr} DESC, id DESC) WHERE json_valid(facts)`
+            },
+            {
+              sql: `CREATE INDEX IF NOT EXISTS automation_runs_task_created_idx ON automation_runs(tenant_id, owner_user_id, task_id, ${runCreatedAtExpr} DESC, id DESC) WHERE json_valid(facts)`
             }
           ]
         }
@@ -494,17 +506,61 @@ export class SqliteAutomationStore implements AutomationStore {
   }
   async listRuns(actor: AutomationActor, taskId?: string, limit = 50, runId?: string) {
     actor = actorSchema.parse(actor);
-    const sql = `SELECT facts FROM automation_runs
-      WHERE tenant_id=? AND owner_user_id=? AND (? IS NULL OR id=?)${taskId ? ' AND task_id=?' : ''}`;
-    const params = [actor.tenantId, actor.userId, runId ?? null, runId ?? null];
-    if (taskId) params.push(taskId);
-    const rows = (await this.db.query(sql, params)).rows
-      .map((row) => JSON.parse(String(row.facts)) as StoredRun)
-      .filter((r) => !taskId || r.run.taskId === taskId)
-      .sort(
-        (a, b) => b.run.createdAt.localeCompare(a.run.createdAt) || b.run.id.localeCompare(a.run.id)
-      )
-      .slice(0, bound(limit));
+    const pageSize = bound(limit);
+    let rows: StoredRun[];
+    if (runId !== undefined) {
+      const sql = `SELECT facts FROM automation_runs
+        WHERE id=? AND tenant_id=? AND owner_user_id=?${taskId ? ' AND task_id=?' : ''}
+        LIMIT 1`;
+      const params = taskId
+        ? [runId, actor.tenantId, actor.userId, taskId]
+        : [runId, actor.tenantId, actor.userId];
+      rows = (await this.db.query(sql, params)).rows
+        .flatMap((row) => {
+          const parsed = parseNonSqlJson<StoredRun>(row.facts);
+          return parsed?.run ? [parsed] : [];
+        })
+        .filter((r) => !taskId || r.run.taskId === taskId)
+        .slice(0, pageSize);
+    } else {
+      const sql = taskId
+        ? `SELECT facts FROM automation_runs
+           WHERE tenant_id=? AND owner_user_id=? AND task_id=? AND json_valid(facts)
+           ORDER BY ${runCreatedAtExpr} DESC, id DESC
+           LIMIT ?`
+        : `SELECT facts FROM automation_runs
+           WHERE tenant_id=? AND owner_user_id=? AND json_valid(facts)
+           ORDER BY ${runCreatedAtExpr} DESC, id DESC
+           LIMIT ?`;
+      const params = taskId
+        ? [actor.tenantId, actor.userId, taskId, pageSize]
+        : [actor.tenantId, actor.userId, pageSize];
+      const sqlRows = (await this.db.query(sql, params)).rows
+        .flatMap((row) => {
+          const parsed = parseNonSqlJson<StoredRun>(row.facts);
+          return parsed?.run ? [parsed] : [];
+        })
+        .filter((r) => !taskId || r.run.taskId === taskId);
+      const nonSql = (await this.nonSqlRuns(taskId)).filter(
+        (r) =>
+          r.run.tenantId === actor.tenantId &&
+          r.run.ownerUserId === actor.userId &&
+          (!taskId || r.run.taskId === taskId)
+      );
+      if (!nonSql.length) {
+        rows = sqlRows;
+      } else {
+        const merged = new Map<string, StoredRun>();
+        for (const r of sqlRows) merged.set(r.run.id, r);
+        for (const r of nonSql) if (!merged.has(r.run.id)) merged.set(r.run.id, r);
+        rows = [...merged.values()]
+          .sort(
+            (a, b) =>
+              b.run.createdAt.localeCompare(a.run.createdAt) || b.run.id.localeCompare(a.run.id)
+          )
+          .slice(0, pageSize);
+      }
+    }
     return Promise.all(
       rows.map(async (row) => ({
         ...row.run,

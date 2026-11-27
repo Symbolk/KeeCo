@@ -345,7 +345,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const store = await SqliteAutomationStore.open(db, { now: () => now });
     expect(
       (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='automation'")).rows
-    ).toEqual([{ version: 2 }]);
+    ).toEqual([{ version: 3 }]);
 
     const queries = vi.spyOn(db, 'query');
     const actor = { tenantId: newEntityId(), userId: newEntityId() };
@@ -402,6 +402,34 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       expect(plan).toContain(index);
       expect(plan).not.toContain('TEMP B-TREE');
     }
+
+    queries.mockClear();
+    expect(await store.listRuns(actor)).toHaveLength(1);
+    expect(await store.listRuns(actor, task.id)).toHaveLength(1);
+    expect(await store.listRuns(actor, undefined, 1, work!.run.id)).toHaveLength(1);
+    const listRunsCalls = [...queries.mock.calls];
+    const ownerRunsPlan = await explainCaptured(
+      db,
+      listRunsCalls,
+      'WHERE tenant_id=? AND owner_user_id=? AND json_valid(facts)'
+    );
+    expect(ownerRunsPlan).toContain('automation_runs_owner_created_idx');
+    expect(ownerRunsPlan).not.toContain('TEMP B-TREE');
+    const taskRunsPlan = await explainCaptured(
+      db,
+      listRunsCalls,
+      'WHERE tenant_id=? AND owner_user_id=? AND task_id=? AND json_valid(facts)'
+    );
+    expect(taskRunsPlan).toContain('automation_runs_task_created_idx');
+    expect(taskRunsPlan).not.toContain('TEMP B-TREE');
+    const byIdRunPlan = await explainCaptured(
+      db,
+      listRunsCalls,
+      'WHERE id=? AND tenant_id=? AND owner_user_id=?'
+    );
+    expect(byIdRunPlan).toContain(
+      'SEARCH automation_runs USING INDEX sqlite_autoindex_automation_runs_1 (id=?)'
+    );
 
     for (const query of calls.filter(([sql]) => sql.includes('FROM automation_runs WHERE id=?'))) {
       expect(await explainDetails(db, ...query)).toContain(

@@ -138,6 +138,69 @@ it('reuses a persisted prepared handoff after a lost admission response and canc
   }
 });
 
+it('orders listRuns by createdAt DESC, id DESC across limit and task filters including deep JSON fallback', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-automation-list-runs-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  let now = new Date('2026-10-01T00:00:00.000Z');
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const store = await SqliteAutomationStore.open(db, { now: () => now });
+  try {
+    const t1 = await store.write(actor, {
+      name: 'Task 1',
+      prompt: 'Run 1',
+      agentId: newEntityId(),
+      enabled: true,
+      schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
+    });
+    const t2 = await store.write(actor, {
+      name: 'Task 2',
+      prompt: 'Run 2',
+      agentId: newEntityId(),
+      enabled: true,
+      schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
+    });
+    now = new Date('2026-10-02T02:00:00.000Z');
+    await store.materializeDue();
+    now = new Date('2026-10-03T02:00:00.000Z');
+    await store.materializeDue();
+    const all = await store.listRuns(actor);
+    expect(all).toHaveLength(4);
+    for (let i = 1; i < all.length; i++) {
+      const cmp =
+        all[i - 1]!.createdAt.localeCompare(all[i]!.createdAt) ||
+        all[i - 1]!.id.localeCompare(all[i]!.id);
+      expect(cmp).toBeGreaterThan(0);
+    }
+    expect(await store.listRuns(actor, undefined, 2)).toEqual(all.slice(0, 2));
+    expect((await store.listRuns(actor, t1.id, 1))[0]?.taskId).toBe(t1.id);
+    expect((await store.listRuns(actor, t2.id, 1))[0]?.taskId).toBe(t2.id);
+
+    // Deep JSON on newest run falls into nonSqlRuns and still preserves exact DESC order & limit.
+    let nested: object = {};
+    for (let depth = 0; depth < 1200; depth++) nested = { nested };
+    const newest = all[0]!;
+    const rawFacts = JSON.parse(
+      String(
+        (await db.query('SELECT facts FROM automation_runs WHERE id=?', [newest.id])).rows[0]!.facts
+      )
+    );
+    await db.query('UPDATE automation_runs SET facts=? WHERE id=?', [
+      JSON.stringify({ ...rawFacts, deep: nested }),
+      newest.id
+    ]);
+    await db.query("INSERT INTO automation_runs VALUES('corrupt-id',?,?,?,'2026-10-04','{bad')", [
+      t1.id,
+      actor.tenantId,
+      actor.userId
+    ]);
+    const limitedAfterDeep = await store.listRuns(actor, undefined, 2);
+    expect(limitedAfterDeep.map((r) => r.id)).toEqual([all[0]!.id, all[1]!.id]);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('shows the frozen task name for legacy prompt titles and preserves renamed sessions', () => {
   const prompt = '本期工作'.repeat(40);
   const row = {

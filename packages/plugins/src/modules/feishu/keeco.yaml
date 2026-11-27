@@ -549,6 +549,42 @@ spec:
             title: Read a Minutes transcript
             description: Read the transcript of a Feishu Minutes recording, with speaker and timestamp.
             requirements: Connect a Feishu user account and grant Minutes transcript access.
+    feishu-whiteboard.read-nodes:
+      order: 30
+      requirements: 连接个人飞书账号，并授权画板读取。
+      metadata:
+        i18n:
+          en:
+            title: Read whiteboard nodes
+            description: Read the raw node structure of a Feishu whiteboard.
+            requirements: Connect a Feishu user account and grant whiteboard read access.
+    feishu-whiteboard.export-preview:
+      order: 31
+      requirements: 连接个人飞书账号，并授权画板读取。
+      metadata:
+        i18n:
+          en:
+            title: Export a whiteboard preview
+            description: Download a Feishu whiteboard as a preview image, returned as base64 with its MIME type.
+            requirements: Connect a Feishu user account and grant whiteboard read access.
+    feishu-whiteboard.export-svg:
+      order: 32
+      requirements: 连接个人飞书账号，并授权画板读取。
+      metadata:
+        i18n:
+          en:
+            title: Export a whiteboard as SVG
+            description: Export a Feishu whiteboard as an SVG document.
+            requirements: Connect a Feishu user account and grant whiteboard read access.
+    feishu-whiteboard.export-source:
+      order: 33
+      requirements: 连接个人飞书账号，并授权画板读取。
+      metadata:
+        i18n:
+          en:
+            title: Extract whiteboard diagram source
+            description: Extract the Mermaid or PlantUML source from a Feishu whiteboard.
+            requirements: Connect a Feishu user account and grant whiteboard read access.
   operationGroups:
     calendar:
       order: 1
@@ -689,6 +725,20 @@ spec:
             description: Read Feishu Minutes transcripts.
       operations:
         - feishu-minutes.read-transcript
+    whiteboard:
+      order: 12
+      title: 画板
+      description: 读取飞书画板的节点、预览图、SVG 和图表源码。
+      metadata:
+        i18n:
+          en:
+            title: Whiteboard
+            description: Read Feishu whiteboard nodes, previews, SVG and diagram source.
+      operations:
+        - feishu-whiteboard.read-nodes
+        - feishu-whiteboard.export-preview
+        - feishu-whiteboard.export-svg
+        - feishu-whiteboard.export-source
   operations:
     calendar.list-calendars:
       kind: application
@@ -1455,6 +1505,94 @@ spec:
           scopeAlternatives:
             minutes:minutes.transcript:export:
               - minutes:minutes.transcript:export
+    feishu-whiteboard.read-nodes:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书画板节点
+      description: 读取画板的原始节点结构。
+      connector: feishu-whiteboard
+      operation: read-nodes
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/whiteboard-input
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: read-nodes
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
+    feishu-whiteboard.export-preview:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 导出飞书画板预览图
+      description: 下载画板预览图，返回 base64 和 MIME 类型。
+      connector: feishu-whiteboard
+      operation: export-preview
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/whiteboard-input
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: export-preview
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
+    feishu-whiteboard.export-svg:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 导出飞书画板 SVG
+      description: 导出画板的 SVG 矢量图。
+      connector: feishu-whiteboard
+      operation: export-svg
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/whiteboard-input
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: export-svg
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
+    feishu-whiteboard.export-source:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 提取飞书画板图表源码
+      description: 提取画板中的 Mermaid 或 PlantUML 源码。
+      connector: feishu-whiteboard
+      operation: export-source
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/whiteboard-input
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: export-source
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
     feishu-documents-personal.read-document:
       kind: connector
       entry: keeco-feishu

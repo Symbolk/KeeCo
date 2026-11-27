@@ -63,7 +63,7 @@ const wikiNode = z.object({
 
 export function reference(
   value: string,
-  kind: 'wiki' | 'docx' | 'drive/folder' | 'sheets' | 'base' | 'minutes'
+  kind: 'wiki' | 'docx' | 'drive/folder' | 'sheets' | 'base' | 'minutes' | 'whiteboard'
 ) {
   if (token.safeParse(value).success) return value;
   const url = URL.parse(value);

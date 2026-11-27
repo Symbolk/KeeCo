@@ -459,6 +459,20 @@
       "required": ["minuteToken"],
       "additionalProperties": false
     },
+    "whiteboard-input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "whiteboardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书画板 token 或 /whiteboard/ 链接"
+        }
+      },
+      "required": ["whiteboardId"],
+      "additionalProperties": false
+    },
     "read-sheet-range": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

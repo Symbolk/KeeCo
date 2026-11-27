@@ -758,4 +758,109 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
 
     await h.source.stop();
   });
+
+  it('serializes attach/detach across viewer leave-rejoin and drains pending writes before reattach', async () => {
+    const hub = new FrameHub();
+    const events: string[] = [];
+    const listeners = new Set<(c: SessionChange) => void>();
+    let releaseFirstWrite!: () => void;
+    let firstWrite = true;
+    const removedIds: string[] = [];
+    let nextId = 0;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+
+    const capturedCallbacks: Array<(c: ScreencastCapture) => void> = [];
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            capturedCallbacks.push(cb);
+            const idx = capturedCallbacks.length;
+            events.push(`attach-${idx}`);
+            await new Promise((r) => setTimeout(r, 15));
+            return {
+              stop: async () => {
+                events.push(`stop-${idx}`);
+              }
+            };
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => {
+            const id = `att-${++nextId}`;
+            events.push(`write:${id}`);
+            if (firstWrite) {
+              firstWrite = false;
+              await new Promise<void>((resolve) => {
+                releaseFirstWrite = resolve;
+              });
+            }
+            return { attachmentId: id };
+          },
+          remove: async ({ attachmentId }) => {
+            removedIds.push(attachmentId);
+            events.push(`remove:${attachmentId}`);
+          }
+        } as never,
+        viewerDemand: hub,
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0,
+        guardRecheckIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    const s1 = dummySession(hub);
+    // Attach starts for viewer 1, settles, then a capture write is held in flight during leave/rejoin.
+    hub.register(s1, resourceId);
+    await until(() => capturedCallbacks.length === 1 && events.includes('attach-1'));
+    await new Promise((r) => setTimeout(r, 20));
+    capturedCallbacks[0]!(captureOf(100, 100, 800, 600));
+    await until(() => events.includes('write:att-1'));
+    hub.unregister(s1, resourceId);
+    await new Promise((r) => setTimeout(r, 20));
+    // Re-registering viewer 2 must wait for att-1 write/chain cleanup before starting attach-2.
+    hub.register(s1, resourceId);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(capturedCallbacks.length).toBe(1);
+    releaseFirstWrite();
+    await until(() => capturedCallbacks.length >= 2 || events.includes('attach-2'));
+    expect(removedIds).toContain('att-1');
+    await source.stop();
+  });
+
+  it('rechecks enterprise useGuard and revokes unwatched live sessions on schedule', async () => {
+    const hub = new FrameHub();
+    let allowed = true;
+    const revoked: Array<{ resourceId: string; code: string }> = [];
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 10,
+      minFrameIntervalMs: 0,
+      guardRecheckIntervalMs: 20,
+      useGuard: async () => (allowed ? { allowed: true } : { refused: { code: 'member_removed' } }),
+      onUnauthorized: (resourceId, code) => revoked.push({ resourceId, code })
+    });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    expect(h.provider.attached).toEqual([]);
+
+    allowed = false;
+    await until(() => revoked.length === 1);
+    expect(revoked).toEqual([{ resourceId, code: 'member_removed' }]);
+
+    await h.source.stop();
+  });
 });

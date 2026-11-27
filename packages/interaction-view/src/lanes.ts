@@ -218,6 +218,7 @@ export class ViewLaneSession {
 
   private async watch(message: WatchRequestMessage): Promise<void> {
     const currentFence = await this.deps.fenceOf(message.resourceId);
+    if (this.disposed) return;
     const admitted = this.deps.gateway.admit({
       ticketRef: message.ticketRef,
       subjectId: this.deps.subjectId,

@@ -69,6 +69,8 @@ export interface ScreencastOptions {
   /** Capture ceiling in px; the live-view budget is separate from model images. */
   readonly maxWidth?: number;
   readonly maxHeight?: number;
+  /** True while driver input is active (including inputs started before attach). */
+  readonly inputActive?: () => boolean;
 }
 
 interface ScreencastFrameParams {
@@ -157,7 +159,7 @@ export async function startScreencast(
     const params = pending;
     pending = undefined;
     const revision = options.surfaceRevision?.();
-    if (motion) {
+    if (motion || options.inputActive?.()) {
       if (params.data && revision === params.revision) publish(params.data, true, revision, params);
       return;
     }
@@ -279,7 +281,7 @@ export async function startScreencast(
     throw error;
   }
 
-  if (publishedRevision === undefined && !snapshot) {
+  if (publishedRevision === undefined && !snapshot && !options.inputActive?.()) {
     pending = { refresh: true, revision: options.surfaceRevision?.() };
     deliver();
   }
@@ -323,6 +325,7 @@ export async function startScreencast(
       if (
         stopped ||
         inputs ||
+        options.inputActive?.() ||
         (onlyIfStale && revision !== undefined && revision === publishedRevision)
       )
         return;

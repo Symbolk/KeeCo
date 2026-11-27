@@ -111,6 +111,7 @@ interface DriverSession {
   viewportCdp?: Promise<CDPSession>;
   wheelAnchor?: { x: number; y: number; page: Page; transform: number; fence: number };
   screencast?: ScreencastHandle;
+  activeInputs: number;
   viewport?: BrowserViewport;
   requestedViewport?: BrowserViewport;
   resizing?: { page: Page; done: Promise<void> };
@@ -267,6 +268,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       binding: null,
       lastObservationRevision: 0,
       inputObservations: new Map(),
+      activeInputs: 0,
       downloadQueue: []
     };
     session.context.on('download', (download) => {
@@ -438,7 +440,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       await held?.cancel();
       signal.throwIfAborted();
       const cdp = await page.context().newCDPSession(page);
-      capture = driver.screencast?.beginInput?.();
+      capture = this.beginDriverInput(driver);
       held = new HeldBrowserDrag(
         cdp,
         key,
@@ -592,9 +594,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         );
     const modal = new AbortController();
     const actionSignal = AbortSignal.any([signal, driver.pages.selectionSignal, modal.signal]);
-    const capture = driver.screencast?.beginInput?.(
-      action.kind === 'scroll' ? 'scroll' : undefined
-    );
+    const capture = this.beginDriverInput(driver, action.kind === 'scroll' ? 'scroll' : undefined);
     const outcome = await driver.pages
       .untilDialog(
         driver.registry.page,
@@ -1074,7 +1074,8 @@ export class PlaywrightProvider implements BrowserDriverProvider {
           earliestMotionPaint: () =>
             driver.humanDrag && 'profileDir' in driver.session
               ? (driver.humanDrag.firstMoveAt ?? Infinity)
-              : undefined
+              : undefined,
+          inputActive: () => driver.activeInputs > 0
         },
         (capture) => {
           if (!stopped && version === generation && page === driver.registry.page)
@@ -1182,7 +1183,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     }
     const activity =
       workflow && driver.pages.activity(workflow.readOnly ? 'read' : 'workflow', workflow.fence);
-    const capture = workflow && !workflow.readOnly ? driver.screencast?.beginInput?.() : undefined;
+    const capture = workflow && !workflow.readOnly ? this.beginDriverInput(driver) : undefined;
     delete driver.wheelAnchor;
     try {
       if (capture) {
@@ -1204,6 +1205,24 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       capture?.finish();
       activity?.finish();
     }
+  }
+
+  private beginDriverInput(driver: DriverSession, kind?: 'scroll'): CaptureInput {
+    driver.activeInputs += 1;
+    const inner = driver.screencast?.beginInput?.(kind);
+    let released = false;
+    return {
+      ready: inner ? inner.ready : Promise.resolve(),
+      finish: (settleImmediately) => {
+        if (released) return;
+        released = true;
+        driver.activeInputs = Math.max(0, driver.activeInputs - 1);
+        inner?.finish(settleImmediately);
+        if (!inner && driver.activeInputs === 0) {
+          void driver.screencast?.refresh?.().catch(() => undefined);
+        }
+      }
+    };
   }
 
   private requireSession(binding: ResourceBinding): DriverSession {

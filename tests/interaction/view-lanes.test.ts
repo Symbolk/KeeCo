@@ -553,3 +553,41 @@ it('tracks viewerCount and emits onViewerChange across unique register/unregiste
   ]);
   off();
 });
+
+it('does not leak a viewer registration if ViewLaneSession disposes while fenceOf is pending', async () => {
+  const hub = new FrameHub();
+  let resolveFence!: (fence: number) => void;
+  const gateway = new ViewGateway();
+  const ticket = gateway.issueTicket({
+    subjectId: ACCOUNT_A,
+    resourceId: 'res-race',
+    audience: 'account',
+    fence: 1,
+    ttlMs: 60_000,
+    now: Date.now()
+  });
+  const session = new ViewLaneSession({
+    gateway,
+    control: {} as ControlChannel,
+    hub,
+    fenceOf: () =>
+      new Promise<number>((resolve) => {
+        resolveFence = resolve;
+      }),
+    subjectId: ACCOUNT_A,
+    sink: new RecordingSink()
+  });
+
+  const pendingWatch = session.handleInbound({
+    wireVersion: 1,
+    lane: 'watch',
+    resourceId: 'res-race',
+    ticketRef: ticket.ticketRef
+  });
+  session.dispose();
+  resolveFence(1);
+  await pendingWatch;
+
+  expect(hub.viewerCount('res-race')).toBe(0);
+  expect(session.watching()).toEqual([]);
+});

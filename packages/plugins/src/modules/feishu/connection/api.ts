@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ConnectorInvokeError } from '@keeco/connections';
+import { feishuCalendarTooManyInstances } from '../provider/calendar-protocol.js';
 
 export const FEISHU_CALENDAR_SCOPES = [
   'calendar:calendar:read',
@@ -68,6 +69,9 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       if (data['code'] !== undefined && data['code'] !== 0) {
         if ([99991663, 99991668].includes(Number(data['code'])))
           throw new ConnectorInvokeError('feishu_token_expired', '飞书授权已过期', true, true);
+        // instance_view over 1000 instances must stay recognizable so the
+        // shared calendar protocol can bisect the window.
+        if (Number(data['code']) === 193104) throw feishuCalendarTooManyInstances();
         throw new Error('provider refused');
       }
       return data;

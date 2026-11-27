@@ -23,6 +23,7 @@ import {
 } from '@keeco/connections';
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
+import { createFeishuApi } from '../packages/plugins/src/modules/feishu/connection/api.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -991,4 +992,13 @@ it('does not replace an existing external account or tenant during reauthorizati
     });
     expect(await f.core.connectionOf(id)).toEqual(original);
   }
+});
+
+it('surfaces the calendar instance-cap code so calendar reads can bisect', async () => {
+  const api = createFeishuApi(async () =>
+    Response.json({ code: 193104, msg: 'too many instances' })
+  );
+  await expect(
+    api.request('calendar/v4/calendars/c/events/instance_view', 'isolated-user-token')
+  ).rejects.toMatchObject({ code: 'feishu_calendar_too_many_instances' });
 });

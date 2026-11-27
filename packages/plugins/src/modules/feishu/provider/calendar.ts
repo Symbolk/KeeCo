@@ -6,7 +6,11 @@ import {
   EgressError,
   type ConnectorDefinition
 } from '@keeco/connections';
-import { feishuCalendarOperations, invokeFeishuCalendar } from './calendar-protocol.js';
+import {
+  feishuCalendarOperations,
+  feishuCalendarTooManyInstances,
+  invokeFeishuCalendar
+} from './calendar-protocol.js';
 
 function calendarApiError(code: number): ConnectorInvokeError {
   if ([981003, 1061044, 1061007].includes(code))
@@ -26,6 +30,14 @@ function calendarApiError(code: number): ConnectorInvokeError {
     );
   if (code === 99991400)
     return new ConnectorInvokeError('feishu_rate_limited', '飞书请求过于频繁，请稍后重试。');
+  // 193103 must stay unreachable behind the 31-day input cap; map it anyway
+  // so a platform change cannot surface as a retryable failure.
+  if (code === 193103)
+    return new ConnectorInvokeError(
+      'feishu_calendar_range_too_long',
+      '该时间范围超出飞书日历的查询限制，请缩小时间范围后重试。'
+    );
+  if (code === 193104) return feishuCalendarTooManyInstances();
   return new ConnectorInvokeError('feishu_request_failed', '飞书日历读取失败，请稍后重试。');
 }
 

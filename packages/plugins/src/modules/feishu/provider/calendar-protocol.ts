@@ -8,6 +8,14 @@ const calendarPageLimit = () =>
     '飞书返回的结果超过单次读取上限，请缩小范围或增加过滤条件后重试。'
   );
 
+/** Shared by the native connector and the legacy connection path so both can
+ * trigger the read-events window bisection on the same code. */
+export const feishuCalendarTooManyInstances = () =>
+  new ConnectorInvokeError(
+    'feishu_calendar_too_many_instances',
+    '该时间范围内日程超过 1000 条，请缩小时间范围后重试。'
+  );
+
 /** Both credential paths expose the same validated calendar operation contract. */
 export const feishuCalendarOperations: ConnectorDefinition['operations'] = [
   {
@@ -82,16 +90,57 @@ export async function invokeFeishuCalendar(
         { message: 'to 必须晚于 from，且查询跨度不超过 31 天。' }
       )
       .parse(input);
-    await protocol.revalidate?.();
-    const query = new URLSearchParams({
-      start_time: String(Math.floor(Date.parse(request.from) / 1000)),
-      end_time: String(Math.floor(Date.parse(request.to) / 1000))
-    });
-    const raw = await protocol.request(
-      `calendar/v4/calendars/${encodeURIComponent(request.calendarId)}/events/instance_view?${query}`
-    );
-    const events = parseFeishuCalendarEvents(raw, protocol.now());
-    await protocol.revalidate?.();
+    // instance_view returns every instance in the window at once and refuses
+    // windows holding more than 1000 (code 193104). Bisect at the midpoint
+    // until each half fits; events spanning the midpoint appear in both
+    // halves and are dropped on merge.
+    const fetchWindow = async (
+      from: number,
+      to: number,
+      depth: number
+    ): Promise<z.infer<typeof systemCalendarEvent>[]> => {
+      await protocol.revalidate?.();
+      let raw: Record<string, unknown>;
+      try {
+        raw = await protocol.request(
+          `calendar/v4/calendars/${encodeURIComponent(request.calendarId)}/events/instance_view?${new URLSearchParams(
+            {
+              start_time: String(from),
+              end_time: String(to)
+            }
+          )}`
+        );
+      } catch (error) {
+        if (
+          error instanceof ConnectorInvokeError &&
+          error.code === 'feishu_calendar_too_many_instances' &&
+          depth < 10 &&
+          to - from > 2 * 3600
+        ) {
+          const mid = from + Math.floor((to - from) / 2);
+          return [
+            ...(await fetchWindow(from, mid, depth + 1)),
+            ...(await fetchWindow(mid, to, depth + 1))
+          ];
+        }
+        throw error;
+      }
+      await protocol.revalidate?.();
+      return parseFeishuCalendarEvents(raw, protocol.now());
+    };
+    const events: z.infer<typeof systemCalendarEvent>[] = [];
+    const seen = new Set<string>();
+    for (const event of await fetchWindow(
+      Math.floor(Date.parse(request.from) / 1000),
+      Math.floor(Date.parse(request.to) / 1000),
+      0
+    )) {
+      const key = `${event.externalId}|${event.startsAt}|${event.endsAt}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      events.push(event);
+    }
+    events.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     return { events };
   }
   if (operation !== 'list-calendars' || Object.keys(input).length) throw new Error('日历操作无效');
@@ -157,7 +206,7 @@ export function parseFeishuCalendarEvents(raw: Record<string, unknown>, observed
             location: z.object({ name: z.string().optional() }).optional()
           })
         )
-        .max(999)
+        .max(1000)
     })
     .parse(raw['data']);
   const instant = (item: z.infer<typeof time>) =>

@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { SqliteOwnerError, type SqliteDatabase, type SqliteStatement } from '@keeco/storage';
+import {
+  SqliteOwnerError,
+  type SqliteDatabase,
+  type SqliteStatement,
+  type SqliteValue
+} from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import { newEntityId } from '@keeco/ids';
 import { nextOccurrence, normalizeSchedule } from './contracts/schedule.js';
@@ -71,6 +76,8 @@ const legacyDueWhere = `${activeTaskWhere}
   AND ${nextDueAtUtcExpr} IS NULL`;
 const availableAtExpr =
   "CASE WHEN json_valid(facts) THEN CASE WHEN json_type(facts, '$.availableAt') = 'null' THEN 0 ELSE json_extract(facts, '$.availableAt') END END";
+// Only fixed-width UTC ISO strings from Date.prototype.toISOString() match BINARY and localeCompare order.
+const runCreatedAtExpr = jsonFieldExpr('facts', '$.run.createdAt');
 const normalizeAvailableAt = (value: number | null | undefined): number | null =>
   value === null ? 0 : typeof value === 'number' ? value : null;
 const isActiveRun = ({ run }: StoredRun) => run.status === 'pending' || run.status === 'running';
@@ -177,6 +184,17 @@ export class SqliteAutomationStore implements AutomationStore {
               sql: 'CREATE INDEX IF NOT EXISTS automation_tasks_non_sql_json_idx ON automation_tasks(id) WHERE NOT json_valid(facts)'
             }
           ]
+        },
+        {
+          version: 3,
+          statements: [
+            {
+              sql: `CREATE INDEX IF NOT EXISTS automation_runs_owner_created_idx ON automation_runs(tenant_id, owner_user_id, ${runCreatedAtExpr} DESC, id DESC) WHERE json_valid(facts)`
+            },
+            {
+              sql: `CREATE INDEX IF NOT EXISTS automation_runs_task_created_idx ON automation_runs(tenant_id, owner_user_id, task_id, ${runCreatedAtExpr} DESC, id DESC) WHERE json_valid(facts)`
+            }
+          ]
         }
       ]);
       const changeSql =
@@ -226,19 +244,32 @@ export class SqliteAutomationStore implements AutomationStore {
       return task ? [task] : [];
     });
   }
-  private async nonSqlRuns(taskId?: string, onlyActive = false): Promise<StoredRun[]> {
+  private async nonSqlRuns(
+    taskId?: string,
+    onlyActive = false,
+    actor?: AutomationActor
+  ): Promise<StoredRun[]> {
     // Keyset-paginate the small partial index and split pages on worker byte limits.
     const runs: StoredRun[] = [];
     let afterId = '';
     let pageLimit = 64;
+    const scopeSql =
+      (actor ? ' AND tenant_id=? AND owner_user_id=?' : '') +
+      (taskId === undefined ? '' : ' AND task_id=?');
     for (;;) {
       let rows: Record<string, unknown>[];
       try {
+        const params: SqliteValue[] = [
+          ...(actor ? [actor.tenantId, actor.userId] : []),
+          ...(taskId === undefined ? [] : [taskId]),
+          afterId,
+          pageLimit
+        ];
         ({ rows } = await this.db.query(
           `SELECT id, facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
-           WHERE NOT json_valid(facts)${taskId === undefined ? '' : ' AND task_id=?'} AND id > ?
+           WHERE NOT json_valid(facts)${scopeSql} AND id > ?
            ORDER BY id LIMIT ?`,
-          taskId === undefined ? [afterId, pageLimit] : [taskId, afterId, pageLimit]
+          params
         ));
       } catch (error) {
         if (
@@ -494,17 +525,74 @@ export class SqliteAutomationStore implements AutomationStore {
   }
   async listRuns(actor: AutomationActor, taskId?: string, limit = 50, runId?: string) {
     actor = actorSchema.parse(actor);
-    const sql = `SELECT facts FROM automation_runs
-      WHERE tenant_id=? AND owner_user_id=? AND (? IS NULL OR id=?)${taskId ? ' AND task_id=?' : ''}`;
-    const params = [actor.tenantId, actor.userId, runId ?? null, runId ?? null];
-    if (taskId) params.push(taskId);
-    const rows = (await this.db.query(sql, params)).rows
-      .map((row) => JSON.parse(String(row.facts)) as StoredRun)
-      .filter((r) => !taskId || r.run.taskId === taskId)
-      .sort(
-        (a, b) => b.run.createdAt.localeCompare(a.run.createdAt) || b.run.id.localeCompare(a.run.id)
-      )
-      .slice(0, bound(limit));
+    const taskFilter = taskId || undefined;
+    const pageSize = bound(limit);
+    // Hold the store coordination lock across SQL + deep-JSON reads so mutations cannot interleave,
+    // and release it before async session projection. Corrupt facts rows are omitted so one bad
+    // record cannot break the owner's run list.
+    const rows = await this.db.coordinate('automation', async () => {
+      if (runId !== undefined) {
+        const sql = `SELECT facts FROM automation_runs
+          WHERE id=? AND tenant_id=? AND owner_user_id=?${taskFilter ? ' AND task_id=?' : ''}
+          LIMIT 1`;
+        const params = taskFilter
+          ? [runId, actor.tenantId, actor.userId, taskFilter]
+          : [runId, actor.tenantId, actor.userId];
+        return (await this.db.query(sql, params)).rows
+          .flatMap((row) => {
+            const parsed = parseNonSqlJson<StoredRun>(row.facts);
+            return parsed?.run ? [parsed] : [];
+          })
+          .filter((r) => !taskFilter || r.run.taskId === taskFilter)
+          .slice(0, pageSize);
+      }
+      const baseSql = taskFilter
+        ? `SELECT facts FROM automation_runs
+           WHERE tenant_id=? AND owner_user_id=? AND task_id=? AND json_valid(facts)
+           ORDER BY ${runCreatedAtExpr} DESC, id DESC`
+        : `SELECT facts FROM automation_runs
+           WHERE tenant_id=? AND owner_user_id=? AND json_valid(facts)
+           ORDER BY ${runCreatedAtExpr} DESC, id DESC`;
+      const baseParams: SqliteValue[] = taskFilter
+        ? [actor.tenantId, actor.userId, taskFilter]
+        : [actor.tenantId, actor.userId];
+      const sqlRows: StoredRun[] = [];
+      let offset = 0;
+      for (;;) {
+        const sql =
+          offset === 0
+            ? `${baseSql}\n           LIMIT ?`
+            : `${baseSql}\n           LIMIT ? OFFSET ?`;
+        const params: SqliteValue[] =
+          offset === 0 ? [...baseParams, pageSize] : [...baseParams, pageSize, offset];
+        const rawRows = (await this.db.query(sql, params)).rows;
+        for (const row of rawRows) {
+          const parsed = parseNonSqlJson<StoredRun>(row.facts);
+          if (parsed?.run && parsed?.input && (!taskFilter || parsed.run.taskId === taskFilter)) {
+            sqlRows.push(parsed);
+            if (sqlRows.length >= pageSize) break;
+          }
+        }
+        if (sqlRows.length >= pageSize || rawRows.length < pageSize) break;
+        offset += rawRows.length;
+      }
+      const nonSql = (await this.nonSqlRuns(taskFilter, false, actor)).filter(
+        (r) =>
+          r.run.tenantId === actor.tenantId &&
+          r.run.ownerUserId === actor.userId &&
+          (!taskFilter || r.run.taskId === taskFilter)
+      );
+      if (!nonSql.length) return sqlRows;
+      const merged = new Map<string, StoredRun>();
+      for (const r of sqlRows) merged.set(r.run.id, r);
+      for (const r of nonSql) if (!merged.has(r.run.id)) merged.set(r.run.id, r);
+      return [...merged.values()]
+        .sort(
+          (a, b) =>
+            b.run.createdAt.localeCompare(a.run.createdAt) || b.run.id.localeCompare(a.run.id)
+        )
+        .slice(0, pageSize);
+    });
     return Promise.all(
       rows.map(async (row) => ({
         ...row.run,

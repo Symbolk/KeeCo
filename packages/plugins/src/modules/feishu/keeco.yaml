@@ -225,6 +225,21 @@ spec:
           dataClasses:
             - personal-read
             - enterprise-read
+        minutes:minutes.search:read:
+          title: 搜索妙记
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        minutes:minutes.basic:read:
+          title: 读取妙记基础信息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        minutes:minutes.artifacts:read:
+          title: 读取妙记产物
+          dataClasses:
+            - personal-read
+            - enterprise-read
         board:whiteboard:node:read:
           title: 读取画板
           dataClasses:
@@ -549,6 +564,24 @@ spec:
             title: Read a Minutes transcript
             description: Read the transcript of a Feishu Minutes recording, with speaker and timestamp.
             requirements: Connect a Feishu user account and grant Minutes transcript access.
+    feishu-minutes.search:
+      order: 34
+      requirements: 连接个人飞书账号，并授权妙记搜索。
+      metadata:
+        i18n:
+          en:
+            title: Search Minutes
+            description: Search Feishu Minutes by keyword, owner, participant and creation time.
+            requirements: Connect a Feishu user account and grant Minutes search access.
+    feishu-minutes.detail:
+      order: 35
+      requirements: 连接个人飞书账号，并授权妙记基础信息和产物读取。
+      metadata:
+        i18n:
+          en:
+            title: Read Minutes detail
+            description: Read a Feishu Minutes title and selected artifacts such as summary, todos, chapters, keywords and transcript.
+            requirements: Connect a Feishu user account and grant Minutes detail access.
     feishu-whiteboard.read-nodes:
       order: 30
       requirements: 连接个人飞书账号，并授权画板读取。
@@ -707,6 +740,8 @@ spec:
             description: Read Feishu Minutes transcripts.
       operations:
         - feishu-minutes.read-transcript
+        - feishu-minutes.search
+        - feishu-minutes.detail
     whiteboard:
       order: 12
       title: 画板
@@ -1485,6 +1520,51 @@ spec:
           scopeAlternatives:
             minutes:minutes.transcript:export:
               - minutes:minutes.transcript:export
+    feishu-minutes.search:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索飞书妙记
+      description: 按关键词、所有者、参与者和创建时间搜索妙记。
+      connector: feishu-minutes
+      operation: search
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-search
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: search
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.search:read:
+              - minutes:minutes.search:read
+    feishu-minutes.detail:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书妙记详情
+      description: 读取妙记标题，并按需返回总结、待办、章节、关键词和逐字稿。
+      connector: feishu-minutes
+      operation: detail
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-detail
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: detail
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.basic:read:
+              - minutes:minutes.basic:read
+              - minutes:minutes.artifacts:read
     feishu-whiteboard.read-nodes:
       kind: connector
       entry: keeco-feishu

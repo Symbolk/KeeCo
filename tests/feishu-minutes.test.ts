@@ -80,6 +80,107 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
     });
   });
 
+  it('searches minutes with the query and filters, following the page cursor', async () => {
+    const f = fixture(async (req) => {
+      const url = new URL(req.url);
+      expect(req.method).toBe('POST');
+      expect(url.pathname).toBe('/open-apis/minutes/v1/minutes/search');
+      expect(url.searchParams.get('page_size')).toBe('20');
+      expect(await req.json()).toEqual({
+        query: 'budget',
+        filter: {
+          owner_ids: ['ou_owner'],
+          participant_ids: ['ou_member'],
+          create_time: { start_time: '2026-11-01T00:00:00Z' }
+        },
+        sorter: 'create_time_desc'
+      });
+      return Response.json(
+        url.searchParams.get('page_token')
+          ? {
+              code: 0,
+              data: { items: [{ token: 'obc2', display_info: 'Second' }], has_more: false }
+            }
+          : {
+              code: 0,
+              data: {
+                items: [{ token: 'obc1', display_info: 'First' }],
+                has_more: true,
+                page_token: 'a+b/='
+              }
+            }
+      );
+    });
+    await expect(
+      f.invoke('search', {
+        query: 'budget',
+        ownerIds: ['ou_owner'],
+        participantIds: ['ou_member'],
+        startTime: '2026-11-01T00:00:00Z'
+      })
+    ).resolves.toEqual({
+      items: [
+        { token: 'obc1', display_info: 'First' },
+        { token: 'obc2', display_info: 'Second' }
+      ]
+    });
+    expect(f.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the minute title and requested artifacts', async () => {
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      if (url.pathname.endsWith(`/minutes/${minuteToken}`))
+        return Response.json({ code: 0, data: { title: 'Weekly sync', note_id: 'note123' } });
+      expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}/artifacts`);
+      return Response.json({
+        code: 0,
+        data: {
+          summary: 'Summary',
+          minute_todos: [{ text: 'Follow up' }],
+          minute_chapters: [{ title: 'Intro' }],
+          keywords: ['budget'],
+          transcript: 'speaker: hello'
+        }
+      });
+    });
+    await expect(
+      f.invoke('detail', {
+        minuteToken,
+        summary: true,
+        todo: true,
+        chapter: true,
+        keyword: true,
+        transcript: true
+      })
+    ).resolves.toEqual({
+      minuteToken,
+      title: 'Weekly sync',
+      noteId: 'note123',
+      artifacts: {
+        summary: 'Summary',
+        todos: [{ text: 'Follow up' }],
+        chapters: [{ title: 'Intro' }],
+        keywords: ['budget'],
+        transcript: 'speaker: hello'
+      }
+    });
+  });
+
+  it('skips the artifact request when no artifact is requested', async () => {
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}`);
+      return Response.json({ code: 0, data: { title: 'Weekly sync' } });
+    });
+    await expect(f.invoke('detail', { minuteToken })).resolves.toEqual({
+      minuteToken,
+      title: 'Weekly sync',
+      noteId: null
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
   it('advertises the transcript scope', () => {
     const operation = connector.operations.find((entry) => entry.id === 'read-transcript');
     expect(operation?.inputSchema).toMatchObject({

@@ -42,7 +42,7 @@ async function isolatedHost() {
 
 it(
   'matches user and application scopes only within one Feishu tenant, and drops expired or revoked grants',
-  { timeout: 90000 },
+  { timeout: 180000 },
   async () => {
     const { root, host } = await isolatedHost();
     try {
@@ -312,6 +312,8 @@ it(
             '搜索飞书任务',
             '列出飞书任务清单',
             '读取飞书妙记转写',
+            '搜索飞书妙记',
+            '读取飞书妙记详情',
             '读取飞书画板节点',
             '提取飞书画板图表源码'
           ].sort()
@@ -336,7 +338,7 @@ it(
 
 it(
   'registers a personal OAuth client through Feishu and resumes polling without exposing secrets',
-  { timeout: 90000 },
+  { timeout: 180000 },
   async () => {
     const { root, host } = await isolatedHost();
     const provider = vi

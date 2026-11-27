@@ -250,6 +250,18 @@ export function feishuProviderDefinition(
         title: '读取妙记转写',
         dataClasses: ['personal-read', 'enterprise-read']
       },
+      'minutes:minutes.search:read': {
+        title: '搜索妙记',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.basic:read': {
+        title: '读取妙记基础信息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.artifacts:read': {
+        title: '读取妙记产物',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'board:whiteboard:node:read': {
         title: '读取画板',
         dataClasses: ['personal-read', 'enterprise-read']

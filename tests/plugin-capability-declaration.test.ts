@@ -1085,8 +1085,8 @@ it('imports every shipped public capability with the same owning insert as the s
       const bundled = standardPluginCatalogEntry(bundle.supply, [bundle]);
       expect(catalog.publicActions).toEqual(bundled.publicActions);
       expect(catalog.capabilityGroups).toEqual(bundled.capabilityGroups);
-      expect(catalog.declaredCapabilities).toHaveLength(53);
-      expect(catalog.publicActions).toHaveLength(31);
+      expect(catalog.declaredCapabilities).toHaveLength(55);
+      expect(catalog.publicActions).toHaveLength(33);
       expect(catalog.capabilityGroups?.flatMap((group) => group.capabilities).sort()).toEqual(
         catalog.publicActions!.map((action) => action.id).sort()
       );

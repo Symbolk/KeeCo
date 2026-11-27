@@ -31,7 +31,6 @@ import {
 } from './docx-hyperlinks.js';
 import {
   applyWordBookmark,
-  documentBookmarks,
   validWordBookmarkName,
   wordParagraphBookmarks,
   type WordBookmarkCommand
@@ -1926,10 +1925,10 @@ function insertedParagraph(
   const name = (local: string): string => xmlName(prefix, local);
   const styleValue = escapeXmlText(style).replaceAll('"', '&quot;');
   // TOC entries carry the Hyperlink character style so they read as links.
-  const runProps = link ? `<${name('rPr')}><${name('rStyle')} w:val="Hyperlink"/></${name('rPr')}>` : '';
-  const run = text
-    ? `<${name('r')}>${runProps}${textParts(text, prefix)}</${name('r')}>`
+  const runProps = link
+    ? `<${name('rPr')}><${name('rStyle')} w:val="Hyperlink"/></${name('rPr')}>`
     : '';
+  const run = text ? `<${name('r')}>${runProps}${textParts(text, prefix)}</${name('r')}>` : '';
   // Wrap the run in an internal `#bookmark` hyperlink for TOC entries.
   const content = link
     ? `<${name('hyperlink')} xmlns:wl="${WORD}" wl:anchor="${escapeXmlText(link.replace(/^#/, '')).replaceAll('"', '&quot;')}">${run}</${name('hyperlink')}>`
@@ -2108,7 +2107,11 @@ function applyTableOfContents(
   // document whose first paragraph is a heading still gets its TOC at the top.
   if (command.position === 'start')
     return applyBytePatches(document, [
-      { start: updatedBody.openEnd, end: updatedBody.openEnd, bytes: new TextEncoder().encode(entries) }
+      {
+        start: updatedBody.openEnd,
+        end: updatedBody.openEnd,
+        bytes: new TextEncoder().encode(entries)
+      }
     ]);
   return insertAt(document, updatedBody, updatedAnchor, entries);
 }

@@ -7581,6 +7581,7 @@ export async function startPersonalLocal(
         composition: runtime.composition,
         creationWorkspace: {
           workspaceId: config.runtime.workspaceId,
+          connectedModels,
           plugins: () => {
             if (!pluginPlatform) throw new Error('plugin_platform_unavailable');
             return pluginPlatform.service;

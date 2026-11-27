@@ -15,6 +15,7 @@ import { SharedGuidance } from './KeeSharedGuidance';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiCommand, apiGet } from '@keeco/shared/api';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { Button } from '@keeco/components/basic/Controls';
 import type {
   KeeSnapshotRef,
@@ -30,6 +31,8 @@ import { peerSessionStatus } from '@keeco/plugins/connections/client/peerSession
 import { nativeLinkSettings } from '../pages/ProfileDeviceConnections';
 import { ReadError } from './KeeSessionFeed';
 
+const keeActivityRefetchInterval = adaptiveRefetchInterval({ activeMs: 6000, maxMs: 30_000 });
+
 export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; sessionId?: string }) {
   const data = useQuery({
     queryKey: ['enterprise-kee-home', scope],
@@ -40,7 +43,7 @@ export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; session
         snapshots: KeeSnapshotRef[];
       }>('/api/v1/account/kee/home', {}),
     gcTime: 0,
-    refetchInterval: 6000,
+    refetchInterval: keeActivityRefetchInterval,
     retry: false
   });
   const records = data.data?.records.filter((r) => !sessionId || r.sessionId === sessionId) ?? [];
@@ -127,7 +130,7 @@ export function KeeConnections({
         runtime: import('@keeco/contracts').KeeRuntimeActivity[];
       }>('/api/v1/kee/connections/activity', { signal }),
     gcTime: 0,
-    refetchInterval: 6000,
+    refetchInterval: keeActivityRefetchInterval,
     retry: false
   });
   const choices = useMemo(
@@ -180,7 +183,7 @@ export function KeeConnections({
     enabled: !!choice?.actions.includes('kee.read'),
     gcTime: 0,
     retry: false,
-    refetchInterval: 6000,
+    refetchInterval: keeActivityRefetchInterval,
     queryFn: async ({ signal }) => {
       const t = choice!.target;
       const challenge = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>

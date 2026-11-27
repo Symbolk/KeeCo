@@ -22,6 +22,7 @@ import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import './keeWorkspace.css';
 
 import { apiCommand, apiGet } from '@keeco/shared/api';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { ReadError } from './KeeSessionFeed';
 function focusMessageInput(section: HTMLElement) {
   (
@@ -186,6 +187,8 @@ function NativeKeeHome({ scope }: { scope: string }) {
   );
 }
 
+const keeHomeSourceRefetchInterval = adaptiveRefetchInterval({ activeMs: 6000, maxMs: 30_000 });
+
 export default function KeeWorkspace() {
   const { user, status } = useAuth();
   const [params] = useSearchParams();
@@ -200,7 +203,7 @@ export default function KeeWorkspace() {
     gcTime: 0,
     staleTime: 0,
     retry: false,
-    refetchInterval: 6000
+    refetchInterval: keeHomeSourceRefetchInterval
   });
   const { events, chat, sources, sessions } = useHomeSources(
     user?.ownerId ?? undefined,

@@ -10,6 +10,7 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { Button, TextArea } from '@keeco/components/basic/Controls';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { HIGHLIGHTS_CHANGED_EVENT } from '../session/highlightsShared';
 import inbox from './assets/inbox.svg';
 import participated from './assets/participated.svg';
@@ -36,6 +37,12 @@ export function pathTo(event: KeeEvent, evidence = false, inputId?: string) {
   if (inputId) query.set('highlightItem', 'input:' + inputId);
   return '/session/' + encodeURIComponent(event.sessionId) + '?' + query;
 }
+const keeEventsRefetchInterval = adaptiveRefetchInterval<{ events: KeeEvent[] }>({
+  activeMs: 4000,
+  maxMs: 24_000,
+  isActive: (data) => Boolean(data?.events.some((event) => event.state === 'pending'))
+});
+
 export function useEvents(sessionId?: string, policyRevision?: number) {
   const { user } = useAuth();
   const enabled = user?.kind === 'local-owner' && !hasMobileNativeCarrier();
@@ -47,7 +54,7 @@ export function useEvents(sessionId?: string, policyRevision?: number) {
         signal
       }),
     enabled,
-    refetchInterval: 4000,
+    refetchInterval: keeEventsRefetchInterval,
     retry: false,
     gcTime: 0
   });

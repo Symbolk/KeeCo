@@ -388,3 +388,33 @@ it('generates the local QR code immediately on desktop without asking for its ex
   expect(request.mock.calls.filter(([url]) => url.endsWith('/prepare'))).toHaveLength(1);
   expect(request.mock.calls.filter(([url]) => url.endsWith('/invite'))).toHaveLength(1);
 });
+
+it('pauses the 1s expiry timer while hidden and catches up immediately when visible again', async () => {
+  vi.unstubAllGlobals();
+  let visibility: DocumentVisibilityState = 'hidden';
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => visibility
+  });
+  const setIntervalSpy = vi.spyOn(window, 'setInterval');
+  const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
+  const baseTime = new Date('2030-01-01T00:00:00Z').getTime();
+  let fakeNow = baseTime;
+  vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+  request.mockImplementation(async (url: string) =>
+    url.endsWith('/invite')
+      ? { code: 'invitation', expiresAt: new Date(baseTime + 2000).toISOString() }
+      : { pairs: [] }
+  );
+  mount();
+  await screen.findByRole('button', { name: '复制连接码' });
+  expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(0);
+
+  visibility = 'visible';
+  fakeNow = baseTime + 5000;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await screen.findByText('连接码已过期，请重新生成。');
+  expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(0);
+  clearIntervalSpy.mockRestore();
+  setIntervalSpy.mockRestore();
+});

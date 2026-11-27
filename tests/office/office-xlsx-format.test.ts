@@ -2364,6 +2364,159 @@ describe('XLSX worksheet structure edits', () => {
     expect(restored.metadata).not.toMatchObject({ sheets: [{ visibility: 'hidden' }, {}] });
   });
 
+  /** A chart (anchored on Summary through a real drawing and its
+   * relationships), a table (related from Summary), a pivot cache (related from
+   * the workbook) and an external link (its own part pointing at Book2.xlsx).
+   * Every part is wired the way Excel writes it, so assertions can hold the
+   * package graph itself — not just isolated XML parts — to the rename. */
+  function structuredWorkbook(): Uint8Array {
+    const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+    const XM = 'http://schemas.microsoft.com/office/excel/2006/main';
+    const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+    const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Summary' }]);
+    return new OoxmlPackage(added.document).replaceParts({
+      'xl/workbook.xml': bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(added.document).part('xl/workbook.xml'))
+          .replace(
+            '</sheets>',
+            `</sheets><definedNames><definedName name="ExternalTotal">[1]Data!$A$1</definedName><definedName name="NamedTotal">Data!$A$1</definedName></definedNames>`
+          )
+      ),
+      'xl/_rels/workbook.xml.rels': bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(added.document).part('xl/_rels/workbook.xml.rels'))
+          .replace(
+            '</Relationships>',
+            `<Relationship Id="rId10" Type="${REL}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/><Relationship Id="rId11" Type="${REL}/externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>`
+          )
+      ),
+      '[Content_Types].xml': bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(added.document).part('[Content_Types].xml'))
+          .replace(
+            '</Types>',
+            `<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>
+<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>
+<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>
+<Override PartName="/xl/pivotCache/pivotCacheDefinition1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml"/>
+<Override PartName="/xl/pivotCache/pivotCacheRecords1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml"/>
+<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>`
+          )
+      ),
+      'xl/worksheets/sheet1.xml': bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}">` +
+          '<sheetData>' +
+          '<row r="1">' +
+          '<c r="A1"><f>Data!A9+[1]Data!A1+[1]OtherData!A1+[Book2.xlsx]Data!A1</f><v>0</v></c>' +
+          '</row>' +
+          '<row r="2">' +
+          '<c r="A2"><f>data!A9+OtherData!A9+SUM(Data!B2:B3)</f><v>0</v></c>' +
+          '</row>' +
+          '</sheetData>' +
+          '<hyperlinks>' +
+          '<hyperlink ref="C1" location="Data!B2" display="跳转"/>' +
+          '<hyperlink ref="C2" location="Summary!A1" display="本表"/>' +
+          '</hyperlinks>' +
+          '<drawing r:id="rIdDrw"/>' +
+          '<tableParts count="1"><tablePart r:id="rIdTbl"/></tableParts>' +
+          `<extLst><ext xmlns:x14="${X14}" uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}">` +
+          `<x14:sparklineGroups xmlns:xm="${XM}">` +
+          '<x14:sparklineGroup displayEmptyCellsAs="gap">' +
+          '<x14:sparklines>' +
+          '<x14:sparkline><xm:f>Data!B2:B10</xm:f><xm:sqref>D1</xm:sqref></x14:sparkline>' +
+          '<x14:sparkline><xm:f>Summary!B2:B10</xm:f><xm:sqref>D2</xm:sqref></x14:sparkline>' +
+          '</x14:sparklines>' +
+          '</x14:sparklineGroup>' +
+          '</x14:sparklineGroups>' +
+          '</ext></extLst>' +
+          '</worksheet>'
+      ),
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="rIdDrw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/>` +
+          `<Relationship Id="rIdTbl" Type="${REL}/table" Target="../tables/table1.xml"/>` +
+          '</Relationships>'
+      ),
+      'xl/drawings/drawing1.xml': bytes(
+        `<xdr:wsDr xmlns:xdr="${DRAWING}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+          '<xdr:twoCellAnchor>' +
+          '<xdr:from><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
+          '<xdr:to><xdr:col>10</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>12</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>' +
+          '<xdr:graphicFrame macro="">' +
+          '<xdr:nvGraphicFramePr><xdr:cNvPr id="1" name="图表 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
+          '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +
+          `<a:graphic><a:graphicData uri="${CHART}">` +
+          `<c:chart xmlns:c="${CHART}" xmlns:r="${REL}" r:id="rIdChart"/>` +
+          '</a:graphicData></a:graphic>' +
+          '</xdr:graphicFrame>' +
+          '<xdr:clientData/>' +
+          '</xdr:twoCellAnchor>' +
+          '</xdr:wsDr>'
+      ),
+      'xl/drawings/_rels/drawing1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdChart" Type="${REL}/chart" Target="../charts/chart1.xml"/></Relationships>`
+      ),
+      'xl/charts/chart1.xml': bytes(
+        `<c:chartSpace xmlns:c="${CHART}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">` +
+          '<c:chart>' +
+          '<c:title><c:tx><c:strRef><c:f>Data!$A$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>标题</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title>' +
+          '<c:plotArea><c:barChart><c:grouping val="clustered"/>' +
+          '<c:ser><c:idx val="0"/><c:order val="0"/>' +
+          '<c:tx><c:strRef><c:f>Summary!$B$1</c:f></c:strRef></c:tx>' +
+          '<c:cat><c:numRef><c:f>Summary!$A$2:$A$5</c:f></c:numRef></c:cat>' +
+          '<c:val><c:numRef><c:f>Data!$B$2:$B$5</c:f></c:numRef></c:val>' +
+          '</c:ser>' +
+          '<c:ser><c:idx val="1"/><c:order val="1"/>' +
+          '<c:tx><c:strRef><c:f>[1]Data!$B$1</c:f></c:strRef></c:tx>' +
+          '</c:ser>' +
+          '<c:axId val="1"/><c:axId val="2"/>' +
+          '</c:barChart></c:plotArea>' +
+          '</c:chart>' +
+          '</c:chartSpace>'
+      ),
+      'xl/tables/table1.xml': bytes(
+        `<table xmlns="${SHEET}" id="1" name="Table1" displayName="Table1" ref="E2:F5">` +
+          '<autoFilter ref="E2:F5"/>' +
+          '<tableColumns count="2">' +
+          '<tableColumn id="1" name="项目"/>' +
+          '<tableColumn id="2" name="金额" totalsRowLabel="合计">' +
+          '<calculatedColumnFormula>Table1[[#This Row],[项目]]*2+SUM(Data!B2:B3)</calculatedColumnFormula>' +
+          '</tableColumn>' +
+          '</tableColumns>' +
+          '<tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>' +
+          '</table>'
+      ),
+      'xl/pivotCache/pivotCacheDefinition1.xml': bytes(
+        `<pivotCacheDefinition xmlns="${SHEET}" xmlns:r="${REL}" r:id="rIdPCR" refreshedBy="KeeCo" refreshedDate="45000" createdVersion="3" refreshedVersion="3" minRefreshableVersion="3" recordCount="3">` +
+          '<cacheSource type="worksheet"><worksheetSource ref="A1:B3" sheet="Data"/></cacheSource>' +
+          '<cacheFields count="1"><cacheField name="项目" numFmtId="0"><sharedItems count="3"><s v="a"/><s v="b"/><s v="c"/></sharedItems></cacheField></cacheFields>' +
+          '</pivotCacheDefinition>'
+      ),
+      'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdPCR" Type="${REL}/pivotCacheRecords" Target="pivotCacheRecords1.xml"/></Relationships>`
+      ),
+      'xl/pivotCache/pivotCacheRecords1.xml': bytes(
+        `<pivotCacheRecords xmlns="${SHEET}" xmlns:r="${REL}" count="3">` +
+          '<r><x v="0"/><x v="1"/></r><r><x v="1"/><x v="2"/></r><r><x v="2"/><x v="0"/></r>' +
+          '</pivotCacheRecords>'
+      ),
+      'xl/externalLinks/externalLink1.xml': bytes(
+        `<externalLink xmlns="${SHEET}" xmlns:r="${REL}">` +
+          '<externalBook r:id="rIdExt">' +
+          '<sheetNames><sheet name="Data" sheetId="1"/><sheet name="Other" sheetId="2"/></sheetNames>' +
+          '<sheetDataSet><sheetData sheetId="1"><row r="1"><cell r="A1" t="n"><v>42</v></cell></row></sheetData></sheetDataSet>' +
+          '</externalBook>' +
+          '</externalLink>'
+      ),
+      'xl/externalLinks/_rels/externalLink1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdExt" Type="${REL}/externalLinkPath" Target="Book2.xlsx" TargetMode="External"/></Relationships>`
+      )
+    });
+  }
+
   test('renames a referenced worksheet and rewrites formulas and defined names', () => {
     const engine = new XlsxFormatEngine();
     const source = referencedWorkbook();
@@ -2395,6 +2548,200 @@ describe('XLSX worksheet structure edits', () => {
     expect(archive.has('xl/calcChain.xml')).toBe(true);
     expect(engine.inspect(result.document).metadata).toMatchObject({
       statistics: { sheets: 2 }
+    });
+  });
+
+  test('renames a worksheet in a workbook with charts, tables, pivot caches and external links', () => {
+    const engine = new XlsxFormatEngine();
+    const source = structuredWorkbook();
+    // Rename capability is per sheet and independent from delete: no blocker is
+    // reported, while the workbook-level reason stays about delete and duplicate.
+    const inspected = engine.inspect(source).metadata;
+    expect(inspected).toMatchObject({
+      sheetRenameEditable: true,
+      sheetStructureEditable: false,
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's6', name: 'Summary' }
+      ]
+    });
+    expect(String(inspected.sheetStructureReason)).toContain('删除');
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]!.renameBlocked).toBeUndefined();
+
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    const archive = new OoxmlPackage(result.document);
+    const decode = (part: string): string => new TextDecoder().decode(archive.part(part));
+
+    // Worksheet formulas: local references follow the rename; references into
+    // another workbook — including that workbook's own Data sheet — stay
+    // verbatim, and the unrelated OtherData suffix is never touched.
+    const summary = decode('xl/worksheets/sheet1.xml');
+    expect(summary).toContain('Report!A9+[1]Data!A1+[1]OtherData!A1+[Book2.xlsx]Data!A1');
+    expect(summary).toContain('Report!A9+OtherData!A9+SUM(Report!B2:B3)');
+    // Internal hyperlink locations follow; same-sheet bookmarks stay.
+    expect(summary).toContain('location="Report!B2"');
+    expect(summary).toContain('location="Summary!A1"');
+    // Sparkline formulas follow through their extension namespace.
+    expect(summary).toContain('<xm:f>Report!B2:B10</xm:f>');
+    expect(summary).toContain('<xm:f>Summary!B2:B10</xm:f>');
+
+    // Chart part: title, series and category references follow; an external
+    // workbook reference stays verbatim.
+    const chart = decode('xl/charts/chart1.xml');
+    expect(chart).toContain('<c:f>Report!$A$1</c:f>');
+    expect(chart).toContain('<c:f>Summary!$B$1</c:f>');
+    expect(chart).toContain('<c:f>Summary!$A$2:$A$5</c:f>');
+    expect(chart).toContain('<c:f>Report!$B$2:$B$5</c:f>');
+    expect(chart).toContain('<c:f>[1]Data!$B$1</c:f>');
+
+    // Table part: only the explicit reference follows; the structured
+    // reference and the table identity (name, displayName, range) stay.
+    const table = decode('xl/tables/table1.xml');
+    expect(table).toContain('Table1[[#This Row],[项目]]*2+SUM(Report!B2:B3)');
+    expect(table).toContain('name="Table1" displayName="Table1" ref="E2:F5"');
+
+    // Pivot cache: the worksheet source follows the rename, cache stays.
+    expect(decode('xl/pivotCache/pivotCacheDefinition1.xml')).toContain('sheet="Report"');
+
+    // Defined names: the local one follows, the external one stays verbatim.
+    const workbook = decode('xl/workbook.xml');
+    expect(workbook).toContain('<definedName name="ExternalTotal">[1]Data!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="NamedTotal">Report!$A$1</definedName>');
+
+    // The external link part (another workbook's own sheets), the pivot
+    // records, the drawing and every part of the package survive unchanged.
+    const before = new OoxmlPackage(source);
+    for (const part of [
+      'xl/externalLinks/externalLink1.xml',
+      'xl/externalLinks/_rels/externalLink1.xml.rels',
+      'xl/pivotCache/pivotCacheRecords1.xml',
+      'xl/drawings/drawing1.xml',
+      'xl/drawings/_rels/drawing1.xml.rels',
+      'xl/worksheets/_rels/sheet1.xml.rels'
+    ]) {
+      expect(archive.part(part)).toEqual(before.part(part));
+    }
+    expect(archive.names()).toEqual(before.names());
+
+    // Delete still needs those objects' lifecycle and keeps saying so.
+    expect(() => engine.apply(result.document, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /charts/
+    );
+  });
+
+  test('preserves external pivot sources when a same-named local sheet is renamed', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(structuredWorkbook());
+    const part = 'xl/pivotCache/pivotCacheDefinition1.xml';
+    const externalPart = 'xl/pivotCache/externalCache.xml';
+    const externalCache = bytes(
+      new TextDecoder()
+        .decode(original.part(part))
+        .replace(
+          '<worksheetSource ref="A1:B3" sheet="Data"/>',
+          '<worksheetSource ref="A1:B3" sheet="Data" r:id="rIdExternal"/>'
+        )
+    );
+    const source = original.replaceParts({
+      'xl/_rels/workbook.xml.rels': bytes(
+        new TextDecoder()
+          .decode(original.part('xl/_rels/workbook.xml.rels'))
+          .replace(
+            '</Relationships>',
+            `<Relationship Id="rIdExternalCache" Type="${REL}/pivotCacheDefinition" Target="pivotCache/externalCache.xml"/></Relationships>`
+          )
+      ),
+      [externalPart]: externalCache,
+      'xl/pivotCache/_rels/externalCache.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdExternal" Type="${REL}/externalLinkPath" Target="file:///Other.xlsx" TargetMode="External"/></Relationships>`
+      )
+    });
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.part(externalPart)).toEqual(externalCache);
+    expect(new TextDecoder().decode(archive.part(part))).toContain('sheet="Report"');
+    expect(archive.part('xl/pivotCache/_rels/externalCache.xml.rels')).toEqual(
+      new OoxmlPackage(source).part('xl/pivotCache/_rels/externalCache.xml.rels')
+    );
+  });
+
+  test.each(['renameSheet', 'deleteSheet'] as const)(
+    '%s rewrites nested x14 validation formulas without changing containers or strings',
+    (type) => {
+      const engine = new XlsxFormatEngine();
+      const original = new OoxmlPackage(referencedWorkbook());
+      const part = 'xl/worksheets/sheet1.xml';
+      const source = original.replaceParts({
+        [part]: bytes(
+          new TextDecoder().decode(original.part(part)).replace(
+            '</worksheet>',
+            '<extLst><ext uri="validation" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">' +
+              '<x14:dataValidations count="1"><x14:dataValidation type="custom">' +
+              '<x14:formula1><xm:f>Data!$A$1</xm:f></x14:formula1>' +
+              '<x14:formula2><xm:f>IF(Summary!A1="Data!A1",Data!A2,0)</xm:f></x14:formula2>' +
+              '<xm:sqref>B1</xm:sqref></x14:dataValidation></x14:dataValidations>' +
+              '</ext></extLst></worksheet>'
+          )
+        )
+      });
+      const result = engine.apply(source, [
+        type === 'renameSheet'
+          ? { type, sheetId: 's5', name: 'Report' }
+          : { type, sheetId: 's5' }
+      ]);
+      const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part(part));
+      const prefix = type === 'renameSheet' ? 'Report!' : '#REF!';
+      expect(xml).toContain(`<x14:formula1><xm:f>${prefix}$A$1</xm:f></x14:formula1>`);
+      expect(xml).toContain(
+        `<x14:formula2><xm:f>IF(Summary!A1="Data!A1",${prefix}A2,0)</xm:f></x14:formula2>`
+      );
+      expect(xml).toContain('<xm:sqref>B1</xm:sqref>');
+    }
+  );
+
+  test('reports per-sheet rename blockers only for protected workbooks', () => {
+    const engine = new XlsxFormatEngine();
+    const source = new OoxmlPackage(structuredWorkbook()).replaceParts({
+      'xl/workbook.xml': bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(structuredWorkbook()).part('xl/workbook.xml'))
+          .replace('<sheets>', '<workbookProtection lockStructure="1"/><sheets>')
+      )
+    });
+    const inspected = engine.inspect(source).metadata;
+    expect(inspected).toMatchObject({
+      sheetRenameEditable: false,
+      sheetStructureEditable: false,
+      sheetStructureConstraint: 'protected_workbook'
+    });
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    for (const sheet of inspectedSheets) {
+      expect(sheet.renameBlocked).toBe(true);
+      expect(String(sheet.renameReason)).toContain('保护');
+    }
+    expect(() =>
+      engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
+    ).toThrow(/protected/);
+  });
+
+  test('rejects a rename atomically when a chart formula cannot be rewritten', () => {
+    const engine = new XlsxFormatEngine();
+    const broken = new OoxmlPackage(structuredWorkbook()).replaceParts({
+      'xl/charts/chart1.xml': bytes(
+        '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:f><b>child</b></c:f></c:strRef></c:tx></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>'
+      )
+    });
+    // The full replacement plan is built before anything is written, so the
+    // refusal leaves the input package untouched.
+    expect(() =>
+      engine.apply(broken, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
+    ).toThrow(/unsupported content/);
+    expect(engine.inspect(broken).metadata).toMatchObject({
+      sheets: [
+        { sheetId: 's5', name: 'Data' },
+        { sheetId: 's6', name: 'Summary' }
+      ]
     });
   });
 
@@ -2505,9 +2852,11 @@ describe('XLSX worksheet structure edits', () => {
         '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>'
       )
     });
-    expect(() =>
-      engine.apply(charted, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
-    ).toThrow(/charts/);
+    // A rename follows the chart's formulas, so the chart no longer locks it;
+    // deleting a chart-bearing sheet still needs the object lifecycle.
+    expect(
+      engine.apply(charted, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }]).metadata
+    ).toMatchObject({ sheets: [{ name: 'Other' }] });
     expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/charts/);
     const protectedBook = fixture(
       `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`

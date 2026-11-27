@@ -69,6 +69,10 @@ export interface ScreencastOptions {
   /** Capture ceiling in px; the live-view budget is separate from model images. */
   readonly maxWidth?: number;
   readonly maxHeight?: number;
+  /** True while driver input is active (including inputs started before attach). */
+  readonly inputActive?: () => boolean;
+  /** Track the raw CDP screenshot barrier across screencast stop/rebind. */
+  readonly onScreenshotPending?: (promise: Promise<void>) => void;
 }
 
 interface ScreencastFrameParams {
@@ -157,7 +161,7 @@ export async function startScreencast(
     const params = pending;
     pending = undefined;
     const revision = options.surfaceRevision?.();
-    if (motion) {
+    if (motion || options.inputActive?.()) {
       if (params.data && revision === params.revision) publish(params.data, true, revision, params);
       return;
     }
@@ -204,6 +208,7 @@ export async function startScreencast(
           lastPublishedAt = Date.now();
         }
       });
+    options.onScreenshotPending?.(capture);
     snapshot = Promise.race([capture, documentGone]).finally(() => {
       snapshot = undefined;
       abandonSnapshot = undefined;
@@ -279,7 +284,7 @@ export async function startScreencast(
     throw error;
   }
 
-  if (publishedRevision === undefined && !snapshot) {
+  if (publishedRevision === undefined && !snapshot && !options.inputActive?.()) {
     pending = { refresh: true, revision: options.surfaceRevision?.() };
     deliver();
   }
@@ -323,6 +328,7 @@ export async function startScreencast(
       if (
         stopped ||
         inputs ||
+        options.inputActive?.() ||
         (onlyIfStale && revision !== undefined && revision === publishedRevision)
       )
         return;

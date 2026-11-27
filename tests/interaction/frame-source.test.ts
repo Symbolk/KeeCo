@@ -9,7 +9,14 @@ import type {
   ScreencastHandle,
   SessionChange
 } from '@keeco/browser-use-playwright';
-import { FrameHub, type ScreenFrame } from '@keeco/interaction-view';
+import {
+  FrameHub,
+  ViewGateway,
+  ViewLaneSession,
+  type ControlChannel,
+  type LaneSink,
+  type ScreenFrame
+} from '@keeco/interaction-view';
 import {
   createArtifactOwnedAttachmentPort,
   type InteractionIdentityDirectory
@@ -182,6 +189,8 @@ interface Harness {
 
 async function harness(options?: {
   hub?: FrameHub;
+  viewerDemand?: Pick<FrameHub, 'viewerCount' | 'onViewerChange'>;
+  idleStopDelayMs?: number;
   minFrameIntervalMs?: number;
   identity?: InteractionIdentityDirectory;
   useGuard?: (input: {
@@ -203,6 +212,10 @@ async function harness(options?: {
       store,
       provider,
       attachments: port,
+      ...(options?.viewerDemand ? { viewerDemand: options.viewerDemand } : {}),
+      ...(options?.idleStopDelayMs === undefined
+        ? {}
+        : { idleStopDelayMs: options.idleStopDelayMs }),
       ...(options?.minFrameIntervalMs === undefined
         ? {}
         : { minFrameIntervalMs: options.minFrameIntervalMs }),
@@ -650,5 +663,472 @@ describe('BrowserFrameSource — continued-production use re-verification', () =
     h.provider.deliver(resourceId, captureOf(140, 140, 800, 600));
     await until(() => h.ingested.length === 2);
     await h.source.stop();
+  });
+});
+
+describe('BrowserFrameSource — viewer-demand gating', () => {
+  function dummySession(hub: FrameHub): ViewLaneSession {
+    const sink: LaneSink = { send: () => undefined, close: () => undefined };
+    return new ViewLaneSession({
+      gateway: new ViewGateway(),
+      control: {} as ControlChannel,
+      hub,
+      fenceOf: async () => 1,
+      subjectId: ACCOUNT,
+      sink
+    });
+  }
+
+  it('defers screencast attach until viewer registers, detaches after idle grace, and re-attaches cleanly', async () => {
+    const hub = new FrameHub();
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 40,
+      minFrameIntervalMs: 0
+    });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.provider.attached).toEqual([]);
+
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => h.provider.attached.length === 1);
+    h.provider.deliver(resourceId, captureOf(100, 100, 800, 600));
+    await until(() => hub.ring(resourceId)?.latest()?.frameId === 1);
+    expect(hub.ring(resourceId)?.latest()?.frameRef).toBe(`cdp:${resourceId}:1`);
+
+    // Transient re-watch within grace window keeps the cast alive without detaching.
+    hub.unregister(s1, resourceId);
+    hub.register(s1, resourceId);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(h.provider.stoppedCasts).toEqual([]);
+    expect(h.provider.attached).toHaveLength(1);
+
+    // Leaving with no viewer detaches after idleStopDelayMs.
+    hub.unregister(s1, resourceId);
+    await until(() => h.provider.stoppedCasts.includes(resourceId));
+
+    // Reconnecting attaches again with monotonic frameRef sequence.
+    hub.register(s1, resourceId);
+    await until(() => h.provider.attached.length === 2);
+    h.provider.deliver(resourceId, captureOf(120, 120, 800, 600));
+    await until(() => hub.ring(resourceId)?.latest()?.frameId === 2);
+    expect(hub.ring(resourceId)?.latest()?.frameRef).toBe(`cdp:${resourceId}:2`);
+
+    await h.source.stop();
+  });
+
+  it('does not re-attach a revoked or stopped session when a viewer connects', async () => {
+    const hub = new FrameHub();
+    let allowed = true;
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 10,
+      minFrameIntervalMs: 0,
+      guardRecheckIntervalMs: 0,
+      useGuard: async () => (allowed ? { allowed: true } : { refused: { code: 'revoked' } })
+    });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => h.provider.attached.length === 1);
+
+    allowed = false;
+    h.provider.deliver(resourceId, captureOf(100, 100, 800, 600));
+    await until(() => h.provider.stoppedCasts.includes(resourceId));
+    hub.unregister(s1, resourceId);
+    hub.register(s1, resourceId);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.provider.attached).toHaveLength(1);
+
+    const idleStopped = await seedResource(h.store);
+    h.provider.sessions.add(idleStopped);
+    h.provider.emit({ resourceId: idleStopped, kind: 'started' });
+    h.provider.sessions.delete(idleStopped);
+    h.provider.emit({ resourceId: idleStopped, kind: 'stopped' });
+    hub.register(s1, idleStopped);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.provider.attached).not.toContain(idleStopped);
+
+    await h.source.stop();
+  });
+
+  it('serializes attach/detach across viewer leave-rejoin and drains pending writes before reattach', async () => {
+    const hub = new FrameHub();
+    const events: string[] = [];
+    const listeners = new Set<(c: SessionChange) => void>();
+    let releaseFirstWrite!: () => void;
+    let firstWrite = true;
+    const removedIds: string[] = [];
+    let nextId = 0;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+
+    const capturedCallbacks: Array<(c: ScreencastCapture) => void> = [];
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l: (change: SessionChange) => void) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            capturedCallbacks.push(cb);
+            const idx = capturedCallbacks.length;
+            events.push(`attach-${idx}`);
+            await new Promise((r) => setTimeout(r, 15));
+            return {
+              stop: async () => {
+                events.push(`stop-${idx}`);
+              }
+            };
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => {
+            const id = `att-${++nextId}`;
+            events.push(`write:${id}`);
+            if (firstWrite) {
+              firstWrite = false;
+              await new Promise<void>((resolve) => {
+                releaseFirstWrite = resolve;
+              });
+            }
+            return { attachmentId: id };
+          },
+          remove: async ({ attachmentId }: { attachmentId: string }) => {
+            removedIds.push(attachmentId);
+            events.push(`remove:${attachmentId}`);
+          }
+        } as never,
+        viewerDemand: hub,
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0,
+        guardRecheckIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    const s1 = dummySession(hub);
+    // Attach starts for viewer 1, settles, then a capture write is held in flight during leave/rejoin.
+    hub.register(s1, resourceId);
+    await until(() => capturedCallbacks.length === 1 && events.includes('attach-1'));
+    await new Promise((r) => setTimeout(r, 20));
+    capturedCallbacks[0]!(captureOf(100, 100, 800, 600));
+    await until(() => events.includes('write:att-1'));
+    hub.unregister(s1, resourceId);
+    await new Promise((r) => setTimeout(r, 20));
+    // Re-registering viewer 2 must wait for att-1 write/chain cleanup before starting attach-2.
+    hub.register(s1, resourceId);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(capturedCallbacks.length).toBe(1);
+    releaseFirstWrite();
+    await until(() => capturedCallbacks.length >= 2 || events.includes('attach-2'));
+    expect(removedIds).toContain('att-1');
+    await source.stop();
+  });
+
+  it('rechecks enterprise useGuard and revokes unwatched live sessions on schedule', async () => {
+    const hub = new FrameHub();
+    let allowed = true;
+    const revoked: Array<{ resourceId: string; code: string }> = [];
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 10,
+      minFrameIntervalMs: 0,
+      guardRecheckIntervalMs: 20,
+      useGuard: async () => (allowed ? { allowed: true } : { refused: { code: 'member_removed' } }),
+      onUnauthorized: (resourceId, code) => revoked.push({ resourceId, code })
+    });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    expect(h.provider.attached).toEqual([]);
+
+    allowed = false;
+    await until(() => revoked.length === 1);
+    expect(revoked).toEqual([{ resourceId, code: 'member_removed' }]);
+
+    await h.source.stop();
+  });
+
+  it('keeps cast alive when a viewer rejoins during an in-flight attach while idle detach was queued', async () => {
+    const hub = new FrameHub();
+    const listeners = new Set<(c: SessionChange) => void>();
+    const stops: string[] = [];
+    let releaseAttach!: (h: { stop: () => Promise<void> }) => void;
+    let capturedCb!: (c: ScreencastCapture) => void;
+    let attachCalls = 0;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l: (change: SessionChange) => void) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            attachCalls += 1;
+            capturedCb = cb;
+            return new Promise((resolve) => {
+              releaseAttach = resolve;
+            });
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => ({ attachmentId: newEntityId() })
+        } as never,
+        viewerDemand: hub,
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    const v1 = dummySession(hub);
+    const v2 = dummySession(hub);
+    hub.register(v1, resourceId);
+    await until(() => attachCalls === 1);
+    // Viewer leaves while attach is still in flight (queues detachIfIdle), then viewer 2 joins before attach settles.
+    hub.unregister(v1, resourceId);
+    hub.register(v2, resourceId);
+
+    releaseAttach({
+      stop: async () => {
+        stops.push('stopped');
+      }
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stops).toEqual([]);
+    capturedCb(captureOf(100, 100, 800, 600));
+    await until(() => Boolean(hub.ring(resourceId)?.latest()));
+    await source.stop();
+  });
+
+  it('isolates slow guard checks per resource across ticks and retries failed revocation sweeps', async () => {
+    const hub = new FrameHub();
+    const revoked: string[] = [];
+    let fastAllowed = true;
+    let fastChecks = 0;
+    let rejectFirstSweep = true;
+    let sweepCalls = 0;
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 10,
+      minFrameIntervalMs: 0,
+      guardRecheckIntervalMs: 20,
+      useGuard: async ({ resourceId }) => {
+        if (resourceId === slowRes) {
+          return new Promise(() => undefined);
+        }
+        fastChecks += 1;
+        if (fastAllowed) {
+          if (fastChecks >= 2) fastAllowed = false;
+          return { allowed: true };
+        }
+        return { refused: { code: 'member_removed' } };
+      },
+      onUnauthorized: async (resourceId) => {
+        sweepCalls += 1;
+        if (rejectFirstSweep) {
+          rejectFirstSweep = false;
+          throw new Error('transient sweep error');
+        }
+        revoked.push(resourceId);
+      }
+    });
+    const slowRes = await seedResource(h.store);
+    const fastRes = await seedResource(h.store);
+    h.provider.sessions.add(slowRes);
+    h.provider.sessions.add(fastRes);
+    h.provider.emit({ resourceId: slowRes, kind: 'started' });
+    h.provider.emit({ resourceId: fastRes, kind: 'started' });
+
+    await until(() => revoked.includes(fastRes));
+    expect(fastChecks).toBeGreaterThanOrEqual(3);
+    expect(sweepCalls).toBeGreaterThanOrEqual(2);
+    expect(revoked).toEqual([fastRes]);
+    await h.source.stop();
+  });
+
+  it('drains abandoned attach write before replacement attach runs when zero-grace disconnect races startScreencast', async () => {
+    const hub = new FrameHub();
+    const listeners = new Set<(c: SessionChange) => void>();
+    const events: string[] = [];
+    let releaseFirstAttach!: (h: { stop: () => Promise<void> }) => void;
+    let releaseWrite!: () => void;
+    let attachCount = 0;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l: (change: SessionChange) => void) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            attachCount += 1;
+            const n = attachCount;
+            events.push(`start-${n}`);
+            if (n === 1) {
+              // Trigger a capture BEFORE startScreencast resolves so entry.chain has a pending write on late abort.
+              cb(captureOf(100, 100, 800, 600));
+              return new Promise((resolve) => {
+                releaseFirstAttach = resolve;
+              });
+            }
+            return { stop: async () => undefined };
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => {
+            events.push('write-start');
+            await new Promise<void>((resolve) => {
+              releaseWrite = resolve;
+            });
+            events.push('write-end');
+            return { attachmentId: 'reused-att' };
+          },
+          remove: async () => {
+            events.push('remove-att');
+          }
+        } as never,
+        viewerDemand: hub,
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => events.includes('write-start'));
+    // Disconnect while startScreencast is still pending; then let first attach resolve with late handle.
+    hub.unregister(s1, resourceId);
+    releaseFirstAttach({
+      stop: async () => {
+        events.push('stop-1');
+      }
+    });
+    await until(() => events.includes('stop-1'));
+    // Now rejoin with another viewer — second attach must wait until abandoned write/remove finishes.
+    hub.register(s1, resourceId);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(attachCount).toBe(1);
+    releaseWrite();
+    await until(() => attachCount === 2 && events.includes('remove-att'));
+    expect(events.indexOf('remove-att')).toBeLessThan(events.indexOf('start-2'));
+    await source.stop();
+  });
+
+  it('evicts an attaching cast on unwatched revocation and does not block stop() on unresolved attach', async () => {
+    const hub = new FrameHub();
+    const listeners = new Set<(c: SessionChange) => void>();
+    const dropped: string[] = [];
+    let captureCb: ((c: ScreencastCapture) => void) | undefined;
+    let releaseAttach!: (h: { stop: () => Promise<void> }) => void;
+    let releaseGuard!: (verdict: { allowed: true } | { refused: { code: string } }) => void;
+    let stopCalled = 0;
+    let blockGuard = true;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+    const resourceId2 = await seedResource(store);
+
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l: (change: SessionChange) => void) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            captureCb = cb;
+            return new Promise((resolve) => {
+              releaseAttach = resolve;
+            });
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => ({ attachmentId: 'att-revoked' })
+        } as never,
+        useGuard: async () => {
+          if (blockGuard) {
+            return new Promise((resolve) => {
+              releaseGuard = resolve;
+            });
+          }
+          return { allowed: true };
+        },
+        guardRecheckIntervalMs: 15,
+        viewerDemand: hub,
+        onDropped: (reason) => dropped.push(reason),
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    // Wait for unwatched guard check to enter flight, then start viewer attach before it refuses.
+    await until(() => releaseGuard !== undefined);
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => captureCb !== undefined);
+
+    releaseGuard({ refused: { code: 'revoked' } });
+    await until(() => dropped.some((r) => r.startsWith('use-unauthorized:')));
+    captureCb!(captureOf(100, 100, 800, 600));
+    await new Promise((r) => setTimeout(r, 25));
+    expect(hub.ring(resourceId)?.latest()).toBeUndefined();
+    releaseAttach({ stop: async () => undefined });
+
+    // A session can end while its initial provider attach is still unresolved.
+    blockGuard = false;
+    captureCb = undefined;
+    for (const l of listeners) l({ resourceId: resourceId2, kind: 'started' });
+    hub.register(s1, resourceId2);
+    await until(() => captureCb !== undefined);
+    for (const listener of listeners) listener({ resourceId: resourceId2, kind: 'stopped' });
+    await Promise.race([
+      source.stop(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('stop timed out')), 500))
+    ]);
+    releaseAttach({
+      stop: async () => {
+        stopCalled += 1;
+      }
+    });
+    await until(() => stopCalled === 1);
   });
 });

@@ -111,6 +111,8 @@ interface DriverSession {
   viewportCdp?: Promise<CDPSession>;
   wheelAnchor?: { x: number; y: number; page: Page; transform: number; fence: number };
   screencast?: ScreencastHandle;
+  readonly inFlightCaptures: Set<Promise<void>>;
+  activeInputs: number;
   viewport?: BrowserViewport;
   requestedViewport?: BrowserViewport;
   resizing?: { page: Page; done: Promise<void> };
@@ -267,6 +269,8 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       binding: null,
       lastObservationRevision: 0,
       inputObservations: new Map(),
+      inFlightCaptures: new Set(),
+      activeInputs: 0,
       downloadQueue: []
     };
     session.context.on('download', (download) => {
@@ -438,7 +442,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       await held?.cancel();
       signal.throwIfAborted();
       const cdp = await page.context().newCDPSession(page);
-      capture = driver.screencast?.beginInput?.();
+      capture = this.beginDriverInput(driver);
       held = new HeldBrowserDrag(
         cdp,
         key,
@@ -592,9 +596,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         );
     const modal = new AbortController();
     const actionSignal = AbortSignal.any([signal, driver.pages.selectionSignal, modal.signal]);
-    const capture = driver.screencast?.beginInput?.(
-      action.kind === 'scroll' ? 'scroll' : undefined
-    );
+    const capture = this.beginDriverInput(driver, action.kind === 'scroll' ? 'scroll' : undefined);
     const outcome = await driver.pages
       .untilDialog(
         driver.registry.page,
@@ -1057,8 +1059,37 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     let generation = 0;
     let current: ScreencastHandle | undefined;
     let stopped = false;
-    const bind = async () => {
-      const version = ++generation;
+    const trackCapture = (page: Page, promise: Promise<void>) => {
+      let releaseDoc!: () => void;
+      const docGone = new Promise<void>((resolve) => {
+        releaseDoc = resolve;
+      });
+      let navSeq = 0;
+      const onNav = (frame: unknown) => {
+        if (frame === page.mainFrame()) navSeq += 1;
+      };
+      const onDoc = () => {
+        if (navSeq > 0) releaseDoc();
+      };
+      page.on('framenavigated', onNav);
+      page.on('domcontentloaded', onDoc);
+      page.once('close', releaseDoc);
+      const barrier = Promise.race([
+        promise.then(
+          () => undefined,
+          () => undefined
+        ),
+        docGone
+      ]).finally(() => {
+        page.off('framenavigated', onNav);
+        page.off('domcontentloaded', onDoc);
+        page.off('close', releaseDoc);
+        driver.inFlightCaptures.delete(barrier);
+      });
+      driver.inFlightCaptures.add(barrier);
+    };
+    const bind = async (version: number) => {
+      if (stopped || version !== generation) return;
       const page = driver.registry.page;
       const cdpSession = this.viewportSession(driver);
       const old = current;
@@ -1074,7 +1105,9 @@ export class PlaywrightProvider implements BrowserDriverProvider {
           earliestMotionPaint: () =>
             driver.humanDrag && 'profileDir' in driver.session
               ? (driver.humanDrag.firstMoveAt ?? Infinity)
-              : undefined
+              : undefined,
+          inputActive: () => driver.activeInputs > 0,
+          onScreenshotPending: (promise) => trackCapture(page, promise)
         },
         (capture) => {
           if (!stopped && version === generation && page === driver.registry.page)
@@ -1084,47 +1117,83 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       if (stopped || version !== generation) await handle.stop();
       else current = handle;
     };
-    let binding: Promise<void>;
+    let binding: Promise<void> = Promise.resolve();
     const rebind = () => {
-      binding = bind().catch(() => {
-        if (!stopped && this.sessions.get(resourceId) === driver && driver.rebindCast === rebind) {
-          this.emitSessionChange({ resourceId, kind: 'stopped' });
-          this.emitSessionChange({ resourceId, kind: 'started' });
-        }
-      });
+      const version = ++generation;
+      binding = binding
+        .catch(() => undefined)
+        .then(() => bind(version))
+        .catch(() => {
+          if (
+            !stopped &&
+            this.sessions.get(resourceId) === driver &&
+            driver.rebindCast === rebind
+          ) {
+            this.emitSessionChange({ resourceId, kind: 'stopped' });
+            this.emitSessionChange({ resourceId, kind: 'started' });
+          }
+        });
     };
     const stream: ScreencastHandle = {
       beginInput: (kind) => {
-        const active = current?.beginInput?.(kind);
-        if (active) return active;
+        const activeHandle = current;
+        const active = activeHandle?.beginInput?.(kind);
+        if (active) {
+          return {
+            ready: active.ready,
+            finish: (immediate) => {
+              active.finish(immediate);
+              if (!stopped && driver.activeInputs === 0 && current !== activeHandle) {
+                void stream.refresh?.().catch(() => undefined);
+              }
+            }
+          };
+        }
+        let boundHandle: ScreencastHandle | undefined;
         let pending: CaptureInput | undefined;
         let finished = false;
         return {
-          ready: binding.then(async () => {
-            if (finished || stopped) return;
-            pending = current?.beginInput?.(kind);
-            await pending?.ready;
-          }),
+          ready: binding
+            .catch(() => undefined)
+            .then(async () => {
+              if (finished || stopped) return;
+              boundHandle = current;
+              pending = boundHandle?.beginInput?.(kind);
+              await pending?.ready;
+            }),
           finish: (immediate) => {
             finished = true;
             pending?.finish(immediate);
+            if (
+              !stopped &&
+              driver.activeInputs === 0 &&
+              (!boundHandle || boundHandle !== current)
+            ) {
+              void stream.refresh?.().catch(() => undefined);
+            }
           }
         };
       },
       refresh: async (onlyIfStale) => {
+        await binding.catch(() => undefined);
+        if (stopped) return;
         await current?.refresh?.(onlyIfStale);
       },
       stop: async () => {
         stopped = true;
+        generation += 1;
         if (driver.rebindCast === rebind) delete driver.rebindCast;
         if (driver.screencast === stream) delete driver.screencast;
+        await binding.catch(() => undefined);
         await current?.stop();
+        current = undefined;
       }
     };
     driver.rebindCast = rebind;
     driver.screencast = stream;
     try {
-      binding = bind();
+      const version = ++generation;
+      binding = bind(version);
       await binding;
     } catch (error) {
       await stream.stop();
@@ -1182,7 +1251,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     }
     const activity =
       workflow && driver.pages.activity(workflow.readOnly ? 'read' : 'workflow', workflow.fence);
-    const capture = workflow && !workflow.readOnly ? driver.screencast?.beginInput?.() : undefined;
+    const capture = workflow && !workflow.readOnly ? this.beginDriverInput(driver) : undefined;
     delete driver.wheelAnchor;
     try {
       if (capture) {
@@ -1204,6 +1273,30 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       capture?.finish();
       activity?.finish();
     }
+  }
+
+  private beginDriverInput(driver: DriverSession, kind?: 'scroll'): CaptureInput {
+    driver.activeInputs += 1;
+    const startStream = driver.screencast;
+    const inner = startStream?.beginInput?.(kind);
+    let released = false;
+    return {
+      ready: (async () => {
+        await inner?.ready;
+        while (driver.inFlightCaptures.size > 0) {
+          await Promise.all([...driver.inFlightCaptures]);
+        }
+      })(),
+      finish: (settleImmediately) => {
+        if (released) return;
+        released = true;
+        driver.activeInputs = Math.max(0, driver.activeInputs - 1);
+        inner?.finish(settleImmediately);
+        if (driver.activeInputs === 0 && (!inner || driver.screencast !== startStream)) {
+          void driver.screencast?.refresh?.().catch(() => undefined);
+        }
+      }
+    };
   }
 
   private requireSession(binding: ResourceBinding): DriverSession {

@@ -5,6 +5,7 @@ import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provi
 import { interfaceCopy } from './interfaceCopy';
 import type { AgentInputComposerModelSource } from './pluginUI/composer';
 import type { ModelProtocolCapability } from './api/types';
+import { PROVIDER_MODEL_CAPABILITIES, type ProviderModelCapability } from '@keeco/contracts';
 
 type Modality = NonNullable<ModelProtocolCapability['inputModalities']>[number];
 export const modelInputLabels: Record<Modality, string> = {
@@ -21,6 +22,30 @@ const outputs: Record<Modality, string> = {
   video: '视频生成',
   document: '文档输出'
 };
+
+const providerCapabilityLabels: Record<ProviderModelCapability, string> = {
+  'text-input': modelInputLabels.text,
+  'image-input': modelInputLabels.image,
+  'audio-input': modelInputLabels.audio,
+  'video-input': modelInputLabels.video,
+  'document-input': modelInputLabels.document,
+  'text-output': outputs.text,
+  'image-output': outputs.image,
+  'audio-output': outputs.audio,
+  'video-output': outputs.video,
+  'document-output': outputs.document,
+  tools: '工具调用',
+  reasoning: '推理',
+  'web-search': '联网搜索'
+};
+
+export function reportedModelCapabilityLabels(model: {
+  providerCapabilities?: readonly ProviderModelCapability[];
+}) {
+  return PROVIDER_MODEL_CAPABILITIES.filter((capability) =>
+    model.providerCapabilities?.includes(capability)
+  ).map((capability) => interfaceCopy(providerCapabilityLabels[capability]));
+}
 
 function composerModelFacts(model: AgentInputComposerModelSource) {
   const provider = model.catalogProviderId

@@ -1,7 +1,7 @@
 import { PgModelCatalogSources } from './source-pg.js';
 import { decodePreferenceName, encodePreferenceName } from './preference-name.js';
 import { assetLocalization } from '@keeco/contracts';
-import { CatalogError } from './types.js';
+import { CatalogError, providerConnectionDigest } from './types.js';
 import { newEntityId } from '@keeco/ids';
 import { GatewaySecurityPolicyService } from '../security-policy.js';
 import type { Pool, QueryResultRow } from 'pg';
@@ -10,6 +10,7 @@ import type {
   ModelPreferenceRecord,
   ModelRecord,
   ProtocolCheckRecord,
+  ProviderCapabilitySnapshot,
   ProviderRecord,
   RouteRecord
 } from './types.js';
@@ -122,6 +123,36 @@ export class PgModelCatalogStore implements ModelCatalogStore {
       [tenantId, id]
     );
     return result.rows[0] ? providerRow(result.rows[0]) : null;
+  }
+
+  async saveProviderCapabilities(provider: ProviderRecord, snapshot: ProviderCapabilitySnapshot) {
+    await this.pool.query(
+      `INSERT INTO provider_model_capabilities(tenant_id,provider_id,protocol,connection_digest,models)
+       SELECT tenant_id,id,$3,$4,$5::jsonb FROM model_providers
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted AND base_url=$6 AND credential_ref=$7
+       FOR UPDATE
+       ON CONFLICT(tenant_id,provider_id,protocol) DO UPDATE SET
+         connection_digest=excluded.connection_digest,models=excluded.models`,
+      [
+        provider.tenantId,
+        provider.id,
+        snapshot.protocol,
+        providerConnectionDigest(provider),
+        JSON.stringify(snapshot.models),
+        provider.baseUrl,
+        provider.credentialRef
+      ]
+    );
+  }
+
+  async listProviderCapabilities(provider: ProviderRecord) {
+    return (
+      await this.pool.query<ProviderCapabilitySnapshot>(
+        `SELECT protocol,models FROM provider_model_capabilities
+         WHERE tenant_id=$1 AND provider_id=$2 AND connection_digest=$3`,
+        [provider.tenantId, provider.id, providerConnectionDigest(provider)]
+      )
+    ).rows;
   }
 
   async listProviders(

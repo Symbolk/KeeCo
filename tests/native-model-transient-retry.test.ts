@@ -212,6 +212,20 @@ describe('governed model dispatch', () => {
     expect(client.calls).toHaveLength(2);
   });
 
+  it.each(['provider_stream_interrupted', 'provider_timeout', 'provider_unreachable'] as const)(
+    'does not retry %s after the provider reports usage',
+    async (code) => {
+      const client = new ScriptedClient();
+      const usage = { promptTokens: 4, completionTokens: 2, totalTokens: 6 };
+      client.script = (attempt) => {
+        if (attempt > 1) return ANSWER;
+        throw new ProviderHttpError(code, 0, code, usage);
+      };
+      await expect(collect(streamOf(client))).rejects.toMatchObject({ code, usage });
+      expect(client.calls).toHaveLength(1);
+    }
+  );
+
   it('does not retry after a streamed tool declaration may have reached the scheduler', async () => {
     const client = new ScriptedClient();
     client.script = (_attempt, request) => {

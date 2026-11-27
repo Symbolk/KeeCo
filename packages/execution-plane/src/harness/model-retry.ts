@@ -13,16 +13,15 @@ const TRANSIENT_HTTP_STATUSES = new Set([408, 500, 502, 504]);
 function modelRetryReason(
   error: Error & { code: unknown }
 ): SessionModelRetry['reason'] | undefined {
+  if ('usage' in error && error.usage !== undefined) return undefined;
   const { code } = error;
   if (code === 'provider_rate_limited' && isTransientProviderRefusal(error)) return code;
   if (
     code === 'provider_quota_exceeded' ||
     code === 'monthly_quota_exceeded' ||
     code === 'connected_model_inference_budget_exhausted'
-  ) {
-    if ('usage' in error && error.usage !== undefined) return undefined;
+  )
     return 'provider_quota_exceeded';
-  }
   if (code === 'quota_exceeded')
     return 'subject' in error &&
       typeof error.subject === 'string' &&
@@ -42,7 +41,6 @@ function modelRetryReason(
     return code;
   if (
     code !== 'provider_http_error' ||
-    error.usage !== undefined ||
     (!isTransientProviderRefusal(error) && !TRANSIENT_HTTP_STATUSES.has(error.status))
   )
     return undefined;

@@ -2630,6 +2630,42 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
+  test('preserves external pivot sources when a same-named local sheet is renamed', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(structuredWorkbook());
+    const part = 'xl/pivotCache/pivotCacheDefinition1.xml';
+    const externalPart = 'xl/pivotCache/externalCache.xml';
+    const externalCache = bytes(
+      new TextDecoder()
+        .decode(original.part(part))
+        .replace(
+          '<worksheetSource ref="A1:B3" sheet="Data"/>',
+          '<worksheetSource ref="A1:B3" sheet="Data" r:id="rIdExternal"/>'
+        )
+    );
+    const source = original.replaceParts({
+      'xl/_rels/workbook.xml.rels': bytes(
+        new TextDecoder()
+          .decode(original.part('xl/_rels/workbook.xml.rels'))
+          .replace(
+            '</Relationships>',
+            `<Relationship Id="rIdExternalCache" Type="${REL}/pivotCacheDefinition" Target="pivotCache/externalCache.xml"/></Relationships>`
+          )
+      ),
+      [externalPart]: externalCache,
+      'xl/pivotCache/_rels/externalCache.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdExternal" Type="${REL}/externalLinkPath" Target="file:///Other.xlsx" TargetMode="External"/></Relationships>`
+      )
+    });
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.part(externalPart)).toEqual(externalCache);
+    expect(new TextDecoder().decode(archive.part(part))).toContain('sheet="Report"');
+    expect(archive.part('xl/pivotCache/_rels/externalCache.xml.rels')).toEqual(
+      new OoxmlPackage(source).part('xl/pivotCache/_rels/externalCache.xml.rels')
+    );
+  });
+
   test('reports per-sheet rename blockers only for protected workbooks', () => {
     const engine = new XlsxFormatEngine();
     const source = new OoxmlPackage(structuredWorkbook()).replaceParts({

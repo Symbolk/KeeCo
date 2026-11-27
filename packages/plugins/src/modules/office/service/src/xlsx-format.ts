@@ -2343,6 +2343,9 @@ function rewritePivotCacheSheetReferences(
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   walkElements(root, (element) => {
     if (element.ns !== SHEET || element.localName !== 'worksheetSource') return;
+    // A relationship-backed source belongs to another workbook. Its sheet
+    // name must not follow a rename in this workbook, even if the names match.
+    if (attr(element, 'id', REL) !== undefined) return;
     const sheetName = attr(element, 'sheet');
     if (sheetName === undefined) return;
     const replacement = resolve(sheetName, { names: [sheetName], index: 0 });

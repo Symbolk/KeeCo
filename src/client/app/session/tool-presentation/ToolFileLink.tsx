@@ -1,20 +1,31 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Modal, Tooltip } from '@keeco/components/basic';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import type { CallFile } from '../callFilePresentation';
 
 export default function ToolFileLink({
   file,
+  leading,
+  label,
+  hint,
   allowInlineContent = true,
   onOpenArtifact
 }: {
   file: CallFile;
+  /** A glyph before the name, where the row shows no leading glyph of its own. */
+  leading?: ReactNode;
+  /** What the link reads as, when the row names more than the file's name: its path and lines. */
+  label?: string | undefined;
+  /** Replaces the path in the hover title, as the line range a read returned. */
+  hint?: string | undefined;
   allowInlineContent?: boolean;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const office = useOfficePreview();
+  const path = hint ?? file.path;
+  const text = label ?? file.name;
   if (file.reportId)
     return (
       <span className="sess-tool-report-links">
@@ -33,11 +44,11 @@ export default function ToolFileLink({
     );
   return (
     <>
-      <Tooltip title={file.path} mouseEnterDelay={0.35}>
+      <Tooltip title={path} mouseEnterDelay={0.35}>
         <a
           className="sess-tool-file-link"
           href={`#${id}`}
-          title={file.path}
+          title={path}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -51,7 +62,8 @@ export default function ToolFileLink({
           }}
           onKeyDown={(event) => event.stopPropagation()}
         >
-          {file.name}
+          {leading}
+          {text}
         </a>
       </Tooltip>
       <Modal

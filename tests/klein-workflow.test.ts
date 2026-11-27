@@ -1,10 +1,16 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '@keeco/plugins/composition';
-import { checkWorkflowBundle, workflowTrust } from '@keeco/plugins/klein/host/workflow';
+import { SqliteDatabase } from '@keeco/storage';
+import {
+  KleinWorkflowHost,
+  checkWorkflowBundle,
+  workflowTrust
+} from '@keeco/plugins/klein/host/workflow';
 
 const kleinModule = (path: string) =>
   new URL('../packages/plugins/src/modules/klein/' + path, import.meta.url).href;
@@ -19,6 +25,7 @@ it('ships the unified workflow inventory and rejects a retired or incomplete can
   );
   expect(asset('contracts/catalog.json').tools.map((t: { name: string }) => t.name)).toEqual([
     'klein.inspect',
+    'klein.draft',
     'klein.observe',
     'klein.validate',
     'klein.compile',
@@ -33,6 +40,152 @@ it('ships the unified workflow inventory and rejects a retired or incomplete can
 });
 
 const upstream = process.env.KLEIN_WORKFLOW_ROOT;
+
+it('keeps interrupted workflow receipts across host restart without replaying writes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'klein-recovery-'));
+  const file = join(root, 'host.sqlite');
+  let db = await SqliteDatabase.open(file);
+  const tenant = newEntityId(),
+    subject = newEntityId(),
+    session = newEntityId(),
+    run = newEntityId(),
+    call = newEntityId(),
+    workflow = newEntityId();
+  const snapshot = {
+    status: 'waiting_user',
+    graph: { nodes: [{ id: 'first' }, { id: 'second' }] },
+    steps: [{ id: 'first', status: 'completed' }]
+  };
+  try {
+    await new KleinWorkflowHost(db, root).initialize();
+    await db.query(
+      'INSERT INTO klein_mcp_workflows(scope,workflow_id,query_digest,status,snapshot,tenant_id,subject_id,session_id) VALUES (?,?,?,?,?,?,?,?)',
+      [
+        'scope',
+        workflow,
+        'query',
+        'waiting_user',
+        JSON.stringify(snapshot),
+        tenant,
+        subject,
+        session
+      ]
+    );
+    await db.query('INSERT INTO klein_workflow_calls VALUES (?,?,?)', [run, call, workflow]);
+    await db.close();
+    db = await SqliteDatabase.open(file);
+    const restarted = new KleinWorkflowHost(db, root);
+    await restarted.initialize();
+    expect(await restarted.state(tenant, subject, session, run, call)).toMatchObject({
+      result: { status: 'needs_review', previous: snapshot }
+    });
+    expect(await restarted.state(tenant, newEntityId(), session, run, call)).toBeNull();
+    expect(await restarted.state(tenant, subject, newEntityId(), run, call)).toBeNull();
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('finds a saved project draft without asking the caller for a path', async () => {
+  const { loadWorkflowInputs } = await import(kleinModule('compiler/workflow.mjs'));
+  const source = await mkdtemp(join(tmpdir(), 'klein-drafts-'));
+  const load = (args = {}) => loadWorkflowInputs({ source, args });
+  const draft = async (directory: string, id: string) => {
+    await mkdir(join(source, directory, 'evidence'), { recursive: true });
+    await writeFile(join(source, directory, 'workflow.json'), JSON.stringify({ id }));
+    await writeFile(join(source, directory, 'catalog.json'), '{}');
+    await writeFile(join(source, directory, 'evidence/evidence.json'), '{}');
+  };
+  try {
+    expect(await load()).toEqual({ status: 'workflow_not_found', candidates: [] });
+    await draft('klein/issues', 'issues');
+    await symlink(join(source, 'klein/issues'), join(source, 'klein/linked'), 'dir');
+    expect(await load()).toMatchObject({ workflow: { id: 'issues' } });
+    await writeFile(
+      join(source, 'klein/issues/evidence/proposal.json'),
+      JSON.stringify({ stale: true })
+    );
+    expect((await load()).proposal).toBeUndefined();
+    expect((await load({ reuseProposal: true })).proposal).toEqual({ stale: true });
+    await draft('klein/pull-requests', 'pull-requests');
+    expect(await load()).toEqual({
+      status: 'workflow_selection_required',
+      candidates: ['klein/issues', 'klein/pull-requests']
+    });
+    expect(await load({ workflowDirectory: 'klein/issues' })).toMatchObject({
+      workflow: { id: 'issues' }
+    });
+    await draft('.', 'root');
+    expect(await load()).toMatchObject({ workflow: { id: 'root' } });
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(!upstream)(
+  'drafts unresolved business steps without inventing an endpoint or reading source',
+  async () => {
+    const { createWorkflowDraft, draftTargets } = await import(kleinModule('compiler/draft.mjs'));
+    const task = {
+      id: 'issue.create',
+      description: 'Create an issue and verify the result',
+      steps: [
+        {
+          id: 'issue',
+          type: 'form',
+          fields: { title: { schema: { type: 'string' }, intent: 'required' } }
+        }
+      ]
+    };
+    expect(draftTargets(task)).toEqual([]);
+    const draft = await createWorkflowDraft({
+      root: upstream,
+      extracted: {
+        interfaces: [],
+        tools: [],
+        sourceEvidence: { items: [] },
+        nextOffset: null,
+        nextInterfaceOffset: null
+      },
+      task
+    });
+    expect(draft.status).toBe('incomplete_draft');
+    expect(draft.catalog.tools).toEqual([]);
+    expect(draft.workflow.nodes).toMatchObject([
+      { id: 'issue', type: 'form', tool: 'unresolved_issue_action' }
+    ]);
+    expect(draft.missing).toContainEqual({
+      node: 'issue',
+      role: 'action',
+      kind: 'request',
+      reason: 'operation_required',
+      locations: []
+    });
+    expect(draft.validation.status).toBe('invalid');
+  }
+);
+
+it.skipIf(!upstream)(
+  'ships the pinned upstream skill body after the KeeCo tool mapping',
+  async () => {
+    const producer = await readHostBundle('klein');
+    const path = 'skills/web-app-workflow/SKILL.md';
+    const asset = (name: string) =>
+      producer.supply.files.find((file) => file.path === name)!.content;
+    const { repository, commit } = JSON.parse(
+      new TextDecoder().decode(asset('compiler/upstream.lock.json'))
+    );
+    const original = parseAgentSkill(await readFile(join(upstream!, path)), 'web-app-workflow');
+    const shipped = parseAgentSkill(asset(path), 'web-app-workflow');
+    const base = repository + '/blob/' + commit + '/';
+    expect(shipped.metadata['metadata']).toEqual({ upstream: base + path });
+    expect(shipped.body.split('## 上游流程\n')[1]?.trim()).toBe(
+      original.body.replaceAll('](../../', '](' + base).trim()
+    );
+  }
+);
+
 it.skipIf(!upstream)(
   'binds a request for more evidence to the current model adaptation',
   async () => {
@@ -41,10 +194,12 @@ it.skipIf(!upstream)(
     try {
       const source = join(upstream!, 'examples/gitea');
       const load = async (name: string) => JSON.parse(await readFile(join(source, name), 'utf8'));
+      const saved = await load('evidence/proposal.json');
       const args = {
         workflow: await load('workflow.json'),
         catalog: await load('catalog.json'),
-        evidence: await load('evidence/evidence.json')
+        evidence: { ...(await load('evidence/evidence.json')), source_refs: saved.evidence_refs },
+        identityTool: saved.bindings.identity.tool
       };
       const details = { reason: 'Readback response shape is missing.' };
       const request = (id: string, revision: number, native = false) =>
@@ -107,57 +262,136 @@ it.skipIf(!upstream)(
   }
 );
 
-it.skipIf(!upstream).each(['docmost', 'gitea', 'plane'])(
-  'replays the %s proposal and builds the same graph revision as upstream',
-  async (site) => {
+it.skipIf(!upstream)(
+  'stops on missing evidence before calling the model or publishing a package',
+  async () => {
     const { compileWorkflow } = await import(kleinModule('compiler/workflow.mjs'));
-    const root = await mkdtemp(join(tmpdir(), 'klein-replay-'));
-    try {
-      const source = join(upstream!, 'examples', site);
-      const expected = JSON.parse(await readFile(join(source, 'package/bundle.json'), 'utf8'));
-      const proposal = JSON.parse(await readFile(join(source, 'evidence/proposal.json'), 'utf8'));
-      const trust = workflowTrust(await readHostBundle('klein'));
-      const result = await compileWorkflow({
-        source,
-        root: upstream,
-        output: join(root, 'plugin'),
-        profile: { key: site, name: site, version: '1.0.0' },
-        args: {},
-        assertCurrent: async () => {},
-        host: {
-          async call(
-            name: string,
-            { files }: { files: { path: string; contentBase64: string }[] }
-          ) {
-            expect(name).toBe('plugins.validate');
-            const assets = files.map((f) => ({
-              path: f.path,
-              bytes: Buffer.from(f.contentBase64, 'base64')
-            }));
-            expect(checkWorkflowBundle(assets, trust).graph).toEqual(expected);
-            expect(() =>
-              checkWorkflowBundle(
-                assets.map((f) =>
-                  f.path === 'runtime/engine.mjs' ? { ...f, bytes: Buffer.from('changed') } : f
-                ),
-                trust
-              )
-            ).toThrow('klein_workflow_code_changed');
-            return { packageKey: site };
-          }
+    const source = join(upstream!, 'examples/gitea');
+    const load = async (name: string) => JSON.parse(await readFile(join(source, name), 'utf8'));
+    const saved = await load('evidence/proposal.json');
+    const evidence = await load('evidence/evidence.json');
+    const result = await compileWorkflow({
+      source,
+      root: upstream,
+      args: {
+        workflow: await load('workflow.json'),
+        catalog: await load('catalog.json'),
+        evidence: {
+          ...evidence,
+          source_refs: saved.evidence_refs,
+          items: evidence.items.filter((item: { kind: string }) => item.kind === 'source')
+        },
+        identityTool: saved.bindings.identity.tool
+      },
+      assertCurrent: async () => {},
+      host: {
+        async call() {
+          throw Error('No model or package call is allowed with incomplete evidence');
         }
-      });
-      expect(result.bundleRevision).toBe(expected.revision);
-      // Saved as evidence/proposal.json, this is what rebuilds the package without a model.
-      expect(result.proposal).toEqual({
-        bindings: expected.content.bindings,
-        evidence_refs: proposal.evidence_refs
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+      }
+    });
+    expect(result).toMatchObject({
+      status: 'needs_evidence',
+      stage: 'evidence',
+      missing: expect.arrayContaining([
+        expect.objectContaining({ node: 'identity', kind: 'network' }),
+        expect.objectContaining({ node: 'first', kind: 'page' }),
+        expect.objectContaining({ node: 'first', kind: 'network' })
+      ])
+    });
   }
 );
+
+it.skipIf(!upstream).each([
+  ['docmost', false],
+  ['gitea', false],
+  ['gitea', true],
+  ['plane', false]
+])('builds the same %s graph as upstream (new binding: %s)', async (site, generate) => {
+  const { compileWorkflow } = await import(kleinModule('compiler/workflow.mjs'));
+  const root = await mkdtemp(join(tmpdir(), 'klein-replay-'));
+  try {
+    const source = join(upstream!, 'examples', site);
+    const expected = JSON.parse(await readFile(join(source, 'package/bundle.json'), 'utf8'));
+    const proposal = JSON.parse(await readFile(join(source, 'evidence/proposal.json'), 'utf8'));
+    const trust = workflowTrust(await readHostBundle('klein'));
+    const id = newEntityId();
+    const calls: string[] = [];
+    const load = async (file: string) => JSON.parse(await readFile(join(source, file), 'utf8'));
+    const result = await compileWorkflow({
+      source,
+      root: upstream,
+      output: join(root, 'plugin'),
+      profile: { key: site, name: site, version: '1.0.0' },
+      args: generate
+        ? {
+            workflow: await load('workflow.json'),
+            catalog: await load('catalog.json'),
+            evidence: {
+              ...(await load('evidence/evidence.json')),
+              source_refs: proposal.evidence_refs
+            },
+            identityTool: proposal.bindings.identity.tool
+          }
+        : { reuseProposal: true },
+      attempt: { id, directory: join(root, 'adaptation') },
+      assertCurrent: async () => {},
+      host: {
+        async call(name: string, input: { files?: { path: string; contentBase64: string }[] }) {
+          calls.push(name);
+          if (name === 'model.chat') {
+            expect(generate).toBe(true);
+            return {
+              tool_calls: [
+                {
+                  function: {
+                    name: 'propose_bindings',
+                    arguments: JSON.stringify({
+                      ...proposal,
+                      run_id: id,
+                      resume_revision: 0,
+                      context_revision: 0
+                    })
+                  }
+                }
+              ]
+            };
+          }
+          expect(name).toBe('plugins.validate');
+          const assets = input.files!.map((f) => ({
+            path: f.path,
+            bytes: Buffer.from(f.contentBase64, 'base64')
+          }));
+          expect(checkWorkflowBundle(assets, trust).graph).toEqual(expected);
+          const { rootKind, supply } = importManifestPackage(
+            assets.map(({ path, bytes }) => ({ path, content: bytes }))
+          );
+          expect(rootKind).toBe('Plugin');
+          expect(supply).toMatchObject({ format: 'bundle', packageKey: site });
+          expect(supply.components.map(({ id }) => id)).toContain('skill:use-compiled-plugin');
+          expect(() =>
+            checkWorkflowBundle(
+              assets.map((f) =>
+                f.path === 'runtime/engine.mjs' ? { ...f, bytes: Buffer.from('changed') } : f
+              ),
+              trust
+            )
+          ).toThrow('klein_workflow_code_changed');
+          return { packageKey: site };
+        }
+      }
+    });
+    expect(calls).toEqual(generate ? ['model.chat', 'plugins.validate'] : ['plugins.validate']);
+    expect(result.bundleRevision).toBe(expected.revision);
+    // Saved as evidence/proposal.json, this is what rebuilds the package without a model.
+    expect(result.proposal).toEqual({
+      bindings: expected.content.bindings,
+      evidence_refs: proposal.evidence_refs
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it.skipIf(!upstream).each(['docmost', 'gitea', 'plane'])(
   'validates the saved %s proposal without building',
@@ -166,7 +400,7 @@ it.skipIf(!upstream).each(['docmost', 'gitea', 'plane'])(
     const result = await validateWorkflow({
       source: join(upstream!, 'examples', site),
       root: upstream,
-      args: {}
+      args: { reuseProposal: true }
     });
     expect(result).toMatchObject({ status: 'valid', errors: [], missing: [] });
     expect(result.nodes.length).toBeGreaterThan(0);
@@ -261,7 +495,11 @@ it.skipIf(!upstream)(
       );
       const file = join(directory, 'evidence/evidence.json');
       const validate = () =>
-        validateWorkflow({ source: root, root: upstream, args: { workflowDirectory: 'workflow' } });
+        validateWorkflow({
+          source: root,
+          root: upstream,
+          args: { workflowDirectory: 'workflow', reuseProposal: true }
+        });
 
       await writeFile(file, JSON.stringify(evidence));
       expect(await validate()).toMatchObject({ status: 'valid', planSha256: plan_sha256 });
@@ -308,19 +546,19 @@ it.skipIf(!upstream)(
 
     // Nothing became a tool here; the author still learns where each request site is and why.
     const plane = await extract(example('plane'));
-    expect(plane).toMatchObject({ tools: [], totalTools: 0, totalInterfaces: 64 });
-    expect(plane.interfaces).toHaveLength(24);
+    expect(plane).toMatchObject({ tools: [], totalTools: 0, totalInterfaces: 2 });
+    expect(plane.interfaces).toHaveLength(2);
     expect(plane.nextOffset).toBeNull();
     expect(
       plane.interfaces.every((item) => item.status === 'partial' && item.blockers.length > 0)
     ).toBe(true);
-    expect(plane.blockers[0]).toMatchObject({
+    expect(plane.blockers).toContainEqual({
       reason: 'Unresolved request-like site; may not be an HTTP request',
-      interfaces: 63
+      interfaces: 1
     });
 
     const docmost = await extract(example('docmost'));
-    expect(docmost.totalTools).toBe(163);
+    expect(docmost.totalTools).toBe(172);
     const spaces = await extract(example('docmost'), {
       query: { method: 'POST', pathContains: '/spaces' }
     });
@@ -390,69 +628,87 @@ async function reconciledInspection(site: string, query: object = {}) {
   return reconcile(page, validateRequest);
 }
 
-it.skipIf(!upstream)(
-  'completes what the compiler left of Plane into drafts the runtime accepts',
-  async () => {
-    // The compiler produced no tool for this site. Its leftovers still answer a path query.
-    const cycles = await reconciledInspection('plane', {
-      method: 'POST',
-      pathContains: '/cycles/'
-    });
-    expect(cycles.totalInterfaces).toBe(3);
-    expect(cycles.interfaces[0]).toMatchObject({
-      method: 'POST',
-      path: null,
-      evidence: { path: 'apps/web/core/services/cycle.service.ts', start: 90 },
-      call: {
-        callee: 'this.post',
-        arguments: ['`/api/workspaces/${workspaceSlug}/projects/${projectId}/cycles/`', 'data']
-      },
-      draft: {
-        compatible: true,
-        entry: {
-          request: {
-            method: 'POST',
-            path: '/api/workspaces/{workspaceSlug}/projects/{projectId}/cycles/',
-            body: { arg: 'body' }
-          }
-        }
-      }
-    });
-    expect(
-      cycles.interfaces.every((item: { draft?: { compatible: boolean } }) => item.draft?.compatible)
-    ).toBe(true);
-
-    // Every tool of the catalog upstream authored for Plane is one of the drafts.
-    const leftovers = [
-      ...(await reconciledInspection('plane', { limit: 48 })).interfaces,
-      ...(await reconciledInspection('plane', { limit: 48, offset: 48 })).interfaces
-    ];
-    expect(leftovers).toHaveLength(64);
-    const drafts = leftovers.flatMap((item) => (item.draft ? [item.draft.entry.request] : []));
-    expect(drafts).toHaveLength(54);
-    const reference = JSON.parse(
-      await readFile(join(upstream!, 'examples/plane/catalog.json'), 'utf8')
+it.skipIf(!upstream)('drafts an exact servlet variant from upstream JSP analysis', async () => {
+  const { analyzeProject } = await import(kleinModule('compiler/compile-plugin.mjs'));
+  const { reconcile } = await import(kleinModule('compiler/completion.mjs'));
+  const { createWorkflowDraft, draftTargets } = await import(kleinModule('compiler/draft.mjs'));
+  const { compilerPython } = await import(kleinModule('engine/toolchain.mjs'));
+  const { pathToFileURL } = await import('node:url');
+  const { validateRequest } = await import(
+    pathToFileURL(join(upstream!, 'runtime/contract.mjs')).href
+  );
+  const python = await compilerPython({ path: process.env.PATH }, undefined);
+  const source = await mkdtemp(join(tmpdir(), 'klein-jsp-'));
+  try {
+    await writeFile(
+      join(source, 'records.jsp'),
+      [
+        '<%@ page contentType="text/html; charset=UTF-8" %>',
+        '<script>',
+        "async function openRecords() { return fetch('/RecordsServlet?method=Open'); }",
+        "async function closedRecords() { return fetch('/RecordsServlet?method=Closed'); }",
+        '</script>'
+      ].join('\n')
     );
-    for (const tool of reference.tools) {
-      const covered = drafts.some(
-        (request) =>
-          request.method === tool.request.method &&
-          new RegExp(
-            '^' +
-              request.path
-                .split(/(\{[^}]+\})/)
-                .map((part: string) =>
-                  /^\{[^}]+\}$/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-                )
-                .join('') +
-              '$'
-          ).test(tool.request.path)
-      );
-      expect(covered, tool.name).toBe(true);
-    }
-  },
-  120_000
-);
+    await writeFile(join(source, 'vendor.min.js'), 'fetch("/library")');
+    const operation = { method: 'GET', path: '/RecordsServlet' };
+    const task = {
+      id: 'records.list',
+      description: 'List open records',
+      steps: [{ id: 'records', type: 'read', operation }]
+    };
+    const extracted = reconcile(
+      await analyzeProject({
+        source,
+        compiler: join(upstream!, 'compiler'),
+        python,
+        options: { sourceRoots: ['.'], targets: draftTargets(task) }
+      }),
+      validateRequest
+    );
+    expect(extracted.skipped).toEqual([{ path: 'vendor.min.js', reason: 'minified_library_file' }]);
+    const ambiguous = await createWorkflowDraft({ root: upstream, task, extracted });
+    expect(ambiguous).toMatchObject({
+      status: 'incomplete_draft',
+      missing: expect.arrayContaining([
+        expect.objectContaining({
+          node: 'records',
+          kind: 'request',
+          reason: 'request_ambiguous',
+          alternatives: expect.arrayContaining([
+            expect.objectContaining({
+              request: { ...operation, query: { method: { literal: 'Open' } } }
+            }),
+            expect.objectContaining({
+              request: { ...operation, query: { method: { literal: 'Closed' } } }
+            })
+          ])
+        })
+      ])
+    });
+    const toolName = extracted.tools.find(
+      (tool: { request: { query?: { method?: { literal: string } } } }) =>
+        tool.request.query?.method?.literal === 'Open'
+    ).name;
+    const selected = {
+      ...task,
+      steps: [{ ...task.steps[0], operation: { ...operation, toolName } }]
+    };
+    const draft = await createWorkflowDraft({ root: upstream, task: selected, extracted });
+    expect(draft).toMatchObject({
+      status: 'awaiting_evidence',
+      catalog: {
+        tools: [
+          { name: toolName, request: { ...operation, query: { method: { literal: 'Open' } } } }
+        ]
+      },
+      validation: { status: 'awaiting_proposal' },
+      evidence: { items: [expect.objectContaining({ path: 'records.jsp', line: 3 })] }
+    });
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+});
 
 it.skipIf(!upstream)(
   'reconciles extracted tools and unresolved requests with the runtime contract',

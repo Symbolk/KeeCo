@@ -1,3 +1,4 @@
+import type { MessagingApplicationDefinition } from './application.js';
 import { ChannelError, type ChannelProvider, validChannelProvider } from './types.js';
 import type { OutboundSender } from './outbound.js';
 import type { ChannelCapabilities } from './content.js';
@@ -17,23 +18,38 @@ import type { ChannelCapabilities } from './content.js';
  * in query parameters).
  */
 export interface ChannelEventHeaders {
+  readonly credentialScope?: import('./credentials.js').ChannelCredentialScope;
+  readonly headers?: Readonly<Record<string, string | string[] | undefined>>;
+  readonly rawHeaders?: readonly string[];
   readonly timestamp: string;
   readonly nonce: string;
   readonly signature: string;
   readonly query: Readonly<Record<string, string | string[] | undefined>>;
 }
 
-/** Legacy ChannelDecodeOutcome: exactly one of challenge / message / ignored,
- *  plus the WeChat binding-code descriptor (host-side binding is the P01 gap;
- *  the surface answers it bounded, never faked). */
-export interface ChannelDecodeOutcome {
-  readonly challenge?: string;
-  readonly message?: import('./types.js').InboundMessage;
-  readonly ignored?: string;
-  readonly binding?: ChannelBindingRequest;
-}
+type ChannelDecodeResults = {
+  readonly challenge: string;
+  readonly message: import('./types.js').InboundMessage;
+  readonly ignored: string;
+  readonly binding: ChannelBindingRequest;
+};
 
-/** Legacy WeChat binding outcome: a binding-code command detected in text. */
+/** Host-owned fields carried alongside every decoder outcome. */
+type ChannelDecodeContext = {
+  /** Host-owned guard retained across identity resolution and admission awaits. */
+  readonly assertActive?: () => Promise<void>;
+  readonly credentialTenantId?: string;
+};
+
+/** A decoder produces exactly one callback outcome at the adapter boundary. */
+export type ChannelDecodeOutcome = {
+  [Kind in keyof ChannelDecodeResults]: ChannelDecodeContext &
+    Pick<ChannelDecodeResults, Kind> & {
+      readonly [Other in Exclude<keyof ChannelDecodeResults, Kind>]?: never;
+    };
+}[keyof ChannelDecodeResults];
+
+/** A binding-code command detected by the application's message protocol. */
 export interface ChannelBindingRequest {
   readonly providerUserId: string;
   readonly providerTenantId: string;
@@ -60,7 +76,8 @@ export interface ChannelEventDecoder {
 export interface ChannelEventVerifier {
   verify(
     hostname: string,
-    query: Readonly<Record<string, string | string[] | undefined>>
+    query: Readonly<Record<string, string | string[] | undefined>>,
+    scope?: import('./credentials.js').ChannelCredentialScope
   ): Promise<{ echo: string; ok: boolean }>;
 }
 
@@ -69,6 +86,7 @@ export interface ChannelEventVerifier {
  * at least one surface must be present.
  */
 export interface ChannelAdapter {
+  readonly application?: MessagingApplicationDefinition;
   readonly provider: ChannelProvider;
   readonly decoder?: ChannelEventDecoder;
   readonly sender?: OutboundSender;
@@ -83,6 +101,7 @@ function isVerifier(
 
 /** Legacy ChannelRegistry. */
 export class ChannelRegistry {
+  private readonly applications = new Map<string, MessagingApplicationDefinition>();
   private readonly decoders = new Map<ChannelProvider, ChannelEventDecoder>();
   private readonly senderMap = new Map<ChannelProvider, OutboundSender>();
   private readonly capabilityMap = new Map<ChannelProvider, ChannelCapabilities>();
@@ -97,6 +116,9 @@ export class ChannelRegistry {
       throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
     if (this.decoders.has(adapter.provider) || this.senderMap.has(adapter.provider))
       throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+    if (adapter.application && adapter.application.id !== adapter.provider)
+      throw new ChannelError('channel_unavailable', 'Application provider mismatch.');
+    if (adapter.application) this.applications.set(adapter.provider, adapter.application);
     if (adapter.decoder) this.decoders.set(adapter.provider, adapter.decoder);
     if (adapter.sender) this.senderMap.set(adapter.provider, adapter.sender);
     if (adapter.capabilities) this.capabilityMap.set(adapter.provider, adapter.capabilities);
@@ -104,10 +126,19 @@ export class ChannelRegistry {
     return () => {
       if (removed) return;
       removed = true;
+      this.applications.delete(adapter.provider);
       this.decoders.delete(adapter.provider);
       this.senderMap.delete(adapter.provider);
       this.capabilityMap.delete(adapter.provider);
     };
+  }
+
+  application(provider: string) {
+    return this.applications.get(provider) ?? null;
+  }
+
+  providers(): readonly string[] {
+    return [...new Set([...this.decoders.keys(), ...this.senderMap.keys()])];
   }
 
   sender(provider: ChannelProvider): OutboundSender | null {

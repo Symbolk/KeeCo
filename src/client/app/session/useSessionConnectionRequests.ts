@@ -1,14 +1,38 @@
-import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConnectionInteractionResponse, ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
 import type { SessionClient } from './SessionAccess';
+import { CONNECTION_REQUESTS_CLOCK_ANCHORS } from './sessionApi';
 
 const emptySnapshot = [] as const;
 const empty = () => emptySnapshot;
 const noSubscribe = () => () => {};
+const EMPTY_REQUESTS: ConnectionInteractionView[] = [];
+
+function effectiveNowMs(data: { serverNow?: string } | undefined): number {
+  if (!data) return Date.now();
+  const perfNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  let anchor = CONNECTION_REQUESTS_CLOCK_ANCHORS.get(data);
+  if (!anchor) {
+    const parsedServerNow = typeof data.serverNow === 'string' ? Date.parse(data.serverNow) : NaN;
+    const baseNowMs = Number.isFinite(parsedServerNow) ? parsedServerNow : Date.now();
+    anchor = { baseNowMs, perfAtMs: perfNow };
+    CONNECTION_REQUESTS_CLOCK_ANCHORS.set(data, anchor);
+    return baseNowMs;
+  }
+  return anchor.baseNowMs + Math.max(0, perfNow - anchor.perfAtMs);
+}
 export function useSessionConnectionRequests({
   sessionId,
   scopeKey,
@@ -54,15 +78,39 @@ export function useSessionConnectionRequests({
     refetchOnWindowFocus: 'always'
   });
   const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
-  const requests =
-    active && !denied
-      ? (query.data?.interactions ?? []).filter(
-          (request) => request.status === 'pending' || request.status === 'selected'
-        )
-      : [];
-  const refresh = async () => {
-    if (active && live.current.active && live.current.token === token) await query.refetch();
-  };
+  const [expiryTick, setExpiryTick] = useState(0);
+  const requests = useMemo(() => {
+    void expiryTick;
+    if (!active || denied) return EMPTY_REQUESTS;
+    const now = effectiveNowMs(query.data);
+    const filtered = (query.data?.interactions ?? []).filter(
+      (request) =>
+        (request.status === 'pending' || request.status === 'selected') &&
+        (!request.expiresAt || Date.parse(request.expiresAt) > now)
+    );
+    return filtered.length ? filtered : EMPTY_REQUESTS;
+  }, [active, denied, expiryTick, query.data]);
+  useEffect(() => {
+    if (!active || requests.length === 0) return;
+    let earliest = Infinity;
+    for (const request of requests) {
+      if (!request.expiresAt) continue;
+      const deadline = Date.parse(request.expiresAt);
+      if (Number.isFinite(deadline) && deadline < earliest) earliest = deadline;
+    }
+    if (!Number.isFinite(earliest)) return;
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const delayMs = Math.min(
+      MAX_TIMEOUT_MS,
+      Math.max(0, earliest - effectiveNowMs(query.data)) + 10
+    );
+    const timer = setTimeout(() => setExpiryTick((n) => n + 1), delayMs);
+    return () => clearTimeout(timer);
+  }, [active, requests, expiryTick, query.data]);
+  const { refetch } = query;
+  const refresh = useCallback(async () => {
+    if (active && live.current.active && live.current.token === token) await refetch();
+  }, [active, token, refetch]);
   const respond = async (
     request: ConnectionInteractionView,
     response: ConnectionInteractionResponse
@@ -93,13 +141,16 @@ export function useSessionConnectionRequests({
     )
       throw new Error(interfaceCopy('连接答复无效，请刷新后重试'));
     if (!live.current.active || live.current.token !== token) return;
-    client.setQueryData<{ interactions: ConnectionInteractionView[] }>(
+    client.setQueryData<{ interactions: ConnectionInteractionView[]; serverNow?: string }>(
       key,
       (previous) =>
         previous && {
           interactions: previous.interactions.map((row) =>
             row.id === request.id ? result.interaction : row
-          )
+          ),
+          ...(previous.serverNow
+            ? { serverNow: new Date(effectiveNowMs(previous)).toISOString() }
+            : {})
         }
     );
     await client.invalidateQueries({ queryKey: key, exact: true });
@@ -108,6 +159,7 @@ export function useSessionConnectionRequests({
     requests,
     respond,
     refresh,
+    refreshing: query.isFetching,
     error:
       active && query.isError
         ? query.error instanceof Error

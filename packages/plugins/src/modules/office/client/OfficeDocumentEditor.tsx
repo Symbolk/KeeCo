@@ -1430,7 +1430,11 @@ function EditableOfficeDocument({
       ) : null}
       {document?.generation && (!tabHosted || document.generation.status !== 'completed') ? (
         <OfficeGenerationProgress
+          key={document.generation.id + document.version}
           generation={document.generation}
+          onRestore={
+            locked ? undefined : (version) => session.run('undo', { targetVersion: version })
+          }
           compact
           onEditOutline={() => setEditingOutline(true)}
           onOpenPage={(page) => {
@@ -1997,6 +2001,7 @@ function EditableOfficeDocument({
             data-sheet={format === 'xlsx' || undefined}
             ref={statusRow}
           >
+            {document ? <OfficeReferenceSettings documentId={document.documentId} /> : null}
             {format === 'xlsx' ? (
               <>
                 <div className="office-sheet-status-formula-slot" ref={setSheetFormula} />
@@ -2043,7 +2048,6 @@ function EditableOfficeDocument({
                   : interfaceCopy('工作表')}
               </span>
             ) : null}
-            {document ? <OfficeReferenceSettings documentId={document.documentId} /> : null}
             {format === 'pptx' && slides.length > 0 ? (
               <div className="office-slide-view-controls">
                 <ControlButton

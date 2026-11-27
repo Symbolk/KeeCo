@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ConnectionInteractionView } from '@keeco/contracts';
-import { ApiError } from '@keeco/shared/api';
+import { ApiError, apiCommand, apiGet, apiRequest } from '@keeco/shared/api';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 import { createApplicationUI } from '../plugins/runtime';
 import { createSessionApi } from './sessionApi';
@@ -66,7 +66,7 @@ async function fixture() {
 }
 it('reads all Session requests, retains them on transient failure and answers the original child', async () => {
   const f = await fixture();
-  const { result } = renderHook(
+  const { result, rerender } = renderHook(
     () =>
       useSessionConnectionRequests({
         sessionId: 'session',
@@ -77,6 +77,9 @@ it('reads all Session requests, retains them on transient failure and answers th
     { wrapper: f.wrapper }
   );
   await waitFor(() => expect(result.current.requests).toHaveLength(1));
+  const populatedRef = result.current.requests;
+  rerender();
+  expect(result.current.requests).toBe(populatedRef);
   expect(f.get).toHaveBeenCalledWith(
     '/api/v1/sessions/session/connection-requests',
     expect.objectContaining({ signal: expect.any(AbortSignal) })
@@ -152,7 +155,7 @@ it('clears inaccessible requests and does not display late reads after switching
 it('does not read or answer when the host connection UI owner is absent', async () => {
   const f = await fixture();
   await f.runtime.reconcile({ bindings: [] });
-  const { result } = renderHook(
+  const { result, rerender } = renderHook(
     () =>
       useSessionConnectionRequests({
         sessionId: 'session',
@@ -163,7 +166,173 @@ it('does not read or answer when the host connection UI owner is absent', async 
     { wrapper: f.wrapper }
   );
   expect(result.current.requests).toEqual([]);
+  const emptyRef = result.current.requests;
+  rerender();
+  expect(result.current.requests).toBe(emptyRef);
   await expect(result.current.respond(request, { kind: 'dismissed' })).rejects.toThrow();
   expect(f.get).not.toHaveBeenCalled();
   expect(f.command).not.toHaveBeenCalled();
+});
+
+it('drops expired connection requests at deadline even during transient poll errors and honors serverNow against skewed browser clock', async () => {
+  vi.useFakeTimers();
+  try {
+    const baseTime = new Date('2026-11-26T10:00:00.000Z').getTime();
+    vi.setSystemTime(baseTime);
+    const f = await fixture();
+    f.get.mockResolvedValue({
+      interactions: [{ ...request, expiresAt: new Date(baseTime + 2500).toISOString() }],
+      serverNow: new Date(baseTime).toISOString()
+    });
+    const { result } = renderHook(
+      () =>
+        useSessionConnectionRequests({
+          sessionId: 'session',
+          scopeKey: 'owner',
+          enabled: true,
+          api: f.api
+        }),
+      { wrapper: f.wrapper }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.requests).toHaveLength(1);
+
+    // Subsequent poll fails with 503 at t=2000ms while request is still valid until t=2500ms.
+    f.get.mockRejectedValue(new ApiError(503, '读取失败'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2010);
+    });
+    expect(f.get).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBe('读取失败');
+    expect(result.current.requests).toHaveLength(1);
+
+    // Expiry deadline arrives at t=2500ms during continued poll errors.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(result.current.requests).toEqual([]);
+
+    // Skewed browser clock 10 minutes ahead of serverNow still preserves remaining server lifetime.
+    vi.setSystemTime(baseTime + 10 * 60_000);
+    f.get.mockResolvedValue({
+      interactions: [{ ...request, expiresAt: new Date(baseTime + 300_000).toISOString() }],
+      serverNow: new Date(baseTime).toISOString()
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2010);
+    });
+    expect(result.current.requests).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('enforces the real 30s read deadline across body streaming, forwards aborts, and anchors server clock at header arrival', async () => {
+  vi.useFakeTimers();
+  try {
+    const baseTime = new Date('2026-11-26T10:00:00.000Z').getTime();
+    vi.setSystemTime(baseTime);
+
+    // 1. Stalled body hits the 30s timer inside withRequestDeadline.
+    let deadlineBodyStarted = false;
+    const api = createSessionApi({
+      apiGet,
+      apiCommand,
+      apiRequest,
+      apiResponse: async (_path, opts) =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: () => {
+            deadlineBodyStarted = true;
+            return new Promise<string>((_resolve, reject) => {
+              opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+                once: true
+              });
+            });
+          }
+        }) as unknown as Response
+    });
+    const pendingDeadline = api.getSessionConnectionRequests('session-1');
+    const caughtDeadline = pendingDeadline.catch((err) => err);
+    await vi.waitFor(() => expect(deadlineBodyStarted).toBe(true));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(caughtDeadline).resolves.toMatchObject({
+      status: 408,
+      body: { code: 'request_timeout' }
+    });
+
+    // 2. Caller abort fires after text() starts reading.
+    const controller = new AbortController();
+    let abortBodyStarted = false;
+    const stalledApi = createSessionApi({
+      apiGet,
+      apiCommand,
+      apiRequest,
+      apiResponse: async (_path, opts) =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: () => {
+            abortBodyStarted = true;
+            return new Promise<string>((_resolve, reject) => {
+              opts?.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+                once: true
+              });
+            });
+          }
+        }) as unknown as Response
+    });
+    const pendingAbort = stalledApi.getSessionConnectionRequests('session-1', controller.signal);
+    const caughtAbort = pendingAbort.catch((err) => err);
+    await vi.waitFor(() => expect(abortBodyStarted).toBe(true));
+    controller.abort(new DOMException('unmounted', 'AbortError'));
+    await expect(caughtAbort).resolves.toMatchObject({ name: 'AbortError' });
+
+    // 3. Slow body (5s) does not extend a request that only had 2s remaining at header arrival.
+    const headerApi = createSessionApi({
+      apiGet,
+      apiCommand,
+      apiRequest,
+      apiResponse: async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'x-keeco-server-now': new Date(baseTime).toISOString() }),
+          text: () =>
+            new Promise<string>((resolve) => {
+              setTimeout(() => {
+                resolve(
+                  JSON.stringify({
+                    interactions: [
+                      { ...request, expiresAt: new Date(baseTime + 2000).toISOString() }
+                    ]
+                  })
+                );
+              }, 5000);
+            })
+        }) as unknown as Response
+    });
+    const f = await fixture();
+    const { result } = renderHook(
+      () =>
+        useSessionConnectionRequests({
+          sessionId: 'session',
+          scopeKey: 'owner',
+          enabled: true,
+          api: headerApi
+        }),
+      { wrapper: f.wrapper }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(result.current.requests).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -1,4 +1,4 @@
-import { permissionSource } from '@keeco/plugins/permissions';
+import { permissionSource } from '@keeco/plugin-permissions';
 import {
   GenuiInteractions,
   type GenuiService,
@@ -122,6 +122,8 @@ export interface RunRoutesOptions {
  * vocabulary has no word for.
  */
 export interface BridgedApprovalRecordView {
+  readonly approvalReason?:
+    'mandatory-confirmation' | 'operation-confirmation' | 'delegation-required';
   readonly callId: string;
   readonly toolName: string;
   readonly argumentsDigest: string;
@@ -498,7 +500,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     try {
       const interactions = await genuiInteractions.listSessionConnections({ sessionId, principal });
       return interactions
-        ? { interactions }
+        ? reply.header('x-keeco-server-now', new Date().toISOString()).send({ interactions })
         : reply
             .code(404)
             .send({ error: { code: 'SESSION_NOT_FOUND', message: '会话不存在或无权访问' } });
@@ -526,7 +528,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     try {
       const interactions = await genuiInteractions.listConnections({ runId, principal });
       return interactions
-        ? { interactions }
+        ? reply.header('x-keeco-server-now', new Date().toISOString()).send({ interactions })
         : reply
             .code(404)
             .send({ error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问' } });
@@ -587,6 +589,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           legacy.approval.requestDigest !== approvalDigest(run, legacy)
     )
       return { offer: null };
+    if ((record?.approvalReason ?? legacy?.approval?.reason) === 'mandatory-confirmation')
+      return { offer: null, offerDigest: null };
     const args = record
       ? record.argumentsJson
         ? JSON.parse(record.argumentsJson)

@@ -2,15 +2,21 @@ apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
   name: knowledge-subscription
+  version: 0.6.0
   icon: icon.svg
-  displayName: 知识订阅
-  summary: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
+  title: 知识订阅
+  references:
+    - label: tech-news-crawler · Gitee
+      url: https://gitee.com/gaozibo/tech-news-crawler
+    - label: video-agent-content · Gitee
+      url: https://gitee.com/WEB-05/video-agent-content
+  description: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
   purpose: content
   section: builtin
   i18n:
     en:
-      displayName: Knowledge subscriptions
-      summary: Create a news brief from selected sources and topics, with links to the original articles.
+      title: Knowledge subscriptions
+      description: Create a news brief from selected sources and topics, with links to the original articles.
   tags:
     zh-CN:
       - 订阅
@@ -19,6 +25,16 @@ metadata:
       - Subscriptions
       - News briefs
 spec:
+  patches:
+    insert:
+      - id: keeco-knowledge-subscription
+        name: '@keeco/plugins/knowledge-subscription'
+  contains:
+    skills:
+      - knowledge-subscription-delivery
+      - knowledge-subscription-plans
+      - knowledge-subscription-sources
+      - knowledge-subscription-speech
   operations:
     knowledge.brief:
       kind: session
@@ -304,12 +320,12 @@ spec:
     sources:
       order: 1
       title: 来源与订阅方案
-      summary: 预览新闻来源，保存关注主题并选择简报使用的方案。
+      description: 预览新闻来源，保存关注主题并选择简报使用的方案。
       metadata:
         i18n:
           en:
             title: Sources and plans
-            summary: Preview news sources and save plans for topics you follow.
+            description: Preview news sources and save plans for topics you follow.
       operations:
         - knowledge.sources.preview
         - knowledge.sources.add
@@ -321,24 +337,76 @@ spec:
     host:
       order: 2
       title: 本机运行配置
-      summary: 查看和修改 FFmpeg 路径与额外放行的图片 CDN 域名。
+      description: 查看和修改 FFmpeg 路径与额外放行的图片 CDN 域名。
       metadata:
         i18n:
           en:
             title: Host settings
-            summary: View and edit FFmpeg paths and extra allowed image CDN hosts.
+            description: View and edit FFmpeg paths and extra allowed image CDN hosts.
       operations:
         - knowledge.config.get
         - knowledge.config.save
     delivery:
       order: 3
       title: 简报与视频
-      summary: 在会话里生成带原文链接的简报，并可将简报制作成视频。
+      description: 在会话里生成带原文链接的简报，并可将简报制作成视频。
       metadata:
         i18n:
           en:
             title: Briefs and videos
-            summary: Generate a brief with source links or turn a delivered brief into a video.
+            description: Generate a brief with source links or turn a delivered brief into a video.
       operations:
         - knowledge.brief
         - knowledge.video
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: knowledge-subscription-delivery
+  title: 简报、视频与本机运行配置
+  description: 生成近期新闻简报并把已交付简报制作成带配音字幕的视频，以及本机运行配置（FFmpeg/FFprobe、额外放行域名）的查看与修改。
+  i18n:
+    en:
+      title: Briefs, videos and host settings
+      description: Generate a news brief, turn a delivered brief into a narrated video, and view or edit host settings (FFmpeg/FFprobe, extra allowed hosts).
+spec:
+  path: skills/knowledge-subscription-delivery/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: knowledge-subscription-plans
+  title: 订阅方案管理
+  description: 查看、保存、修改和删除知识订阅方案：读取当前方案与版本、按用户要求组合来源与关注点、删除不再需要的方案。
+  i18n:
+    en:
+      title: Subscription plans
+      description: 'View, save, edit and delete knowledge subscription plans: read the current plan and version, combine sources and focus, remove plans no longer needed.'
+spec:
+  path: skills/knowledge-subscription-plans/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: knowledge-subscription-sources
+  title: 订阅来源管理
+  description: 预览、添加、改名和删除知识订阅的自定义来源：栏目、RSS 或 Atom 网址先预览再添加，改名同步方案，删除时同步移除引用。
+  i18n:
+    en:
+      title: Subscription sources
+      description: 'Preview, add, rename and delete custom knowledge subscription sources: preview a column, RSS or Atom URL before adding, keep plans in sync on rename, and drop references on delete.'
+spec:
+  path: skills/knowledge-subscription-sources/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: knowledge-subscription-speech
+  title: 视频配音
+  description: 视频配音配置：查看当前配音、可选模型与已记住音色，修改配音方式、语音模型和音色。
+  i18n:
+    en:
+      title: Video narration
+      description: 'Video narration settings: view the current voice, available models and remembered voices, and change the narration mode, speech model and voice.'
+spec:
+  path: skills/knowledge-subscription-speech/SKILL.md

@@ -275,7 +275,8 @@ export function officeSheetQuickDataItems(
   ];
 }
 
-export type SheetResizeKind = 'row' | 'column' | 'defaultWidth' | 'autoWidth';
+export type SheetResizeKind =
+  'row' | 'column' | 'defaultWidth' | 'autoWidth' | 'autoHeight' | 'autoBoth';
 export type SheetResizeDisabled = boolean | ((kind: SheetResizeKind) => boolean);
 
 export function sheetResizeDisabled(
@@ -284,19 +285,19 @@ export function sheetResizeDisabled(
   locked: boolean,
   commands: readonly string[]
 ): boolean {
-  return (
-    locked || !selected || !commands.includes(kind === 'row' ? 'setRowHeight' : 'setColumnWidth')
-  );
+  if (locked || !selected) return true;
+  if (kind === 'row' || kind === 'autoHeight') return !commands.includes('setRowHeight');
+  if (kind === 'autoBoth')
+    return !commands.includes('setRowHeight') || !commands.includes('setColumnWidth');
+  return !commands.includes('setColumnWidth');
 }
 
-/** Row heights and column widths are real write commands; the automatic fits still need layout measurement. */
 export function officeSheetSizeItems(
   resize?: (kind: SheetResizeKind) => void,
   disabled: SheetResizeDisabled = false
 ): Items {
   const isDisabled = (kind: SheetResizeKind) =>
     typeof disabled === 'function' ? disabled(kind) : disabled;
-  const pendingAuto = (key: string, label: string) => pending(key, label);
   const real = (key: string, label: string, kind: SheetResizeKind) =>
     resize
       ? {
@@ -307,24 +308,13 @@ export function officeSheetSizeItems(
           onClick: () => resize(kind)
         }
       : pending(key, label);
-  // Auto width is measured from the loaded cell text, so it is a real command
-  // whenever the sheet accepts column widths.
-  const autoColumn = resize
-    ? {
-        key: 'view-size:auto-column',
-        label: interfaceCopy('自动设置列宽'),
-        disabled: isDisabled('defaultWidth'),
-        title: interfaceCopy('自动设置列宽'),
-        onClick: () => resize('autoWidth')
-      }
-    : pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽'));
   return [
     real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
-    pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高')),
+    real('view-size:auto-row', interfaceCopy('自动设置行高'), 'autoHeight'),
     real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
     real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
-    autoColumn,
-    pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
+    real('view-size:auto-column', interfaceCopy('自动设置列宽'), 'autoWidth'),
+    real('view-size:auto-both', interfaceCopy('自动调整行高与列宽'), 'autoBoth')
   ];
 }
 

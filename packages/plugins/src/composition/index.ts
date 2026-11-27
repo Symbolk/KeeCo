@@ -202,10 +202,12 @@ export { createSystemCalendarSource } from '../modules/system-apps/calendar-sour
 
 export {
   readHostBundle,
+  platformCatalogBundles,
   runtimeHostFamily,
   supportsHostPlatform,
   shippedDeclaration,
   shippedBundleIcon,
+  shippedBundleReferences,
   shippedPermissionDefinitions,
   type HostBundle
 } from './host-bundle.js';

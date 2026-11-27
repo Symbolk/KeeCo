@@ -1,4 +1,4 @@
-import { CommunityError } from '@keeco/plugins/lingji-community';
+import { CommunityError } from '@keeco/plugins/linkee-community';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -156,6 +156,13 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
     return client;
   };
 
+  const requireSourceAccess = async (request: FastifyRequest, sourceKey: string) => {
+    if (sourceKey !== 'community' || !options.community) return;
+    const linked = await options.community(request);
+    if (!linked) throw new CommunityError(403, '请先启用灵玑社区并关联账号。');
+    await linked.service.requireMarketAuthorization(linked.actor);
+  };
+
   const requireAcquisitions = (tenantId: string): SkillHubAcquisitionService => {
     const acquisitions = acquisitionsFor(tenantId);
     if (acquisitions === null)
@@ -241,6 +248,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         .safeParse(request.body);
       if (!parsed.success)
         return fail(reply, 'hub_invalid_request', 'Search request is invalid.', 400);
+      await requireSourceAccess(request, parsed.data.sourceKey);
       const installed = await installedIndex(actor.tenantId, parsed.data.sourceKey);
       const page = await requireClient(actor.tenantId).search(parsed.data.sourceKey, {
         target: options.target,
@@ -274,6 +282,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const params = request.params as { sourceKey: string; remoteAssetId: string };
+      await requireSourceAccess(request, params.sourceKey);
       const [detail, installed] = await Promise.all([
         requireClient(actor.tenantId).detail(params.sourceKey, params.remoteAssetId),
         installedIndex(actor.tenantId, params.sourceKey)
@@ -300,6 +309,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         const version = (query.version ?? '').trim();
         if (version === '')
           return fail(reply, 'hub_invalid_request', 'A concrete version is required.', 400);
+        await requireSourceAccess(request, params.sourceKey);
         // The download URL never reaches the browser; acquisition goes
         // through the server-side preview/confirm exchange.
         const view = await requireClient(actor.tenantId).filesystem(
@@ -333,6 +343,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const path = (query.path ?? '').trim();
       if (version === '' || path === '')
         return fail(reply, 'hub_invalid_request', 'Version and path are required.', 400);
+      await requireSourceAccess(request, params.sourceKey);
       const preview = await requireClient(actor.tenantId).filePreview(
         params.sourceKey,
         params.remoteAssetId,

@@ -1,5 +1,9 @@
 import type { ModelGenerateRequest, ModelResponse } from '@keeco/agent-protocol';
-import type { PluginDeliveryAttachment } from '@keeco/contracts';
+import {
+  pluginDeliveryDocumentSchema,
+  type PluginDeliveryAttachment,
+  type PluginDeliveryDocument
+} from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
 import type { SafeWebTransport } from '@keeco/websearch';
@@ -198,6 +202,8 @@ export function createPluginHostCapabilities(options: {
     sizeBytes: number;
     posterId?: string | undefined;
     attachments?: PluginDeliveryAttachment[];
+    /** The structured copy of the delivered document, for readers that lay it out. */
+    document?: PluginDeliveryDocument | undefined;
   }): Promise<void>;
   knowledgePlans?(operation: KnowledgeSettingsOperation): Promise<unknown>;
   artifactContext?(): Promise<unknown>;
@@ -316,9 +322,18 @@ export function createPluginHostCapabilities(options: {
                     .max(8)
                     .optional(),
                   title: z.string().min(1).max(200),
-                  partial: z.boolean().default(false)
+                  partial: z.boolean().default(false),
+                  document: z.unknown().optional()
                 })
                 .parse(value);
+              // The document is what the conversation lays out, so it is bounded before it is recorded.
+              const parsed =
+                delivery.document === undefined
+                  ? undefined
+                  : pluginDeliveryDocumentSchema.safeParse(delivery.document);
+              if (delivery.document !== undefined && !parsed?.success)
+                throw new Error('app_host_delivery_invalid');
+              const document = parsed?.success ? parsed.data : undefined;
               const artifact = published.get(delivery.artifactId);
               const evidence = delivery.evidenceId ? published.get(delivery.evidenceId) : undefined;
               if (
@@ -335,6 +350,16 @@ export function createPluginHostCapabilities(options: {
                 used.add(artifactId);
                 return describeAttachment(artifactId, posterId);
               });
+              // A document shows only the pictures this delivery attaches.
+              for (const { image } of document?.items ?? [])
+                if (
+                  image &&
+                  !attachments?.some(
+                    (file) =>
+                      file.artifactId === image.artifactId && file.mediaType.startsWith('image/')
+                  )
+                )
+                  throw new Error('app_host_delivery_invalid');
               const link = (id: string) => `/api/v1/agent-attachments/download?attachmentId=${id}`;
               const label =
                 artifact.mime === 'text/markdown'
@@ -354,7 +379,8 @@ export function createPluginHostCapabilities(options: {
                   partial: delivery.partial,
                   evidenceId: delivery.evidenceId,
                   text,
-                  ...(attachments?.length ? { attachments } : {})
+                  ...(attachments?.length ? { attachments } : {}),
+                  ...(document ? { document } : {})
                 });
               } catch (error) {
                 delivered = false;

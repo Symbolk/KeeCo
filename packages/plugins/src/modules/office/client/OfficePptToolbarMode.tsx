@@ -121,6 +121,11 @@ export function OfficePptCompactTools({
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  slideSize,
+  onSlideSize,
+  locked = false,
+  onOrder,
+  orderDisabled,
   presentDisabled,
   onPresent
 }: {
@@ -134,6 +139,11 @@ export function OfficePptCompactTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  slideSize?: 'standard' | 'widescreen';
+  onSlideSize?: (size: 'standard' | 'widescreen') => void;
+  locked?: boolean;
+  onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
+  orderDisabled?: boolean;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -243,10 +253,19 @@ export function OfficePptCompactTools({
             />
           ) : null}
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
-          <OfficePptDrawingTools fillAction={fillAction} inline />
+          <OfficePptDrawingTools
+            fillAction={fillAction}
+            onOrder={onOrder}
+            orderDisabled={orderDisabled}
+            inline
+          />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />
           <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
-          <OfficePptPageSettings />
+          <OfficePptPageSettings
+            slideSize={slideSize}
+            onSlideSize={onSlideSize}
+            disabled={locked}
+          />
         </div>
       </OfficeToolbarPopover>
       <span className="office-ppt-compact-print">

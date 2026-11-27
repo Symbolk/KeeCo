@@ -2,7 +2,7 @@
   "name": "@keeco/plugins",
   "version": "1.0.0",
   "private": true,
-  "description": "灵玑•织语",
+  "description": "织语",
   "type": "module",
   "main": "./dist/plugin.mjs",
   "exports": {
@@ -16,13 +16,12 @@
     "keeco.yaml",
     "icon.svg",
     "schemas/operations.json",
-    "cordis.patch.yml",
     "dist/plugin.mjs",
     "THIRD_PARTY_LICENSES",
     "engine",
     "patches",
     "runtime",
-    "skills",
+    "guides",
     "toolchain.mjs",
     "upstream.lock.json"
   ],
@@ -31,7 +30,7 @@
       "schemaVersion": 1,
       "bundle": {
         "platforms": ["desktop"],
-        "patch": ["cordis.patch.yml"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./appweave"
       }
     }

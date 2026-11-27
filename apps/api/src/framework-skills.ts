@@ -331,7 +331,14 @@ export class FrameworkSkills {
       );
       const revision =
         versions.find((r) => r.digest === supply.digest) ??
-        (await service.importPackage(actor, supply, newEntityId(), versions[0]?.digest ?? null));
+        (await service.importPackage(
+          actor,
+          supply,
+          newEntityId(),
+          versions[0]?.digest ?? null,
+          undefined,
+          { channel: 'framework', source: framework }
+        ));
       const previous = (await service.listInstallations(actor)).find(
         ({ installation, revision: rev }) =>
           rev.packageKey === supply.packageKey &&
@@ -460,7 +467,8 @@ export class FrameworkSkills {
     const entry = prefix + 'SKILL.md';
     const component =
       declared ??
-      release.components.find((c) => c.kind === 'bundle-host' && c.assetPaths.includes(entry));
+      (!release.manifestIndex &&
+        release.components.find((c) => c.kind === 'bundle-host' && c.assetPaths.includes(entry)));
     if (!component || (declared && declared.descriptor.path !== entry))
       throw new IntegrationFailure('技能版本不可用。', 404);
     return this.linkSource(

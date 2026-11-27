@@ -243,7 +243,7 @@ export function isHostBundleInstallation(
   scope: 'tenant' | 'user'
 ) {
   if (key === hostBundleInstallKey(packageKey, scope)) return true;
-  const stored = /^host:([^:]+)(:tenant)?$/.exec(key);
+  const stored = /^host:([^:]+)(:tenant)?(?::reinstall:[^:]+)?$/.exec(key);
   return (
     !!stored &&
     Boolean(stored[2]) === (scope === 'tenant') &&
@@ -268,12 +268,47 @@ export function hostBundleRestoreFilter(bundles: readonly HostBundle[]) {
   };
 }
 
-/** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust withdrawal. */
+type Installation = Awaited<ReturnType<StandardPluginService['enable']>>;
+
+/** The system's cleanup of an interrupted activation is not an actor's stop. Provisioning
+ * restores such an installation while it carries the Bundle's own bytes, and keeps the durable
+ * stop otherwise. Another imported package keeps its manual lifecycle. */
+async function recoverSystemStop(
+  service: StandardPluginService,
+  actor: StandardActor,
+  bundle: HostBundle,
+  installation: Installation,
+  options: { enabled?: boolean; recoverSystemCleanup?: boolean }
+): Promise<Installation> {
+  // The first-time selection may also depend on configuration. The explicit
+  // recoverSystemCleanup names availability alone.
+  if ((options.recoverSystemCleanup ?? options.enabled) === false) return installation;
+  if (installation.observedState !== 'installed_disabled') return installation;
+  const { installation: current, revision } = await service.inspect(actor, installation.id);
+  // Only the host's own bytes return by themselves.
+  if (revision.digest !== bundle.supply.digest) return current;
+  try {
+    return (await service.restoreSystemStop(actor, current.id, revision.digest)) ?? current;
+  } catch {
+    // The fenced activation returns to the same durable stop in the regular cleanup.
+    return (await service.inspect(actor, current.id).catch(() => null))?.installation ?? current;
+  }
+}
+
+/** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust
+ * withdrawal; it restores a stop that the system's own cleanup made. */
 export async function initializeHostBundle(
   service: StandardPluginService,
   actor: StandardActor,
   bundle: HostBundle,
-  options: { enabled?: boolean; scopeKind?: 'tenant' | 'user'; syncShippedRevision?: boolean } = {}
+  options: {
+    enabled?: boolean;
+    scopeKind?: 'tenant' | 'user';
+    syncShippedRevision?: boolean;
+    /** Whether the Bundle can be acquired now. Defaults to the first-time selection. */
+    recoverSystemCleanup?: boolean;
+    reinstallKey?: string;
+  } = {}
 ) {
   const scopeKind = options.scopeKind ?? 'user';
   const scopeId = scopeKind === 'user' ? actor.subjectId : null;
@@ -287,7 +322,37 @@ export async function initializeHostBundle(
   const installed =
     installations.find((row) => row.installation.observedState !== 'tombstoned') ??
     installations[0];
-  if (installed) {
+  if (
+    installed &&
+    (installed.installation.observedState !== 'tombstoned' || !options.reinstallKey)
+  ) {
+    const hasManifest = bundle.supply.files.some((file) => file.path === 'keeco.yaml');
+    if (
+      installed.installation.observedState !== 'tombstoned' &&
+      installed.revision.digest === bundle.supply.digest &&
+      hasManifest
+    ) {
+      if (!installed.revision.manifestIndex)
+        await service.importPackage(
+          actor,
+          bundle.supply,
+          'host-index:' + bundle.supply.digest,
+          null,
+          undefined,
+          { channel: 'builtin' }
+        );
+      if (
+        !installed.control.manifestBindings?.some(
+          (b) => b.packageId === installed.revision.packageId
+        )
+      )
+        await service.install(actor, {
+          packageId: installed.revision.packageId,
+          idempotencyKey: installed.installation.idempotencyKey,
+          scopeKind,
+          scopeId
+        });
+    }
     if (
       options.syncShippedRevision !== false &&
       installed.installation.observedState !== 'tombstoned' &&
@@ -297,14 +362,18 @@ export async function initializeHostBundle(
       const versions = (await service.listRevisions(actor)).filter(
         (revision) => revision.packageKey === bundle.supply.packageKey
       );
+      const matching = versions.find((revision) => revision.digest === bundle.supply.digest);
       const shipped =
-        versions.find((revision) => revision.digest === bundle.supply.digest) ??
-        (await service.importPackage(
-          actor,
-          bundle.supply,
-          `host-update:${versions[0]?.digest ?? null}:${bundle.supply.digest}`,
-          versions[0]?.digest ?? null
-        ));
+        matching && (matching.manifestIndex || !hasManifest)
+          ? matching
+          : await service.importPackage(
+              actor,
+              bundle.supply,
+              `host-update:${versions[0]?.digest ?? null}:${bundle.supply.digest}`,
+              versions[0]?.digest ?? null,
+              undefined,
+              { channel: 'builtin' }
+            );
       if (
         isHostBundleInstallation(
           installed.installation.idempotencyKey,
@@ -313,28 +382,47 @@ export async function initializeHostBundle(
         ) &&
         installed.control.phase === 'idle'
       ) {
-        return service.synchronizeHostRevision(
+        const current = await service.synchronizeHostRevision(
           actor,
           installed.installation.id,
           installed.installation.controlVersion,
           shipped
         );
+        return recoverSystemStop(service, actor, bundle, current, options);
       }
     }
-    return installed.installation;
+    return recoverSystemStop(service, actor, bundle, installed.installation, options);
   }
+  // A reinstall after an uninstall still meets the package's earlier revision
+  // history. Name the observed head so a rebuilt bundle supersedes it instead of
+  // colliding with the "head changed" guard, and scope the key to that head so a
+  // repeat request stays idempotent.
+  const head =
+    (
+      await service
+        .listRevisions(actor)
+        .then((revisions) =>
+          revisions.filter((revision) => revision.packageKey === bundle.supply.packageKey)
+        )
+    )[0]?.digest ?? null;
   const revision = await service.importPackage(
     actor,
     bundle.supply,
-    `host:${bundle.supply.digest}`
+    `host:${head ?? 'new'}:${bundle.supply.digest}`,
+    head,
+    undefined,
+    { channel: 'builtin' }
   );
+  const idempotencyKey = installed
+    ? `${hostInstallKey}:reinstall:${options.reinstallKey}`
+    : hostInstallKey;
   const installation = await service.install(actor, {
     packageId: revision.packageId,
-    idempotencyKey: hostInstallKey,
+    idempotencyKey,
     scopeKind,
     scopeId
   });
-  if (installation.idempotencyKey !== hostInstallKey || installation.controlVersion !== 1)
+  if (installation.idempotencyKey !== idempotencyKey || installation.controlVersion !== 1)
     return installation;
   await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
   if (options.enabled === false) return installation;

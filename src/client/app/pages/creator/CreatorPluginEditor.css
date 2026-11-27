@@ -1,0 +1,20 @@
+.creator-plugin-editor {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-height: 12rem;
+}
+.creator-plugin-manifest {
+  font-family: var(--keeco-font-mono, ui-monospace, monospace);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.creator-plugin-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--keeco-space-6);
+}
+.creator-plugin-picker > div {
+  display: grid;
+  gap: var(--keeco-space-2);
+}

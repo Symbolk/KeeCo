@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor, cleanup } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { useWorkspaceTabs } from '../workspace/useWorkspaceTabs';
 import { useInteractionTabs } from './useInteractionTabs';
@@ -37,7 +37,11 @@ describe('agent resource tabs', () => {
     }));
     const { result } = renderHook(() => useSessionResourceTabs());
     await act(async () => {});
-    expect(interactionsApi.listResources).toHaveBeenCalledWith(undefined, 'session');
+    expect(interactionsApi.listResources).toHaveBeenCalledWith(
+      undefined,
+      'session',
+      expect.any(AbortSignal)
+    );
     expect(result.current.active).toBe('interaction:two');
     expect(result.current.tabs.map((tab) => tab.key)).toEqual([
       'interaction:one',
@@ -98,5 +102,93 @@ describe('agent resource tabs', () => {
     hook.unmount();
     await act(async () => resolve({ resources: [row('old')] }));
     expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('pauses 3s resource discovery while hidden and refreshes immediately when visible', async () => {
+    vi.useFakeTimers();
+    const listResources = vi
+      .spyOn(interactionsApi, 'listResources')
+      .mockResolvedValue({ resources: [row('one')] });
+    try {
+      renderHook(() => useSessionResourceTabs());
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(3);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
+
+  it('aborts in-flight discovery on hide and discards stale results when returning visible', async () => {
+    vi.useFakeTimers();
+    let resolveFirst!: (value: { resources: InteractionResourceSummary[] }) => void;
+    const signals: Array<AbortSignal | undefined> = [];
+    const listResources = vi
+      .spyOn(interactionsApi, 'listResources')
+      .mockImplementationOnce(
+        (_kind, _session, signal) =>
+          new Promise((resolve) => {
+            signals.push(signal);
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(async (_kind, _session, signal) => {
+        signals.push(signal);
+        return { resources: [row('fresh')] };
+      });
+    const attach = vi.fn();
+    try {
+      renderHook(() =>
+        useInteractionTabs({
+          sessionId: 'session',
+          enabled: true,
+          isCurrent: () => true,
+          showBrowser: true,
+          attach
+        })
+      );
+      expect(listResources).toHaveBeenCalledTimes(1);
+      expect(signals[0]?.aborted).toBe(false);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(signals[0]?.aborted).toBe(true);
+
+      // Returning visible before the aborted flight settles queues one refresh on settle without overlapping requests.
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      expect(listResources).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveFirst({ resources: [row('stale-closed')] });
+        await Promise.resolve();
+      });
+
+      expect(listResources).toHaveBeenCalledTimes(2);
+      expect(attach).toHaveBeenCalledTimes(1);
+      expect(attach).toHaveBeenCalledWith(
+        expect.objectContaining({ resourceId: 'fresh' }),
+        'foreground',
+        undefined
+      );
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
   });
 });

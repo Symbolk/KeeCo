@@ -1,4 +1,5 @@
 import {
+  callFileCategory,
   decodeCallValue,
   formatCallValue,
   officeTargetName,
@@ -61,7 +62,9 @@ export function callFile(
     ? (officeFileName(fields) ?? officeTargetName(item, descendants))
     : (path?.split(/[\\/]/).filter(Boolean).pop() ??
       (resource ? string(fields?.sourceName ?? fields?.name) : undefined));
-  if (!name || (!office && !resource && !['read', 'edit'].includes(view.category))) return;
+  if (!name) return;
+  const fileCategory = callFileCategory(view);
+  if (!office && !resource && !fileCategory) return;
   const cwd = string(args?.workdir ?? args?.cwd ?? receipt?.workdir);
   const fullPath =
     path && cwd && !/^(?:[/\\]|[a-z]:[\\/])/i.test(path)
@@ -77,7 +80,7 @@ export function callFile(
     content:
       view.documentText ??
       (typeof text === 'string' ? text : undefined) ??
-      (view.category === 'edit' ? string(args?.content ?? args?.text) : undefined)
+      (fileCategory === 'edit' ? string(args?.content ?? args?.text) : undefined)
   };
 }
 

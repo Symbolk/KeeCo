@@ -110,6 +110,55 @@ describe('Feishu documents and wikis through a single user connection', () => {
     ).resolves.toEqual({ documentId: docId, blockIds: ['p1'], revisionId: 2 });
   });
 
+  it('appends with a bare document id and a JSON-encoded paragraphs string', async () => {
+    const f = fixture(async (req) => {
+      const url = new URL(req.url);
+      expect(url.pathname).toBe('/open-apis/docx/v1/documents/dox123/blocks/dox123/children');
+      expect(await req.json()).toEqual({
+        index: -1,
+        children: [
+          { block_type: 2, text: { elements: [{ text_run: { content: '第一段' } }] } },
+          { block_type: 2, text: { elements: [{ text_run: { content: '第二段' } }] } }
+        ]
+      });
+      return {
+        children: [
+          { ...block('第一段'), block_id: 'p1' },
+          { ...block('第二段'), block_id: 'p2' }
+        ],
+        client_token: url.searchParams.get('client_token'),
+        document_revision_id: 2
+      };
+    });
+    await expect(
+      f.invoke('append-paragraphs', {
+        documentId: docId,
+        paragraphs: '["第一段","第二段"]'
+      })
+    ).resolves.toEqual({ documentId: docId, blockIds: ['p1', 'p2'], revisionId: 2 });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the invalid field when the append input is rejected', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    await expect(
+      f.invoke('append-paragraphs', { documentId: docId, paragraphs: 'not json' })
+    ).rejects.toMatchObject({
+      code: 'feishu_invalid_input',
+      message: expect.stringContaining('paragraphs')
+    });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('advertises append-paragraphs paragraphs as an array', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'append-paragraphs');
+    expect(operation?.inputSchema).toMatchObject({
+      properties: { paragraphs: { type: 'array' } }
+    });
+  });
+
   it.each(['mismatched receipt', 'provider failure'])(
     'reports an uncertain append without replay (%s)',
     async (mode) => {
@@ -186,6 +235,35 @@ describe('Feishu documents and wikis through a single user connection', () => {
       }
     }
   );
+
+  it('accepts a numeric string pageSize for list-wiki-spaces', async () => {
+    const f = fixture((req) => {
+      const url = new URL(req.url);
+      expect(url.pathname).toBe('/open-apis/wiki/v2/spaces');
+      expect(url.searchParams.get('page_size')).toBe('1');
+      return { items: [{ name: 'Team', space_id: '12345' }], has_more: false };
+    });
+    await expect(f.invoke('list-wiki-spaces', { pageSize: '1' })).resolves.toMatchObject({
+      items: [{ space_id: '12345' }],
+      nextPageToken: null
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('points a missing wiki node at the space and node tools', async () => {
+    const f = fixture(() => Response.json({ code: 981003, msg: 'not found' }));
+    await expect(f.invoke('get-wiki-node', { nodeToken: 'node123' })).rejects.toMatchObject({
+      code: 'feishu_wiki_node_not_found',
+      message: expect.stringContaining('space ID')
+    });
+  });
+
+  it('describes that a space id is not a wiki node token', () => {
+    const operation = connector.operations.find((entry) => entry.id === 'get-wiki-node');
+    expect(operation?.inputSchema).toMatchObject({
+      properties: { nodeToken: { description: expect.stringContaining('space ID') } }
+    });
+  });
 
   it('rejects extra fields, foreign origins, wrong link types and non-advancing Wiki cursors', async () => {
     const f = fixture(() => ({ items: [], has_more: true, page_token: 'same' }));

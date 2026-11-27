@@ -605,6 +605,7 @@ export function sessionRuntimeTools(options: {
     {
       id: 'session.delegate',
       sideEffect: 'idempotent',
+      activity: 'delegate',
       description:
         'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally. For local collaborative analysis of project files or Office documents, always declare sources (project-file path or office-document documentId) and/or dependsOn (logical delegation IDs). Read each original first with project.files.read or office.inspect. Put the role in task or context.role. Pass source contents through sources and dependsOn. This creates a read-only agent step with the exact source contents and upstream results as its inputs. Omit version to follow updates, or pin an exact version. For a long source, select an excerpt with range {offset,length} in UTF-16 characters per step. Reuse those IDs in session.delegations before writing the final deliverable; the host refreshes affected steps automatically.',
       schema: z.strictObject({
@@ -718,6 +719,7 @@ export function sessionRuntimeTools(options: {
     },
     {
       id: 'session.delegations',
+      activity: 'delegations',
       description:
         'Read task states and committed results delegated by your account in this conversation, including earlier runs after restart. Pending or unknown results are never treated as complete.',
       schema: z.strictObject({}),
@@ -750,6 +752,7 @@ export function sessionRuntimeTools(options: {
     {
       id: 'session.surface.publish',
       sideEffect: 'idempotent',
+      activity: 'surface',
       description:
         sessionA2uiToolGuidance +
         'Publish a real structured interface in the conversation. For standard A2UI v0.9 use rendererKey "a2ui.v0.9" and components [{"component":"a2ui","jsonl":"..."}]. jsonl contains the original newline-separated A2UI messages: createSurface with catalogId https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json, then updateComponents with an id:"root" component, and optional updateDataModel. Every message includes version:"v0.9". Use the official basic catalog (Text, Row, Column, Card, Tabs, TextField, Button, etc.), not HTML or invented components. Example messages: {"version":"v0.9","createSurface":{"surfaceId":"summary","catalogId":"https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}} then {"version":"v0.9","updateComponents":{"surfaceId":"summary","components":[{"id":"root","component":"Text","text":"Actual content"}]}}. Components are a flat list: Column.children and Row.children are arrays of component ID strings, never nested component objects. TextField requires label and value; initialValue is not supported. Initialize bound values with updateDataModel. Button requires child pointing to a separate Text component, not label. Form example updateComponents.components: [{"id":"root","component":"Column","children":["entry","send"]},{"id":"entry","component":"TextField","label":"Message","value":{"path":"/message"}},{"id":"caption","component":"Text","text":"Send"},{"id":"send","component":"Button","child":"caption","action":{"event":{"name":"session.input","context":{"text":{"path":"/message"}}}}}]. Follow with {"version":"v0.9","updateDataModel":{"surfaceId":"summary","path":"/","value":{"message":"Initial text"}}}. Button action.event.name must match an admitted actions[].actionKey. session.input admits context {text:string} and submits that exact text to this conversation; use actions:[{actionKey:"session.input",label:"Send",ttlMs:900000}] when needed. Data binding uses {path:"/field"}. For charts use the KeeCo extension catalog urn:keeco:a2ui:catalog:session:v1 in createSurface. It includes the same basic components plus Chart; Chart is an application extension using the standard A2UI protocol, not a built-in basic component. Chart properties: type bar/line/pie/doughnut, optional title string, chartData array of {label:string,value:number} (max 1000), or chartData:{path:"/rows"} followed by updateDataModel with the actual rows. Example root: {"id":"root","component":"Chart","type":"bar","title":"Counts","chartData":{"path":"/rows"}}. Initialize /rows with [{"label":"A","value":2},{"label":"B","value":5}] only if those values were supplied. Negative values cannot be plotted as pie/doughnut. Arbitrary chart options and drillDown are unsupported. Legacy chart components support chartKind line/bar/pie with named series of numeric {x,y} points; these are project components, not A2UI basic catalog components. Publish only actual requested data; never invent measurements or claim a surface was saved before this tool succeeds.',
@@ -783,6 +786,7 @@ export function sessionRuntimeTools(options: {
     },
     {
       id: 'session.resource.read',
+      activity: 'resourceRead',
       description:
         'Read a fixed resource version linked to this conversation. Text is paginated; binary Office content returns metadata and an exact next document read when available. Use that documentId and targetVersion with session.office inspect; do not read the current head or import another copy. Never infer content from a filename.',
       schema: z.strictObject({
@@ -848,6 +852,7 @@ export function sessionRuntimeTools(options: {
     {
       id: 'session.resource.link',
       sideEffect: 'idempotent',
+      activity: 'resourceLink',
       description:
         'Bind an existing readable fixed resource version to this conversation. Bytes and version ids must already exist in the document or artifact owner.',
       schema: z.strictObject({
@@ -877,10 +882,9 @@ export function sessionRuntimeTools(options: {
       id: 'session.title',
       sideEffect: 'idempotent',
       description:
-        'Automatic-title compatibility tool for this conversation. For an authorized rename request, prefer session.update with the current session ID and revision. This compatibility entry never overrides a human-chosen or delegated title, even with mode requested. Ordinary conversations are titled automatically, so do not call it without a relevant title task. Write in the user’s language; call at most once per request and continue with the actual work.',
+        'Automatic-title compatibility tool for this conversation. For an authorized rename request, prefer session.update with the current session ID and revision. This compatibility entry never overrides a human-chosen or delegated title. Ordinary conversations are titled automatically, so do not call it without a relevant title task. Write in the user’s language; call at most once per request and continue with the actual work.',
       schema: z.strictObject({
-        title: z.string().min(1).max(200),
-        mode: z.enum(['auto', 'requested'])
+        title: z.string().min(1).max(200)
       }),
       async run(input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
@@ -1018,6 +1022,9 @@ export function agentRuntimeTools(options: {
         const calls = (await store.listCalls(run.id, ['succeeded'])).filter(
           (call) => call.capabilityId === 'agent.plan' && call.result?.['steps']
         );
+        // 'round' is host-injected bookkeeping on historical records (a reserved
+        // key, never model vocabulary); createdAt and the UUIDv7 id keep the
+        // same chronological order for modern records without it.
         calls.sort(
           (a, b) =>
             Number(b.input['round']) - Number(a.input['round']) ||
@@ -1031,22 +1038,46 @@ export function agentRuntimeTools(options: {
       id: 'agent.finish',
       description:
         'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; put that update before agent.finish so it is recorded first. Never batch finalization with actual work. Write the final answer once, in summary, without an accompanying assistant reply. Ordinary chat and simple answers without a plan may end directly without this tool. Preserve the requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work, or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status. For an automatic goal continuation, this finishes only the current turn. Supply goalCompletion ONLY when the ENTIRE original objective is achieved: copy its exact objective, audit every requirement in criteria, and cite original work call IDs from this run for each requirement. Discover actual source call IDs with agent.result part=index; execution record IDs, file IDs and invented IDs are not call IDs. Copy the exact objective without shortening it. For a whole-file review proved by attachment tool receipts, set wholeAttachment on that criterion and cite the covering reads. Each criterion defaults to purpose=verification and requires successful results. Use purpose=observation only for a recorded historical fact, such as a reproduced failure or canceled command; it does not prove a fix. A fix-and-test goal needs separate verification criteria citing current passing results. Re-read or verify prior work if necessary. Never narrow the goal to this turn, count exhaustion as completion, or cite plan/discovery/readback receipts as proof. Omit goalCompletion if any required work remains; the goal continues in its next round. To hand unfinished work back for a different mode instead of only describing it in the summary, pass handoff.',
-      schema: z.strictObject({
-        status: z.enum(['completed', 'blocked']),
-        summary: z.string().min(1).optional(),
-        reuseCheckpointReply: z.literal(true).optional(),
-        completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
-        handoff: sessionTaskHandoffSchema
-          .describe(
-            'Propose how the top level should carry the task when this turn should not simply continue it. plan: an approach must be approved before anything changes, such as several coupled changes, unclear requirements, or risky and irreversible steps; propose instead of starting to change things. goal: the work needs sustained progress across turns or must wait for results over time; the person confirms every goal. execute: an approach was agreed in conversation and the work should now be done. Never propose for finished ordinary work, a simple answer, or to skip verification. Omit it in plan mode and in automatic goal continuations; a goal round that needs a different approach ends blocked. task restates the whole task on its own, because it becomes the next turn: goal, scope and constraints, with no reference to this reply. reason is one sentence for the person. A proposal grants no capability, permission or resource. status still describes the work of this turn.'
-          )
-          .optional(),
-        goalCompletion: sessionGoalCompletionReportSchema
-          .describe(
-            'Only for a server-authorized automatic goal continuation. Omit this field for ordinary user requests, including multi-step tasks and document creation. A task description is not an authorized goal. For goal work, use the exact authorized objective and actual source call IDs from agent.result part=index; callIds is an array, never a string or invented tool-name label.'
-          )
-          .optional()
-      }),
+      schema: z
+        .strictObject({
+          status: z.enum(['completed', 'blocked']),
+          summary: z
+            .string()
+            .min(1)
+            .describe(
+              'The final answer. Required unless reuseCheckpointReply is true; never send an empty summary.'
+            )
+            .optional(),
+          reuseCheckpointReply: z.literal(true).optional(),
+          completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional(),
+          handoff: sessionTaskHandoffSchema
+            .describe(
+              'Propose how the top level should carry the task when this turn should not simply continue it. plan: an approach must be approved before anything changes, such as several coupled changes, unclear requirements, or risky and irreversible steps; propose instead of starting to change things. goal: the work needs sustained progress across turns or must wait for results over time; the person confirms every goal. execute: an approach was agreed in conversation and the work should now be done. Never propose for finished ordinary work, a simple answer, or to skip verification. Omit it in plan mode and in automatic goal continuations; a goal round that needs a different approach ends blocked. task restates the whole task on its own, because it becomes the next turn: goal, scope and constraints, with no reference to this reply. reason is one sentence for the person. A proposal grants no capability, permission or resource. status still describes the work of this turn.'
+            )
+            .optional(),
+          goalCompletion: sessionGoalCompletionReportSchema
+            .describe(
+              'Only for a server-authorized automatic goal continuation. Omit this field for ordinary user requests, including multi-step tasks and document creation. A task description is not an authorized goal. For goal work, use the exact authorized objective and actual source call IDs from agent.result part=index; callIds is an array, never a string or invented tool-name label.'
+            )
+            .optional()
+        })
+        .superRefine((value, ctx) => {
+          // Mirrors the runtime finish_summary_required refusal: the summary must
+          // exist and read as non-blank after trimming.
+          if (value.summary === undefined && value.reuseCheckpointReply !== true)
+            ctx.addIssue({
+              code: 'custom',
+              path: ['summary'],
+              message:
+                'Supply summary with the final answer, or set reuseCheckpointReply=true to reuse the checkpoint reply.'
+            });
+          else if (value.summary !== undefined && !value.summary.trim())
+            ctx.addIssue({
+              code: 'custom',
+              path: ['summary'],
+              message: 'summary must not be blank.'
+            });
+        }),
       async run(input, run, signal) {
         if (input.status === 'completed') await options.beforeFinish?.(run);
         const state = run.driverState as {

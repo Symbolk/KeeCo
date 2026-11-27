@@ -15,6 +15,7 @@ import {
   type OfficeSelection
 } from '@keeco/shared/api/types/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
@@ -188,6 +189,56 @@ it('applies a Word palette color to the preserved text range and retains it acro
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, textColor: '#2972F4' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('resets a selected run to the inherited color through 默认文字颜色 without adding none to recent colors', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: '重点结束',
+      editable: true,
+      textBaseFormat: { textColor: '#1450B8' },
+      format: { textColor: '#FF0000' },
+      runs: [
+        { text: '重点', format: { textColor: '#FF0000' } },
+        { text: '结束', format: { textColor: '#224466' } }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="重置颜色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const secondRun = editor.querySelectorAll('span')[1]!;
+  const range = document.createRange();
+  range.setStart(secondRun.firstChild!, 0);
+  range.setEnd(secondRun.firstChild!, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent.mouseUp(editor);
+
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字颜色 更多选项' }));
+  fireEvent.click(await screen.findByRole('button', { name: '默认文字颜色' }));
+
+  expect(editor.querySelectorAll('span')[1]?.style.color).toBe('rgb(20, 80, 184)');
+
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('button', { name: '文字颜色 更多选项' }));
+  const recent = await screen.findByRole('listbox', { name: '文字颜色最近使用' });
+  expect(within(recent).queryAllByRole('option')).toHaveLength(0);
+
+  const save = screen.getByRole('button', { name: '保存' });
+  if (!save.hasAttribute('disabled')) fireEvent.click(save);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, textColor: 'none' }]
       }),
       expect.any(String)
     )
@@ -1528,6 +1579,234 @@ it('opens the newly added worksheet and resets the cell address', async () => {
   );
 });
 
+it('moves a worksheet one tab at a time from the tab context menu', async () => {
+  const sheets = ['数据', '汇总', '明细'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['moveSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      // Mirror the engine: only tab order changes, ids and cells stay.
+      const order = [...sheets];
+      for (const command of commands) {
+        const from = order.findIndex((sheet) => sheet.sheetId === command['sheetId']);
+        const [moving] = order.splice(from, 1);
+        order.splice(Number(command['toIndex']), 0, moving!);
+      }
+      view = {
+        ...view,
+        version: 2,
+        digest: 'moved',
+        result: { inspect: { kind: 'xlsx', sheets: order } }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '汇总' }));
+  let menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('左移工作表'));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+        .slice(0, 3)
+    ).toEqual(['汇总', '数据', '明细'])
+  );
+  expect(transacted).toEqual([[{ type: 'moveSheet', sheetId: 's2', toIndex: 0 }]]);
+  fireEvent.contextMenu(screen.getByRole('tab', { name: '汇总' }));
+  menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByText('右移工作表'));
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+        .slice(0, 3)
+    ).toEqual(['数据', '汇总', '明细'])
+  );
+  expect(transacted.at(-1)).toEqual([{ type: 'moveSheet', sheetId: 's2', toIndex: 1 }]);
+});
+
+it('disables tab moves at the ends and hides them without the engine command', async () => {
+  const sheets = ['数据', '汇总'].map((name, index) => ({
+    sheetId: `s${index + 1}`,
+    name,
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  }));
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['moveSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  // The first tab cannot move left but can move right.
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  const disabled = (label: string) =>
+    within(menu).getByText(label).closest('li')?.getAttribute('aria-disabled');
+  expect(disabled('左移工作表')).toBe('true');
+  expect(disabled('右移工作表')).not.toBe('true');
+});
+
+function mockTabColorSheets() {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setSheetTabColor'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      const color = commands[0]?.['color'];
+      view = {
+        ...view,
+        version: 2,
+        digest: 'colored',
+        result: {
+          inspect: {
+            kind: 'xlsx',
+            sheets: [color ? { ...sheet, tabColor: String(color), tabColored: true } : { ...sheet }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  return transacted;
+}
+
+async function openTabColorMenu() {
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }, { timeout: 10_000 }));
+  const menu = await screen.findByRole('menu', {}, { timeout: 10_000 });
+  fireEvent.mouseEnter(within(menu).getByText('标签颜色'));
+  return screen.findByText('红色', {}, { timeout: 10_000 });
+}
+
+it('colors a worksheet tab from the context menu and ignores re-picking it', async () => {
+  const transacted = mockTabColorSheets();
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+
+  // A fresh tab offers no clear entry; picking a color writes it.
+  await openTabColorMenu();
+  expect(screen.getByText('无颜色').closest('li')?.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByText('红色'));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
+  );
+  // The tab paints its color with a bar rather than the shared underline.
+  await waitFor(() =>
+    expect(
+      screen.getByRole('tab', { name: '数据' }).classList.contains('office-sheet-tab-colored')
+    ).toBe(true)
+  );
+  const tab = screen.getByRole('tab', { name: '数据' });
+  expect(tab.closest('.office-sheet-status-tabs-slot')).not.toBeNull();
+  expect(tab.closest('.office-grid-editor')).toBeNull();
+  expect(tab.style.getPropertyValue('--office-sheet-tab-color')).toBe('#DE3C36');
+});
+
+it('colors a worksheet tab when structured content makes cells read-only', async () => {
+  const transacted = mockTabColorSheets();
+  const inspect = view.result!.inspect!;
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        ...inspect,
+        editable: false,
+        sheetStructureEditable: false,
+        sheetStructureConstraint: 'external_or_structured_references',
+        sheets: inspect.sheets!.map((sheet) => ({ ...sheet, editable: false }))
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  await openTabColorMenu();
+  fireEvent.click(screen.getByText('红色'));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
+  );
+});
+
+it('disables worksheet tab coloring when the workbook is protected', async () => {
+  const transacted = mockTabColorSheets();
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        ...view.result!.inspect!,
+        editable: false,
+        sheetStructureEditable: false,
+        sheetStructureConstraint: 'protected_workbook'
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  expect(
+    within(menu).getByText('标签颜色').closest('[role="menuitem"]')?.getAttribute('aria-disabled')
+  ).toBe('true');
+  expect(transacted).toEqual([]);
+});
+
+it('clears a colored worksheet tab and marks the active color', async () => {
+  const transacted = mockTabColorSheets();
+  // Start from an already colored tab, as if loaded from the document.
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 1,
+            columnCount: 1,
+            cells: [],
+            tabColor: '#DE3C36',
+            tabColored: true,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  await openTabColorMenu();
+  // The current color is marked, and clearing it is now offered.
+  expect(screen.getByText('无颜色').closest('li')?.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(screen.getByText('无颜色'));
+  await waitFor(() =>
+    expect(transacted.at(-1)).toEqual([{ type: 'setSheetTabColor', sheetId: 's1' }])
+  );
+});
+
 it('references a bounded Excel selection as one range, including cells outside the visible window', async () => {
   view = {
     ...view,
@@ -2001,6 +2280,49 @@ it('maps legacy Office extensions onto native editable formats', () => {
   expect(resolveOfficeDocumentFormat('unknown.rtf')).toBeUndefined();
 });
 
+it('hides the active worksheet and keeps the visible fallback selected after unhiding', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setSheetVisibility'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const data = { sheetId: 's1', name: '数据', rowCount: 1, columnCount: 1, cells: [] };
+  const summary = { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [] };
+  const update = (visibility?: 'hidden') => {
+    view = {
+      ...view,
+      format: 'xlsx',
+      result: {
+        inspect: {
+          kind: 'xlsx',
+          editable: false,
+          sheetStructureEditable: true,
+          sheets: [{ ...data, ...(visibility ? { visibility } : {}) }, summary]
+        }
+      }
+    };
+    return view;
+  };
+  update();
+  vi.mocked(invokeOffice).mockImplementation(async (operation, args) => {
+    if (operation !== 'transact') return view;
+    const [command] = args.commands as Array<{ visibility: 'hidden' | 'visible' }>;
+    if (!command) throw new Error('expected a worksheet command');
+    view = { ...view, version: view.version + 1, digest: `book-${view.version + 1}` };
+    return update(command.visibility === 'hidden' ? 'hidden' : undefined);
+  });
+
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏工作表' }));
+  await waitFor(() => expect(screen.queryByRole('tab', { name: '数据' })).toBeNull());
+  const fallback = screen.getByRole('tab', { name: '汇总' });
+  expect(fallback.getAttribute('aria-selected')).toBe('true');
+  fireEvent.contextMenu(fallback, { clientX: 20, clientY: 20 });
+  fireEvent.mouseEnter(await screen.findByText('取消隐藏工作表'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '数据' }));
+  expect(await screen.findByRole('tab', { name: '数据' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '汇总' }).getAttribute('aria-selected')).toBe('true');
+});
+
 it('opens a converted .doc as Word and explains the layout may simplify', async () => {
   view = {
     ...view,
@@ -2049,6 +2371,38 @@ function AnnotationHarness({
     />
   );
 }
+
+it('opens the comment composer from Insert → 批注 using the live selection', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '这里需要补充来源' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存批注' }));
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+});
+
+it('keeps Insert → 批注 inactive without a text selection', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  // The entry's label IS the command button, so its own disabled state gates it.
+  const entry = (await screen.findByRole('button', { name: '批注' })) as HTMLButtonElement;
+  expect(entry.disabled).toBe(true);
+  fireEvent.click(entry);
+  expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
+});
 
 it('lets a Word paragraph keep collaboration notes and only send them when asked', async () => {
   const onRequest = vi.fn();
@@ -3471,6 +3825,147 @@ it('does not erase selected Excel cells when an image-only clipboard is pasted',
   ).toBe(true);
   expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
 });
+it('routes CR-only clipboard payloads through sheetPaste and preserves quoted CR values', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"\r""' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1:A2'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLTextAreaElement).value).toBe(
+    'first\nsecond'
+  );
+  expect((screen.getByRole('textbox', { name: '数据 A2' }) as HTMLInputElement).value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:A2',
+        values: [['first\rsecond'], ['']]
+      }
+    ]
+  });
+});
+it('excludes restored cells from earlier staged pastes without rewriting their original type', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '=1+1\r""' } });
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '原值' } });
+  expect((screen.getByRole('textbox', { name: '数据 A1' }) as HTMLInputElement).value).toBe('原值');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:A2',
+        values: [['']],
+        parseFormulas: true
+      }
+    ]
+  });
+});
+it('saves 15-significant-digit decimals as numbers in 1x1 pastes just like multi-cell pastes', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '12345678901234.5\n' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        number: 12345678901234.5
+      }
+    ]
+  });
+});
+it('routes 1x1 quoted CR clipboard payloads through single-cell change so merged anchors save cleanly', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0].mergedCells = ['A1:B1'];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.paste(gridCell('A1'), { clipboardData: { getData: () => '"first\rsecond"' } });
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      {
+        type: 'setTableCell',
+        sheetId: 's1',
+        cell: 'A1',
+        value: 'first\rsecond'
+      }
+    ]
+  });
+});
+it('preserves staged clear commands ahead of pasted values so cleared formulas can be overwritten', async () => {
+  gridFixture();
+  render(<OfficeDocumentEditor documentId="word" name="公式清除.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
+  pointCell('B1');
+  fireEvent.keyDown(gridCell('B1'), { key: 'Delete' });
+  fireEvent.paste(gridCell('B1'), { clipboardData: { getData: () => 'plain' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+      true
+    )
+  );
+  const transactCall = vi
+    .mocked(invokeOffice)
+    .mock.calls.find(([operation]) => operation === 'transact');
+  expect(transactCall?.[1]).toMatchObject({
+    commands: [
+      { type: 'setRangeValues', sheetId: 's1', range: 'B1:B1', values: [[null]] },
+      { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: 'plain' }
+    ]
+  });
+});
 
 function painterFixture() {
   view.result!.inspect!.blocks = [
@@ -3888,7 +4383,7 @@ it('applies strike, script and highlight to exactly the selected Unicode range t
   fireEvent.click(await wordFormatControl('button', '文本高亮'));
   fireEvent.click(await screen.findByRole('menuitem', { name: '黄色' }));
   const changed = [...editor.querySelectorAll('span')].find((e) => e.textContent === '😀')!;
-  expect(changed.style.textDecoration).toBe('line-through');
+  expect(changed.style.textDecorationLine).toBe('line-through');
   expect(changed.style.verticalAlign).toBe('super');
   expect(changed.style.backgroundColor).toBe('rgb(255, 255, 0)');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -3971,4 +4466,306 @@ it('keeps nested Word table settings mounted while editing dimensions from the r
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );
+});
+
+it('keeps OfficeSheetEditor hook order stable when transitioning between zero and loaded sheets', () => {
+  type SheetEntry = {
+    sheetId: string;
+    name: string;
+    rowCount: number;
+    cells: Array<{ cell: string; value: string }>;
+  };
+  const sessionFor = (sheets: SheetEntry[]) =>
+    ({
+      document: {
+        documentId: 'sheet-hooks',
+        version: 1,
+        digest: 'sheet-1',
+        format: 'xlsx',
+        result: { inspect: { kind: 'xlsx', sheets } }
+      },
+      values: {},
+      staged: {},
+      dirty: false,
+      busy: false,
+      conflict: false,
+      uncertain: false,
+      awaitingRefresh: false,
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+      stage: vi.fn(),
+      run: vi.fn(async () => true)
+    }) as unknown as Parameters<typeof OfficeSheetEditor>[0]['session'];
+
+  const renderSheet = (sheets: SheetEntry[]) => (
+    <OfficeSheetEditor
+      session={sessionFor(sheets)}
+      onSelection={vi.fn()}
+      annotations={[]}
+      submittedAnnotationIds={[]}
+      proposalReviewScopes={[]}
+      selectionForTarget={() => undefined}
+      onAddAnnotation={vi.fn()}
+      onUpdateAnnotation={vi.fn()}
+      onRebindAnnotation={vi.fn()}
+      onDeleteAnnotation={vi.fn()}
+    />
+  );
+
+  const { rerender } = render(renderSheet([]));
+  expect(screen.getByText('暂无工作表')).toBeTruthy();
+  rerender(
+    renderSheet([
+      { sheetId: 's1', name: 'Sheet1', rowCount: 1, cells: [{ cell: 'A1', value: 'Σ' }] }
+    ])
+  );
+  expect(screen.getByRole('gridcell', { name: 'Sheet1 A1 单元格' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), { target: { value: 'ς' } });
+  expect(screen.getByText('找到 1 个单元格')).toBeTruthy();
+  rerender(renderSheet([]));
+  expect(screen.getByText('暂无工作表')).toBeTruthy();
+});
+
+it('inserts a table of contents at the document start when it opens with a heading', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '标题', style: 'Heading1', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '正文', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  expect(toc.disabled).toBe(false);
+  fireEvent.click(toc);
+  // A document that opens with a heading gets its TOC at the very top, not
+  // wedged between that heading and its body text.
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableOfContents', position: 'start' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('inserts a table of contents after a leading title paragraph', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '封面', style: 'Title', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '标题', style: 'Heading1', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  fireEvent.click(toc);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableOfContents', afterBlockId: 'p1' }]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
+  // The default view has only a plain body paragraph.
+  render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const toc = (await screen.findByRole('button', { name: '目录' })) as HTMLButtonElement;
+  expect(toc.disabled).toBe(true);
+  fireEvent.click(toc);
+  expect(invokeOffice).not.toHaveBeenCalledWith('transact', expect.anything(), expect.anything());
+});
+
+it.each(['compact', 'professional', 'quick'])(
+  'inserts a horizontal line through the %s Word insert menu',
+  async (entry) => {
+    render(<OfficeDocumentEditor documentId="word" name="分隔线.docx" onClose={() => {}} />);
+    const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    fireEvent.focus(editor);
+    if (entry === 'professional') {
+      await chooseWordToolbar('专业工具栏');
+      fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+    } else if (entry === 'compact') {
+      fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+      fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: '插入' }));
+    }
+    const divider = await screen.findByRole('button', { name: '分隔线' });
+    expect((divider as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(divider);
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+          ]
+        }),
+        expect.anything()
+      )
+    );
+  }
+);
+
+it('focuses the normal paragraph after a terminal divider and never queues another divider on Enter', async () => {
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation !== 'transact') return view;
+    const commands = input.commands as { type: string }[];
+    if (commands[0]?.type === 'insertParagraph') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              { blockId: 'p1', type: 'paragraph', text: '正文', editable: true },
+              {
+                blockId: 'p2',
+                type: 'paragraph',
+                text: '',
+                editable: true,
+                format: { border: 'horizontal' }
+              },
+              { blockId: 'p3', type: 'paragraph', text: '', editable: true }
+            ]
+          }
+        }
+      };
+    } else if (commands[0]?.type === 'splitParagraph') {
+      view = {
+        ...view,
+        version: 3,
+        digest: 'word-3',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              view.result!.inspect!.blocks![0]!,
+              { blockId: 'p4', type: 'paragraph', text: '', editable: true },
+              ...view.result!.inspect!.blocks!.slice(1)
+            ]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="末尾分隔线.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '分隔线' }));
+  const tail = await screen.findByRole('textbox', { name: '编辑第 3 段' });
+  await waitFor(() => expect(document.activeElement).toBe(tail));
+  expect(tail.closest('.office-word-paragraph')?.classList.contains('is-divider')).toBe(false);
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 2, count: 0 });
+  fireEvent.keyDown(first, { key: 'Enter' });
+  await waitFor(() =>
+    expect(vi.mocked(invokeOffice).mock.calls.filter(([op]) => op === 'transact')).toHaveLength(2)
+  );
+  const savedCommands = vi
+    .mocked(invokeOffice)
+    .mock.calls.filter(([op]) => op === 'transact')
+    .map(([, input]) => input.commands);
+  expect(savedCommands[0]).toEqual([
+    { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
+  ]);
+  expect(savedCommands[1]).toEqual([
+    expect.objectContaining({ type: 'splitParagraph', blockId: 'p1' })
+  ]);
+  expect(document.querySelectorAll('.is-divider')).toHaveLength(1);
+});
+
+it('keeps the symbol window open for repeated inserts and follows a new document caret', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '正文', editable: true },
+    { blockId: 'p2', type: 'paragraph', text: '另一段', editable: true }
+  ];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation !== 'transact') return view;
+    const commands = input.commands as {
+      type: string;
+      blockId: string;
+      start: number;
+      count: number;
+      text: string;
+    }[];
+    view = {
+      ...view,
+      version: view.version + 1,
+      digest: `word-${view.version + 1}`,
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: view.result!.inspect!.blocks!.map((block) => {
+            const command = commands.find(
+              (item) => item.type === 'replaceTextRange' && item.blockId === block.blockId
+            );
+            if (!command) return block;
+            const text = [...(block.text ?? '')];
+            text.splice(command.start, command.count, command.text);
+            return { ...block, text: text.join('') };
+          })
+        }
+      }
+    };
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="符号.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  painterSelect(first, 2, 0);
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.mouseDown(screen.getByRole('button', { name: '符号' }));
+  fireEvent.click(screen.getByRole('button', { name: '符号' }));
+  const dialog = await screen.findByRole('dialog', { name: '插入符号' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入符号 ©' }));
+  await waitFor(() => expect(first.textContent).toBe('正文©'));
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole('button', { name: '插入符号 →' }).hasAttribute('disabled')
+    ).toBe(false)
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入符号 →' }));
+  await waitFor(() => expect(first.textContent).toBe('正文©→'));
+  const second = screen.getByRole('textbox', { name: '编辑第 2 段' });
+  painterSelect(second, 1, 0);
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole('button', { name: '插入符号 Ω' }).hasAttribute('disabled')
+    ).toBe(false)
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: '插入符号 Ω' }));
+  await waitFor(() => expect(second.textContent).toBe('另Ω一段'));
+  expect(screen.getByRole('dialog', { name: '插入符号' })).toBe(dialog);
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  expect(screen.queryByRole('dialog', { name: '插入符号' })).toBeNull();
 });

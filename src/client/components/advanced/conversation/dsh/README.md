@@ -29,3 +29,5 @@ Upstream file paths are documented above; the commit matches the pinned DSH core
 Clipboard writes use KeeCo’s shared copyText helper. Host adapters stay outside this component library; they cannot be imported by the shared views.
 
 `ChatTurnProcess` ports `TurnProcessNodeView` and its CSS; the host maps durable settlement to the standard successful-turn folding policy. Failed and stopped turns remain open.
+
+Two additions follow ZCode's summary groups rather than DSH's (source: `app/session/tool-presentation/provenance.md`): a collapsed `ChatProcessGroup` title may list the files a change-only group touched, and a `DisclosureRow` can drop its leading glyph and trail a chevron instead, for rows that hang from a group's guide line. The DSH seat keeps the title, the disclosure and the capped scrolling.

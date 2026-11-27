@@ -2,7 +2,7 @@ import type { XlsxSheet } from '@keeco/shared/api/types/office';
 
 export function sheetCellPosition(address: string): { row: number; column: number } | undefined {
   const parts = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(address.trim().toUpperCase());
-  if (!parts) return;
+  if (!parts?.[1]) return;
   const row = Number(parts[2]);
   const column = [...parts[1]].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0);
   if (row > 1048576 || column > 16384) return;

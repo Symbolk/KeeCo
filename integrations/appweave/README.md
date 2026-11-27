@@ -3,7 +3,7 @@
 织语是桌面预置插件。它把「理解一个业务系统」拆成六层：网站证据、数据库结构、语境模型、语义映射、技能开发与自定义任务。引擎是公开的 [AppWeave](https://gitee.com/tlaic/appweave) 固定提交，在 KeeCo 进程内运行；网站采集借用当前会话已授权的标签，不另开浏览器。
 
 - [插件包](../../packages/plugins/src/modules/appweave/plugin.package.json)、[工具声明](../../packages/plugins/src/modules/appweave/keeco.yaml)与[上游锁](../../packages/plugins/src/modules/appweave/upstream.lock.json)
-- [会话指南](../../packages/plugins/src/modules/appweave/skills/appweave/SKILL.md)
+- [会话指南](../../packages/plugins/src/modules/appweave/guides/appweave.md)
 - [引擎实现](../../packages/plugins/src/modules/appweave/engine)、[宿主实现](../../packages/plugins/src/modules/appweave/host)与[引擎栈来源](../../vendor/appweave/PROVENANCE.md)
 - [织语 MCP 版退役记录](../../docs/integration/appweave-mcp-retirement.md)
 

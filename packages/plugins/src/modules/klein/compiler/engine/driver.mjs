@@ -36,6 +36,8 @@ function checkFormBinding({ binding, operation }) {
 export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
   const origin = new URL(page.url()).origin;
   const disposables = [];
+  const armedForms = new Set();
+  const armedTriggers = new Set();
   let check = initialCheck;
   let takeoverRequested = false;
   let closed = false;
@@ -91,6 +93,10 @@ export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
       await check();
       if (arg?.request?.path && new URL(arg.request.path, origin).origin !== origin)
         throw Error('ORIGIN_CHANGED');
+      if (script?.name === 'formOperation' && arg?.operation === 'arm') {
+        armedForms.add(arg.binding.form);
+        if (arg.binding.driver === 'ajax-button') armedTriggers.add(arg.binding.submitter);
+      }
       const verifyForm =
         (arg?.operation === 'submit' && arg.binding?.driver === 'native-form') ||
         Object.values(arg?.binding?.fields ?? {}).some((field) => field.widget)
@@ -146,17 +152,31 @@ export async function openWorkflow(page, evidenceDir, bundle, initialCheck) {
     } finally {
       await Promise.allSettled(disposables.map((d) => d.dispose()));
       await page
-        .evaluate((owner) => {
-          if (globalThis.__graphOwner !== owner) return;
-          globalThis.__externalControl?.({ human: true, automation: false, state: 'RELEASED' });
-          delete globalThis.__graphOwner;
-          delete globalThis.__graphExpectedRequest;
-          if (globalThis.fetch === globalThis.__kleinObservedFetch)
-            globalThis.fetch = globalThis.__kleinOriginalFetch;
-          delete globalThis.__graphFetchObserved;
-          delete globalThis.__kleinOriginalFetch;
-          delete globalThis.__kleinObservedFetch;
-        }, runtime.owner)
+        .evaluate(
+          ({ owner, origin, forms, triggers }) => {
+            if (globalThis.location.origin !== origin) return;
+            if (globalThis.__graphOwner !== owner) return;
+            for (const selector of forms)
+              for (const element of globalThis.document.querySelectorAll(selector)) {
+                element.removeEventListener('submit', element.__graphListener, true);
+                delete element.__graphListener;
+              }
+            for (const selector of triggers)
+              for (const element of globalThis.document.querySelectorAll(selector)) {
+                element.removeEventListener('click', element.__graphClickListener, true);
+                delete element.__graphClickListener;
+              }
+            globalThis.__externalControl?.({ human: true, automation: false, state: 'RELEASED' });
+            delete globalThis.__graphOwner;
+            delete globalThis.__graphExpectedRequest;
+            if (globalThis.fetch === globalThis.__kleinObservedFetch)
+              globalThis.fetch = globalThis.__kleinOriginalFetch;
+            delete globalThis.__graphFetchObserved;
+            delete globalThis.__kleinOriginalFetch;
+            delete globalThis.__kleinObservedFetch;
+          },
+          { owner: runtime.owner, origin, forms: [...armedForms], triggers: [...armedTriggers] }
+        )
         .catch(() => {});
       runtime.store.close();
     }

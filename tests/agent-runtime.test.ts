@@ -21,6 +21,7 @@ import {
   coerceToolArguments,
   receiptAdvances,
   recoveryDecision,
+  resolveSealedToolAlias,
   retryDecision,
   validateToolArguments,
   type DriverState,
@@ -128,6 +129,33 @@ describe('domain rules', () => {
       prepareToolInput({ ...tool, arguments: '{"declaredNameArgument":"forged"}' }, 1, schema)
         .admission?.code
     ).toBe('reserved_tool_argument');
+  });
+  it('resolves a provider-sanitized wire alias only against an unambiguous sealed capability', () => {
+    const sealed = [
+      { capability: 'connector.feishu-workspace.read-document' },
+      { capability: 'connector.feishu-calendar.list-calendars' }
+    ];
+    expect(resolveSealedToolAlias('connector_feishu-workspace_read-document', sealed)).toBe(
+      'connector.feishu-workspace.read-document'
+    );
+    // The exact capability id is returned unchanged.
+    expect(resolveSealedToolAlias('connector.feishu-workspace.read-document', sealed)).toBe(
+      'connector.feishu-workspace.read-document'
+    );
+    // An unknown wire name stays unresolved so the existing refusal path stays fail-closed.
+    expect(resolveSealedToolAlias('connector_feishu-workspace_missing', sealed)).toBe(
+      'connector_feishu-workspace_missing'
+    );
+  });
+  it('refuses an ambiguous wire alias instead of widening the sealed surface', () => {
+    const sealed = [
+      { capability: 'connector.feishu-workspace.read-document' },
+      { capability: 'connector_feishu-workspace.read-document' }
+    ];
+    // Both sealed capabilities sanitize to the same wire name.
+    expect(resolveSealedToolAlias('connector_feishu-workspace_read-document', sealed)).toBe(
+      'connector_feishu-workspace_read-document'
+    );
   });
   it('flags reserved keys, non-objects and unparseable arguments without losing the payload', () => {
     const reserved = prepareToolInput(

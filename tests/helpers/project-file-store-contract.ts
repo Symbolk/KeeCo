@@ -20,14 +20,17 @@ export async function checkProjectFileStore(
     content: first + '尾页',
     expectedVersion: 0
   });
+  // A mutation also reports the lines it changed; the view of the stored file does not carry them.
+  expect(written.changes).toEqual({ added: 2, removed: 0 });
+  const { changes: _written, ...stored } = written;
   expect(await tools.read({ ...ctx, offset: 0, expectedVersion: written.version })).toMatchObject({
     text: first,
     nextOffset: 20000,
-    file: written
+    file: stored
   });
   expect(
     await tools.read({ ...ctx, offset: 20000, expectedVersion: written.version })
-  ).toMatchObject({ text: '尾页', nextOffset: null, file: written });
+  ).toMatchObject({ text: '尾页', nextOffset: null, file: stored });
   expect(
     await tools.read({
       ...ctx,
@@ -35,7 +38,7 @@ export async function checkProjectFileStore(
       offset: 0,
       expectedVersion: written.version
     })
-  ).toMatchObject({ text: '尾页', offset: 20000, nextOffset: null, file: written });
+  ).toMatchObject({ text: '尾页', offset: 20000, nextOffset: null, file: stored });
   expect(await tools.read({ ...ctx, lines: { start: 3, count: 1 }, offset: 0 })).toMatchObject({
     text: '',
     offset: 20002,
@@ -72,23 +75,28 @@ export async function checkProjectFileStore(
     expectedVersion: written.version
   });
   expect(edited.replacements).toBe(1);
+  expect(edited.file.changes).toEqual({ added: 1, removed: 1 });
+  const { changes: _edited, ...editedView } = edited.file;
   expect(await files.read(actor, projectId, path, 20000, edited.file.version)).toMatchObject({
     text: '更新',
-    file: edited.file
+    file: editedView
   });
   await expect(
     tools.write({ ...ctx, expectedVersion: written.version, content: 'stale' })
   ).rejects.toThrow('project_file_version_conflict');
   const removed = await tools.remove({ ...ctx, expectedVersion: edited.file.version });
   expect(removed.lifecycle).toBe('deleted');
+  expect(removed.changes).toEqual({ added: 0, removed: 2 });
   await expect(files.read(actor, projectId, path)).rejects.toMatchObject({
     code: 'project_file_not_found'
   });
   const recreated = await tools.write({ ...ctx, expectedVersion: 0, content: '重建' });
   expect(recreated.file.version).toBeGreaterThan(removed.version);
+  expect(recreated.file.changes).toEqual({ added: 1, removed: 0 });
+  const { changes: _recreated, ...recreatedView } = recreated.file;
   expect(await files.read(actor, projectId, path)).toMatchObject({
     text: '重建',
-    file: recreated.file
+    file: recreatedView
   });
   await tools.remove({ ...ctx, expectedVersion: recreated.file.version });
 }

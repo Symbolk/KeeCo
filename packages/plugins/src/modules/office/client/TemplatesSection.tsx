@@ -30,6 +30,8 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import { useAuth } from '@keeco/shared/auth';
+import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import type { SurfaceProps } from '@keeco/shared/pluginUI';
 import { invokeOffice as callOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
@@ -611,6 +613,7 @@ export function OfficeTemplateLibraryPreview() {
 }
 
 export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}) {
+  const { user } = useAuth();
   const projectId = project?.id;
   const invokeOffice = useMemo<typeof callOffice>(
     () =>
@@ -642,6 +645,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
   const brandsOpen = !project && params.get('panel') === 'brands';
   const [brandLoadAttempt, setBrandLoadAttempt] = useState(0);
   const [brandFormOpen, setBrandFormOpen] = useState(false);
+  const [brandToRevoke, setBrandToRevoke] = useState<BrandRow | null>(null);
   const [brandError, setBrandError] = useState('');
   const [brands, setBrands] = useState<BrandRow[] | null>(null);
   const [defaultBrandId, setDefaultBrandId] = useState<string | null>(null);
@@ -915,6 +919,47 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
+  async function confirmBrandKit(row: BrandRow) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const confirmed = await invokeOffice(
+        'confirmbrand',
+        { brandId: row.brandId },
+        createClientCorrelationToken()
+      );
+      const next = readBrands(confirmed).find((item) => item.brandId === row.brandId);
+      if (!next || next.manifestStatus !== 'confirmed')
+        throw new Error(interfaceCopy('未能确认品牌，请重试'));
+      setBrands(
+        (current) => current?.map((item) => (item.brandId === row.brandId ? next : item)) ?? current
+      );
+      setNotice(interfaceCopy('已确认品牌，租户成员现在可以使用。'));
+    } catch (reason) {
+      setNotice(failureText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeBrandKit(row: BrandRow) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const remaining = readBrands(
+        await invokeOffice('revokebrand', { brandId: row.brandId }, createClientCorrelationToken())
+      );
+      setBrands(remaining);
+      if (defaultBrandId === row.brandId) setDefaultBrandId(null);
+      setBrandToRevoke(null);
+      setNotice(interfaceCopy('已撤销品牌，不能再用于新文档。已建文档不受影响。'));
+    } catch (reason) {
+      setNotice(failureText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveDefaultBrand(row: BrandRow, clear: boolean) {
     setBusy(true);
     setNotice('');
@@ -1115,6 +1160,9 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         createReceipt.current.key
       );
       if (!created.documentId) throw new Error(interfaceCopy('没有返回文档'));
+      recordHomeUsage(homeRecentScope(user), [
+        { kind: 'template', id: row.templateId, name: displayName(row), projectId }
+      ]);
       const file = { documentId: created.documentId, name: displayName(row) };
       window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
       if (project || location.pathname === '/files') {
@@ -1283,6 +1331,16 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                 {row.accent ? <span>{row.accent}</span> : null}
                 {row.font ? <span>{row.font}</span> : null}
                 {row.logo ? <span>{interfaceCopy('标志')}</span> : null}
+                {row.origin === 'personal' && row.manifestStatus === 'pending' ? (
+                  <Button type="text" disabled={busy} onClick={() => void confirmBrandKit(row)}>
+                    {interfaceCopy('确认品牌')}
+                  </Button>
+                ) : null}
+                {row.origin === 'personal' ? (
+                  <Button type="text" disabled={busy} onClick={() => setBrandToRevoke(row)}>
+                    {interfaceCopy('撤销品牌')}
+                  </Button>
+                ) : null}
                 {defaultBrandId === row.brandId ? (
                   <>
                     <StatusNotice as="p" tone="info" role="status">
@@ -1309,6 +1367,21 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             ))}
           </ul>
         ) : null}
+        <Modal
+          open={brandToRevoke !== null}
+          overlaySize="compact"
+          title={interfaceCopy('撤销品牌')}
+          okText={interfaceCopy('撤销')}
+          cancelText={interfaceCopy('取消')}
+          okButtonProps={{ danger: true }}
+          confirmLoading={busy}
+          onCancel={() => {
+            if (!busy) setBrandToRevoke(null);
+          }}
+          onOk={() => (brandToRevoke ? void revokeBrandKit(brandToRevoke) : undefined)}
+        >
+          <p>{interfaceCopy('撤销后不能再用于新文档，已建文档不受影响。')}</p>
+        </Modal>
         {notice ? (
           <StatusNotice as="p" tone="info" role="status">
             {notice}

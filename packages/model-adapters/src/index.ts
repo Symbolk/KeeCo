@@ -1,4 +1,5 @@
-export { resolveOutputAllowance } from './providers/output-budget.js';
+export { applyOutputAllowance, resolveOutputAllowance } from './providers/output-budget.js';
+export { sanitizeOpenAiToolName } from './providers/transcript.js';
 export {
   fetchAnthropicOutputCapacity,
   resolveAnthropicRequestLimit
@@ -34,6 +35,8 @@ export * from './providers/parameters.js';
 export type { ProviderErrorCode } from './providers/errors.js';
 export {
   generateWithEmptyCompletionRetry,
+  isTransientProviderRefusal,
+  transientRetryDelay,
   withEmptyCompletionRetry
 } from './providers/recovery.js';
 export { AnthropicMessagesModelAdapter } from './providers/anthropic.js';

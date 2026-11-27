@@ -22,6 +22,8 @@ interface PlatformFeedbackForm {
   contactEmail?: string;
 }
 
+const trimFeedbackField = (value: string | undefined) => value?.trim();
+
 const platformFeedbackTypeOptions: Array<{
   label: string;
   value: PlatformFeedbackForm['feedbackType'];
@@ -146,8 +148,8 @@ export default function PlatformFeedback({
           name="title"
           label={interfaceCopy('反馈主题')}
           rules={[
-            { required: true, message: '请输入反馈主题' },
-            { max: 80, message: '反馈主题不能超过 80 个字符' }
+            { required: true, transform: trimFeedbackField, message: '请输入反馈主题' },
+            { max: 80, transform: trimFeedbackField, message: '反馈主题不能超过 80 个字符' }
           ]}
         >
           <Input placeholder={interfaceCopy('例如：希望首页支持常用能力置顶')} />
@@ -163,9 +165,9 @@ export default function PlatformFeedback({
           name="description"
           label={interfaceCopy('反馈说明')}
           rules={[
-            { required: true, message: '请说明反馈内容' },
-            { min: 8, message: '反馈说明至少 8 个字符' },
-            { max: 800, message: '反馈说明不能超过 800 个字符' }
+            { required: true, transform: trimFeedbackField, message: '请说明反馈内容' },
+            { min: 8, transform: trimFeedbackField, message: '反馈说明至少 8 个字符' },
+            { max: 800, transform: trimFeedbackField, message: '反馈说明不能超过 800 个字符' }
           ]}
         >
           <Input.TextArea

@@ -8,7 +8,8 @@ import type {
   SessionPlanReview
 } from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
-import { debugAgentOf } from './admission.js';
+import { debugAgentOf, isPromotedInput } from './admission.js';
+import { inputPluginHistory } from './plugin-history.js';
 import { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 import type {
   SessionPluginSelection,
@@ -43,7 +44,12 @@ export interface SessionExecutionPort {
     idempotencyKey: string;
     prompt: string;
     actor: SessionActorRef;
-    plugins: readonly SessionPluginSelection[];
+    /** Omitted means "no explicit selection": ordinary host plugin defaults
+     *  apply. An explicit empty list opts a `queue` turn out of plugin
+     *  admission, so it receives no host defaults, on-demand plugin context, or
+     *  inherited session-plugin tools (agent, debug and workflow bindings keep
+     *  their own sealed binding). */
+    plugins?: readonly SessionPluginSelection[];
     attachmentVersionIds?: readonly string[];
     /** T6 connector selections: the submitter's own authorized external-service
      *  accounts; the port re-validates each authorization live and seals only
@@ -146,6 +152,10 @@ export interface SessionExecutionPort {
     output?: unknown;
     failure?: { code: string; message: string } | null;
   } | null>;
+
+  /** Whether the Run may act while the Session queue is held: it claimed the
+   * message the user sent now, or descends from a Run that did. */
+  releasedFromHeldQueue?(tenantId: string, sessionId: string, runId: string): Promise<boolean>;
 }
 
 export interface SessionServiceOptions {
@@ -180,6 +190,10 @@ export interface SessionServiceOptions {
       inputSeq: number;
       actor: SessionActorRef;
       text: string;
+      /** Public names of the plugins the person attached, as the timeline shows them. */
+      plugins?: readonly string[];
+      /** The same plugins as selected, for host-side context only; never shown or recorded. */
+      selections?: readonly SessionPluginSelection[];
     }
   ) => void;
   /** G1: fan a multi-agent input's selection out to per-agent delegations
@@ -238,6 +252,10 @@ export type SubmitBody = {
   text?: string | undefined;
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
+  /** Omitted keeps the ordinary host session-plugin defaults. An explicit
+   *  empty list on a `queue` turn is its own plugin admission: no host
+   *  defaults, no on-demand plugin context, and no session-plugin tools
+   *  inherited from the target run (agent/debug/workflow keep their sealed binding). */
   plugins?: SessionPluginSelection[] | undefined;
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
@@ -283,16 +301,37 @@ export type ServiceSubmitResult =
 
 export type ControlBody = {
   controlToken: string;
-  action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+  action: SessionControlAction;
+  targetRunId?: string;
   expectedControlRevision?: number | undefined;
   inputId?: string | undefined;
   text?: string | undefined;
+  /** reorder_queued: the message this one precedes; null is the end of the queue. */
+  beforeInputId?: string | null | undefined;
   scope?: 'session' | 'run' | undefined;
 };
 
 export type ControlResult =
   | { ok: true; outcome: string; runId: string | null; controlRevision: number; stopEpoch: number }
   | { ok: false; code: string; status: number; message: string; controlRevision?: number };
+
+type SessionControlAction = import('./admission.js').SessionControlIntent['action'];
+/** Controls that order or release the user's own queued messages. */
+const QUEUED_INPUT_ACTIONS: readonly SessionControlAction[] = [
+  'cancel_queued',
+  'edit_queued',
+  'steer_queued',
+  'send_queued',
+  'reorder_queued'
+];
+/** Controls that send new visible work, so they need the Sessions application. */
+const SENDING_ACTIONS: readonly SessionControlAction[] = [
+  'continue',
+  'edit_queued',
+  'steer_queued',
+  'send_queued',
+  'reorder_queued'
+];
 
 const DEFAULT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -463,6 +502,23 @@ export class SessionService {
     for (const runId of await this.admission.liveRuns(scope, sessionId, session.stopEpoch)) {
       await this.execution.cancelRun(scope.tenantId, runId);
     }
+  }
+
+  /** A task the user sent now continues while its queue stays held: its answer
+   * leaves the queue like the message did, and only when it still waits. */
+  async releaseHeldInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<boolean> {
+    const released = await this.admission.releaseQueuedInput?.(
+      scope,
+      sessionId,
+      inputId,
+      this.now()
+    );
+    if (released) this.kick();
+    return released === true;
   }
 
   /** Covers already-running calls after membership or delegation revocation. */
@@ -646,10 +702,12 @@ export class SessionService {
         : {}),
       content: body.content ?? body.text ?? null,
       attachmentVersionIds: body.attachmentVersionIds ?? [],
-      // Older clients sent an empty applications list. Reserve its original
-      // position for exact-byte receipt replay; new hashes omit this property.
+      // Older clients sent an empty applications list and treated omitted/empty
+      // plugins alike. Keep omitted (`null`) and explicit empty (`'none'`)
+      // distinct from both each other and legacy `[]` receipts.
       applications: undefined,
-      plugins: body.plugins ?? [],
+      plugins:
+        body.plugins === undefined ? null : body.plugins.length === 0 ? 'none' : body.plugins,
       connectors: body.connectors ?? [],
       skills: body.skills ?? [],
       modelId: body.modelId ?? null,
@@ -777,7 +835,7 @@ export class SessionService {
           actor: acceptedActor,
           ...(continuationRunId ? { continuationRunId } : {}),
           ...(body.retryRunId ? { retryRunId: body.retryRunId } : {}),
-          plugins: body.plugins ?? [],
+          ...(body.plugins === undefined ? {} : { plugins: body.plugins }),
           ...(body.attachmentVersionIds?.length
             ? { attachmentVersionIds: body.attachmentVersionIds }
             : {}),
@@ -975,7 +1033,20 @@ export class SessionService {
         submissionToken: body.submissionToken,
         payloadDigest,
         ...(prior?.status === 'accepted'
-          ? { legacyEmptyApplicationsDigest: digestOf({ ...submissionFacts, applications: [] }) }
+          ? {
+              legacyAcceptedDigests: [
+                digestOf({
+                  ...submissionFacts,
+                  applications: undefined,
+                  plugins: body.plugins ?? []
+                }),
+                digestOf({
+                  ...submissionFacts,
+                  applications: [],
+                  plugins: body.plugins ?? []
+                })
+              ]
+            }
           : {}),
         ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
         ...(body.projectId ? { projectId: body.projectId } : {}),
@@ -1011,7 +1082,11 @@ export class SessionService {
         inputId: mapped.inputId,
         inputSeq: mapped.inputSeq,
         actor: acceptedActor,
-        text: prompt
+        text: prompt,
+        plugins: (inputPluginHistory(acceptedActor.authorityCeiling).plugins ?? []).map(
+          (plugin) => plugin.name
+        ),
+        selections: body.plugins ?? []
       });
 
     if (mapped.disposition === 'scheduled') onScheduled?.(mapped);
@@ -1103,11 +1178,17 @@ export class SessionService {
       prompt: string;
       kind: 'advance' | 'steer' | 'queue' | 'context';
       targetRunId?: string;
+      /** A message sent now leaves a held queue without releasing the rest. */
+      bypassPause?: boolean;
     },
     application = this.application
   ): Promise<void> {
     const current = await this.store.getSession(scope, input.sessionId);
-    if (!current || current.lifecycle !== 'open' || current.dispatchPaused) {
+    if (
+      !current ||
+      current.lifecycle !== 'open' ||
+      (current.dispatchPaused && !input.bypassPause)
+    ) {
       await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
       return;
     }
@@ -1428,7 +1509,15 @@ export class SessionService {
 
   async resumeSession(scope: { tenantId: string }, sessionId: string): Promise<boolean> {
     const session = await this.store.getSession(scope, sessionId);
-    if (!session || session.lifecycle !== 'open' || session.dispatchPaused) return false;
+    if (!session || session.lifecycle !== 'open') return false;
+    // A held queue still releases a message the user sent now, and only that one.
+    if (session.dispatchPaused) {
+      const pending = await this.admission.listInputs(scope, sessionId, {
+        pendingOnly: true,
+        limit: 1000
+      });
+      if (!pending.some(isPromotedInput)) return false;
+    }
     const claimed = await this.admission.claimNextQueued(
       scope,
       sessionId,
@@ -1446,7 +1535,10 @@ export class SessionService {
       sessionId,
       inputId: claimed.input.id,
       prompt: promptOfRecord(claimed.input),
-      kind: claimed.input.kind
+      kind: claimed.input.kind,
+      ...(claimed.input.queuePosition != null && claimed.input.queuePosition < 0
+        ? { bypassPause: true }
+        : {})
     });
     return true;
   }
@@ -1459,7 +1551,7 @@ export class SessionService {
     sessionId: string,
     body: ControlBody
   ): Promise<ControlResult> {
-    if (body.action === 'continue' || body.action === 'edit_queued')
+    if (SENDING_ACTIONS.includes(body.action))
       return this.withApplication(scope, actor, ['sessions.send'], () =>
         this.controlAuthorized(scope, actor, sessionId, body)
       );
@@ -1490,10 +1582,188 @@ export class SessionService {
     if (!role || !roleAllows(role, requiredAction)) {
       return { ok: false, code: 'permission_denied', status: 403, message: '无控制权限。' };
     }
-    if (['cancel_queued', 'edit_queued'].includes(body.action) && !body.inputId)
+    if (QUEUED_INPUT_ACTIONS.includes(body.action) && !body.inputId)
       return { ok: false, code: 'invalid_request', status: 400, message: '缺少 inputId。' };
     if (body.action === 'edit_queued' && (!body.text?.trim() || body.text.length > 100_000))
       return { ok: false, code: 'invalid_request', status: 400, message: '请输入有效的消息内容。' };
+    let steerAuthorityCeiling: unknown;
+    if (body.action === 'steer_queued') {
+      if (!body.targetRunId || body.expectedControlRevision === undefined)
+        return {
+          ok: false,
+          code: 'invalid_request',
+          status: 400,
+          message: '缺少当前任务信息，请刷新后重试。'
+        };
+      // A lost response replays the same committed transition, even after adoption.
+      const previous = await this.admission.getControl(scope, sessionId, body.controlToken);
+      if (previous) {
+        if (
+          previous.intent.actorType !== actor.type ||
+          previous.intent.actorId !== actor.id ||
+          previous.intent.action !== body.action ||
+          previous.intent.inputId !== body.inputId ||
+          previous.intent.targetRunId !== body.targetRunId ||
+          previous.intent.scope !== (body.scope ?? 'session') ||
+          JSON.stringify(previous.intent.peerAccess ?? null) !==
+            JSON.stringify(
+              (actor.authorityCeiling as { peerAccess?: unknown } | null)?.peerAccess ?? null
+            )
+        )
+          return {
+            ok: false,
+            code: 'control_conflict',
+            status: 409,
+            message: '该请求已变化，请刷新后重试。'
+          };
+        if (previous.receipt.outcome === 'steered') {
+          await this.finishControl(previous.intent, previous.receipt);
+          this.kick();
+          return {
+            ok: true,
+            outcome: 'steered',
+            runId: previous.receipt.runId,
+            controlRevision: previous.receipt.controlRevision,
+            stopEpoch: previous.receipt.stopEpoch
+          };
+        }
+      }
+      const queued = await this.admission.getInput(scope, sessionId, body.inputId!);
+      if (!queued || queued.actorType !== actor.type || queued.actorId !== actor.id)
+        return {
+          ok: false,
+          code: 'permission_denied',
+          status: 403,
+          message: '只能追加自己发送的排队消息。'
+        };
+      if (queued.status !== 'queued' || queued.claim !== null)
+        return {
+          ok: false,
+          code: 'not_queued',
+          status: 409,
+          message: '消息已开始处理，请查看会话中的最新状态。'
+        };
+      if (session.dispatchPaused || session.controlRevision !== body.expectedControlRevision)
+        return {
+          ok: false,
+          code: 'control_revision_conflict',
+          status: 409,
+          message: '任务状态已变化，消息仍在队列中，请刷新后重试。'
+        };
+      const ceiling = (queued.authorityCeiling ?? {}) as Record<string, unknown>;
+      // These inputs carry work that a steer cannot execute. Keep it intact in the queue.
+      if (
+        [
+          'commandBinding',
+          'documentReferences',
+          'resourceReferences',
+          'referenceContext',
+          'runtimeMode',
+          'agentSelection',
+          'externalAgent',
+          'discussionReview',
+          'reviewedPlan',
+          'goal',
+          'questionContinuation'
+        ].some((key) => {
+          const value = ceiling[key];
+          return Array.isArray(value) ? value.length > 0 : value != null;
+        }) ||
+        validateSteerAnnotations(queued.content) === null ||
+        !steerTextOf(queued.content).trim()
+      )
+        return {
+          ok: false,
+          code: 'steer_requires_next_turn',
+          status: 422,
+          message: '这条消息包含独立任务或资源配置，请保留在队列中处理。'
+        };
+      const preflight = await this.execution.preflight({
+        kind: 'steer',
+        idempotencyKey: 'session-queue-steer:' + body.controlToken,
+        sessionId,
+        targetRunId: body.targetRunId,
+        prompt: steerTextOf(queued.content),
+        actor,
+        plugins: [],
+        attachmentVersionIds: queued.attachmentVersionIds
+      });
+      if (!preflight.ok)
+        return {
+          ok: false,
+          code: preflight.reason,
+          status: 409,
+          message: '当前任务暂时无法接收追加内容，消息仍在队列中，可稍后重试。'
+        };
+      steerAuthorityCeiling = {
+        ...ceiling,
+        ...(preflight.executionBinding === undefined
+          ? {}
+          : { executionBinding: preflight.executionBinding })
+      };
+    }
+    if (body.action === 'send_queued' || body.action === 'reorder_queued') {
+      // A lost response replays the same committed transition.
+      const previous = await this.admission.getControl(scope, sessionId, body.controlToken);
+      if (previous) {
+        if (
+          previous.intent.actorType !== actor.type ||
+          previous.intent.actorId !== actor.id ||
+          previous.intent.action !== body.action ||
+          previous.intent.inputId !== body.inputId ||
+          previous.intent.targetRunId !== body.targetRunId ||
+          (previous.intent.beforeInputId ?? null) !== (body.beforeInputId ?? null) ||
+          previous.intent.scope !== (body.scope ?? 'session') ||
+          JSON.stringify(previous.intent.peerAccess ?? null) !==
+            JSON.stringify(
+              (actor.authorityCeiling as { peerAccess?: unknown } | null)?.peerAccess ?? null
+            )
+        )
+          return {
+            ok: false,
+            code: 'control_conflict',
+            status: 409,
+            message: '该请求已变化，请刷新后重试。'
+          };
+        if (previous.receipt.outcome === 'promoted' || previous.receipt.outcome === 'reordered') {
+          await this.finishControl(previous.intent, previous.receipt);
+          this.kick();
+          return {
+            ok: true,
+            outcome: previous.receipt.outcome,
+            runId: previous.receipt.runId,
+            controlRevision: previous.receipt.controlRevision,
+            stopEpoch: previous.receipt.stopEpoch
+          };
+        }
+      }
+      const queued = await this.admission.getInput(scope, sessionId, body.inputId!);
+      if (!queued || queued.actorType !== actor.type || queued.actorId !== actor.id)
+        return {
+          ok: false,
+          code: 'permission_denied',
+          status: 403,
+          message:
+            body.action === 'send_queued'
+              ? '只能立即发送自己发送的排队消息。'
+              : '只能调整自己发送的排队消息。'
+        };
+      if (queued.status !== 'queued' || queued.claim !== null)
+        return {
+          ok: false,
+          code: 'not_queued',
+          status: 409,
+          message: '消息已开始处理，请查看会话中的最新状态。'
+        };
+      // A held queue still releases the one message sent now.
+      if (session.controlRevision !== body.expectedControlRevision)
+        return {
+          ok: false,
+          code: 'control_revision_conflict',
+          status: 409,
+          message: '任务状态已变化，消息仍在队列中，请刷新后重试。'
+        };
+    }
     const intent: import('./admission.js').SessionControlIntent = {
       ...((
         actor.authorityCeiling as {
@@ -1518,14 +1788,27 @@ export class SessionService {
       scope: body.scope ?? 'session',
       inputId: body.inputId ?? null,
       ...(body.action === 'edit_queued' ? { text: body.text!.trim() } : {}),
+      ...(body.action === 'steer_queued'
+        ? { targetRunId: body.targetRunId!, steerAuthorityCeiling }
+        : {}),
+      ...(body.action === 'send_queued' ? { targetRunId: body.targetRunId } : {}),
+      ...(body.action === 'reorder_queued' ? { beforeInputId: body.beforeInputId ?? null } : {}),
       now: this.now()
     };
     const receipt = await this.admission.applyControl(intent);
     await this.finishControl(intent, receipt);
     if (
-      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn', 'edited'].includes(
-        receipt.outcome
-      )
+      ![
+        'stopped',
+        'stopping',
+        'target_settled',
+        'continued',
+        'withdrawn',
+        'edited',
+        'steered',
+        'promoted',
+        'reordered'
+      ].includes(receipt.outcome)
     ) {
       return {
         ok: false,
@@ -1547,7 +1830,13 @@ export class SessionService {
             ? body.action === 'stop' || body.action === 'cancel_queued'
               ? '控制状态已变化，请重试。'
               : '控制状态已变化，请刷新后重试。'
-            : '该控制请求未生效。'
+            : receipt.outcome === 'steer_target_settled'
+              ? '当前任务已结束或暂停，消息仍保留在队列中。'
+              : receipt.outcome === 'send_target_settled'
+                ? '当前任务已变化，消息仍保留在队列中，请刷新后重试。'
+                : receipt.outcome === 'not_queued'
+                  ? '消息已开始处理，请查看会话中的最新状态。'
+                  : '该控制请求未生效。'
       };
     }
     this.kick();
@@ -1572,9 +1861,17 @@ export class SessionService {
       !stored ||
       stored.intent.actorType !== actor.type ||
       stored.intent.actorId !== actor.id ||
-      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn', 'edited'].includes(
-        stored.receipt.outcome
-      )
+      ![
+        'stopped',
+        'stopping',
+        'target_settled',
+        'continued',
+        'withdrawn',
+        'edited',
+        'steered',
+        'promoted',
+        'reordered'
+      ].includes(stored.receipt.outcome)
     )
       return false;
     await this.finishControl(stored.intent, stored.receipt);
@@ -1598,7 +1895,10 @@ export class SessionService {
       'target_settled',
       'continued',
       'withdrawn',
-      'edited'
+      'edited',
+      'steered',
+      'promoted',
+      'reordered'
     ].includes(receipt.outcome);
     if (accepted) {
       for (const runId of receipt.runIds) await this.execution.cancelRun(intent.tenantId, runId);
@@ -1609,12 +1909,17 @@ export class SessionService {
           type: 'control.acknowledged',
           source: { kind: 'session', id: intent.sessionId, eventId },
           actor: { type: intent.actorType, id: intent.actorId },
-          ...(receipt.outcome === 'edited' ? { itemId: `input:${intent.inputId}` } : {}),
+          ...(['edited', 'steered', 'promoted', 'reordered'].includes(receipt.outcome)
+            ? { itemId: `input:${intent.inputId}` }
+            : {}),
           payload: {
             action: intent.action,
             scope: intent.scope,
             inputId: intent.inputId,
             ...(receipt.outcome === 'edited' ? { text: intent.text } : {}),
+            ...(receipt.outcome === 'steered'
+              ? { kind: 'steer', disposition: 'steer_pending', targetRunId: intent.targetRunId }
+              : {}),
             ...receipt
           },
           occurredAt: intent.now
@@ -1810,7 +2115,7 @@ function routedInput(
 
 function goalExecutionOf(body: SubmitBody): SessionGoalExecution {
   return {
-    plugins: body.plugins ?? [],
+    ...(body.plugins === undefined ? {} : { plugins: body.plugins }),
     connectors: body.connectors ?? [],
     attachmentVersionIds: body.attachmentVersionIds ?? [],
     ...(body.modelId ? { modelId: body.modelId } : {}),

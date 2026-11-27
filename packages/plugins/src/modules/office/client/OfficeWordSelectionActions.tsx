@@ -96,6 +96,8 @@ type Props = OfficeCollaborationProps & {
   locked: boolean;
   dirty: boolean;
   onTextSelection: (parts: WordSelectionPart[]) => void;
+  /** A new object opens the comment composer, the same panel Ctrl+Alt+M opens. */
+  commentRequest?: object;
 };
 
 export function OfficeWordSelectionActions(props: Props) {
@@ -117,6 +119,10 @@ export function OfficeWordSelectionActions(props: Props) {
   const [visible, setVisible] = useState(false);
   const [annotationRequest, setAnnotationRequest] = useState<object>();
   const focusToolbar = useRef(false);
+  // The Insert menu's 批注 entry drives the same composer the Ctrl+Alt+M
+  // shortcut opens, so it reuses `read` to capture the live selection first.
+  const readSelection = useRef<(() => OfficeSelection[] | undefined) | undefined>(undefined);
+  const consumedCommentRequest = useRef<object | undefined>(undefined);
   const dismissedSelection = useRef<string | undefined>(undefined);
   const returnToSelection = () => {
     if (props.root.current && context?.revision === props.revision) {
@@ -312,6 +318,7 @@ export function OfficeWordSelectionActions(props: Props) {
     const compositionEnd = () => {
       composing = false;
     };
+    readSelection.current = () => read(undefined, true);
     document.addEventListener('compositionstart', compositionStart, true);
     document.addEventListener('compositionend', compositionEnd, true);
     document.addEventListener('copy', copy);
@@ -341,6 +348,14 @@ export function OfficeWordSelectionActions(props: Props) {
   useEffect(() => {
     setVisible(false);
   }, [props.revision, props.dirty]);
+  useEffect(() => {
+    const request = props.commentRequest;
+    if (!request || consumedCommentRequest.current === request || !active) return;
+    consumedCommentRequest.current = request;
+    // Capture the live selection before the composer mounts; without a
+    // selection the panel has no target and would open empty.
+    if (readSelection.current?.()?.length) setAnnotationRequest({});
+  }, [props.commentRequest, active]);
   const targets =
     context?.targets.flatMap((captured) => {
       const target = props.selectionForTarget?.({

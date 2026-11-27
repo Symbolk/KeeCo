@@ -1,6 +1,11 @@
 import type { ArtifactService } from '@keeco/artifacts';
 import type { Principal } from '@keeco/contracts';
-import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
+import {
+  assetLocalization,
+  assetLocalizationSchema,
+  localizedAsset,
+  mergeAssetLocalization
+} from '@keeco/contracts';
 import { standardInstallationInScope, StandardPluginError } from '@keeco/plugin-platform';
 import { refreshOfficeSkillCatalog } from '@keeco/plugins/office/scenario-skills';
 import type { SkillPublicationService, SkillService } from '@keeco/plugins/skills';
@@ -21,6 +26,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
+import { z } from 'zod';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per
@@ -30,6 +36,8 @@ import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
  * The private draft is any authenticated user's
  * own (owner-scoped inside the service). Legacy /api/self/v1/skill paths
  * are thin aliases onto these same handlers.
+ * A creator's own skills (/api/v1/skill/personal*) need no management
+ * permission: the caller must be signed in and must have made the skill.
  */
 
 export interface SkillRouteOptions extends InstalledCatalogOptions {
@@ -668,6 +676,142 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     }
   };
 
+  // ---- a creator's own skills ----
+  // What a signed-in user makes is theirs to edit. This is authoring, not tenant management, so
+  // no management permission is consulted: the checks are the caller's identity and the skill's maker.
+  const ownSkillInput = z
+    .strictObject({
+      name: z.string().trim().min(1).max(200),
+      description: z.string().max(2000).default(''),
+      instruction: z.string().min(1).max(60000)
+    })
+    .refine((body) => body.instruction.trim() !== '', {
+      path: ['instruction'],
+      message: 'Skill instruction is required.'
+    });
+  const ownRevisionInput = ownSkillInput.extend({
+    skillId: z.string().uuid(),
+    expectedLatestRevisionId: z.string().uuid().nullable()
+  });
+  const requireCreator = async (request: FastifyRequest) => {
+    const actor = resolveActor(request);
+    if (!actor) return null;
+    // A host that authenticates authors asks one for a creator's writes as well.
+    const principal = options.authoringPrincipal?.(request) ?? null;
+    if (options.authoringPrincipal && !principal) return null;
+    return { actor, principal };
+  };
+  const ownInputProblem = (error: z.ZodError) =>
+    error.issues[0]?.message ?? 'Skill fields are invalid.';
+
+  const onOwnCreate = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const creator = await requireCreator(request);
+      if (!creator)
+        return fail(reply, 'skill_forbidden', 'Sign in to create your own skills.', 403);
+      const parsed = ownSkillInput.safeParse(request.body ?? {});
+      if (!parsed.success) return fail(reply, 'invalid_skill', ownInputProblem(parsed.error), 400);
+      const body = parsed.data;
+      const input = {
+        ...assetLocalization({ name: body.name, description: body.description }),
+        tenantId: creator.actor.tenantId,
+        actor: creator.actor.userId,
+        name: body.name,
+        description: body.description,
+        instruction: body.instruction
+      };
+      const skill = creator.principal
+        ? await requireService().createNativeFromInstruction(creator.principal, input)
+        : await requireService().createFromInstruction(input);
+      return reply.code(201).send(skillWire(skill));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onOwnRevise = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const creator = await requireCreator(request);
+      if (!creator) return fail(reply, 'skill_forbidden', 'Sign in to edit your own skills.', 403);
+      const parsed = ownRevisionInput.safeParse(request.body ?? {});
+      if (!parsed.success) return fail(reply, 'invalid_skill', ownInputProblem(parsed.error), 400);
+      const body = parsed.data;
+      const service = requireService();
+      const { tenantId } = creator.actor;
+      const skill = await service.getSkill(tenantId, { id: body.skillId });
+      if (skill.createdBy !== creator.actor.userId || skill.status !== 'active')
+        return fail(reply, 'skill_forbidden', 'Only a skill you made can be edited here.', 403);
+      // Another edit, or a creator session, may have published since this one was opened.
+      if (skill.latestRevisionId !== body.expectedLatestRevisionId)
+        return fail(reply, 'skill_conflict', 'This skill changed. Open it again to edit.', 409);
+      const latest = skill.latestRevisionId
+        ? await service.getRevision(tenantId, skill.latestRevisionId)
+        : null;
+      const previous = latest?.manifest as SkillManifest | null | undefined;
+      // The editor changes the entry text and the profile. A skill with attached files keeps them.
+      if (previous?.entry || previous?.assets?.length)
+        return fail(
+          reply,
+          'invalid_revision',
+          'This skill has attached files, which this editor does not change.',
+          400
+        );
+      const profileChanged =
+        localizedAsset(skill, 'zh-CN').name.trim() !== body.name ||
+        localizedAsset(skill, 'zh-CN').description.trim() !== body.description.trim();
+      const profile = profileChanged
+        ? assetLocalization({ name: body.name, description: body.description })
+        : undefined;
+      if (previous?.instructionTemplate === body.instruction) {
+        // Nothing new to publish: an unchanged entry never makes a revision.
+        if (profile)
+          await service.updateProfile({
+            ...profile,
+            tenantId,
+            skillId: skill.id,
+            expectedLatestRevisionId: body.expectedLatestRevisionId
+          });
+        return reply.send(latest ? revisionWire(latest) : {});
+      }
+      const manifest = {
+        ...(profile ? mergeAssetLocalization(skill, profile) : assetLocalization(skill)),
+        instructionTemplate: body.instruction,
+        // Whatever the maker's earlier revisions declared stays declared.
+        inputSchemaDigest: previous?.inputSchemaDigest ?? sha256Digest('{}'),
+        outputSchemaDigest: previous?.outputSchemaDigest ?? sha256Digest('{}'),
+        operations: previous?.operations?.length ? previous.operations : ['execute'],
+        ...(previous?.pluginKeys?.length ? { pluginKeys: previous.pluginKeys } : {}),
+        ...(previous?.authoringExecution ? { authoringExecution: previous.authoringExecution } : {})
+      } as SkillManifest;
+      const input = {
+        tenantId,
+        skillId: skill.id,
+        manifest,
+        expectedLatestRevisionId: body.expectedLatestRevisionId,
+        ...(profile ? { profile } : {}),
+        replayCommittedEdit: true,
+        actor: creator.actor.userId
+      };
+      let native = false;
+      if (creator.principal) {
+        try {
+          validateNativeSkill(manifest);
+          native = true;
+        } catch (error) {
+          // A skill with tools of its own keeps its complete content and needs no builder proof.
+          if (!(error instanceof SkillError) || error.code !== 'invalid_revision') throw error;
+        }
+      }
+      const { revision } =
+        native && creator.principal
+          ? await service.publishNativeRevision(creator.principal, input)
+          : await service.publishRevision(input);
+      return reply.code(201).send(revisionWire(revision));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
   // ---- private draft (any authenticated user; owner-scoped in service) ----
   const onDraftGet = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
@@ -766,6 +910,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   app.post('/api/v1/skill/delete', onDelete);
   app.get('/api/v1/skill/revisions', onRevisionList);
   app.post('/api/v1/skill/revisions', onRevisionCreate);
+  app.post('/api/v1/skill/personal', onOwnCreate);
+  app.post('/api/v1/skill/personal/revisions', onOwnRevise);
   app.get('/api/v1/skill/revisions/detail', onRevisionDetail);
   app.post('/api/v1/skill/revisions/revocations', onRevisionRevoke);
   app.post(

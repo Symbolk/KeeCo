@@ -39,6 +39,43 @@ describe('server-owned activity facts', () => {
       expect(activity).toMatchObject({ action, target: tool === 'read' ? 'src/main.ts' : 'src' });
     }
   });
+  it('classifies native project changes and commands instead of generic tool use', () => {
+    for (const [tool, action] of [
+      ['project.files.write', 'fileWrite'],
+      ['project.files.edit', 'fileWrite'],
+      ['project.files.remove', 'fileWrite'],
+      ['project.files.remove_node', 'fileWrite'],
+      ['project.process.run', 'command'],
+      ['project.shell.run', 'command']
+    ] as const) {
+      const activity = deriveSessionActivity({
+        tool,
+        status: 'succeeded',
+        detail: JSON.stringify({ parameters: JSON.stringify({ path: 'src/main.ts' }) })
+      });
+      expect(activity).toMatchObject({ action, identity: tool, source: 'call' });
+      expect(sessionActivitySchema.safeParse(activity).success).toBe(true);
+    }
+  });
+  it('names the command a command call ran, given as one script or as an argv', () => {
+    const run = (parameters: unknown) =>
+      deriveSessionActivity({
+        tool: 'project.shell.run',
+        status: 'succeeded',
+        detail: JSON.stringify({ parameters: JSON.stringify(parameters) })
+      }).target;
+    expect(run({ script: 'echo "=== pwd ===";  pwd' })).toBe('echo "=== pwd ==="; pwd');
+    expect(run({ command: ['mvn', '-v'] })).toBe('mvn -v');
+    expect(run({ command: ['mvn', 3] })).toBeUndefined();
+    expect(run({ command: 'x'.repeat(300) })).toHaveLength(110);
+    // An argument named command means nothing for a call that is not a command.
+    expect(
+      deriveSessionActivity({
+        tool: 'skill_creator_create',
+        detail: { parameters: { command: 'x' } }
+      }).target
+    ).toBeUndefined();
+  });
   it('updates from pending input to settled output without converting prose into success', () => {
     const base = {
       tool: 'plugin.native-id',

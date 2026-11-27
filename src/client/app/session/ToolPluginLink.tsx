@@ -1,5 +1,5 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { useContext } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { QueryClientContext, useQuery } from '@tanstack/react-query';
 import { Link, useInRouterContext, useLocation } from 'react-router-dom';
 import { AuthContext } from '../../shared/auth/AuthContext';
@@ -7,7 +7,10 @@ import { apiGet } from '../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
 import { queryKeys } from '../../shared/hooks/queryKeys';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { useRemoteSession } from './SessionAccess';
+import '@keeco/components/advanced/SessionPluginReference.css';
+import './pluginLifecycle.css';
 
 /** Current catalog navigation only; the visible name remains the call's saved provider. */
 export function toolPluginHref(identity: string, items: ExecutionPluginCatalogItemView[]) {
@@ -23,11 +26,29 @@ export function toolPluginHref(identity: string, items: ExecutionPluginCatalogIt
   return destinations.size === 1 ? [...destinations][0] : undefined;
 }
 
-export function ToolPluginLink({ name, identity }: { name: string; identity: string }) {
+/** The plugin that ran a call, as a tag: its mark and its name.
+ * The mark is the one the session recorded for that plugin, else the shared plugin mark. */
+export function ToolPluginLink({
+  name,
+  identity,
+  mark
+}: {
+  name: string;
+  identity: string;
+  mark?: ReactNode | undefined;
+}) {
   const auth = useContext(AuthContext);
   const client = useContext(QueryClientContext);
   const routed = useInRouterContext();
   const remote = useRemoteSession();
+  const tag = (
+    <span className="session-plugin-reference sess-plugin-tag sess-plugin-source">
+      <span className="session-plugin-reference__mini" aria-hidden>
+        {mark ?? <CapabilityCatalogMark category="plugins" size={16} />}
+      </span>
+      <span>{name}</span>
+    </span>
+  );
   // A remote session must never resolve its tools against this device's catalog.
   if (
     !client ||
@@ -36,11 +57,11 @@ export function ToolPluginLink({ name, identity }: { name: string; identity: str
     identity.startsWith('app.') ||
     auth?.status !== 'authenticated'
   )
-    return <span className="sess-tool-provider">{name}</span>;
+    return <span className="sess-tool-provider">{tag}</span>;
   return (
     <CatalogLink
-      name={name}
       identity={identity}
+      tag={tag}
       subjectId={authSubjectId(auth.user) ?? ''}
       tenantId={auth.user?.tenantId ?? ''}
     />
@@ -48,13 +69,13 @@ export function ToolPluginLink({ name, identity }: { name: string; identity: str
 }
 
 function CatalogLink({
-  name,
   identity,
+  tag,
   subjectId,
   tenantId
 }: {
-  name: string;
   identity: string;
+  tag: ReactNode;
   subjectId: string;
   tenantId: string;
 }) {
@@ -68,9 +89,9 @@ function CatalogLink({
   const href = catalog.isError ? undefined : toolPluginHref(identity, catalog.data?.items ?? []);
   return href ? (
     <Link className="sess-tool-provider" to={href} state={marketDetailOrigin(location)}>
-      {name}
+      {tag}
     </Link>
   ) : (
-    <span className="sess-tool-provider">{name}</span>
+    <span className="sess-tool-provider">{tag}</span>
   );
 }

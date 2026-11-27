@@ -16,13 +16,26 @@ import {
   pluginAccessChangeSchema,
   pluginPointerValue,
   type PluginAccessChange,
+  type PluginAcquisition,
   type PluginPackageMetadata,
   type PluginPermissionChoice,
   type PluginOwner
 } from '@keeco/contracts';
 import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
 import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
-import { bundleStandardMembers } from '@keeco/imports/local-preview';
+import {
+  ensureManifestBinding,
+  pinManifestRelease,
+  recordManifestOrigin,
+  restoreManifestIndex
+} from './standard-manifest.js';
+import type { ManifestOrigin } from './standard-types.js';
+import {
+  bundleStandardMembers,
+  manifestPackageSupply,
+  manifestInstallIndex,
+  assembleManifestPackage
+} from '@keeco/imports/local-preview';
 import { newEntityId } from '@keeco/ids';
 import type { PluginInstallationRecord, PluginScopeKind } from './types.js';
 import type {
@@ -39,11 +52,13 @@ import type {
   StandardResourceOwner,
   StandardResourceContext,
   StandardAcquisition,
+  StandardAudit,
   StandardControl
 } from './standard-types.js';
 import type { StandardComponent } from './standard-types.js';
 import {
   standardInstallationInScope,
+  readStandardState,
   StandardPluginError,
   StandardResourceDrainPending
 } from './standard-types.js';
@@ -54,12 +69,27 @@ const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
 function assertCurrentPackageName(name: string) {
-  if (isWithdrawnBuiltinPackage(name))
+  if (name === 'keeco-command-permission')
+    fail(
+      'invalid_package',
+      'The /permission command is now provided by the Permission control plugin.'
+    );
+  const current = storedBuiltinPackageName(name);
+  if (name === 'appweave-mcp')
     fail(
       'invalid_package',
       'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
     );
-  const current = storedBuiltinPackageName(name);
+  if (current === '@keeco/plugins/http-request')
+    fail(
+      'invalid_package',
+      'The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service.'
+    );
+  if (isWithdrawnBuiltinPackage(name))
+    fail(
+      'invalid_package',
+      'This community plugin was retired. Install Linkee Community and authorize it again.'
+    );
   if (name !== current)
     fail('invalid_package', 'This builtin package was retired. Import ' + current);
 }
@@ -180,12 +210,28 @@ export class StandardPluginService {
     )
       fail('unauthorized', 'Current actor is not authorized');
   }
+  /** Bulk form of {@link authorize}; authorities without a batch form keep the per-target path. */
+  private async authorizeMany(
+    actor: StandardActor,
+    action: StandardAction,
+    targets: readonly StandardAuthorizationTarget[]
+  ): Promise<boolean[]> {
+    if (!targets.length) return [];
+    const authority = this.options.authority;
+    if (authority.authorizeMany) return authority.authorizeMany(actor, action, targets);
+    const decisions: boolean[] = [];
+    for (const target of targets) decisions.push(await authority.authorize(actor, action, target));
+    return decisions;
+  }
   async assertAction(
     actor: StandardActor,
     action: StandardAction,
     target: StandardAuthorizationTarget = {}
   ): Promise<void> {
     return this.authorize(actor, action, target);
+  }
+  private read<T>(tenantId: string, select: (state: StandardState) => T): Promise<T> {
+    return readStandardState(this.store, tenantId, select);
   }
   /** Trust is a digest-bound operator decision, independent of import/install/enable. */
   async setCodeApproval(
@@ -215,7 +261,7 @@ export class StandardPluginService {
   async codeApproved(
     context: Pick<StandardResourceContext, 'actor' | 'packageId' | 'revisionDigest'>
   ): Promise<boolean> {
-    return this.store.transactStandard(context.actor.tenantId, (state) => {
+    return this.readStandard(context.actor.tenantId, (state) => {
       return (
         codeDecision(state, { packageId: context.packageId, digest: context.revisionDigest }) ===
         'code_approved'
@@ -243,10 +289,36 @@ export class StandardPluginService {
   }
   /** Revalidate exact persisted asset receipts, including optimized consumer projections. */
   async checkAssets(actor: StandardActor, assets: StandardAssetRecord[]): Promise<void> {
+    if (assets.length === 0) return;
+    const artifacts = this.options.artifacts;
+    if (artifacts.getMany) {
+      let found: Awaited<ReturnType<NonNullable<StandardArtifactPort['getMany']>>>;
+      try {
+        found = await artifacts.getMany(
+          actor.tenantId,
+          assets.map((asset) => asset.artifactId)
+        );
+      } catch {
+        return fail('asset_unavailable', 'Bound artifact is unavailable');
+      }
+      const byId = new Map(found.map((record) => [record.id, record]));
+      for (const asset of assets) {
+        const record = byId.get(asset.artifactId);
+        if (
+          !record ||
+          record.tenantId !== actor.tenantId ||
+          record.status !== 'available' ||
+          record.digest !== asset.digest ||
+          record.sizeBytes !== asset.sizeBytes
+        )
+          fail('asset_unavailable', 'Bound artifact tenant, readiness or bytes changed');
+      }
+      return;
+    }
     for (const asset of assets) {
       let found: Awaited<ReturnType<StandardArtifactPort['get']>>;
       try {
-        found = await this.options.artifacts.get(actor.tenantId, asset.artifactId);
+        found = await artifacts.get(actor.tenantId, asset.artifactId);
       } catch {
         return fail('asset_unavailable', 'Bound artifact is unavailable');
       }
@@ -266,18 +338,20 @@ export class StandardPluginService {
     return owner.kind === expected.kind && owner.id === expected.id;
   }
 
-  /** Supply must be produced by the imports parser/reader adapter, never request-body descriptors. */
+  /** Supply must be produced by the imports parser/reader adapter, never request-body descriptors.
+   * The caller states how the bytes reached the host; a replay only fills a channel never recorded. */
   async importPackage(
     actor: StandardActor,
     supplied: StandardPackageSupply,
     idempotencyKey: string,
     expectedHeadDigest: string | null = null,
-    expectedOwner?: PluginOwner
+    expectedOwner?: PluginOwner,
+    acquisition?: PluginAcquisition
   ): Promise<StandardRevision> {
     // Copy before the first await: a caller cannot mutate uploaded bytes/descriptors mid-import.
     const supply = structuredClone(supplied);
     assertCurrentPackageName(supply.packageKey);
-    this.validateSupply(supply);
+    const manifestIndex = this.validateSupply(supply);
     if (!idempotencyKey || idempotencyKey.length > 200)
       fail('invalid_package', 'Invalid idempotency key');
     await this.authorize(actor, 'import', { packageKey: supply.packageKey });
@@ -313,15 +387,19 @@ export class StandardPluginService {
       return created;
     });
     if (job.status === 'completed' && job.packageId) {
-      const existing = await this.store.transactStandard(actor.tenantId, (state) =>
+      const existing = await this.readStandard(actor.tenantId, (state) =>
         revision(state, job.packageId!)
       );
       await this.checkAssets(actor, existing.assets);
       await this.authorize(actor, 'import', { packageKey: supply.packageKey });
+      if (manifestIndex && !existing.manifestIndex)
+        return this.store.transactStandard(actor.tenantId, (state) =>
+          restoreManifestIndex(state, revision(state, existing.packageId), manifestIndex)
+        );
       return existing;
     }
     try {
-      const existing = await this.store.transactStandard(actor.tenantId, (state) =>
+      const existing = await this.readStandard(actor.tenantId, (state) =>
         state.revisions.find(
           (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
         )
@@ -364,8 +442,16 @@ export class StandardPluginService {
         const same = state.revisions.find(
           (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
         );
-        let result = same;
-        if (!result) {
+        let result = same && restoreManifestIndex(state, same, manifestIndex);
+        if (result) {
+          // Authoring names what the host's user developed: it claims a plain local import and nothing else.
+          if (
+            acquisition &&
+            (!result.acquisition ||
+              (acquisition.channel === 'authored' && result.acquisition.channel === 'local'))
+          )
+            result.acquisition = acquisition;
+        } else {
           const head = state.revisions
             .filter((row) => row.packageKey === supply.packageKey)
             .sort((a, b) => b.sequence - a.sequence)[0];
@@ -379,11 +465,14 @@ export class StandardPluginService {
             packageKey: supply.packageKey,
             digest: supply.digest,
             sequence: (head?.sequence ?? 0) + 1,
+            format: supply.format,
+            ...(manifestIndex ? { manifestIndex } : {}),
             originalVersion: supply.originalVersion,
             originalManifest: supply.originalManifest,
             directories: supply.directories,
             components: supply.components,
             assets,
+            ...(acquisition ? { acquisition } : {}),
             createdAt: this.now().toISOString()
           };
           state.revisions.push(result);
@@ -430,7 +519,8 @@ export class StandardPluginService {
       throw error;
     }
   }
-  private validateSupply(supply: StandardPackageSupply): void {
+  private validateSupply(supply: StandardPackageSupply) {
+    let manifestIndex: StandardRevision['manifestIndex'];
     const pathOk = (path: string): boolean =>
       path.length > 0 &&
       path.length <= 1024 &&
@@ -444,7 +534,7 @@ export class StandardPluginService {
       path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
     if (
       !supply.packageKey ||
-      !['bundle', 'agent-plugins'].includes(supply.format) ||
+      !['bundle', 'agent-plugins', 'keeco-manifest'].includes(supply.format) ||
       supply.files.length > 4096 ||
       supply.directories.length > 4096
     )
@@ -465,7 +555,13 @@ export class StandardPluginService {
     }
     if (
       total > 64 * 1024 * 1024 ||
-      !paths.has(supply.format === 'bundle' ? 'package.json' : 'plugin.json')
+      !paths.has(
+        supply.format === 'keeco-manifest'
+          ? 'keeco.yaml'
+          : supply.format === 'bundle'
+            ? 'package.json'
+            : 'plugin.json'
+      )
     )
       fail('invalid_package', 'Invalid package size or manifest');
     if (
@@ -482,6 +578,41 @@ export class StandardPluginService {
       })
     );
     if (digest !== supply.digest) fail('invalid_package', 'Package digest mismatch');
+    if (
+      supply.format !== 'keeco-manifest' &&
+      (supply.manifestIndex || (supply.format === 'bundle' && paths.has('keeco.yaml')))
+    ) {
+      const assembly = assembleManifestPackage(supply.files, { directories: supply.directories });
+      const verified = manifestPackageSupply(supply.files, assembly, supply.directories);
+      if (
+        verified.format !== supply.format ||
+        verified.digest !== supply.digest ||
+        verified.packageKey !== supply.packageKey ||
+        verified.originalVersion !== supply.originalVersion
+      )
+        throw new StandardPluginError(
+          'invalid_package',
+          'Package projection differs from keeco.yaml'
+        );
+      manifestIndex = manifestInstallIndex(assembly);
+    }
+    if (supply.format === 'keeco-manifest') {
+      const assembly = assembleManifestPackage(supply.files, { directories: supply.directories });
+      const verified = manifestPackageSupply(supply.files, assembly, supply.directories);
+      if (
+        verified.format !== 'keeco-manifest' ||
+        supply.digest !== verified.digest ||
+        supply.packageKey !== verified.packageKey ||
+        supply.originalVersion !== verified.originalVersion
+      )
+        throw new StandardPluginError(
+          'invalid_package',
+          'Manifest release does not match its files'
+        );
+      supply.components = verified.components;
+      supply.originalManifest = verified.originalManifest;
+      manifestIndex = verified.manifestIndex;
+    }
     if (supply.format === 'bundle') {
       const manifest = supply.files.find((file) => file.path === 'package.json')!;
       try {
@@ -597,21 +728,36 @@ export class StandardPluginService {
           'trusted-service',
           'session-command',
           'client-module',
-          'bundle-host'
+          'bundle-host',
+          ...(supply.format === 'keeco-manifest' ? ['manifest-member'] : [])
         ].includes(component.kind) ||
         component.assetPaths.some((path) => !paths.has(path))
       )
         fail('invalid_package', 'Invalid component mapping');
       ids.add(component.id);
     }
+    return manifestIndex;
+  }
+  private async visibleManifestProviders(actor: StandardActor, target: StandardRevision) {
+    const visible = new Map<string, string>();
+    if (target.manifestIndex && Object.keys(target.manifestIndex.dependencies).length) {
+      for (const { installation } of await this.listInstallations(actor))
+        visible.set(installation.id, installation.packageId);
+    }
+    return visible;
   }
   async install(
     actor: StandardActor,
-    input: StandardInstallInput
+    input: StandardInstallInput,
+    verifiedOrigin?: ManifestOrigin
   ): Promise<PluginInstallationRecord> {
-    return (await this.installWithRevision(actor, input)).installation;
+    return (await this.installWithRevision(actor, input, verifiedOrigin)).installation;
   }
-  async installWithRevision(actor: StandardActor, input: StandardInstallInput) {
+  async installWithRevision(
+    actor: StandardActor,
+    input: StandardInstallInput,
+    verifiedOrigin?: ManifestOrigin
+  ) {
     const scopeKind = input.scopeKind ?? 'tenant';
     const scopeId = scopeKind === 'tenant' ? null : (input.scopeId ?? null);
     if (
@@ -620,7 +766,7 @@ export class StandardPluginService {
       (scopeKind !== 'tenant' && !scopeId)
     )
       fail('invalid_package', 'Invalid installation request');
-    const target = await this.store.transactStandard(actor.tenantId, (state) =>
+    const target = await this.readStandard(actor.tenantId, (state) =>
       revision(state, input.packageId)
     );
     const authorizationTarget = {
@@ -633,6 +779,7 @@ export class StandardPluginService {
     assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
     await this.authorize(actor, 'install', authorizationTarget);
+    const visible = await this.visibleManifestProviders(actor, target);
     const record = await this.store.transactStandard(actor.tenantId, (state) => {
       const old = state.installations.find((row) => row.idempotencyKey === input.idempotencyKey);
       if (old) {
@@ -642,6 +789,8 @@ export class StandardPluginService {
           old.scopeId !== scopeId
         )
           fail('conflict', 'Installation key belongs to a different request');
+        ensureManifestBinding(state, target, old, visible);
+        recordManifestOrigin(state, old, verifiedOrigin);
         return old;
       }
       const sibling = state.installations.find(
@@ -652,7 +801,11 @@ export class StandardPluginService {
           storedBuiltinPackageName(revision(state, row.packageId).packageKey) === target.packageKey
       );
       if (sibling) {
-        if (sibling.packageId === target.packageId) return sibling;
+        if (sibling.packageId === target.packageId) {
+          ensureManifestBinding(state, target, sibling, visible);
+          recordManifestOrigin(state, sibling, verifiedOrigin);
+          return sibling;
+        }
         fail('conflict', 'Explicit upgrade required');
       }
       const now = this.now().toISOString();
@@ -685,6 +838,8 @@ export class StandardPluginService {
         acquisitions: [],
         reason: null
       });
+      ensureManifestBinding(state, target, row, visible);
+      recordManifestOrigin(state, row, verifiedOrigin);
       this.audit(state, actor, 'install', row);
       return row;
     });
@@ -699,7 +854,7 @@ export class StandardPluginService {
     revision: StandardRevision;
   }> {
     await this.authorize(actor, 'read', { installationId: id });
-    return this.store.transactStandard(actor.tenantId, (state) => {
+    return this.readStandard(actor.tenantId, (state) => {
       const { row, control } = installation(state, id);
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
@@ -718,7 +873,7 @@ export class StandardPluginService {
       componentId: 'host'
     });
     if (change) change = pluginAccessChangeSchema.parse(change);
-    return this.store.transactStandard(actor.tenantId, (state) => {
+    const access = (state: StandardState) => {
       const { row } = installation(state, id);
       if (!standardInstallationInScope(row, actor, workspaceId))
         fail('unauthorized', 'Installation outside subject scope');
@@ -811,7 +966,10 @@ export class StandardPluginService {
         expiresAt:
           allowed && typeof record?.detail.expiresAt === 'string' ? record.detail.expiresAt : null
       };
-    });
+    };
+    return change
+      ? this.store.transactStandard(actor.tenantId, access)
+      : this.readStandard(actor.tenantId, access);
   }
   async authorizeCapabilityCall(
     actor: StandardActor,
@@ -863,7 +1021,7 @@ export class StandardPluginService {
   async skillDocumentAsset(actor: StandardActor, packageId: string, componentId: string) {
     const target = { packageId, componentId };
     await this.authorize(actor, 'read', target);
-    const { packageKey, asset } = await this.store.transactStandard(actor.tenantId, (state) => {
+    const { packageKey, asset } = await this.readStandard(actor.tenantId, (state) => {
       const release = revision(state, packageId);
       const skill = release.components.find(
         (c) => c.kind === 'agent-skill' && c.id === componentId
@@ -879,30 +1037,27 @@ export class StandardPluginService {
   }
   async iconAsset(actor: StandardActor, packageId: string, artifactId: string) {
     await this.authorize(actor, 'read', { packageId });
-    const { packageKey, asset, mediaType } = await this.store.transactStandard(
-      actor.tenantId,
-      (state) => {
-        const release = revision(state, packageId);
-        const asset = release.assets.find((file) => file.artifactId === artifactId);
-        if (!asset) return fail('not_found', 'Package icon not found');
-        for (const ref of Object.values(releaseIconReferences(release))) {
-          const icon = parseResourceIcon(ref);
-          if (icon && 'path' in icon && icon.path === asset.path)
-            return {
-              packageKey: release.packageKey,
-              asset: structuredClone(asset),
-              mediaType: icon.mediaType
-            };
-        }
-        return fail('not_found', 'Package icon not found');
+    const { packageKey, asset, mediaType } = await this.readStandard(actor.tenantId, (state) => {
+      const release = revision(state, packageId);
+      const asset = release.assets.find((file) => file.artifactId === artifactId);
+      if (!asset) return fail('not_found', 'Package icon not found');
+      for (const ref of Object.values(releaseIconReferences(release))) {
+        const icon = parseResourceIcon(ref);
+        if (icon && 'path' in icon && icon.path === asset.path)
+          return {
+            packageKey: release.packageKey,
+            asset: structuredClone(asset),
+            mediaType: icon.mediaType
+          };
       }
-    );
+      return fail('not_found', 'Package icon not found');
+    });
     await this.authorize(actor, 'read', { packageId, packageKey });
     return { asset, mediaType };
   }
   async listRevisions(actor: StandardActor): Promise<StandardRevision[]> {
     await this.authorize(actor, 'read');
-    return this.store.transactStandard(actor.tenantId, (state) =>
+    return this.readStandard(actor.tenantId, (state) =>
       structuredClone(
         state.revisions.filter((rev) => !isWithdrawnBuiltinPackage(rev.packageKey))
       ).sort((a, b) =>
@@ -915,7 +1070,7 @@ export class StandardPluginService {
   /** Return only packages the caller can update to a revision exposed by the catalog. */
   async updatablePackages(actor: StandardActor, builtinDigests: ReadonlyMap<string, string>) {
     await this.authorize(actor, 'read');
-    const candidates = await this.store.transactStandard(actor.tenantId, (state) => {
+    const candidates = await this.readStandard(actor.tenantId, (state) => {
       const heads = new Map<string, StandardRevision>();
       for (const revision of state.revisions) {
         if (isWithdrawnBuiltinPackage(revision.packageKey)) continue;
@@ -949,33 +1104,24 @@ export class StandardPluginService {
         ];
       });
     });
+    const readable = await this.authorizeMany(actor, 'read', candidates);
+    const upgradable = await this.authorizeMany(actor, 'upgrade', candidates);
     const packages = new Set<string>();
-    for (const target of candidates) {
-      if (
-        !packages.has(target.packageKey) &&
-        (await this.options.authority.authorize(actor, 'read', target)) &&
-        (await this.options.authority.authorize(actor, 'upgrade', target))
-      )
-        packages.add(target.packageKey);
-    }
+    candidates.forEach((target, index) => {
+      if (readable[index] && upgradable[index]) packages.add(target.packageKey);
+    });
     return [...packages].sort();
   }
-  async listInstallations(
-    actor: StandardActor,
-    componentKind?: StandardComponent['kind']
-  ): Promise<
-    {
-      installation: PluginInstallationRecord;
-      control: StandardControl;
-      revision: StandardRevision;
-      codeApproved: boolean;
-    }[]
-  > {
-    await this.authorize(actor, 'read');
-    const rows = await this.store.transactStandard(actor.tenantId, (state) =>
+  /** Scoped discovery facts only: no permission decision, resource acquisition or execution grant. */
+  async installationContext(actor: StandardActor, componentKind?: StandardComponent['kind']) {
+    return await this.readStandard(actor.tenantId, (state) =>
       state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
-        if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
+        if (
+          isWithdrawnBuiltinPackage(installed.packageKey) ||
+          !standardInstallationInScope(row, actor, this.options.workspaceId)
+        )
+          return [];
         if (
           componentKind &&
           !installed.components.some((component) => component.kind === componentKind)
@@ -994,17 +1140,53 @@ export class StandardPluginService {
         ];
       })
     );
-    const visible = [];
-    for (const row of rows)
-      if (
-        await this.options.authority.authorize(actor, 'read', {
-          installationId: row.installation.id,
-          scopeKind: row.installation.scopeKind,
-          scopeId: row.installation.scopeId
-        })
-      )
-        visible.push(row);
-    return visible;
+  }
+  async listInstallations(
+    actor: StandardActor,
+    componentKind?: StandardComponent['kind']
+  ): Promise<
+    {
+      installation: PluginInstallationRecord;
+      control: StandardControl;
+      revision: StandardRevision;
+      codeApproved: boolean;
+    }[]
+  > {
+    await this.authorize(actor, 'read');
+    const rows = await this.readStandard(actor.tenantId, (state) =>
+      state.installations.flatMap((row) => {
+        const installed = revision(state, row.packageId);
+        if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
+        if (
+          componentKind &&
+          !installed.components.some((component) => component.kind === componentKind)
+        )
+          return [];
+        const control =
+          state.controls.find((value) => value.installationId === row.id) ??
+          fail('not_found', 'Standard control not found');
+        // The store hands back a fresh clone of this callback's result, so the
+        // rows and their companion records are already isolated per read.
+        return [
+          {
+            installation: row,
+            control,
+            revision: installed,
+            codeApproved: codeDecision(state, installed) === 'code_approved'
+          }
+        ];
+      })
+    );
+    const decisions = await this.authorizeMany(
+      actor,
+      'read',
+      rows.map((row) => ({
+        installationId: row.installation.id,
+        scopeKind: row.installation.scopeKind,
+        scopeId: row.installation.scopeId
+      }))
+    );
+    return rows.filter((_, index) => decisions[index]);
   }
   private owner(kind: StandardComponent['kind']): StandardResourceOwner {
     return (
@@ -1029,7 +1211,7 @@ export class StandardPluginService {
           target.tenantId,
           target.installationId,
           async () => {
-            const snapshot = await this.store.transactStandard(target.tenantId, (state) => {
+            const snapshot = await this.readStandard(target.tenantId, (state) => {
               const { row, control } = installation(state, target.installationId);
               if (control.phase !== 'idle' || row.desiredState !== 'enabled') return null;
               const installed = revision(state, row.packageId);
@@ -1185,7 +1367,11 @@ export class StandardPluginService {
     approvedDigest?: string
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, 'enable', { installationId: id });
-    const snapshot = await this.inspect(actor, id);
+    await this.authorize(actor, 'read', { installationId: id });
+    const snapshot = await this.readStandard(actor.tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      return { installation: row, control, revision: revision(state, row.packageId) };
+    });
     cas(snapshot.installation, expectedControlVersion);
     assertCurrentBundleFormat(snapshot.revision);
     if (approvedDigest !== undefined) {
@@ -1196,7 +1382,7 @@ export class StandardPluginService {
     await this.checkAssets(
       actor,
       snapshot.revision.assets.filter((asset) =>
-        ['plugin.json', 'package.json'].includes(asset.path)
+        ['plugin.json', 'package.json', 'keeco.yaml'].includes(asset.path)
       )
     );
     // An unavailable owner affects its contributions, not other independent components.
@@ -1205,7 +1391,6 @@ export class StandardPluginService {
       snapshot.revision.components.every((component) => !this.options.owners?.[component.kind])
     )
       this.owner(snapshot.revision.components[0]!.kind);
-    await this.authorize(actor, 'enable', { installationId: id });
     const operationId = newEntityId();
     return this.store.withStandardTransitionLock(actor.tenantId, id, async () => {
       await this.store.transactStandard(actor.tenantId, (state) => {
@@ -1277,7 +1462,7 @@ export class StandardPluginService {
           installationId: id,
           componentId: acquisition.componentId
         });
-        const rev = await this.store.transactStandard(actor.tenantId, (state) => {
+        const rev = await this.readStandard(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
           if (
             control.operationId !== operationId ||
@@ -1353,7 +1538,7 @@ export class StandardPluginService {
       await this.checkAssets(
         actor,
         snapshot.revision.assets.filter((asset) =>
-          ['plugin.json', 'package.json'].includes(asset.path)
+          ['plugin.json', 'package.json', 'keeco.yaml'].includes(asset.path)
         )
       );
       await this.authorize(actor, 'enable', { installationId: id });
@@ -1443,11 +1628,13 @@ export class StandardPluginService {
     shippedDigest?: string
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, operation, { installationId: id });
+    let visible = new Map<string, string>();
     if (targetPackageId) {
-      const rev = await this.store.transactStandard(actor.tenantId, (state) =>
+      const rev = await this.readStandard(actor.tenantId, (state) =>
         revision(state, targetPackageId)
       );
       assertCurrentBundleFormat(rev);
+      visible = await this.visibleManifestProviders(actor, rev);
       if (shippedDigest !== undefined) {
         if (rev.digest !== shippedDigest) fail('conflict', 'Shipped bundle digest changed');
         await this.authorize(actor, 'trust', { packageId: targetPackageId });
@@ -1474,6 +1661,16 @@ export class StandardPluginService {
           revision(state, targetPackageId).components.some((part) => part.kind === 'bundle-host');
         if (previous !== next && !renamed)
           fail('conflict', 'Upgrade must preserve package identity');
+        const historical = control.manifestBindings?.find((b) => b.packageId === targetPackageId);
+        const permitted = historical
+          ? new Map(
+              Object.values(historical.providers)
+                .filter((p) => visible.get(p.installationId) === p.packageId)
+                .map((p) => [p.installationId, p.packageId])
+            )
+          : visible;
+        const bound = pinManifestRelease(state, revision(state, targetPackageId), row, permitted);
+        if (bound) control.pendingManifestBinding = bound;
       }
       const keepEnabled =
         shippedDigest !== undefined &&
@@ -1521,7 +1718,7 @@ export class StandardPluginService {
         error.code === 'operation_pending' &&
         error.message === 'Transition is owned by another process'
       )
-        return this.store.transactStandard(actor.tenantId, (state) => {
+        return this.readStandard(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
           if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
           return row;
@@ -1537,7 +1734,7 @@ export class StandardPluginService {
   ): Promise<PluginInstallationRecord> {
     try {
       const snapshot = trustedCleanup
-        ? await this.store.transactStandard(actor.tenantId, (state) => {
+        ? await this.readStandard(actor.tenantId, (state) => {
             const { row, control } = installation(state, id);
             return { installation: row, control, revision: revision(state, row.packageId) };
           })
@@ -1554,7 +1751,7 @@ export class StandardPluginService {
             snapshot.control.operation as 'disable' | 'revoke' | 'upgrade',
             { installationId: id }
           );
-        const rev = await this.store.transactStandard(actor.tenantId, (state) =>
+        const rev = await this.readStandard(actor.tenantId, (state) =>
           revision(state, acquisition.packageId)
         );
         const ctx = this.context(actor, id, acquisition, rev);
@@ -1585,7 +1782,7 @@ export class StandardPluginService {
           }
         );
       if (snapshot.control.targetPackageId) {
-        const rev = await this.store.transactStandard(actor.tenantId, (state) =>
+        const rev = await this.readStandard(actor.tenantId, (state) =>
           revision(state, snapshot.control.targetPackageId!)
         );
         await this.checkAssets(actor, rev.assets);
@@ -1609,7 +1806,16 @@ export class StandardPluginService {
           control.acquisitions.some((value) => !value.released)
         )
           fail('cas_conflict', 'Release not confirmed');
-        if (control.operation === 'upgrade') row.packageId = control.targetPackageId!;
+        if (control.operation === 'upgrade') {
+          row.packageId = control.targetPackageId!;
+          const binding = control.pendingManifestBinding;
+          if (
+            binding &&
+            !(control.manifestBindings ??= []).some((b) => b.packageId === binding.packageId)
+          )
+            control.manifestBindings.push(binding);
+          delete control.pendingManifestBinding;
+        }
         if (control.operation === 'revoke') {
           row.observedState = 'tombstoned';
           row.revokedAt = this.now().toISOString();
@@ -1691,7 +1897,134 @@ export class StandardPluginService {
     if (current.installation.observedState === 'failed') return this.disable(actor, id, expected);
     return current.installation;
   }
-  /** Internal recovery only: clean interrupted activation or finish a durable release. */
+  /** Whether a disabled installation was last stopped by the system's cleanup of an interrupted
+   * activation, which no actor chose. */
+  async stoppedByActivationCleanup(actor: StandardActor, id: string): Promise<boolean> {
+    await this.authorize(actor, 'read', { installationId: id });
+    return this.readStandard(actor.tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      return row.desiredState === 'disabled' && !!this.systemStop(state, row, control, false);
+    });
+  }
+  /** The actor that last enabled an installation which is not running although no actor stopped
+   * it: the system's cleanup disabled it, or its own restore then failed to activate it. An actor's
+   * disable, revoke or failed enable stands on its own, and so does a trust withdrawal for the
+   * package since that enable request. */
+  private systemStop(
+    state: StandardState,
+    row: StandardState['installations'][number],
+    control: StandardControl,
+    unrestored: boolean
+  ): StandardActor | null {
+    if (control.phase !== 'idle') return null;
+    if (
+      unrestored
+        ? row.desiredState !== 'enabled' || row.observedState !== 'failed'
+        : row.desiredState !== 'disabled' || row.observedState !== 'installed_disabled'
+    )
+      return null;
+    const own = state.audits.filter((audit: StandardAudit) => audit.installationId === row.id);
+    const enabled = own.findLastIndex((audit) => audit.action === 'enable_requested');
+    if (enabled < 0) return null;
+    if (unrestored) {
+      // Only the system's own restore is retried; an actor's failed enable is theirs to retry.
+      if (own[enabled - 1]?.action !== 'system_restore_requested') return null;
+    } else {
+      const stop = own.findLast((audit) =>
+        ['disable_requested', 'revoke_requested', 'activation_cleanup_requested'].includes(
+          audit.action
+        )
+      );
+      if (stop?.action !== 'activation_cleanup_requested' || stop.detail.initiatedBy !== 'system')
+        return null;
+    }
+    const key = storedBuiltinPackageName(revision(state, row.packageId).packageKey);
+    const lineage = new Set(
+      state.revisions
+        .filter((rev) => storedBuiltinPackageName(rev.packageKey) === key)
+        .map((rev) => rev.packageId)
+    );
+    const enabledAt = state.audits.findLastIndex(
+      (audit) => audit.installationId === row.id && audit.action === 'enable_requested'
+    );
+    if (
+      state.audits.some(
+        (audit, index) =>
+          index > enabledAt &&
+          audit.action === 'code_revoked' &&
+          lineage.has(String(audit.detail.packageId))
+      )
+    )
+      return null;
+    const requested = state.audits[enabledAt]!;
+    return {
+      tenantId: requested.tenantId,
+      subjectId: requested.actorId,
+      subjectKind: requested.actorKind
+    };
+  }
+  /** One automatic restore per process and installation. A component that cannot be acquired
+   * now is left to the next start instead of being retried in this one. */
+  private readonly restores = new Set<string>();
+  private async restoreStopped(
+    tenantId: string,
+    id: string,
+    approvedDigest?: string
+  ): Promise<PluginInstallationRecord | null> {
+    const key = JSON.stringify([tenantId, id]);
+    if (this.restores.has(key)) return null;
+    const stop = await this.readStandard(tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      return this.systemStop(state, row, control, row.observedState === 'failed');
+    });
+    if (!stop) return null;
+    this.restores.add(key);
+    const { installation: current } = await this.inspect(stop, id);
+    await this.store.transactStandard(tenantId, (state) => {
+      const { row } = installation(state, id);
+      this.audit(state, stop, 'system_restore_requested', row, { initiatedBy: 'system' });
+    });
+    return this.enable(stop, id, current.controlVersion, approvedDigest);
+  }
+  /** Re-enable what the system stopped, under the actor that last enabled it. Only a Bundle's
+   * shipped digest may be approved here; nothing else about trust changes. */
+  async restoreSystemStop(
+    actor: StandardActor,
+    id: string,
+    approvedDigest?: string
+  ): Promise<PluginInstallationRecord | null> {
+    await this.authorize(actor, 'read', { installationId: id });
+    return this.restoreStopped(actor.tenantId, id, approvedDigest);
+  }
+  /** Restore, once per process, every installation in the actor's tenant that the system stopped
+   * and no actor keeps stopped. A host calls this once its owners have resumed. */
+  async recoverSystemStopped(actor: StandardActor): Promise<void> {
+    await this.authorize(actor, 'read');
+    const stopped = await this.readStandard(actor.tenantId, (state) =>
+      state.installations.flatMap((row) =>
+        row.observedState !== 'tombstoned' &&
+        (row.desiredState === 'disabled' || row.observedState === 'failed')
+          ? [row.id]
+          : []
+      )
+    );
+    for (const id of stopped) await this.restoreCleaned(actor.tenantId, id);
+  }
+  /** A Bundle returns through provisioning, which knows its shipped digest. */
+  private async restoreCleaned(tenantId: string, id: string): Promise<void> {
+    try {
+      const bundle = await this.readStandard(tenantId, (state) =>
+        revision(state, installation(state, id).row.packageId).components.some(
+          (component) => component.kind === 'bundle-host'
+        )
+      );
+      if (!bundle) await this.restoreStopped(tenantId, id);
+    } catch {
+      // The durable system stop stands, and the next start tries again.
+    }
+  }
+  /** Internal recovery only: clean interrupted activation or finish a durable release. An
+   * activation the system cleaned up is then restored once. */
   async reconcileTransitions(limit = 50): Promise<{
     completed: number;
     draining: number;
@@ -1702,6 +2035,7 @@ export class StandardPluginService {
       draining: 0,
       failed: [] as { tenantId: string; installationId: string; message: string }[]
     };
+    const cleaned: { tenantId: string; installationId: string }[] = [];
     const targets = await this.store.pendingStandardTransitions(
       limit,
       this.standardTransitionCursor ?? undefined
@@ -1709,19 +2043,21 @@ export class StandardPluginService {
     for (const target of targets) {
       this.standardTransitionCursor = target;
       try {
-        const row = await this.store.withStandardTransitionLock(
+        const settled = await this.store.withStandardTransitionLock(
           target.tenantId,
           target.installationId,
           async () => {
+            // Interrupted activation records its cleanup here: this must commit, not read a snapshot.
             const pending = await this.store.transactStandard(target.tenantId, (state) => {
               const { row, control } = installation(state, target.installationId);
               if (!control.operationId || !control.operation) return null;
-              const initiatingAction =
-                control.phase === 'activating' || control.phase === 'activation_failed'
-                  ? 'enable_requested'
-                  : control.phase === 'releasing'
-                    ? `${control.operation}_requested`
-                    : null;
+              const interrupted =
+                control.phase === 'activating' || control.phase === 'activation_failed';
+              const initiatingAction = interrupted
+                ? 'enable_requested'
+                : control.phase === 'releasing'
+                  ? `${control.operation}_requested`
+                  : null;
               if (!initiatingAction) return null;
               const requested = state.audits.findLast(
                 (audit) =>
@@ -1737,17 +2073,13 @@ export class StandardPluginService {
                 return fail('operation_pending', 'Transition has no initiating audit');
               // Older API processes did not hold this lock during activation.
               // Their in-flight work cannot be distinguished from a crash here.
-              if (
-                (control.phase === 'activating' || control.phase === 'activation_failed') &&
-                requested.detail.operationId !== control.operationId
-              )
-                return null;
+              if (interrupted && requested.detail.operationId !== control.operationId) return null;
               const actor: StandardActor = {
                 tenantId: target.tenantId,
                 subjectId: requested.actorId,
                 subjectKind: requested.actorKind
               };
-              if (control.phase === 'activating' || control.phase === 'activation_failed') {
+              if (interrupted) {
                 const failedOperationId = control.operationId;
                 const operationId = newEntityId();
                 row.controlVersion++;
@@ -1765,22 +2097,31 @@ export class StandardPluginService {
                   failedOperationId,
                   initiatedBy: 'system'
                 });
-                return { actor, operationId };
+                return { actor, operationId, cleanedUp: true };
               }
-              return { actor, operationId: control.operationId };
+              return {
+                actor,
+                operationId: control.operationId,
+                cleanedUp: requested.action === 'activation_cleanup_requested'
+              };
             });
             if (!pending) return null;
-            return this.finishReleaseLocked(
+            const row = await this.finishReleaseLocked(
               pending.actor,
               target.installationId,
               pending.operationId,
               true
             );
+            return { row, cleanedUp: pending.cleanedUp };
           }
         );
-        if (!row) continue;
+        if (!settled) continue;
+        const { row, cleanedUp } = settled;
         if (row.observedState === 'releasing') result.draining++;
-        else result.completed++;
+        else {
+          result.completed++;
+          if (cleanedUp) cleaned.push(target);
+        }
       } catch (error) {
         if (
           error instanceof StandardPluginError &&
@@ -1794,7 +2135,15 @@ export class StandardPluginService {
         });
       }
     }
+    for (const { tenantId, installationId } of cleaned)
+      await this.restoreCleaned(tenantId, installationId);
     return result;
+  }
+  /** Read-only snapshot under the same partition invariants as a transaction. */
+  private async readStandard<T>(tenantId: string, read: (state: StandardState) => T): Promise<T> {
+    return this.store.readStandard
+      ? this.store.readStandard(tenantId, read)
+      : this.store.transactStandard(tenantId, read);
   }
   /** Consumer fence: call immediately before each invocation, not merely once at activation. */
   async authorizeComponent(
@@ -1806,7 +2155,7 @@ export class StandardPluginService {
   ): Promise<StandardResourceContext> {
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
     const read = () =>
-      this.store.transactStandard(actor.tenantId, (state) => {
+      this.readStandard(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         cas(row, expected);
         const rev = revision(state, row.packageId);
@@ -1827,12 +2176,12 @@ export class StandardPluginService {
     const context = await read();
     await this.checkAssets(actor, context.assets);
     await this.authorize(actor, 'invoke', { installationId: id, componentId });
-    return read();
+    return context;
   }
 
   /** Resolve a skill owner receipt from trusted storage even when Session holds only its revision ID. */
   async authorizeSkillRevision(actor: StandardActor, workspaceId: string, revisionId: string) {
-    const receipt = await this.store.transactStandard(actor.tenantId, (state) => {
+    const receipt = await this.readStandard(actor.tenantId, (state) => {
       for (const control of state.controls) {
         const acquisition = control.acquisitions.find(
           (entry) => !entry.released && entry.resourceId === revisionId

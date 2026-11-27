@@ -73,14 +73,20 @@ it('runs real setRowHeight / setColumnWidth commands when a resize runner is sup
   const restore = sizeGroup.children![4]!;
   restore.onClick!();
   expect(resize).toHaveBeenLastCalledWith('defaultWidth');
-  // Auto width measures the loaded text, so it runs the real command; the
-  // remaining automatic fits still need layout measurement and stay pending.
+  // Every automatic fit measures the loaded text, so all of them run real
+  // commands instead of staying pending.
+  const autoRow = sizeGroup.children![2]!;
+  expect(autoRow.disabled).toBe(false);
+  autoRow.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoHeight');
   const autoColumn = sizeGroup.children![5]!;
   expect(autoColumn.disabled).toBe(false);
   autoColumn.onClick!();
   expect(resize).toHaveBeenLastCalledWith('autoWidth');
-  expect(sizeGroup.children![2]!.disabled).toBe(true);
-  expect(sizeGroup.children![6]!.disabled).toBe(true);
+  const autoBoth = sizeGroup.children![6]!;
+  expect(autoBoth.disabled).toBe(false);
+  autoBoth.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoBoth');
 });
 
 it('disables each resize item according to its command capability and lock state', () => {
@@ -119,6 +125,9 @@ it('requires a selection, an editable sheet, and the matching sizing command', (
   expect(sheetResizeDisabled('row', true, false, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', true, false, ['setRowHeight'])).toBe(true);
   expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
+  expect(sheetResizeDisabled('autoHeight', true, false, ['setRowHeight'])).toBe(false);
+  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth'])).toBe(true);
+  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth', 'setRowHeight'])).toBe(false);
   expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
 });

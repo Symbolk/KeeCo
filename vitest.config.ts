@@ -151,6 +151,7 @@ const SERIAL_FILES = [
   'tests/**/*electron*.test.ts',
   // real browser automation
   'tests/interaction/browser-application-scope.test.ts',
+  'tests/kee-composer-browser.test.ts',
   'tests/office-ppt-text-browser.test.ts',
   'tests/session-task-graph-browser.test.ts',
   'tests/klein-workflow-graph-browser.test.ts',

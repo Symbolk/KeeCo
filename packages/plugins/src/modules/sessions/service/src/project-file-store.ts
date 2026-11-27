@@ -1,9 +1,10 @@
 import type { ProjectTreeDirectory } from './project-file-tree.js';
 import type {
-  ProjectFileEntry,
+  ProjectFileDirectory,
   ProjectFileRead,
   ProjectFileLineRange,
   ProjectFileView,
+  ProjectFileChange,
   ProjectFileSearchHit,
   ProjectFileNodeObservation,
   ProjectFileMoveResult,
@@ -19,6 +20,7 @@ import type { ProjectTreeTransfer } from './project-tree-transfer.js';
 
 export { listProjectFilePaths } from './project-file-paths.js';
 export { ProjectError } from './project-errors.js';
+export { lineChangeStat } from './project-line-changes.js';
 export type FileWrite = ReturnType<typeof projectFileWriteSchema.parse>;
 export type FileEdit = ReturnType<typeof projectFileEditSchema.parse>;
 export type FileRemove = ReturnType<typeof projectFileRemoveSchema.parse>;
@@ -43,8 +45,9 @@ export interface ProjectFileStore {
   list(
     actor: ProjectActor,
     projectId: string,
-    prefix?: string
-  ): Promise<{ prefix: string; entries: ProjectFileEntry[]; truncated: boolean }>;
+    prefix?: string,
+    page?: { after?: string | undefined }
+  ): Promise<ProjectFileDirectory>;
   read(
     actor: ProjectActor,
     projectId: string,
@@ -58,13 +61,14 @@ export interface ProjectFileStore {
     projectId: string,
     input: FileSearch
   ): Promise<{ hits: ProjectFileSearchHit[]; scannedFiles: number; truncated: boolean }>;
-  write(actor: ProjectActor, projectId: string, input: FileWrite): Promise<ProjectFileView>;
+  /** Each mutation reports the lines it added and removed when its two texts were compared. */
+  write(actor: ProjectActor, projectId: string, input: FileWrite): Promise<ProjectFileChange>;
   edit(
     actor: ProjectActor,
     projectId: string,
     input: FileEdit
-  ): Promise<{ file: ProjectFileView; replacements: number }>;
-  remove(actor: ProjectActor, projectId: string, input: FileRemove): Promise<ProjectFileView>;
+  ): Promise<{ file: ProjectFileChange; replacements: number }>;
+  remove(actor: ProjectActor, projectId: string, input: FileRemove): Promise<ProjectFileChange>;
   observeNode(
     actor: ProjectActor,
     projectId: string,

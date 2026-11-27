@@ -269,17 +269,20 @@ it('recovers a persisted failed activation after acquisition acknowledgement and
   await app.close();
   await db.close();
   await open();
-  // Opening the current host performs durable transition recovery before returning.
+  // Opening the current host confirms the unconfirmed cleanup before returning, then returns
+  // the activation the system stopped.
   const result = await host.service.reconcileTransitions();
   expect(result.failed).toEqual([]);
   expect(result.completed).toBe(0);
   const recovered = await host.service.inspect(actor, installation.id);
-  expect(recovered.installation.observedState).toBe('installed_disabled');
+  expect(recovered.installation).toMatchObject({
+    desiredState: 'enabled',
+    observedState: 'active'
+  });
+  // The acquisition whose acknowledgement was lost stays released; the returned one is live.
   expect(
-    (await db.query('SELECT released FROM trusted_service_acquisitions')).rows.every(
-      (r) => r.released === 1
-    )
-  ).toBe(true);
+    (await db.query('SELECT released FROM trusted_service_acquisitions ORDER BY released')).rows
+  ).toEqual([{ released: 0 }, { released: 1 }]);
   expect(await host.store.pendingStandardTransitions(10)).toEqual([]);
 });
 it('rejects another SQLite owner while the personal-local database is held', async () => {

@@ -10,6 +10,10 @@ import { z } from 'zod';
 import { createFeishuCalendarConnector } from '../connection/index.js';
 import { feishuAppInput, feishuCredential } from '../connection/api.js';
 import { createFeishuWorkspaceConnector } from './workspace.js';
+import { createFeishuDriveConnector } from './drive.js';
+import { createFeishuSheetsConnector } from './sheets.js';
+import { createFeishuBaseConnector } from './base.js';
+import { createFeishuTaskConnector } from './task.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -205,6 +209,14 @@ export function feishuProviderDefinition(
         title: '读取多维表格记录',
         dataClasses: ['personal-read', 'enterprise-read']
       },
+      'base:record:read': {
+        title: '读取多维表格记录',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'base:table:read': {
+        title: '读取多维表格数据表',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'base:record:update': {
         title: '修改多维表格记录',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
@@ -214,6 +226,10 @@ export function feishuProviderDefinition(
         dataClasses: ['personal-read', 'enterprise-read']
       },
       'task:task:read': { title: '读取任务', dataClasses: ['personal-read', 'enterprise-read'] },
+      'task:tasklist:read': {
+        title: '读取任务清单',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'task:task:write': {
         title: '查看、创建、更新和删除任务',
         dataClasses: [
@@ -282,6 +298,19 @@ export function feishuProviderDefinition(
         if (['oauth-pkce', 'device-code', 'secret-input'].includes(authMethod)) return 'user';
         return null;
       },
+      credentialReferenceIdentityAllowed: ({
+        identityKind,
+        clientId,
+        subject,
+        tenantKey,
+        grantedScopes,
+        expiresAt
+      }) =>
+        !!tenantKey &&
+        !!expiresAt &&
+        (identityKind === 'app'
+          ? subject === `app:${clientId}` && grantedScopes.includes('tenant:tenant:readonly')
+          : !!subject && !subject.startsWith('app:')),
       // Historical manual tokens have no verified scope/lifetime/app binding.
       // Keep their records for explicit OAuth renewal; refuse them at each
       // invocation authority fence, independently of advertised auth methods.
@@ -382,6 +411,10 @@ export function createFeishuProviderPlugin(
       ctx.connections.provider(feishuProviderDefinition());
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
+      ctx.connections.connector(createFeishuDriveConnector());
+      ctx.connections.connector(createFeishuSheetsConnector());
+      ctx.connections.connector(createFeishuBaseConnector());
+      ctx.connections.connector(createFeishuTaskConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -400,6 +433,10 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.provider(feishuProviderDefinition(resolveSystemProxy));
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
+      ctx.connections.connector(createFeishuDriveConnector());
+      ctx.connections.connector(createFeishuSheetsConnector());
+      ctx.connections.connector(createFeishuBaseConnector());
+      ctx.connections.connector(createFeishuTaskConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

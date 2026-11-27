@@ -1,10 +1,15 @@
-import type { CordisInventoryEntry, PluginCatalogSection } from '@keeco/contracts';
+import type {
+  CapabilityOrigin,
+  CordisInventoryEntry,
+  PluginCatalogSection
+} from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   bundledCatalogDisplay,
   generatedPackageSection,
   legacyCatalogPurpose
 } from '@keeco/plugins/catalog/client';
+import { packageOrigin } from './capabilityOrigin';
 import {
   catalogRowMatches,
   localText,
@@ -22,17 +27,32 @@ export const pluginPurposes = {
   other: '其他用途'
 } as const;
 export type PluginPurpose = keyof typeof pluginPurposes;
+const purposeOrder = Object.keys(pluginPurposes) as PluginPurpose[];
+export function isPluginPurpose(value: string): value is PluginPurpose {
+  return Object.hasOwn(pluginPurposes, value);
+}
 
 export const pluginSections = {
-  lingji: '灵玑',
+  linkee: '灵玑OS',
   builtin: '内置',
-  apps: '应用插件',
+  apps: '应用',
   other: '其他'
 } as const satisfies Record<PluginCatalogSection, string>;
 
+// Apply placement to installed revisions as well as current bundled offers.
+const applicationHosts = new Set([
+  'agenda',
+  'calendar',
+  'directory',
+  'documents',
+  'knowledge-subscription',
+  'meeting'
+]);
+
 export function packageSection(pkg: PluginPackage): PluginCatalogSection {
-  if (pkg.section) return pkg.section;
   const host = pkg.hostKey ?? pkg.builtin;
+  if (host && applicationHosts.has(host)) return 'apps';
+  if (pkg.section) return pkg.section;
   const section = bundledCatalogDisplay(host)?.section;
   if (section) return section;
   if (generatedPackageSection(pkg.generatedBy)) return 'apps';
@@ -87,16 +107,21 @@ export function belongsToPackage(row: CordisInventoryEntry, pkg: PluginPackage) 
   return row.package?.key === pkg.packageKey && row.package.digest === pkg.digest;
 }
 
-export function pluginDirectorySections(
+/** Every kind groups by the purpose its manifest declares, the same way for all three catalogs. */
+export function catalogSections(
   packages: PluginPackage[],
   entries: CordisInventoryEntry[],
   language: string,
-  group: string | null,
-  search: string,
-  status: string,
-  statusOf: (pkg: PluginPackage) => string
+  filter: {
+    purpose?: string | null;
+    origin?: string | null;
+    search?: string;
+    status?: string;
+  },
+  statusOf?: (pkg: PluginPackage) => string
 ) {
-  const term = search.trim().toLocaleLowerCase();
+  const term = (filter.search ?? '').trim().toLocaleLowerCase();
+  const status = filter.status ?? '';
   // Saved links may still filter by a module's load state.
   const runtimeStatus = status.startsWith('cordis-');
   const groupedModules = new Map<string, CordisInventoryEntry[]>();
@@ -122,32 +147,37 @@ export function pluginDirectorySections(
       .toLocaleLowerCase()
       .includes(term);
   }
-  const available = new Set<PluginCatalogSection>();
+  const available = new Set<PluginPurpose>();
+  const origins = new Set<CapabilityOrigin>();
   const states = new Set<string>();
-  const rows = new Map<PluginCatalogSection, CatalogRow[]>();
+  const rows = new Map<PluginPurpose, CatalogRow[]>();
   for (const pkg of packages) {
-    const section = packageSection(pkg);
-    available.add(section);
-    if (group && group !== section) continue;
-    const state = statusOf(pkg);
-    states.add(state);
+    const purpose = packagePurpose(pkg);
+    available.add(purpose);
+    const origin = packageOrigin(pkg);
+    origins.add(origin);
+    if (filter.purpose && filter.purpose !== purpose) continue;
+    if (filter.origin && filter.origin !== origin) continue;
+    const state = statusOf?.(pkg);
+    if (state) states.add(state);
     const modules = groupedModules.get(coordinate(pkg.packageKey, pkg.digest));
-    if (status && (runtimeStatus ? !modules : status !== state)) continue;
+    if (status && (runtimeStatus ? !modules : state !== status)) continue;
     const row = { name: pluginName(pkg, language), pkg };
     if (!catalogRowMatches(row, 'plugins', language, term) && !modules?.some(matchesModule))
       continue;
-    const list = rows.get(section) ?? [];
+    const list = rows.get(purpose) ?? [];
     list.push(row);
-    rows.set(section, list);
+    rows.set(purpose, list);
   }
-  const filters = Object.entries(pluginSections).filter(([key]) =>
-    available.has(key as PluginCatalogSection)
-  );
+  const filters = purposeOrder
+    .filter((key) => available.has(key))
+    .map((key) => [key, pluginPurposes[key]] as const);
   return {
     filters,
+    origins,
     states: [...states],
     sections: filters.flatMap(([key, label]) => {
-      const items = rows.get(key as PluginCatalogSection);
+      const items = rows.get(key);
       return items ? [{ key, label, rows: items }] : [];
     })
   };

@@ -212,6 +212,12 @@ export interface ProjectFileEntry {
   version: number | null;
   sizeBytes: number | null;
 }
+export type ProjectFileDirectory = {
+  prefix: string;
+  entries: ProjectFileEntry[];
+  truncated: boolean;
+  nextCursor?: string;
+};
 export interface ProjectFilePathIndex {
   paths: string[];
   truncated: boolean;
@@ -224,6 +230,13 @@ export interface ProjectFileView {
   updatedAt: string;
   lifecycle: 'alive' | 'deleted';
 }
+/** Lines a file mutation added and removed, as the file owner compared the two texts. */
+export interface ProjectLineChanges {
+  added: number;
+  removed: number;
+}
+/** The file after a mutation, with the lines that mutation changed when it compared them. */
+export type ProjectFileChange = ProjectFileView & { changes?: ProjectLineChanges };
 export interface ProjectFileSearchHit {
   path: string;
   line: number;
@@ -294,7 +307,7 @@ export interface ProjectCatalogView {
 }
 
 export interface ProjectRepositoryLink {
-  provider: 'github' | 'gitee';
+  provider: string;
   connectionId: string;
   externalId: string;
   owner: string;

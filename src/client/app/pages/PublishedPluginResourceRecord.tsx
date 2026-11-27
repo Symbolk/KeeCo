@@ -1,3 +1,4 @@
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
@@ -23,7 +24,8 @@ import type { PluginDetailSection } from '@keeco/components/advanced/market/Plug
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
-import { packagePurpose, packageSection, pluginPurposes, pluginSections } from './pluginDirectory';
+import { packageOrigin } from './capabilityOrigin';
+import { packagePurpose, pluginPurposes } from './pluginDirectory';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { ResourceInstallActions } from './plugin-resources/ResourceInstallActions';
 import { ResourceInstallationSettings } from './plugin-resources/ResourceInstallationSettings';
@@ -135,14 +137,13 @@ export function PublishedPluginResourceRecord({
         name={detail.item.name}
         titleTags={<PluginCatalogStatus state={status} />}
         publisher={
-          detail.item.kind === 'skill' ? (
+          <>
             <CapabilitySourceTag
-              source={[copy('技能市场'), detail.item.publisherName].filter(Boolean).join(' · ')}
-              to="/market/skills?view=discover"
+              origin={packageOrigin(pkg)}
+              to={detail.item.kind === 'skill' ? '/market/skills?view=discover' : undefined}
             />
-          ) : (
-            detail.item.publisherName
-          )
+            {detail.item.kind === 'agent' && detail.item.publisherName}
+          </>
         }
         description={detail.item.summary}
         icon={icon}
@@ -180,15 +181,10 @@ export function PublishedPluginResourceRecord({
         sections={sections}
         factsHeading={copy('关于')}
         facts={[
-          ...(category === 'plugins'
-            ? [{ label: copy('分区'), value: copy(pluginSections[packageSection(pkg)]) }]
-            : []),
-          category === 'plugins'
-            ? { label: copy('用途'), value: copy(pluginPurposes[packagePurpose(pkg)]) }
-            : {
-                label: copy('类别'),
-                value: copy(detail.item.kind === 'agent' ? '智能体' : '技能')
-              },
+          {
+            label: copy('分类'),
+            value: copy(pluginPurposes[packagePurpose(pkg)])
+          },
           { label: copy('版本'), value: detail.version.label }
         ]}
       />
@@ -376,11 +372,7 @@ function PublishedInstallation({
         {copy(installationStatus(current))} {result?.effective?.version?.label}
       </p>
       {state.isError && (
-        <ContentState
-          tone="error"
-          title={copy('暂时无法读取安装状态。')}
-          actions={<Button onClick={() => void state.refetch()}>{copy('重试')}</Button>}
-        />
+        <LoadFailure title={copy('暂时无法读取安装状态。')} onRetry={state.refetch} />
       )}
       {result && !state.isError && (
         <>

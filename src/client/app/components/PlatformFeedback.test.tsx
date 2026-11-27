@@ -20,6 +20,7 @@ describe('PlatformFeedback', () => {
   const mutateAsync = vi.fn();
 
   beforeEach(() => {
+    mutateAsync.mockClear();
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
@@ -73,5 +74,64 @@ describe('PlatformFeedback', () => {
     expect(await screen.findByText('扫码打开当前平台入口')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it.each([
+    {
+      title: '   ',
+      description: 'A detailed description',
+      error: '请输入反馈主题'
+    },
+    {
+      title: 'Search feedback',
+      description: '        ',
+      error: '请说明反馈内容'
+    },
+    {
+      title: 'Search feedback',
+      description: '   short    ',
+      error: '反馈说明至少 8 个字符'
+    }
+  ])('validates feedback after trimming input ($error)', async ({ title, description, error }) => {
+    render(
+      <AntdApp>
+        <MemoryRouter>
+          <PlatformFeedback variant="host" open />
+        </MemoryRouter>
+      </AntdApp>
+    );
+
+    fireEvent.change(await screen.findByLabelText('反馈主题'), { target: { value: title } });
+    fireEvent.change(screen.getByLabelText('反馈说明'), { target: { value: description } });
+    fireEvent.click(screen.getByRole('button', { name: '提交' }));
+
+    expect(await screen.findByText(error)).toBeTruthy();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('submits valid feedback with surrounding whitespace removed', async () => {
+    render(
+      <AntdApp>
+        <MemoryRouter>
+          <PlatformFeedback variant="host" open />
+        </MemoryRouter>
+      </AntdApp>
+    );
+
+    fireEvent.change(await screen.findByLabelText('反馈主题'), {
+      target: { value: '  Search feedback  ' }
+    });
+    fireEvent.change(screen.getByLabelText('反馈说明'), {
+      target: { value: '  A detailed description  ' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '提交' }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledOnce());
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Search feedback',
+        description: expect.stringMatching(/\n\nA detailed description$/)
+      })
+    );
   });
 });

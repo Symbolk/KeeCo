@@ -45,6 +45,7 @@ export type ClientPortErrorCode =
   | 'already_human_controlled'
   | 'not_controller'
   | 'handoff_pending'
+  | 'handback_observation_failed'
   | 'observer_missing'
   | 'view_not_negotiable'
   | 'observation_stale'
@@ -518,15 +519,38 @@ export class ClientPortService implements ClientPort {
     });
   }
 
-  async resume(resourceId: string, expectedFence?: number): Promise<ResumeResult> {
-    const { resource, lease } = await this.resourceAndLease(resourceId);
-    if (!lease || lease.holder.kind !== 'controller')
-      throw new ClientPortError('not_controller', 'no controller lease to hand back');
-    if (lease.holder.subjectId !== this.deps.subjectId)
-      throw new ClientPortError('not_controller', 'controller lease held by another account');
-    if (expectedFence !== undefined && expectedFence !== Number(lease.fence))
-      throw new ClientPortError('not_controller', '此标签页的控制权已改变，请确认当前状态。');
+  async resume(
+    resourceId: string,
+    expectedFence?: number,
+    workflow?: {
+      prepare(fence: number): Promise<boolean>;
+      isPrepared(fence: number): Promise<boolean>;
+    }
+  ): Promise<ResumeResult> {
     return this.deps.control.withResourceControl(resourceId, async () => {
+      const { resource, lease: active } = await this.resourceAndLease(resourceId);
+      const lease =
+        active ??
+        (workflow && RESOURCE_ACTIVE_SET.includes(resource.status)
+          ? (await this.deps.store.listResourceLeases(resourceId))[0]
+          : undefined);
+      if (!lease || lease.holder.kind !== 'controller')
+        throw new ClientPortError('not_controller', 'no controller lease to hand back');
+      if (lease.holder.subjectId !== this.deps.subjectId)
+        throw new ClientPortError('not_controller', 'controller lease held by another account');
+      if (expectedFence !== undefined && expectedFence !== Number(lease.fence))
+        throw new ClientPortError('not_controller', '此标签页的控制权已改变，请确认当前状态。');
+      const recovering = !active;
+      if (!recovering && resource.fence !== lease.fence)
+        throw new ClientPortError('not_controller', 'handback raced a transfer');
+      if (
+        recovering &&
+        (lease.status !== 'revoked' ||
+          lease.revokedReason !== 'handback' ||
+          resource.fence !== lease.fence + 1n ||
+          !(await workflow?.isPrepared(Number(lease.fence))))
+      )
+        throw new ClientPortError('not_controller', 'no prepared workflow return to retry');
       if ((await this.inFlightOperations(resourceId, true)).length)
         throw new ClientPortError('handoff_pending', '先前操作尚未结束，请稍后再交还控制权。');
       const observe = this.deps.context.observeFresh;
@@ -535,20 +559,26 @@ export class ClientPortService implements ClientPort {
           'observer_missing',
           'resume requires a fresh observation; no observer is wired'
         );
-      // Handback RAISES the fence (§12.2): revoke (not voluntary release), so
-      // the human lease's queued input dies and every old token/ticket is stale.
-      const revoked = await this.deps.leases.revoke({
-        leaseId: lease.id,
-        reason: 'handback',
-        onlyIfActive: true
+      const prepared = recovering || (await workflow?.prepare(Number(lease.fence)));
+      let fence = Number(resource.fence);
+      if (!recovering) {
+        // Revoke so queued input and view tickets at the human fence become stale.
+        const revoked = await this.deps.leases.revoke({
+          leaseId: lease.id,
+          reason: 'handback',
+          onlyIfActive: true
+        });
+        if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
+        const refreshed = await this.deps.store.getResource(resourceId);
+        fence = Number((refreshed ?? resource).fence);
+        this.deps.context.onFenceMoved?.(resourceId, fence);
+        if (prepared && refreshed?.fence !== lease.fence + 1n)
+          throw new ClientPortError('not_controller', 'handback raced a transfer');
+      }
+      const observed = await observe(resourceId).catch((error: unknown) => {
+        if (!prepared) throw error;
+        throw new ClientPortError('handback_observation_failed', '网页暂时无法读取，请重试交还。');
       });
-      if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
-      const refreshed = await this.deps.store.getResource(resourceId);
-      const fence = Number((refreshed ?? resource).fence);
-      this.deps.context.onFenceMoved?.(resourceId, fence);
-      // The old controller and its viewers must see the transfer even if the
-      // post-handback observation is delayed or fails during navigation.
-      const observed = await observe(resourceId);
       // An idle tab stays available for the next run. A one-call borrow ends
       // at its original fence and cannot acquire a fresh lease on handback.
       let regrantedLeaseId: string | null = null;

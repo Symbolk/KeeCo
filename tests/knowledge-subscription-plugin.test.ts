@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { localizedAsset } from '@keeco/contracts';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { knowledgeBriefArguments } from '@keeco/plugins/knowledge-subscription/host/service';
 import { configSchema } from '@keeco/config';
@@ -65,10 +66,7 @@ it.each(['unconfigured', 'brief', 'video'])(
         .json()
         .packages.find((row: { hostKey?: string }) => row.hostKey === 'knowledge-subscription');
       expect(shipped).toBeDefined();
-      // Catalog entries carry a per-language presentation object (see
-      // `standardPluginCatalogEntry`), not the standard asset shape that
-      // `localizedAsset` reads: string | { zh, en } | i18n.
-      expect(shipped.name).toMatchObject({ 'zh-CN': '知识订阅', en: 'Knowledge subscriptions' });
+      expect(localizedAsset(shipped, 'zh-CN').name).toBe('知识订阅');
       if (mode === 'unconfigured') {
         const installations = await host.app.inject({
           url: '/api/v1/standard-plugins/installations',

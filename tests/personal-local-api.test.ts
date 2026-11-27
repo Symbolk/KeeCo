@@ -272,8 +272,9 @@ describe('personal-local HTTP base', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().commands.map((command: { command: string }) => command.command)).toEqual(
-      ['/ask', '/plan', '/execute', '/goal', '/compact', '/permission']
+      ['/ask', '/plan', '/execute', '/goal', '/compact']
     );
+    expect(response.json().reservedCommands).toContain('/permission');
     expect(response.json().commands[0].action).toEqual({ type: 'task-mode', mode: 'ask' });
   });
 

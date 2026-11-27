@@ -32,12 +32,12 @@ export async function registerDocumentation(
       redirect: false
     });
     docs.get('/docs', (_request, reply) => reply.sendFile('index.html'));
-    // Compatibility for published documentation permalinks using the retired name.
-    docs.get('/docs/app/aaas', (_request, reply) => reply.redirect('/docs/app/agent-catalog', 308));
     // Docusaurus emits both app/coding-agent.html and app/coding-agent/.
     // Prefer the page over that directory, including for trailing-slash URLs.
     docs.get<{ Params: { '*': string } }>('/docs/*', async (request, reply) => {
       const relative = request.params['*'].replace(/\/$/, '') || 'index';
+      // Compatibility for published documentation permalinks using the retired name.
+      if (relative === 'app/aaas') return reply.redirect('/docs/app/agent-catalog', 308);
       if (
         relative.includes('\\') ||
         relative.split('/').some((part) => !part || part.startsWith('.'))

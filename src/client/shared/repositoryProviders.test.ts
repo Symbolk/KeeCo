@@ -19,11 +19,12 @@ describe('isRepositoryProvider', () => {
       expect(isRepositoryProvider(other), other).toBe(false);
   });
 
-  it('agrees with the contracts enum so the two never drift apart', async () => {
+  it('uses valid provider IDs while allowing other registered providers in the contract', async () => {
     const { repositoryProviderSchema } = await import('@keeco/contracts');
-    expect([...REPOSITORY_PROVIDER_IDS].sort()).toEqual(
-      [...repositoryProviderSchema.options].sort()
-    );
+    for (const id of REPOSITORY_PROVIDER_IDS)
+      expect(repositoryProviderSchema.safeParse(id).success).toBe(true);
+    expect(repositoryProviderSchema.safeParse('custom-provider').success).toBe(true);
+    expect(isRepositoryProvider('custom-provider')).toBe(false);
   });
 });
 

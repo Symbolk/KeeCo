@@ -8,6 +8,7 @@ import {
   generateWithEmptyCompletionRetry as generateWithRetry,
   withEmptyCompletionRetry,
   type ModelGenerateRequest,
+  type ModelResponse,
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
 
@@ -160,6 +161,106 @@ describe('empty completion classification', () => {
     }).generate(request());
     expect(turn.content).toBe('你好');
   });
+
+  it('preserves accumulated Gemini SSE chunks and trailing usage on MAX_TOKENS truncation', async () => {
+    const baseUrl = await sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'part one ' }], role: 'model' }, index: 0 }],
+        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 3, totalTokenCount: 7 }
+      }),
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: 'part two' }], role: 'model' },
+            finishReason: 'MAX_TOKENS',
+            index: 0
+          }
+        ]
+      }),
+      JSON.stringify({
+        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 100, totalTokenCount: 104 }
+      })
+    ]);
+    const adapter = new GeminiGenerateContentModelAdapter({ baseUrl, model: 'g', apiKey: 'k' });
+
+    const acceptedDeltas: ModelStreamDelta[] = [];
+    const accepted = await adapter.generate(
+      request({
+        acceptTruncatedOutput: true,
+        onDelta: (delta) => acceptedDeltas.push(delta)
+      })
+    );
+    expect(acceptedDeltas.map((delta) => delta.text).filter(Boolean)).toEqual([
+      'part one ',
+      'part two'
+    ]);
+    expect(accepted).toMatchObject({
+      content: 'part one part two',
+      finishReason: 'length',
+      termination: 'max-tokens',
+      usage: { promptTokens: 4, completionTokens: 100, totalTokens: 104 }
+    });
+
+    const rejectedDeltas: ModelStreamDelta[] = [];
+    await expect(
+      adapter.generate(
+        request({
+          onDelta: (delta) => rejectedDeltas.push(delta)
+        })
+      )
+    ).rejects.toMatchObject({
+      code: 'provider_truncated',
+      usage: { promptTokens: 4, completionTokens: 100, totalTokens: 104 }
+    });
+    expect(rejectedDeltas.map((delta) => delta.text).filter(Boolean)).toEqual([
+      'part one ',
+      'part two'
+    ]);
+  });
+
+  it('preserves streamed Gemini text and usage when terminal MAX_TOKENS or SAFETY frame carries empty parts', async () => {
+    const truncatedBaseUrl = await sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'streamed prefix' }], role: 'model' } }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 }
+      }),
+      JSON.stringify({
+        candidates: [{ content: { parts: [], role: 'model' }, finishReason: 'MAX_TOKENS' }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 256, totalTokenCount: 266 }
+      })
+    ]);
+    const truncated = await new GeminiGenerateContentModelAdapter({
+      baseUrl: truncatedBaseUrl,
+      model: 'g',
+      apiKey: 'k'
+    }).generate(request({ acceptTruncatedOutput: true }));
+    expect(truncated).toMatchObject({
+      content: 'streamed prefix',
+      finishReason: 'length',
+      termination: 'max-tokens',
+      usage: { promptTokens: 10, completionTokens: 256, totalTokens: 266 }
+    });
+
+    const refusedBaseUrl = await sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'safe prefix' }], role: 'model' } }],
+        usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 2, totalTokenCount: 10 }
+      }),
+      JSON.stringify({
+        candidates: [{ content: { parts: [], role: 'model' }, finishReason: 'SAFETY' }]
+      })
+    ]);
+    await expect(
+      new GeminiGenerateContentModelAdapter({
+        baseUrl: refusedBaseUrl,
+        model: 'g',
+        apiKey: 'k'
+      }).generate(request())
+    ).rejects.toMatchObject({
+      code: 'provider_refused',
+      usage: { promptTokens: 8, completionTokens: 2, totalTokens: 10 }
+    });
+  });
 });
 
 const empty = (usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 }) =>
@@ -269,5 +370,60 @@ describe('empty completion retry', () => {
     const client = withEmptyCompletionRetry({ id: 'm', generate: async () => answer });
     expect(client.id).toBe('m');
     expect(await client.generate(request())).toBe(answer);
+  });
+});
+
+describe('transient refusal retry', () => {
+  const policy = { transientHttpRetries: 2 as const };
+
+  it('repeats a transient refusal up to the policy, then rethrows the last one', async () => {
+    const waits: number[] = [];
+    const generate = vi.fn(async () => {
+      throw new ProviderHttpError('provider_http_error', 503, 'model provider HTTP 503');
+    });
+    await expect(
+      generateWithRetry(
+        generate,
+        request(),
+        async (attempt) => {
+          waits.push(attempt);
+        },
+        policy
+      )
+    ).rejects.toMatchObject({ code: 'provider_http_error', status: 503 });
+    expect(generate).toHaveBeenCalledTimes(3);
+    expect(waits).toEqual([1, 2]);
+  });
+
+  it('keeps reported usage, cut streams, timeouts and unreachable providers out of the policy', async () => {
+    for (const error of [
+      new ProviderHttpError('provider_http_error', 503, 'model provider HTTP 503', {
+        promptTokens: 1,
+        completionTokens: 0,
+        totalTokens: 1
+      }),
+      new ProviderHttpError('provider_stream_interrupted', 200, 'cut'),
+      new ProviderHttpError('provider_timeout', 0, 'timed out'),
+      new ProviderHttpError('provider_unreachable', 0, 'model provider unreachable')
+    ]) {
+      const generate = vi.fn(async () => {
+        throw error;
+      });
+      await expect(generateWithRetry(generate, request(), async () => {}, policy)).rejects.toBe(
+        error
+      );
+      expect(generate).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('repeats a refusal a device-model peer already classified', async () => {
+    const answer: ModelResponse = { content: 'ok', toolCalls: [] };
+    const generate = vi.fn(async (): Promise<ModelResponse> => {
+      if (generate.mock.calls.length < 2)
+        throw Object.assign(new Error('provider_rate_limited'), { code: 'provider_rate_limited' });
+      return answer;
+    });
+    expect(await generateWithRetry(generate, request(), async () => {}, policy)).toBe(answer);
+    expect(generate).toHaveBeenCalledTimes(2);
   });
 });

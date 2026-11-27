@@ -8,7 +8,8 @@ export function CapabilityList({
   controls,
   notice,
   children,
-  layout = 'grid'
+  layout = 'grid',
+  heading = true
 }: {
   title: string;
   controls?: ReactNode;
@@ -16,12 +17,15 @@ export function CapabilityList({
   children: ReactNode;
   /** Cards use two columns, add columns on a wide section, and become one column when narrow. */
   layout?: 'list' | 'grid';
+  /** A list that is the page's only group has no heading of its own. */
+  heading?: boolean;
 }) {
-  const heading = useId();
+  const headingId = useId();
+  if (!heading) return <CapabilityCardGrid>{children}</CapabilityCardGrid>;
   return (
-    <section className="capability-list-section" aria-labelledby={heading}>
+    <section className="capability-list-section" aria-labelledby={headingId}>
       <header>
-        <h2 id={heading}>{title}</h2>
+        <h2 id={headingId}>{title}</h2>
         {controls}
       </header>
       {notice}

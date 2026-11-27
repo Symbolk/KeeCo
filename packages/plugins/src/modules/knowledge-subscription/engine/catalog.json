@@ -29,6 +29,11 @@
             "minimum": 1,
             "maximum": 30,
             "default": 5
+          },
+          "layout": {
+            "type": "string",
+            "enum": ["paper", "cards"],
+            "description": "可选：简报版式。用户想快速了解、看卡片或快讯时用 cards；想要日报或细读时用 paper。用户没有表态时不要传，系统按内容选择。"
           }
         },
         "required": ["request"]

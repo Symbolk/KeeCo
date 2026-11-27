@@ -12,15 +12,18 @@
         "calendarId": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 1024
+          "maxLength": 1024,
+          "description": "日历 ID，来自 list-calendars 返回的日历列表。"
         },
         "from": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "起始时间（含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）。"
         },
         "to": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "结束时间（不含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）；必须晚于 from，且跨度不超过 31 天。"
         }
       },
       "required": ["calendarId", "from", "to"],
@@ -34,31 +37,37 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_.@-]+$"
+          "pattern": "^[A-Za-z0-9_.@-]+$",
+          "description": "日历 ID，来自 list-calendars 返回的日历列表。"
         },
         "eventId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_-]+$"
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "日程 ID，来自读取日程结果。"
         },
         "changes": {
           "type": "object",
           "properties": {
             "summary": {
+              "description": "新的日程标题。",
               "type": "string",
               "minLength": 1,
               "maxLength": 1000
             },
             "location": {
+              "description": "新的日程地点。",
               "type": "object",
               "properties": {
                 "name": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 512
+                  "maxLength": 512,
+                  "description": "地点名称。"
                 },
                 "address": {
+                  "description": "地点地址（可选）。",
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 255
@@ -68,6 +77,7 @@
               "additionalProperties": false
             },
             "startTime": {
+              "description": "新的开始时间；必须与 endTime 成对修改。",
               "anyOf": [
                 {
                   "type": "object",
@@ -79,7 +89,8 @@
                     }
                   },
                   "required": ["date"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "全天日程：日期（YYYY-MM-DD）。"
                 },
                 {
                   "type": "object",
@@ -91,15 +102,18 @@
                     "timezone": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 100
+                      "maxLength": 100,
+                      "description": "IANA 时区标识，如 Asia/Shanghai。"
                     }
                   },
                   "required": ["timestamp", "timezone"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "精确时间：Unix 秒级时间戳字符串与时区。"
                 }
               ]
             },
             "endTime": {
+              "description": "新的结束时间；必须与 startTime 成对修改。",
               "anyOf": [
                 {
                   "type": "object",
@@ -111,7 +125,8 @@
                     }
                   },
                   "required": ["date"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "全天日程：日期（YYYY-MM-DD）。"
                 },
                 {
                   "type": "object",
@@ -123,11 +138,13 @@
                     "timezone": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 100
+                      "maxLength": 100,
+                      "description": "IANA 时区标识，如 Asia/Shanghai。"
                     }
                   },
                   "required": ["timestamp", "timezone"],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "description": "精确时间：Unix 秒级时间戳字符串与时区。"
                 }
               ]
             }
@@ -146,13 +163,15 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_.@-]+$"
+          "pattern": "^[A-Za-z0-9_.@-]+$",
+          "description": "日历 ID，来自 list-calendars 返回的日历列表。"
         },
         "eventId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "pattern": "^[A-Za-z0-9_-]+$"
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "日程 ID，来自读取日程结果。"
         }
       },
       "required": ["calendarId", "eventId"],
@@ -183,7 +202,247 @@
           "pattern": "^[A-Za-z0-9_-]+$"
         }
       },
-      "required": ["folderToken"],
+      "additionalProperties": false
+    },
+    "drive-list-files": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "folderToken": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "云盘文件夹 token 或 /drive/folder/ 链接；省略时列出根目录"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sheets-read-range": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        },
+        "range": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
+        }
+      },
+      "required": ["spreadsheetToken", "range"],
+      "additionalProperties": false
+    },
+    "sheets-cells-get": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        },
+        "range": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
+        },
+        "include": {
+          "description": "要读取的内容，省略时同时读取值和公式",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["values", "formulas"]
+          }
+        }
+      },
+      "required": ["spreadsheetToken", "range"],
+      "additionalProperties": false
+    },
+    "sheets-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        }
+      },
+      "required": ["spreadsheetToken"],
+      "additionalProperties": false
+    },
+    "base-read-records": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        },
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "数据表 ID，从 table-list 获取"
+        }
+      },
+      "required": ["appToken", "tableId"],
+      "additionalProperties": false
+    },
+    "base-table-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        }
+      },
+      "required": ["appToken"],
+      "additionalProperties": false
+    },
+    "base-field-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        },
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "数据表 ID，从 table-list 获取"
+        }
+      },
+      "required": ["appToken", "tableId"],
+      "additionalProperties": false
+    },
+    "task-read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskGuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 \"task123\""
+        }
+      },
+      "required": ["taskGuid"],
+      "additionalProperties": false
+    },
+    "task-get-my-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "按任务摘要过滤，支持部分匹配"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回"
+        },
+        "createdFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看此时间之后创建的任务"
+        },
+        "dueFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之后的任务"
+        },
+        "dueTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之前的任务"
+        }
+      },
+      "additionalProperties": false
+    },
+    "task-get-related-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回"
+        }
+      },
+      "additionalProperties": false
+    },
+    "task-search": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "搜索关键词"
+        },
+        "creatorIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "创建人 open_id 列表"
+        },
+        "assigneeIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "负责人 open_id 列表"
+        },
+        "followerIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "关注人 open_id 列表"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成"
+        },
+        "dueFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之后的任务"
+        },
+        "dueTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之前的任务"
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "task-tasklists-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "read-sheet-range": {
@@ -411,7 +670,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书 /wiki/ 链接或节点 token"
+          "description": "飞书 /wiki/ 链接或节点 token；space ID 不是节点 token，请先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token"
         }
       },
       "required": ["nodeToken"],
@@ -431,7 +690,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书 /wiki/ 链接或节点 token"
+          "description": "飞书 /wiki/ 链接或节点 token；space ID 不是节点 token，请先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token"
         },
         "pageToken": {
           "type": "string",

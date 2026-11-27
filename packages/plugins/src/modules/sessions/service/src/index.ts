@@ -100,6 +100,8 @@ export * from './sync/index.js';
 
 export * from './activity.js';
 
+export * from './plugin-lifecycle.js';
+
 export * from './recovery/model.js';
 export * from './projects-pg.js';
 export * from './project-materials.js';
@@ -115,6 +117,7 @@ export { isCompanionGreetingActor } from './companion-greeting.js';
 export { canonicalJson } from './canonical-json.js';
 
 export * from './projects-sqlite.js';
+export { listedSessionSql } from './catalog-listing-sqlite.js';
 
 export * from './project-files-sqlite.js';
 export * from './project-materials-sqlite.js';

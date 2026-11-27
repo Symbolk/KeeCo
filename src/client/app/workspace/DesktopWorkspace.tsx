@@ -32,6 +32,12 @@ import {
 } from './MaterialsNavigation';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import {
+  homeRecentScope,
+  recentHomeApplications,
+  recordHomeUsage
+} from '@keeco/shared/systemAppearance/homeRecentUsage';
+import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -84,6 +90,15 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   // native carrier, so web/desktop behavior stays byte-for-byte the same.
   useNativeBackIntentController();
   const current = surfaceFor(location);
+  const recentScope = homeRecentScope(user);
+  const openApplication = recentHomeApplications.find((id) => {
+    const root = applicationCatalog[id].href.split('/')[1];
+    return location.pathname === `/${root}` || location.pathname.startsWith(`/${root}/`);
+  });
+  useEffect(() => {
+    if (openApplication)
+      recordHomeUsage(recentScope, [{ kind: 'application', id: openApplication }]);
+  }, [recentScope, openApplication]);
   const homeActive = current.id === 'home' || current.id === 'session';
   const [surfaces, setSurfaces] = useState<Surface[]>(() =>
     current.id === 'home' ? [current] : [{ id: 'home', location: homeLocation }, current]
@@ -180,6 +195,7 @@ function SurfacePanel({
       <div className="unified-surface-content">
         <PageErrorBoundary
           resetKey={surface.location.key}
+          collectLoadFailures={!home && surface.id !== 'session'}
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }

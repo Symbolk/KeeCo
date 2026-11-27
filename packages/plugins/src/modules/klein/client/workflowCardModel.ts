@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { SessionCallOwner } from '@keeco/client-ui';
 
-const graphNode = z.object({
+export const graphNode = z.object({
   id: z.string(),
   type: z.enum(['read', 'form']).optional(),
   tool: z.string().optional(),
@@ -10,10 +10,12 @@ const graphNode = z.object({
 });
 export type GraphNode = z.infer<typeof graphNode>;
 const snapshot = z.object({
+  resourceId: z.string().optional(),
   graph: z.object({ nodes: z.array(graphNode) }).optional(),
   steps: z.array(z.object({ id: z.string(), status: z.string() })).optional(),
   handoff: z
     .object({
+      id: z.string().optional(),
       node: z.string().optional(),
       missing: z.array(z.string()).optional(),
       reason: z.string().optional()
@@ -26,6 +28,7 @@ const result = snapshot.extend({
   message: z.string().optional()
 });
 export type WorkflowProgress = {
+  result?: unknown;
   graph?: { nodes?: GraphNode[] };
   state?: string;
   steps?: Record<string, string>;
@@ -35,6 +38,8 @@ export type WorkflowProgress = {
 };
 
 export const stateLabels = {
+  draft: '草稿',
+  awaiting_evidence: '待补证',
   completed: '已完成',
   running: '执行中',
   waiting_user: '等待原网页接管',
@@ -61,6 +66,7 @@ export interface CardModel {
   missing: string[];
   message?: string;
   linear: boolean;
+  waitingForm?: { resourceId: string; nodeId: string; handoffId: string };
 }
 
 function nodeState(status: string | undefined): NodeState {
@@ -85,7 +91,8 @@ export function cardModel(
   progress?: WorkflowProgress | null
 ): CardModel | null {
   if (!isWorkflowCall(owner)) return null;
-  if (owner.status === 'running') {
+  if (progress?.result) owner = { ...owner, result: progress.result };
+  if (owner.status === 'running' || (progress?.state && !progress.result)) {
     const waiting = progress?.state === 'WAITING_USER' || progress?.state === 'HUMAN_ACTIVE';
     const active = waiting ? progress?.handoff?.node : progress?.lastEvent?.node;
     const nodes = (progress?.graph?.nodes ?? []).map((node) => {
@@ -117,6 +124,7 @@ export function cardModel(
   const review = workflow.status === 'needs_review';
   const data = review ? workflow.previous : workflow;
   const nodes = recordedNodes({ ...data, graph: data?.graph ?? workflow.graph });
+  const handoff = workflow.status === 'waiting_user' ? data?.handoff : undefined;
   for (const node of nodes) {
     if (review && node.state !== 'completed' && node.state !== 'skipped') node.state = 'unknown';
     if (workflow.status === 'waiting_user' && node.id === data?.handoff?.node)
@@ -127,6 +135,15 @@ export function cardModel(
     nodes,
     linear: !(data?.graph ?? workflow.graph),
     missing: workflow.status === 'waiting_user' ? (data?.handoff?.missing ?? []) : [],
+    ...(handoff?.node && handoff.id && workflow.resourceId
+      ? {
+          waitingForm: {
+            resourceId: workflow.resourceId,
+            nodeId: handoff.node,
+            handoffId: handoff.id
+          }
+        }
+      : {}),
     ...(review && workflow.message ? { message: workflow.message } : {})
   };
 }

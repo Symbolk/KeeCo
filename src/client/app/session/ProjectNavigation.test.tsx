@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation } from './ProjectNavigation';
@@ -77,6 +77,77 @@ function mount(reload: number) {
     </MemoryRouter>
   );
 }
+
+it('shows one loading notice for expanded projects until the visible reads finish', async () => {
+  const otherProject = { ...project, id: 'proj-2', name: '另一项目' };
+  projectApiMock.listProjects.mockResolvedValue({
+    available: true,
+    projects: [project, otherProject]
+  });
+  let resolveFirst!: (result: ReturnType<typeof page>) => void;
+  let resolveSecond!: (result: ReturnType<typeof page>) => void;
+  const first = new Promise<ReturnType<typeof page>>((resolve) => (resolveFirst = resolve));
+  const second = new Promise<ReturnType<typeof page>>((resolve) => (resolveSecond = resolve));
+  readPageMock.readProjectSessionPage.mockImplementation(({ projectIds }) =>
+    projectIds.includes(project.id) ? first : second
+  );
+  mount(0);
+
+  await screen.findByRole('link', { name: otherProject.name });
+  expect(readPageMock.readProjectSessionPage).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual(['读取中…']);
+
+  await act(async () => resolveFirst(page([entry('s1', '会话一')])));
+  expect(screen.getByRole('link', { name: '会话一' })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('读取中…');
+
+  fireEvent.click(screen.getByRole('button', { name: '收起项目 另一项目' }));
+  expect(screen.queryByRole('status')).toBeNull();
+  await act(async () => resolveSecond(page([])));
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('link', { name: '会话一' })).toBeTruthy();
+});
+
+it('uses distinct project icons for expanded and collapsed rows', async () => {
+  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([entry('s1', '会话一')]));
+  mount(0);
+
+  expect(await screen.findByText('会话一')).toBeTruthy();
+  const projectLink = screen.getByRole('link', { name: '示例项目' });
+  const projectSymbol = () => projectLink.querySelector('svg.keeco-project-icon');
+  expect(projectSymbol()?.getAttribute('data-state')).toBe('expanded');
+  fireEvent.click(screen.getByRole('button', { name: '收起项目 示例项目' }));
+  expect(
+    screen.getByRole('button', { name: '展开项目 示例项目' }).getAttribute('aria-expanded')
+  ).toBe('false');
+  expect(projectSymbol()?.getAttribute('data-state')).toBe('collapsed');
+
+  fireEvent.click(screen.getByRole('button', { name: '展开项目 示例项目' }));
+  expect(await screen.findByText('会话一')).toBeTruthy();
+});
+
+it('keeps the full preview name and distinguishes the project mark from the folder path', async () => {
+  const name = '用于确认长项目名称可以在右侧项目预览中完整查看的示例项目';
+  const projectPath = '/workspace/example';
+  projectApiMock.listProjects.mockResolvedValue({
+    available: true,
+    projects: [{ ...project, name, externalAgent: { provider: 'codex', projectPath } }]
+  });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([]));
+  mount(0);
+
+  fireEvent.mouseEnter(await screen.findByRole('link', { name }));
+  const source = await screen.findByRole('group', { name: '来源：Codex' });
+  const heading = source.closest<HTMLElement>('.sess-project-preview-heading')!;
+  expect(within(heading).getByTitle(name).textContent).toBe(name);
+  expect(heading.querySelector('svg.keeco-project-icon')).toBeTruthy();
+  expect(within(heading).getByTitle('Codex')).toBeTruthy();
+  expect(screen.queryByText('Codex')).toBeNull();
+  expect(
+    screen.getByText(projectPath).parentElement?.querySelector('svg.lucide-folder')
+  ).toBeTruthy();
+});
 
 it('keeps loaded project sessions and their pagination button steady across reloads', async () => {
   projectApiMock.listProjects.mockResolvedValue({

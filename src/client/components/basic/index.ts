@@ -27,6 +27,7 @@ export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
 export { ComponentsProvider } from './ComponentsProvider';
 export { viewportPopupPlacements } from './viewportPopupPlacements';
 export { ConfirmActionButton, type ConfirmActionButtonProps } from './ConfirmActionButton';
+export { LoadFailure, LoadFailureScope } from './LoadFailure';
 export { ContentState } from './ContentState';
 export {
   Button,

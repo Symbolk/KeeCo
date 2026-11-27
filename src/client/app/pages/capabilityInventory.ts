@@ -1,6 +1,7 @@
-import { isLocalSkillPackage } from '@keeco/contracts';
+import { isLocalSkillPackage, type CapabilityOrigin } from '@keeco/contracts';
 import { capabilityHref } from './capabilities/capabilityNavigation';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { packageOrigin } from './capabilityOrigin';
 import {
   componentMembers,
   localText,
@@ -28,6 +29,7 @@ export type InventoryRow = {
   summary: string;
   source: string;
   sourceHref: string;
+  origin: CapabilityOrigin;
   slug?: string;
   state: string;
   installationId: string | null;
@@ -45,11 +47,6 @@ export function pluginInventory(
   return installations.flatMap((row) => {
     if (row.installation.observedState === 'tombstoned') return [];
     const pkg = packages.get(row.revision.packageId) ?? row.revision;
-    if (
-      pkg.packageKey === '@keeco/plugins/http-request' ||
-      (pkg.hostKey ?? pkg.builtin) === 'http-request'
-    )
-      return [];
     return capabilityMembers(category, pkg, language, row);
   });
 }
@@ -74,6 +71,7 @@ export function capabilityMembers(
       : {}),
     ...(row?.standaloneMcp ? { standaloneMcp: true } : {}),
     source,
+    origin: packageOrigin(pkg),
     sourceHref: row?.skillOrigin
       ? capabilityHref(
           new URLSearchParams(),

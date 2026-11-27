@@ -8,7 +8,8 @@ import type {
   AppStoreItem,
   AppStorePlan,
   AppStorePlanInput,
-  AppStoreVersion
+  AppStoreVersion,
+  CapabilityOrigin
 } from '@keeco/contracts';
 import {
   appStoreConfigurationGraphSchema,
@@ -30,6 +31,8 @@ export interface PluginResourceDetail {
   brandKey?: 'feishu';
   installAvailable?: boolean;
   installationHosts?: AppStorePlanInput['host'][];
+  /** The host's origin decision for the requesting owner. */
+  origin?: CapabilityOrigin;
   item: AppStoreItem;
   version: AppStoreVersion;
 }

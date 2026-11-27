@@ -128,10 +128,14 @@ export const projectFileReadSchema = z
   )
   .meta({ not: { required: ['lines', 'offset'] } });
 
+type ProjectFileTool = BuiltinToolContribution & {
+  readonly sideEffect: 'none' | 'external-unknown';
+};
+
 export function projectFileNativeTools(
   resolve: () => ProjectFileToolHost | null,
   beforeWrite?: (run: RunRecord) => Promise<void>
-): BuiltinToolContribution[] {
+): ProjectFileTool[] {
   const port = (
     run: RunRecord,
     dispatch?: { readonly callId: string }
@@ -145,6 +149,8 @@ export function projectFileNativeTools(
   return [
     {
       id: 'project.files.list',
+      sideEffect: 'none',
+      activity: 'fileFind',
       taskReadScope: 'session-folder',
       description:
         'List one level of the file workspace of this session\'s project: files with their version and size, plus subdirectories. Omit prefix for the root or pass a known directory. Use project.files.glob to find files by name or path pattern, or search for text in files. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
@@ -163,6 +169,8 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.read',
+      sideEffect: 'none',
+      activity: 'fileRead',
       taskReadScope: 'session-folder',
       description:
         "Read one file of this session's project workspace, starting with up to 80 lines by default (20000 characters maximum per page). Use a known file path from the user, a plugin, a glob match, a search hit or a listing. Pass lines={start,count} for a 1-based line window, and use nextLine to continue. When a page ends inside a long line, continue with offset=nextOffset. Pin expectedVersion across pages. Only list a directory when paths are unknown. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
@@ -191,6 +199,7 @@ export function projectFileNativeTools(
       id: 'project.files.glob',
       taskReadScope: 'session-folder',
       sideEffect: 'none',
+      activity: 'fileFind',
       description:
         "Find authorized file paths in this session's project by name or glob pattern. A bare name or pattern like *employee* matches at any depth. Patterns containing / are relative to the project root, e.g. routes/**/*.js or test/**/*.{js,ts}. Supports *, **, ?, character classes and brace alternatives. Returns paths only (default 50, max 100). If truncated, narrow the pattern. Use project.files.read with lines={start,count} to inspect a match, or project.files.search for text inside files.",
       schema: projectFileGlobSchema,
@@ -208,6 +217,8 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.search',
+      sideEffect: 'none',
+      activity: 'fileFind',
       taskReadScope: 'session-folder',
       description:
         'Search the project workspace files for a phrase, case-insensitive, with 1-based line and column per hit. Optionally scope to a path prefix. Use it to locate code before reading or editing.',
@@ -231,6 +242,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.write',
       sideEffect: 'external-unknown',
+      activity: 'fileWrite',
       description:
         "Create or overwrite a file in the current project directory with full text content, including Markdown (.md), plain text (.txt), source code, configuration and checklists. Use this for a requested project file; Office document creation saves to a separate document store and is not a substitute. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Verify the saved path with project.files.read. Keep files under 1 MiB.",
       schema: projectFileWriteSchema,
@@ -251,6 +263,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.edit',
       sideEffect: 'external-unknown',
+      activity: 'fileWrite',
       description:
         'Apply a precise string replacement to a project workspace file. oldString must occur exactly once unless replaceAll is true; include surrounding context to make it unique. expectedVersion must equal the version from your last read — a stale version is a conflict, never a silent overwrite.',
       schema: z.strictObject({
@@ -280,6 +293,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.remove',
       sideEffect: 'external-unknown',
+      activity: 'fileWrite',
       description:
         'Delete a file from the project workspace (tombstone; its version history keeps monotonic). expectedVersion must equal the current version. Removing an already-removed file succeeds idempotently.',
       schema: z.strictObject({
@@ -378,6 +392,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.remove_node',
       sideEffect: 'external-unknown',
+      activity: 'fileWrite',
       description:
         'Delete a file or a complete directory subtree using its exact revision from observe. Deleting a directory includes every descendant. Use only within the user-authorized scope; inspect current state after an uncertain result instead of blindly retrying.',
       schema: projectFileNodeRemoveSchema,
@@ -396,6 +411,21 @@ export function projectFileNativeTools(
     }
   ];
 }
+
+// The resource owner supplies the same declaration to dispatch and authorization.
+const projectFileDeclarations = new Map(
+  projectFileNativeTools(() => null).map(({ id, sideEffect, schema }) => [
+    id,
+    Object.freeze({
+      resourcePermission:
+        sideEffect === 'none'
+          ? ('projects.files.read' as const)
+          : ('projects.files.write' as const),
+      schema
+    })
+  ])
+);
+export const projectFileDeclaration = (id: string) => projectFileDeclarations.get(id);
 
 /**
  * `project.process.run`: one command in the session's isolated project
@@ -430,6 +460,7 @@ export function projectProcessNativeTools(
     },
     {
       id: 'project.process.run',
+      activity: 'command',
       executionTimeoutMs: 660_000,
       description:
         "Run a command in this session's isolated copy of the current working folder. Omit cwd for the project root; otherwise use a project-relative directory such as src, never /workspace or a host path. command is an argv array using installed runtime executables (such as node and npm), not host paths. For temporary files use the runtime temp directory (TMPDIR or os.tmpdir()). Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and host dependency caches; generated files are discarded and source edits must use project.files tools. If project.environment tools are available, review and explicitly prepare locked npm dependencies first. Matching prepared archives are installed offline with lifecycle scripts disabled before this command; stale, damaged or incomplete environments fail instead of downloading. Use project.git tools for repository status and diffs, not git commands in this snapshot. The durable receipt records source digest, image, dependency binding when used, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Other dependencies must already exist in the image or included project files.",

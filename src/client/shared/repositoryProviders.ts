@@ -1,5 +1,3 @@
-import type { RepositoryProvider } from '@keeco/contracts';
-
 /**
  * 仓库托管服务（GitHub / Gitee）的前端展示与校验元数据。
  *
@@ -10,21 +8,21 @@ import type { RepositoryProvider } from '@keeco/contracts';
  *
  * 安全约束：`consentOrigin` 与 `authorizePath` 是浏览器侧的白名单，用于在跳转
  * 前确认授权地址确实是服务方的官方端点。它们必须与后端声明保持一致——
- * `packages/plugins/src/modules/connectors/github/provider.ts` 与
- * `packages/plugins/src/modules/connectors/gitee/provider.ts` 的
+ * GitHub 和 Gitee 插件的仓库协议声明中的
  * `endpoints.authorize`。后端返回的 URL 即使被篡改，也不能把用户导向仿冒站点。
  */
 
-/** 仓库服务提供方的封闭集合；与 `@keeco/contracts` 的 `repositoryProviderSchema` 一致。 */
+/** 随宿主发布且具有静态校验元数据的仓库服务提供方。 */
 export const REPOSITORY_PROVIDER_IDS = ['github', 'gitee'] as const;
+type BuiltinRepositoryProvider = (typeof REPOSITORY_PROVIDER_IDS)[number];
 
 /** 是否为仓库托管服务（区别于 http-request、feishu 等其它连接器）。 */
-export function isRepositoryProvider(value: string): value is RepositoryProvider {
+export function isRepositoryProvider(value: string): value is BuiltinRepositoryProvider {
   return (REPOSITORY_PROVIDER_IDS as readonly string[]).includes(value);
 }
 
 export interface RepositoryProviderDescriptor {
-  readonly id: RepositoryProvider;
+  readonly id: BuiltinRepositoryProvider;
   /** 品牌名。专有名词，不参与翻译。 */
   readonly title: string;
   /** 官方授权端点的 origin，用于跳转前校验。 */
@@ -37,7 +35,7 @@ export interface RepositoryProviderDescriptor {
   readonly tokenHint: string;
 }
 
-const DESCRIPTORS: Readonly<Record<RepositoryProvider, RepositoryProviderDescriptor>> = {
+const DESCRIPTORS: Readonly<Record<BuiltinRepositoryProvider, RepositoryProviderDescriptor>> = {
   github: {
     id: 'github',
     title: 'GitHub',
@@ -59,13 +57,13 @@ const DESCRIPTORS: Readonly<Record<RepositoryProvider, RepositoryProviderDescrip
 
 /** 取得提供方的展示与校验元数据。 */
 export function repositoryProviderDescriptor(
-  provider: RepositoryProvider
+  provider: BuiltinRepositoryProvider
 ): RepositoryProviderDescriptor {
   return DESCRIPTORS[provider];
 }
 
 /** 提供方的品牌显示名（GitHub / Gitee）。 */
-export function repositoryProviderName(provider: RepositoryProvider): string {
+export function repositoryProviderName(provider: BuiltinRepositoryProvider): string {
   return DESCRIPTORS[provider].title;
 }
 
@@ -76,7 +74,7 @@ export function repositoryProviderName(provider: RepositoryProvider): string {
  * 任何一项不符都返回 `undefined`，调用方据此显示"授权地址无效"而不是跳转。
  */
 export function officialAuthorizeUrl(
-  provider: RepositoryProvider,
+  provider: BuiltinRepositoryProvider,
   value?: string
 ): string | undefined {
   const descriptor = DESCRIPTORS[provider];

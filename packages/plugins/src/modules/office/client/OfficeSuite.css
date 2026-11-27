@@ -115,6 +115,11 @@
 .office-word-paragraph[aria-disabled='true'] {
   opacity: 0.75;
 }
+/* A divider is an empty paragraph carrying a bottom border; keep it compact so
+   the line does not leave a full blank line above it. */
+.office-word-paragraph.is-divider[contenteditable] {
+  min-height: 0;
+}
 .office-word-editor .office-word-block-tools {
   position: absolute;
   inset-block-start: 0;
@@ -762,9 +767,6 @@
 }
 .office-pdf-zoom-value {
   min-width: 38px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--ant-color-text-secondary, #626975);
 }
 .office-grid-pages.office-context-actions {
   font-size: 12px;
@@ -1130,4 +1132,49 @@
 }
 .office-word-format-footer > .keeco-button {
   white-space: nowrap;
+}
+
+/* Tabs are portaled into the document status bar, outside .office-grid-editor.
+   The tab strip draws a single straight bar under the label as its indicator,
+   instead of the shared switch's text underline. That underline would double up
+   with the color bar, and an inset shadow would curl at the rounded corners. */
+.office-sheet-tabs > button[role='tab'] {
+  position: relative;
+  text-decoration: none;
+}
+.office-sheet-tabs > button[role='tab']::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  left: 4px;
+  height: 2px;
+  border-radius: var(--keeco-radius-sm);
+  background: transparent;
+  pointer-events: none;
+}
+/* A colored tab shows its color; the active tab keeps the same bar so a colored
+   active tab shows one indicator rather than two stacked lines. */
+.office-sheet-tabs > button[role='tab'].office-sheet-tab-colored::after {
+  background: var(--office-sheet-tab-color);
+}
+.office-sheet-tabs > button[role='tab'][aria-selected='true']::after {
+  background: var(--office-sheet-tab-color, var(--keeco-color-primary));
+}
+
+/* Tab-color menu entries show the swatch beside the name, matching Excel. */
+.office-sheet-tab-color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.office-sheet-tab-color-option i {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--keeco-radius-sm);
+  border: 1px solid var(--keeco-color-border);
+}
+.office-sheet-tab-color-option .office-sheet-tab-color-check {
+  margin-left: auto;
+  color: var(--keeco-color-primary);
 }

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Context, type Fiber } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
@@ -9,6 +9,7 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import {
   SqliteStandardPluginStore,
   StandardPluginService,
+  type StandardAuthority,
   type StandardResourceOwner
 } from '@keeco/plugin-platform';
 import { PLUGIN_SCHEMA, parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
@@ -23,9 +24,11 @@ async function fixture() {
   const context = new Context();
   const resources = new Map<string, { id: string; fiber: Fiber }>();
   let failing = false,
+    refusing = false,
     live = 0;
   const owner: StandardResourceOwner = {
     async acquire(request) {
+      if (refusing) throw new Error('component unavailable');
       let resource = resources.get(request.acquisitionKey);
       if (!resource) {
         const fiber = context.plugin((ctx) => {
@@ -47,9 +50,10 @@ async function fixture() {
       resources.delete(request.acquisitionKey);
     }
   };
+  const authority: StandardAuthority = { authorize: async () => true };
   const options = {
     artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
-    authority: { authorize: async () => true },
+    authority,
     owners: { 'agent-skill': owner }
   };
   let store = await SqliteStandardPluginStore.open(db, async () => identity);
@@ -82,6 +86,7 @@ async function fixture() {
     actor,
     identity,
     active,
+    authority,
     get db() {
       return db;
     },
@@ -97,6 +102,9 @@ async function fixture() {
     fail(value: boolean) {
       failing = value;
     },
+    refuse(value: boolean) {
+      refusing = value;
+    },
     async reopen() {
       await db.close();
       db = await SqliteDatabase.open(filename);
@@ -111,6 +119,40 @@ async function fixture() {
     }
   };
 }
+
+it('invalidates discovery metadata on a durable revision change without exposing another owner', async () => {
+  const f = await fixture();
+  try {
+    // Seed declared host metadata in the isolated store; no host code or model runs here.
+    await f.store.transactStandard(f.actor.tenantId, (state) => {
+      const revision = state.revisions[0]!;
+      state.installations[0]!.scopeKind = 'user';
+      state.installations[0]!.scopeId = f.actor.subjectId;
+      revision.components[0] = { ...revision.components[0]!, id: 'host', kind: 'bundle-host' };
+      state.controls[0]!.acquisitions[0]!.componentId = 'host';
+      state.audits.push({
+        ...state.audits[0]!,
+        id: newEntityId(),
+        action: 'code_approved',
+        detail: { packageId: revision.packageId, digest: revision.digest }
+      });
+    });
+    const version = await f.store.contextRevision(f.actor.tenantId);
+    const first = await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId);
+    expect(first.size).toBe(1);
+    first.clear();
+    expect((await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId)).size).toBe(1);
+    expect((await f.store.userComponentContext(f.actor.tenantId, newEntityId())).size).toBe(0);
+    const otherStore = await SqliteStandardPluginStore.open(f.db, async () => f.identity);
+    await otherStore.transactStandard(f.actor.tenantId, (state) => {
+      state.installations[0]!.desiredState = 'disabled';
+    });
+    expect(await f.store.contextRevision(f.actor.tenantId)).not.toBe(version);
+    expect((await f.store.userComponentContext(f.actor.tenantId, f.actor.subjectId)).size).toBe(0);
+  } finally {
+    await f.close();
+  }
+});
 
 it('initializes the current schema and reopens without changing owners, references, or audits', async () => {
   const f = await fixture();
@@ -131,6 +173,88 @@ it('initializes the current schema and reopens without changing owners, referenc
     );
     expect(f.live).toBe(1);
   } finally {
+    await f.close();
+  }
+});
+
+it('reads live plugin snapshots without mutation transactions and refreshes after another store commits', async () => {
+  const f = await fixture();
+  try {
+    const before = (await f.db.query('SELECT revision,state FROM standard_plugin_state')).rows;
+    const queries = vi.spyOn(f.db, 'query');
+    const mutations = vi.spyOn(f.store, 'transactStandard');
+    const first = await f.service.inspect(f.actor, f.active.id);
+    const component = first.revision.components[0]!;
+    const originalName = first.revision.components[0]!.name;
+    first.revision.components[0]!.name = 'caller-owned copy';
+    expect((await f.service.inspect(f.actor, f.active.id)).revision.components[0]!.name).toBe(
+      originalName
+    );
+    expect(await f.service.listInstallations(f.actor, component.kind)).toHaveLength(1);
+    const context = await f.service.authorizeComponent(
+      f.actor,
+      f.active.id,
+      component.id,
+      f.active.controlVersion,
+      first.revision.digest
+    );
+    expect(context.installationId).toBe(f.active.id);
+    await f.service.codeApproved(context);
+    expect(await f.store.installationScope(f.actor.tenantId, f.active.id)).toEqual({
+      scopeKind: f.active.scopeKind,
+      scopeId: f.active.scopeId
+    });
+    expect(await f.store.installationScope(f.actor.tenantId, newEntityId())).toBeNull();
+    expect(mutations).not.toHaveBeenCalled();
+    const snapshotResults = await Promise.all(
+      queries.mock.calls.flatMap(([sql], index) =>
+        sql.includes('CASE WHEN revision=') ? [queries.mock.results[index]!.value] : []
+      )
+    );
+    expect(snapshotResults.length).toBeGreaterThan(1);
+    expect(snapshotResults.slice(1).every((result) => result.rows[0].state === null)).toBe(true);
+    queries.mockRestore();
+    mutations.mockRestore();
+    expect((await f.db.query('SELECT revision,state FROM standard_plugin_state')).rows).toEqual(
+      before
+    );
+    await expect(
+      f.store.readStandard(f.actor.tenantId, (state) => {
+        state.installations[0]!.controlVersion++;
+      })
+    ).rejects.toThrow(TypeError);
+    await expect(
+      f.store.readStandard(newEntityId(), (state) => state.installations)
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(f.store.installationScope(newEntityId(), f.active.id)).rejects.toMatchObject({
+      code: 'conflict'
+    });
+
+    const other = await SqliteStandardPluginStore.open(f.db, async () => f.identity);
+    const workspaceId = newEntityId();
+    await other.transactStandard(f.actor.tenantId, (state) => {
+      state.installations[0]!.controlVersion++;
+      state.installations[0]!.scopeKind = 'workspace';
+      state.installations[0]!.scopeId = workspaceId;
+    });
+    expect(await f.store.installationScope(f.actor.tenantId, f.active.id)).toEqual({
+      scopeKind: 'workspace',
+      scopeId: workspaceId
+    });
+    expect((await f.service.inspect(f.actor, f.active.id)).installation.controlVersion).toBe(
+      f.active.controlVersion + 1
+    );
+    await expect(
+      f.service.authorizeComponent(
+        f.actor,
+        f.active.id,
+        component.id,
+        f.active.controlVersion,
+        first.revision.digest
+      )
+    ).rejects.toMatchObject({ code: 'cas_conflict' });
+  } finally {
+    vi.restoreAllMocks();
     await f.close();
   }
 });
@@ -157,6 +281,11 @@ it('records code trust with a successful enable and leaves it unset after a stal
     );
     expect(enabled.observedState).toBe('active');
     expect(await f.service.codeApproved(proof)).toBe(true);
+    await f.service.setCodeApproval(f.actor, revision.packageId, revision.digest, false);
+    expect(await f.service.codeApproved(proof)).toBe(false);
+    expect((await f.service.inspect(f.actor, f.active.id)).installation.observedState).toBe(
+      'installed_disabled'
+    );
   } finally {
     await f.close();
   }
@@ -205,6 +334,66 @@ for (const action of ['disable', 'revoke'] as const) {
   });
 }
 
+it('cleans up an interrupted activation for its initiating actor and leaves the plugin toggleable', async () => {
+  const f = await fixture();
+  try {
+    const stopped = await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    const authorize = f.authority.authorize;
+    let checks = 0;
+    // Authority is withdrawn while the activation is in flight.
+    f.authority.authorize = async (actor, action, target) =>
+      action === 'enable' && ++checks > 1 ? false : authorize(actor, action, target);
+    await expect(
+      f.service.enable(f.actor, f.active.id, stopped.controlVersion)
+    ).rejects.toMatchObject({ code: 'unauthorized' });
+    const failed = await f.service.inspect(f.actor, f.active.id);
+    expect(failed.control.phase).toBe('activation_failed');
+    expect(failed.installation.desiredState).toBe('enabled');
+
+    expect(await f.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
+
+    const cleaned = await f.service.inspect(f.actor, f.active.id);
+    expect(cleaned.control.phase).toBe('idle');
+    expect(cleaned.installation).toMatchObject({
+      desiredState: 'disabled',
+      observedState: 'installed_disabled',
+      lastError: null
+    });
+    expect(cleaned.control.acquisitions.every((row) => row.released)).toBe(true);
+    const audits = await f.store.readStandard(f.actor.tenantId, (state) =>
+      state.audits.filter((row) => row.installationId === f.active.id)
+    );
+    expect(audits.findLast((row) => row.action === 'activation_cleanup_requested')).toMatchObject({
+      actorId: f.actor.subjectId,
+      actorKind: 'user',
+      detail: {
+        controlVersion: cleaned.installation.controlVersion,
+        failedOperationId: failed.control.operationId,
+        initiatedBy: 'system'
+      }
+    });
+    expect(audits.findLast((row) => row.action === 'disable_completed')).toMatchObject({
+      detail: { controlVersion: cleaned.installation.controlVersion }
+    });
+    // The system then tried to return it; the withdrawn authority still refuses.
+    expect(audits.at(-1)).toMatchObject({
+      action: 'system_restore_requested',
+      detail: { controlVersion: cleaned.installation.controlVersion, initiatedBy: 'system' }
+    });
+
+    f.authority.authorize = authorize;
+    const enabled = await f.service.enable(
+      f.actor,
+      f.active.id,
+      cleaned.installation.controlVersion
+    );
+    expect(enabled.observedState).toBe('active');
+    expect(f.live).toBe(1);
+  } finally {
+    await f.close();
+  }
+});
+
 it('rejects corruption of the current schema receipt without resetting plugin data', async () => {
   const f = await fixture();
   try {
@@ -216,6 +405,28 @@ it('rejects corruption of the current schema receipt without resetting plugin da
       SqliteStandardPluginStore.open(f.db, async () => f.identity)
     ).rejects.toMatchObject({ code: 'sqlite_migration_checksum_mismatch' });
     expect((await f.db.query('SELECT * FROM standard_plugin_state')).rows).toEqual(before);
+  } finally {
+    await f.close();
+  }
+});
+
+it('reopens and updates plugin history larger than one SQLite result', async () => {
+  const f = await fixture();
+  try {
+    const copies = 3 * 1024 * 1024;
+    await f.db.query(
+      `UPDATE standard_plugin_state SET revision=revision+1,
+       state=json_set(state,'$.audits[0].detail.text',replace(hex(zeroblob(?)),'00','简报'))
+       WHERE tenant_id=?`,
+      [copies, f.actor.tenantId]
+    );
+    const intact = (state: { audits: { detail: Record<string, unknown> }[] }) =>
+      state.audits[0]?.detail.text === '简报'.repeat(copies);
+    expect(await f.store.readStandard(f.actor.tenantId, intact)).toBe(true);
+    const disabled = await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    expect(disabled.observedState).toBe('installed_disabled');
+    await f.reopen();
+    expect(await f.store.transactStandard(f.actor.tenantId, intact)).toBe(true);
   } finally {
     await f.close();
   }
@@ -247,6 +458,123 @@ it('updates plugins atomically after accumulated catalog history exceeds the wor
     expect(later[0]?.detail).toEqual({ changed: true });
     expect(later.filter((r) => r.action === 'large-history')).toHaveLength(3);
     expect((await f.db.query('SELECT * FROM plugin_component_admissions')).rows).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+// The durable state a process leaves behind when it exits during an activation.
+async function interruptActivation(f: Awaited<ReturnType<typeof fixture>>) {
+  const component = (await f.service.inspect(f.actor, f.active.id)).revision.components[0]!;
+  const operationId = newEntityId();
+  await f.store.transactStandard(f.actor.tenantId, (state) => {
+    const row = state.installations.find((item) => item.id === f.active.id)!;
+    const control = state.controls.find((item) => item.installationId === row.id)!;
+    row.controlVersion++;
+    row.desiredState = 'enabled';
+    row.observedState = 'activating';
+    control.phase = 'activating';
+    control.operation = 'enable';
+    control.operationId = operationId;
+    control.acquisitions = [
+      {
+        key: `${row.id}:${row.controlVersion}:${component.id}`,
+        componentId: component.id,
+        packageId: row.packageId,
+        controlVersion: row.controlVersion,
+        resourceId: null,
+        released: false
+      }
+    ];
+    state.audits.push({
+      id: newEntityId(),
+      tenantId: f.actor.tenantId,
+      actorId: f.actor.subjectId,
+      actorKind: f.actor.subjectKind,
+      installationId: row.id,
+      packageId: row.packageId,
+      at: new Date().toISOString(),
+      action: 'enable_requested',
+      detail: { controlVersion: row.controlVersion, operationId }
+    });
+  });
+}
+
+it('returns an activation the system cleaned up, once per process', async () => {
+  const f = await fixture();
+  try {
+    await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    await interruptActivation(f);
+    expect(await f.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
+    const returned = await f.service.inspect(f.actor, f.active.id);
+    expect(returned.installation).toMatchObject({
+      desiredState: 'enabled',
+      observedState: 'active'
+    });
+    expect(returned.control.acquisitions.filter((row) => !row.released)).toHaveLength(1);
+    expect(f.live).toBe(1);
+    const actions = await f.store.readStandard(f.actor.tenantId, (state) =>
+      state.audits.filter((row) => row.installationId === f.active.id).map((row) => row.action)
+    );
+    expect(actions.slice(-7)).toEqual([
+      'enable_requested',
+      'activation_cleanup_requested',
+      'disable_completed',
+      'system_restore_requested',
+      'enable_requested',
+      'component_acquired',
+      'enabled'
+    ]);
+    expect(await f.service.restoreSystemStop(f.actor, f.active.id)).toBeNull();
+  } finally {
+    await f.close();
+  }
+});
+
+it('retries its own failed restore at a later start, and leaves an actor failed enable alone', async () => {
+  const f = await fixture();
+  try {
+    await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    await interruptActivation(f);
+    f.refuse(true);
+    expect(await f.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
+    expect((await f.service.inspect(f.actor, f.active.id)).installation).toMatchObject({
+      desiredState: 'enabled',
+      observedState: 'failed',
+      lastError: 'component_failed'
+    });
+    expect(f.live).toBe(0);
+    // Not again in this process.
+    await f.service.recoverSystemStopped(f.actor);
+    expect((await f.service.inspect(f.actor, f.active.id)).installation.observedState).toBe(
+      'failed'
+    );
+    // The next start returns it.
+    await f.reopen();
+    f.refuse(false);
+    await f.service.recoverSystemStopped(f.actor);
+    const returned = await f.service.inspect(f.actor, f.active.id);
+    expect(returned.installation).toMatchObject({
+      desiredState: 'enabled',
+      observedState: 'active'
+    });
+    expect(f.live).toBe(1);
+    // An actor's own failed enable is theirs to retry.
+    const stopped = await f.service.disable(
+      f.actor,
+      f.active.id,
+      returned.installation.controlVersion
+    );
+    f.refuse(true);
+    await f.service.enable(f.actor, f.active.id, stopped.controlVersion);
+    await f.reopen();
+    f.refuse(false);
+    await f.service.recoverSystemStopped(f.actor);
+    expect((await f.service.inspect(f.actor, f.active.id)).installation).toMatchObject({
+      desiredState: 'enabled',
+      observedState: 'failed'
+    });
+    expect(f.live).toBe(0);
   } finally {
     await f.close();
   }

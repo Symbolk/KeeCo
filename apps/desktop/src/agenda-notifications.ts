@@ -90,6 +90,10 @@ export class AgendaNotifications {
     for (const id of this.entries.keys()) this.remove(id);
     this.accountId = null;
   }
+  nextExpiryDelayMs(): number | null {
+    if (this.closed || this.entries.size === 0) return null;
+    return Math.max(0, 60_000 - (this.now() - this.heartbeat));
+  }
   expire() {
     if (this.now() - this.heartbeat > 60_000) this.clear();
   }

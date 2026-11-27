@@ -32,6 +32,10 @@ import {
   type BridgeToolPreparation,
   type SessionPreviewPort
 } from './runs.js';
+import type {
+  PluginLifecycleObserver,
+  SessionPluginLifecycleSource
+} from './session-plugin-lifecycle.js';
 import type { RunLedgerPort } from '@keeco/harness';
 import { isRunInputAccepted, isRunInputProcessed, waitingHumanDecision } from '@keeco/harness';
 
@@ -57,9 +61,12 @@ export interface RunOrchestratorOptions {
 
   readonly executionSlots?: ExecutionCapacity;
   readonly sessionPlugins?: (
-    binding: import('@keeco/agent-runtime').ExecutionBinding
+    binding: import('@keeco/agent-runtime').ExecutionBinding,
+    lifecycle?: PluginLifecycleObserver
   ) =>
     readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>;
+  /** Where a run publishes the standing of its plugins in its session. Absent, nothing is recorded. */
+  readonly pluginLifecycle?: SessionPluginLifecycleSource;
   readonly bootstrap: Pick<HarnessBootstrap, 'activeGeneration'>;
   readonly ledger: RunLedgerPort;
   /**
@@ -392,7 +399,7 @@ export class AgentRunOrchestrator {
               (event) =>
                 event.type === 'decision/settled' ||
                 (event.type === 'turn/end' &&
-                  ['completed', 'error', 'blocked'].includes(event.data.reason.kind))
+                  ['completed', 'error', 'blocked', 'max-tokens'].includes(event.data.reason.kind))
             );
           const completionFailure = await this.options.completionGuard?.(runId);
           if (!this.currentWatch(runId, armed)) return true;
@@ -402,13 +409,15 @@ export class AgentRunOrchestrator {
             writerFence: armed.run.ownership.writerFence,
             ...(end?.type === 'turn/end' && end.data.reason.kind === 'error'
               ? { controlFailure: end.data.reason.error.message }
-              : end?.type === 'turn/end' && end.data.reason.kind === 'blocked'
-                ? { controlFailure: end.data.reason.reason ?? 'execution_blocked' }
-                : end?.type === 'decision/settled' && end.data.outcome === 'error'
-                  ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
-                  : completionFailure
-                    ? { controlFailure: completionFailure }
-                    : {})
+              : end?.type === 'turn/end' && end.data.reason.kind === 'max-tokens'
+                ? { controlFailure: 'provider_truncated' }
+                : end?.type === 'turn/end' && end.data.reason.kind === 'blocked'
+                  ? { controlFailure: end.data.reason.reason ?? 'execution_blocked' }
+                  : end?.type === 'decision/settled' && end.data.outcome === 'error'
+                    ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
+                    : completionFailure
+                      ? { controlFailure: completionFailure }
+                      : {})
           });
           if (this.currentWatch(runId, armed)) this.releasing.add(armed.run);
           return true;
@@ -637,7 +646,8 @@ export class AgentRunOrchestrator {
         this.options.sessionPlugins,
         this.options.decisionSetup,
         this.options.preparation,
-        this.options.committedModel
+        this.options.committedModel,
+        this.options.pluginLifecycle
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

@@ -9,11 +9,14 @@ import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import {
   officialAuthorizeUrl,
-  repositoryProviderDescriptor,
-  repositoryProviderName
+  isRepositoryProvider,
+  repositoryProviderDescriptor
 } from '@keeco/shared/repositoryProviders';
 
 type Status = {
+  title?: string;
+  authorizationEndpoint?: string;
+  permissionSummary?: string;
   available: boolean;
   phase: 'idle' | 'pending' | 'exchanging' | 'ready' | 'saving' | 'connected' | 'failed';
   connectionId?: string;
@@ -22,7 +25,26 @@ type Status = {
   connection?: ManagedConnection;
   error?: string;
 };
-const safeUrl = officialAuthorizeUrl;
+const safeUrl = (provider: RepositoryProvider, endpoint: string | undefined, value?: string) => {
+  if (isRepositoryProvider(provider)) {
+    const official = officialAuthorizeUrl(provider, value);
+    if (!official || !endpoint) return official;
+  }
+  try {
+    const url = new URL(value ?? '');
+    const expected = new URL(endpoint ?? '');
+    return url.protocol === 'https:' &&
+      url.origin === expected.origin &&
+      url.pathname === expected.pathname &&
+      !url.username &&
+      !url.password &&
+      !url.hash
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 export function RepositoryAuthorization({
   provider,
   connectionId,
@@ -38,8 +60,9 @@ export function RepositoryAuthorization({
 }) {
   useInterfaceLanguage();
   const path = `/api/v1/connectors/${provider}/authorization`;
-  const name = repositoryProviderName(provider);
-  const descriptor = repositoryProviderDescriptor(provider);
+  const descriptor = isRepositoryProvider(provider)
+    ? repositoryProviderDescriptor(provider)
+    : undefined;
   const fieldId = useId();
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState('');
@@ -62,10 +85,16 @@ export function RepositoryAuthorization({
   callbacks.current = { onConnected, onBusyChange };
   const load = useCallback(async () => {
     const next = await apiGet<Status>(path);
+    const presentation = {
+      available: next.available,
+      title: next.title,
+      authorizationEndpoint: next.authorizationEndpoint,
+      permissionSummary: next.permissionSummary
+    };
     if (attempt.current && next.attemptId && attempt.current !== next.attemptId) {
       waiting.current = false;
       const changed: Status = {
-        available: next.available,
+        ...presentation,
         phase: 'idle',
         error: '授权请求已变化，请重新授权。'
       };
@@ -77,7 +106,7 @@ export function RepositoryAuthorization({
     const current =
       (next.connectionId ?? null) === (connectionId ?? null)
         ? next
-        : { available: next.available, phase: 'idle' as const };
+        : { ...presentation, phase: 'idle' as const };
     if (mounted.current) {
       setStatus(current);
       setError('');
@@ -122,14 +151,19 @@ export function RepositoryAuthorization({
     setTokenError('');
     callbacks.current.onBusyChange?.(true);
     try {
-      const result = await apiCommand<{ connection: ManagedConnection }>('/api/v1/connections', {
-        connectorId: provider,
-        visibility: 'personal',
-        account: {
-          accessToken,
-          operations: ['repositories', 'repository', 'branches']
-        }
-      });
+      const result = connectionId
+        ? await apiCommand<{ connection: ManagedConnection }>(
+            `/api/v1/connections/${connectionId}/credential`,
+            { accessToken }
+          )
+        : await apiCommand<{ connection: ManagedConnection }>('/api/v1/connections', {
+            connectorId: provider,
+            visibility: 'personal',
+            account: {
+              accessToken,
+              operations: ['repositories', 'repository', 'branches']
+            }
+          });
       setToken('');
       if (mounted.current) await callbacks.current.onConnected(result.connection);
     } catch (cause) {
@@ -181,7 +215,8 @@ export function RepositoryAuthorization({
   }, [status?.phase, load, path, disabled]);
   const waitingForConsent =
     status && ['pending', 'exchanging', 'ready', 'saving'].includes(status.phase);
-  const url = safeUrl(provider, status?.authorizeUrl);
+  const name = status?.title ?? descriptor?.title ?? provider;
+  const url = safeUrl(provider, status?.authorizationEndpoint, status?.authorizeUrl);
   const problem = error || status?.error;
   const unavailable = status && !status.available && !waitingForConsent;
   // 令牌表单可见：网页授权不可用时强制展示，或用户在可用时主动切换。
@@ -217,7 +252,7 @@ export function RepositoryAuthorization({
                 <KeyRound size={18} aria-hidden />
                 {interfaceCopy('{{v0}} 授权范围', { v0: name })}
               </dt>
-              <dd>{interfaceCopy(descriptor.scopeSummary)}</dd>
+              <dd>{status.permissionSummary ?? interfaceCopy('按应用声明请求授权范围。')}</dd>
             </div>
             <div>
               <dt>
@@ -304,7 +339,11 @@ export function RepositoryAuthorization({
                           return;
                         }
                         waiting.current = true;
-                        const target = safeUrl(provider, result.authorizeUrl);
+                        const target = safeUrl(
+                          provider,
+                          status.authorizationEndpoint,
+                          result.authorizeUrl
+                        );
                         if (!target) throw new Error('授权地址无效，请重试。');
                         popup.current.navigate(target);
                         popup.current = null;
@@ -373,9 +412,11 @@ export function RepositoryAuthorization({
             onChange={(event) => setToken(event.target.value)}
             disabled={disabled || tokenBusy}
           />
-          <p className="repository-authorization-token-hint">
-            {interfaceCopy(descriptor.tokenHint)}
-          </p>
+          {descriptor && (
+            <p className="repository-authorization-token-hint">
+              {interfaceCopy(descriptor.tokenHint)}
+            </p>
+          )}
           {/\s/.test(accessToken) && (
             <StatusNotice as="p" tone="error">
               {interfaceCopy('访问令牌不能包含空白字符。')}

@@ -68,10 +68,16 @@ export class SkillState implements SkillStore {
     tenantId: string,
     id: string,
     localization: AssetLocalization,
-    now: Date
+    now: Date,
+    expectedLatestRevisionId?: string | null
   ): Promise<boolean> {
     const skill = this.skills.get(id);
     if (!skill || skill.tenantId !== tenantId) return false;
+    if (
+      expectedLatestRevisionId !== undefined &&
+      (skill.status !== 'active' || skill.latestRevisionId !== expectedLatestRevisionId)
+    )
+      return false;
     Object.assign(skill, mergeAssetLocalization(skill, localization));
     skill.updatedAt = now;
     return true;
@@ -142,24 +148,9 @@ export class SkillState implements SkillStore {
     return skill;
   }
 
-  async appendRevision(input: {
-    tenantId: string;
-    skillId: string;
-    now: Date;
-    make: (
-      revisionNumber: number,
-      predecessorRevisionId: string | null
-    ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
-    skipIfLatestDigest?: string;
-    expectedLatestRevisionId?: string | null;
-    expectedDraft?: {
-      ownerUserId: string;
-      contentDigest: string;
-      localization?: AssetLocalization;
-      name: import('@keeco/contracts').AssetText;
-      description: import('@keeco/contracts').AssetText;
-    };
-  }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
+  async appendRevision(
+    input: Parameters<SkillStore['appendRevision']>[0]
+  ): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const skill = this.mustSkill(input.tenantId, input.skillId);
     if (input.expectedDraft) {
       const expected = input.expectedDraft;
@@ -206,7 +197,9 @@ export class SkillState implements SkillStore {
       ),
       revision
     );
+    const profile = input.profile && mergeAssetLocalization(skill, input.profile);
     this.revisions.set(revision.id, clone(revision));
+    if (profile) Object.assign(skill, profile);
     skill.latestRevisionId = revision.id;
     skill.latestRevisionNumber = revision.revisionNumber;
     skill.latestRevisionDigest = revision.manifestDigest;

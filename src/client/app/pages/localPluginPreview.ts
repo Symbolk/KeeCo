@@ -21,6 +21,7 @@ type Member = {
   name: string;
   description?: string;
   markdown?: string;
+  dependency?: { alias: string; source: string };
   transport?: string;
   i18n?: AssetI18n;
 };
@@ -35,8 +36,11 @@ type PackageView = Member & {
   warnings: string[];
   assemblyOnly?: boolean;
   standaloneSkill?: boolean;
+  /** The kind of the root resource in a keeco.yaml package. */
+  rootKind?: string;
 };
-type Entry = { path: string; content: Uint8Array };
+export type LocalPluginEntry = { path: string; content: Uint8Array };
+type Entry = LocalPluginEntry;
 
 function publisher(manifest: Record<string, unknown>) {
   const author = manifest.author;
@@ -68,17 +72,19 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
       Mcp: 'MCP 服务'
     };
     for (const [kind, label] of Object.entries(labels)) {
-      const members = [...assembly.parts.values()]
-        .filter((p) => p.resource.kind === kind && p.owner !== null)
-        .map((p) => ({
+      const members = [...assembly.parts]
+        .filter(([, p]) => p.resource.kind === kind && p.owner !== null)
+        .map(([key, p]) => ({
           ...previewDisplay(p),
-          key: p.resource.kind + '/' + p.resource.metadata.name
+          key
         }));
       if (members.length) groups.push({ label, members });
     }
-    const deps = Object.values(resource.spec.dependencies ?? {}).map((d) => ({
-      name: d.package,
-      description: d.version
+    const deps = Object.entries(resource.spec.dependencies ?? {}).map(([alias, d]) => ({
+      key: alias,
+      name: d.package ?? alias,
+      description: [d.manifest, d.version, d.digest].filter(Boolean).join(' · '),
+      ...(d.manifest ? { dependency: { alias, source: d.manifest } } : {})
     }));
     if (deps.length) groups.push({ label: '依赖插件', members: deps });
     if (assembly.entries.length)
@@ -87,7 +93,7 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
         members: assembly.entries.map((e) => ({ name: e.name, description: e.id }))
       });
     const operations = [...assembly.parts.values()].flatMap((part) =>
-      part.asset.kind === 'Plugin'
+      'contract' in part.asset && part.asset.contract
         ? part.asset.contract.capabilities.map((op) => ({
             name: String(op.title),
             description: String(op.description)
@@ -102,7 +108,8 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
         version: supply.originalVersion,
         groups,
         warnings: [],
-        standaloneSkill: resource.kind === 'Skill'
+        standaloneSkill: resource.kind === 'Skill' && supply.format !== 'keeco-manifest',
+        rootKind: resource.kind
       };
     } catch (cause) {
       if (!(cause instanceof parsers.UnsupportedManifestTarget)) throw cause;
@@ -248,7 +255,8 @@ function readBytes(file: File): Promise<Uint8Array> {
   });
 }
 
-export async function readLocalPlugin(files: File[], skillOnly: boolean, signal: AbortSignal) {
+/** The bytes of a picked directory, each named by its path inside the package. */
+export async function readLocalEntries(files: File[], signal: AbortSignal) {
   if (
     files.length > 4096 ||
     files.some((f) => f.size > 8 * 1024 * 1024) ||
@@ -258,30 +266,16 @@ export async function readLocalPlugin(files: File[], skillOnly: boolean, signal:
   const paths = files.map((f) =>
     f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name
   );
-  const format: Format | null =
-    !skillOnly && paths.includes('keeco.yaml')
-      ? 'keeco-manifest'
-      : !skillOnly && paths.includes('plugin.json')
-        ? 'agent-plugins'
-        : !skillOnly && paths.includes('package.json')
-          ? 'bundle'
-          : paths.includes('SKILL.md')
-            ? 'skill'
-            : null;
-  if (!format)
-    throw new Error(
-      copy(
-        skillOnly
-          ? '请选择 SKILL.md 文件或包含它的技能目录。'
-          : '请选择包含 keeco.yaml、plugin.json、package.json 或 SKILL.md 的目录。'
-      )
-    );
   const entries: Entry[] = [];
   for (const [index, file] of files.entries()) {
     signal.throwIfAborted();
     entries.push({ path: paths[index]!, content: await readBytes(file) });
   }
-  signal.throwIfAborted();
+  return entries;
+}
+
+/** Read a package of already loaded bytes, as an editor does after every change to its manifest. */
+export async function inspectLocalEntries(format: Format, entries: Entry[]) {
   try {
     const view = await inspect(format, entries);
     const readme = entries.find((file) => /^readme\.md$/i.test(file.path));
@@ -301,6 +295,30 @@ export async function readLocalPlugin(files: File[], skillOnly: boolean, signal:
       { cause }
     );
   }
+}
+
+export async function readLocalPlugin(files: File[], skillOnly: boolean, signal: AbortSignal) {
+  const entries = await readLocalEntries(files, signal);
+  const paths = entries.map((entry) => entry.path);
+  const format: Format | null =
+    !skillOnly && paths.includes('keeco.yaml')
+      ? 'keeco-manifest'
+      : !skillOnly && paths.includes('plugin.json')
+        ? 'agent-plugins'
+        : !skillOnly && paths.includes('package.json')
+          ? 'bundle'
+          : paths.includes('SKILL.md')
+            ? 'skill'
+            : null;
+  if (!format)
+    throw new Error(
+      copy(
+        skillOnly
+          ? '请选择 SKILL.md 文件或包含它的技能目录。'
+          : '请选择包含 keeco.yaml、plugin.json、package.json 或 SKILL.md 的目录。'
+      )
+    );
+  return inspectLocalEntries(format, entries);
 }
 
 export type LocalPluginPreview = Awaited<ReturnType<typeof readLocalPlugin>>;

@@ -80,6 +80,45 @@ describe('personal-local run store (SQLite owner)', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('pages runs for the requested owner with a bounded SQLite cursor', async () => {
+    const scope = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
+    const submit = (suffix: string, ownerId: string, now: Date) =>
+      seed({
+        ...scope,
+        runId: `run_page_${suffix}`,
+        taskId: `task_page_${suffix}`,
+        idempotencyKey: `page-${suffix}`,
+        principal: {
+          ...scope,
+          subject: { kind: 'user', id: ownerId },
+          source: 'trusted-local',
+          delegatedBy: null
+        },
+        now
+      });
+    const first = await submit('first', 'owner-a', T0);
+    const other = await submit('other', 'owner-b', later(1));
+    const next = await submit('next', 'owner-a', later(2));
+    await submit('last', 'owner-a', later(3));
+
+    expect((await store.listRuns(scope, { limit: 2 })).map((run) => run.id)).toEqual([
+      first.id,
+      other.id
+    ]);
+    const cursor = { afterCreatedAt: first.createdAt, afterRunId: first.id };
+    expect((await store.listRuns(scope, { limit: 1, ...cursor })).map((run) => run.id)).toEqual([
+      other.id
+    ]);
+    expect(
+      (await store.listRuns(scope, { limit: 1, ownerId: 'owner-a' })).map((run) => run.id)
+    ).toEqual([first.id]);
+    expect(
+      (await store.listRuns(scope, { limit: 1, ownerId: 'owner-a', ...cursor })).map(
+        (run) => run.id
+      )
+    ).toEqual([next.id]);
+  });
+
   it('deduplicates submissions by key and digest and detects conflicts (L11)', async () => {
     const first = await seed();
     expect(first.id).toBe('run_local1');
@@ -537,7 +576,7 @@ describe('personal-local run store (SQLite owner)', () => {
       'SELECT version FROM keeco_schema_versions WHERE domain = ?',
       ['agent-runtime']
     );
-    expect(Number((versions.rows[0] as { version: number }).version)).toBe(5);
+    expect(Number((versions.rows[0] as { version: number }).version)).toBe(6);
   });
 });
 

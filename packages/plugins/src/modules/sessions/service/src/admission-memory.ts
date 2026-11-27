@@ -29,7 +29,10 @@ import {
   inputQuotaOwner,
   deliveryFailureEvidence,
   inputExcerptOf,
-  sameControlIntent
+  isPromotedInput,
+  compareQueuePosition,
+  sameControlIntent,
+  sentNowPosition
 } from './admission.js';
 import type { PrincipalType, SessionInputStatus } from './domain.js';
 import { effectiveRole, roleAllows } from './domain.js';
@@ -61,11 +64,20 @@ interface ControlRow {
   tenantId: string;
   actorType: PrincipalType;
   actorId: string;
-  action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+  action: SessionControlIntent['action'];
   expectedControlRevision: number;
   outcome: 'pending' | 'acknowledged' | 'target_settled' | 'control_revision_conflict' | 'rejected';
   result: { outcome: string; runId: string | null } | null;
 }
+
+/** Controls that decide about one queued message. */
+const QUEUED_INPUT_ACTIONS: readonly SessionControlIntent['action'][] = [
+  'cancel_queued',
+  'edit_queued',
+  'steer_queued',
+  'send_queued',
+  'reorder_queued'
+];
 
 const EVIDENCE_ALLOWED: Record<InputEvidenceStep, readonly SessionInputStatus[]> = {
   runtime_received: ['attached', 'accepted'],
@@ -138,6 +150,25 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   recoverConversation(command: RecoverConversationCommand) {
     return recoverConversationMemory(this.core, this.inputs, command);
   }
+  /** A stop drops answer effects its runs raised that nobody has followed up yet. */
+  private dropAnswerEffects(
+    input: { sessionId: string; tenantId: string; scope: 'session' | 'run' },
+    runIds: readonly string[]
+  ): void {
+    for (const question of this.core.questions.values()) {
+      if (
+        question.sessionId === input.sessionId &&
+        question.tenantId === input.tenantId &&
+        !question.followUpInputId &&
+        (input.scope === 'session' || (question.askedByRun && runIds.includes(question.askedByRun)))
+      ) {
+        question.answerEffectsPending = false;
+        question.followUpRequested = false;
+        question.answerRecoveryAfter = null;
+      }
+    }
+  }
+
   async applyControl(input: SessionControlIntent): Promise<SessionControlReceipt> {
     return this.core.lock(input.sessionId, async () => {
       const rejected: SessionControlReceipt = {
@@ -179,7 +210,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         receipt.outcome = 'permission_denied';
       else if (session.controlRevision !== input.expectedControlRevision)
         receipt.outcome = 'control_revision_conflict';
-      else if (input.action === 'cancel_queued' || input.action === 'edit_queued') {
+      else if (QUEUED_INPUT_ACTIONS.includes(input.action)) {
         const row = (this.inputs.get(input.sessionId) ?? []).find(
           (candidate) => candidate.id === input.inputId
         );
@@ -216,7 +247,87 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
             receipt.outcome = 'edited';
           }
         }
-        if (row && ['withdrawn', 'edited'].includes(receipt.outcome)) {
+        if (row && receipt.outcome === 'withdrawn' && input.action === 'steer_queued') {
+          const live = this.core.runs.liveRootOf(input.sessionId);
+          if (row.actorType !== input.actorType || row.actorId !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (row.claim !== null || this.core.runs.hasInputRun(input.sessionId, row.id))
+            receipt.outcome = 'not_queued';
+          else if (
+            session.dispatchPaused ||
+            !live ||
+            live.runId !== input.targetRunId ||
+            !['pending', 'running'].includes(live.status)
+          )
+            receipt.outcome = 'steer_target_settled';
+          else if (input.steerAuthorityCeiling === undefined) receipt.outcome = 'invalid_request';
+          else {
+            row.kind = 'steer';
+            row.status = 'accepted';
+            row.targetRunId = input.targetRunId!;
+            row.authorityCeiling = input.steerAuthorityCeiling;
+            row.blockedReason = null;
+            receipt.outcome = 'steered';
+            receipt.runId = input.targetRunId!;
+          }
+        }
+        if (row && receipt.outcome === 'withdrawn' && input.action === 'send_queued') {
+          const live = this.core.runs.liveRootOf(input.sessionId);
+          if (row.actorType !== input.actorType || row.actorId !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (row.claim !== null || this.core.runs.hasInputRun(input.sessionId, row.id))
+            receipt.outcome = 'not_queued';
+          // The task the user saw may be yielding already; another one may not be interrupted.
+          else if (input.targetRunId !== undefined && live?.runId !== input.targetRunId)
+            receipt.outcome = 'send_target_settled';
+          else {
+            // Ahead of everything queued, including an earlier "sent now".
+            const queued = (this.inputs.get(input.sessionId) ?? []).filter(
+              (candidate) => candidate.status === 'queued'
+            );
+            row.queuePosition =
+              Math.min(0, ...queued.map((candidate) => candidate.queuePosition ?? 0)) - 1;
+            if (live && ['pending', 'running'].includes(live.status)) {
+              // The running task yields now; a held queue stays held for the rest.
+              receipt.stopEpoch += 1;
+              receipt.runIds = this.core.runs.liveRunIds(input.sessionId);
+              receipt.runId = live.runId;
+              this.dropAnswerEffects(input, receipt.runIds);
+            }
+            receipt.outcome = 'promoted';
+          }
+        }
+        if (row && receipt.outcome === 'withdrawn' && input.action === 'reorder_queued') {
+          if (row.actorType !== input.actorType || row.actorId !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (
+            isPromotedInput(row) ||
+            row.claim !== null ||
+            this.core.runs.hasInputRun(input.sessionId, row.id)
+          )
+            receipt.outcome = 'not_queued';
+          else {
+            const queued = (this.inputs.get(input.sessionId) ?? [])
+              .filter((candidate) => candidate.status === 'queued')
+              .sort(compareQueuePosition);
+            const order = queued
+              .filter((candidate) => !isPromotedInput(candidate))
+              .map((candidate) => candidate.id)
+              .filter((id) => id !== input.inputId);
+            const at = input.beforeInputId ? order.indexOf(input.beforeInputId) : -1;
+            if (input.beforeInputId && at < 0) receipt.outcome = 'not_queued';
+            else {
+              order.splice(at < 0 ? order.length : at, 0, input.inputId!);
+              // Positions only order the queue; delivery timing keeps its own clock.
+              order.forEach((id, index) => {
+                const target = queued.find((candidate) => candidate.id === id);
+                if (target) target.queuePosition = index + 1;
+              });
+              receipt.outcome = 'reordered';
+            }
+          }
+        }
+        if (row && ['withdrawn', 'edited', 'steered'].includes(receipt.outcome)) {
           if (receipt.outcome === 'withdrawn') row.status = 'withdrawn';
           row.updatedAt = input.now;
         }
@@ -248,19 +359,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
             }
             receipt.runIds = [...included];
           }
-          for (const question of this.core.questions.values()) {
-            if (
-              question.sessionId === input.sessionId &&
-              question.tenantId === input.tenantId &&
-              !question.followUpInputId &&
-              (input.scope === 'session' ||
-                (question.askedByRun && receipt.runIds.includes(question.askedByRun)))
-            ) {
-              question.answerEffectsPending = false;
-              question.followUpRequested = false;
-              question.answerRecoveryAfter = null;
-            }
-          }
+          this.dropAnswerEffects(input, receipt.runIds);
           receipt.outcome = receipt.runIds.length
             ? 'stopping'
             : this.core.runs.mainlineOf(input.sessionId)
@@ -269,9 +368,17 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         } else receipt.outcome = 'continued';
       }
       if (
-        ['withdrawn', 'edited', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
-          receipt.outcome
-        )
+        [
+          'withdrawn',
+          'edited',
+          'steered',
+          'promoted',
+          'reordered',
+          'stopped',
+          'stopping',
+          'target_settled',
+          'continued'
+        ].includes(receipt.outcome)
       ) {
         receipt.controlRevision += 1;
         session.controlRevision = receipt.controlRevision;
@@ -456,7 +563,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     if (raced) {
       if (
         raced.payloadDigest !== input.payloadDigest &&
-        !(raced.receipt && raced.payloadDigest === input.legacyEmptyApplicationsDigest)
+        !(raced.receipt && input.legacyAcceptedDigests?.includes(raced.payloadDigest))
       ) {
         return { outcome: 'submission_conflict' };
       }
@@ -830,6 +937,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         content: input.content ?? null,
         attachmentVersionIds: [...(input.attachmentVersionIds ?? [])],
         status,
+        queuePosition: null,
         claim: null,
         blockedReason: null,
         createdAt: input.now,
@@ -981,6 +1089,28 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     return 'withdrawn';
   }
 
+  async releaseQueuedInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<boolean> {
+    return this.core.lock(sessionId, async () => {
+      const queued = (this.inputs.get(sessionId) ?? []).filter(
+        (row) => row.tenantId === scope.tenantId && row.status === 'queued'
+      );
+      const row = queued.find((candidate) => candidate.id === inputId);
+      if (!row || row.claim !== null) return false;
+      // Ahead of everything queued, including an earlier release.
+      if (!sentNowPosition(row)) {
+        row.queuePosition =
+          Math.min(0, ...queued.map((candidate) => candidate.queuePosition ?? 0)) - 1;
+        row.updatedAt = now;
+      }
+      return true;
+    });
+  }
+
   async markInputEvidence(
     scope: { tenantId: string },
     sessionId: string,
@@ -1019,13 +1149,14 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         !session ||
         session.tenantId !== scope.tenantId ||
         session.lifecycle !== 'open' ||
-        session.dispatchPaused ||
         this.hasBlockingQuestion(sessionId)
       )
         return null;
       const queue = (this.inputs.get(sessionId) ?? []).filter(
         (row) => row.tenantId === scope.tenantId
       );
+      // A held queue releases a message the user sent now, and only that one.
+      if (session.dispatchPaused && !queue.some(isPromotedInput)) return null;
       if (
         this.core.runs.liveRootOf(sessionId) ||
         queue.some(
@@ -1051,7 +1182,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
                   { type: a.actorType, id: a.actorId, authorityCeiling: a.authorityCeiling },
                   a.content
                 )
-              ) || a.inputSeq - b.inputSeq
+              ) || compareQueuePosition(a, b)
         )[0];
       if (!next || !deliveryRetryReady(next.blockedReason, next.updatedAt, now)) return null;
       if (
@@ -1165,11 +1296,11 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           queue.some(
             (row) =>
               (row.status === 'queued' &&
-                !session.dispatchPaused &&
+                (!session.dispatchPaused || isPromotedInput(row)) &&
                 !this.hasBlockingQuestion(sessionId)) ||
               (row.status === 'attached' &&
                 ['advance', 'queue'].includes(row.kind) &&
-                !session.dispatchPaused &&
+                (!session.dispatchPaused || (row.queuePosition ?? 0) < 0) &&
                 !this.hasBlockingQuestion(sessionId)) ||
               (row.status === 'accepted' && row.claim === null) ||
               row.status === 'runtime_received' ||
@@ -1187,7 +1318,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
+    action: SessionControlIntent['action'];
     expectedControlRevision: number;
     now: Date;
   }): Promise<

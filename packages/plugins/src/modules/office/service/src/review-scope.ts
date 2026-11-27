@@ -118,6 +118,7 @@ export function scopeCoversRevision(scope: ReviewScope, document: DocumentRevisi
   return scopeMatchesRevision(scope, document);
 }
 
+// Commands on a selected element must not create a sibling outside that selection.
 const PPTX_ELEMENT_COMMANDS = new Set([
   'setTextBody',
   'replaceText',
@@ -127,6 +128,8 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setParagraphProps',
   'setTransform',
   'deleteElement',
+  'insertTableRow',
+  'deleteTableRow',
   'setTableCell',
   'setChartData'
 ]);
@@ -285,6 +288,8 @@ export function scopeAuthorizeCommand(
     case 'revoketemplate':
     case 'listbrands':
     case 'savebrand':
+    case 'confirmbrand':
+    case 'revokebrand':
     case 'getdefaults':
     case 'setdefaults':
       return true;
@@ -343,6 +348,7 @@ export function scopeAuthorizeCommand(
         'setParagraphStyle',
         'setRunStyle',
         'setHyperlink',
+        'setBookmark',
         'splitParagraph',
         'deleteParagraph'
       ].includes(command.type)
@@ -425,6 +431,8 @@ export function scopesAuthorize(
       'revoketemplate',
       'listbrands',
       'savebrand',
+      'confirmbrand',
+      'revokebrand',
       'getdefaults',
       'setdefaults'
     ].includes(operation);
@@ -494,6 +502,8 @@ export function scopesAuthorize(
     case 'revoketemplate':
     case 'listbrands':
     case 'savebrand':
+    case 'confirmbrand':
+    case 'revokebrand':
     case 'getdefaults':
     case 'setdefaults':
       return true;
@@ -564,11 +574,13 @@ export function hasDocxTextRange(scope: ReviewScope): boolean {
 function docxRangeAuthorizes(scope: ReviewScope, command: ScopedCommand): boolean {
   return (
     command.blockId === scope.blockId &&
-    ['replaceTextRange', 'setRunStyle', 'setHyperlink'].includes(command.type) &&
+    ['replaceTextRange', 'setRunStyle', 'setHyperlink', 'setBookmark'].includes(command.type) &&
     Number.isSafeInteger(command.start) &&
     Number.isSafeInteger(command.count) &&
     command.start! >= (scope.startCharacter ?? 0) &&
-    command.count! >= (command.type === 'replaceTextRange' ? 0 : 1) &&
+    // A bookmark may be a caret point (count 0); the other ranged edits need text.
+    command.count! >=
+      (command.type === 'replaceTextRange' || command.type === 'setBookmark' ? 0 : 1) &&
     command.start! + command.count! <= scope.endCharacter! &&
     (command.type !== 'replaceTextRange' || typeof command.text === 'string')
   );

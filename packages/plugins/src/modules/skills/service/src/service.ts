@@ -358,6 +358,7 @@ export class SkillService {
       skillId: string;
       name?: AssetText | undefined;
       description?: AssetText | undefined;
+      expectedLatestRevisionId?: string | null;
     }
   ): Promise<SkillRecord> {
     const skill = await this.mustSkill(input.tenantId, input.skillId);
@@ -370,12 +371,15 @@ export class SkillService {
     if (name === '' || name.length > 200 || description.length > 8000) {
       throw new SkillError('invalid_skill', 'skill profile fields are invalid');
     }
-    await this.store.updateSkillProfile(
+    const updated = await this.store.updateSkillProfile(
       input.tenantId,
       skill.id,
       assetLocalization(input),
-      this.now()
+      this.now(),
+      input.expectedLatestRevisionId
     );
+    if (!updated && input.expectedLatestRevisionId !== undefined)
+      throw new SkillError('skill_conflict', 'Skill latest revision changed');
     return this.mustSkill(input.tenantId, skill.id);
   }
 
@@ -558,6 +562,7 @@ export class SkillService {
     actor: string;
     importedSource?: SkillImportedSource | null;
     expectedLatestRevisionId?: string | null;
+    profile?: AssetLocalization;
     replayCommittedEdit?: boolean;
     expectedDraft?: {
       ownerUserId: string;
@@ -648,6 +653,7 @@ export class SkillService {
       now: this.now(),
       skipIfLatestDigest: canonical.digest,
       ...(base !== undefined ? { expectedLatestRevisionId: base } : {}),
+      ...(input.profile ? { profile: input.profile } : {}),
       ...(input.expectedDraft ? { expectedDraft: input.expectedDraft } : {}),
       make: (_number, predecessorRevisionId) => {
         const id = newId('srev');

@@ -5,10 +5,18 @@ export function capabilityMarketPath(pathname: string) {
 }
 export function capabilitySettingsHref(
   category: string,
-  selection: { external?: string; tab?: string },
+  selection: {
+    external?: string;
+    tab?: string;
+    directoryProject?: string;
+    directorySession?: string;
+  },
   returnTo?: string
 ) {
-  const key = capabilitySections.some((item) => item.key === category) ? category : 'plugins';
+  // The creator center is a workspace of its own and has no management view.
+  const key = capabilitySections.some((item) => item.key === category && item.key !== 'creator')
+    ? category
+    : 'plugins';
   const params = new URLSearchParams();
   Object.entries(selection).forEach(([name, value]) => {
     if (value) params.set(name, value);
@@ -18,7 +26,10 @@ export function capabilitySettingsHref(
   return `/settings/capabilities/${key}${params.size ? `?${params}` : ''}`;
 }
 export function safeCapabilityReturn(value: string | null | undefined): string | undefined {
-  if (!value || !/^\/market(?:\/(?:agents|plugins|skills|mcp|workflows))?(?:\?|$)/.test(value))
+  if (
+    !value ||
+    !/^\/market(?:\/(?:agents|plugins|skills|mcp|workflows|creator))?(?:\?|$)/.test(value)
+  )
     return;
   return value;
 }

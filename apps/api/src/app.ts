@@ -1954,6 +1954,7 @@ async function buildAppCore(
                 chunkIndex: frame.chunkIndex,
                 contentKind: frame.contentKind,
                 ...(frame.toolName ? { toolName: frame.toolName.slice(0, 200) } : {}),
+                ...(frame.modelRetry !== undefined ? { modelRetry: frame.modelRetry } : {}),
                 delta: frame.delta
               });
             } catch {
@@ -2344,7 +2345,10 @@ async function buildAppCore(
             async (runId, settlement) => {
               const verdict: BridgeRunSettlement = await apiRunLedger!.settleBridgedRun(runId, {
                 output: null,
-                failureCode: 'bridge_settled_failed',
+                failureCode: settlement.failureCode ?? 'bridge_settled_failed',
+                ...(settlement.failureRetryCount === undefined
+                  ? {}
+                  : { failureRetryCount: settlement.failureRetryCount }),
                 ...(settlement.controlFailure
                   ? { failureMessage: settlement.controlFailure, forceFailure: true }
                   : {}),

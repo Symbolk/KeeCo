@@ -15,6 +15,7 @@ export type ProviderErrorCode =
   | 'provider_context_exceeded'
   | 'provider_output_limit_exceeded'
   | 'provider_output_capacity_unknown'
+  | 'provider_quota_exceeded'
   | 'provider_subscription_invalid'
   | 'provider_timeout'
   | 'provider_unreachable'

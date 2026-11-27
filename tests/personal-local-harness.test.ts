@@ -891,20 +891,21 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     });
   });
 
-  it('stores the failure reason separately from its stable settlement code', async () => {
+  it.each([
+    { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
+    { code: 'provider_service_unavailable', message: 'model provider HTTP 503', retryCount: 10 }
+  ])('stores the reason and optional retry count for $code', async (failure) => {
     const run = await seed();
     await claimRun(run.id);
     await ledger.settleBridgedRun(run.id, {
       output: null,
-      failureCode: 'bridge_settled_failed',
-      failureMessage: 'provider_authentication_failed',
+      failureCode: failure.code,
+      failureMessage: failure.message,
+      ...(failure.retryCount === undefined ? {} : { failureRetryCount: failure.retryCount }),
       forceFailure: true
     });
     const row = await database.query('SELECT failure FROM agent_runs WHERE id = ?', [run.id]);
-    expect(JSON.parse(String(row.rows[0]?.['failure']))).toEqual({
-      code: 'bridge_settled_failed',
-      message: 'provider_authentication_failed'
-    });
+    expect(JSON.parse(String(row.rows[0]?.['failure']))).toEqual(failure);
   });
 
   it('settles a fenced controller failure while retaining unprocessed input and refusing unknown effects', async () => {

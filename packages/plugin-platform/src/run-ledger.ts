@@ -1713,6 +1713,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       readonly output: string | null;
       readonly failureCode?: string;
       readonly failureMessage?: string;
+      readonly failureRetryCount?: number;
       readonly forceFailure?: boolean;
       readonly abandonUnresolved?: boolean;
       readonly writerFence?: string;
@@ -1840,7 +1841,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
                   fallback.failureMessage ??
                   (finalization?.status === 'blocked' ? finalization.summary : undefined) ??
                   receipt?.reason ??
-                  'Execution ended without a successful receipt'
+                  'Execution ended without a successful receipt',
+                ...(fallback.failureRetryCount === undefined
+                  ? {}
+                  : { retryCount: fallback.failureRetryCount })
               })
             ]
           : [runId, output]

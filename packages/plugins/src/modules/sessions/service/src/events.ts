@@ -451,16 +451,14 @@ const MAX_FRAMES_PER_SESSION = 512;
 
 /**
  * In-process, droppable preview frames (contract §9). Nothing here is durable
- * and nothing here is authoritative: a lost frame is invisible after the next
- * committed item revision, and the hub deliberately serves ONLY live
- * subscribers — reconnecting clients rebuild from durable events. Stream
- * epochs keep an old attempt from appending after a final item: publishers
- * stop publishing when their stream ends; consumers additionally discard
- * frames whose epoch they have already seen superseded.
+ * and nothing here is authoritative. A reconnecting client can recover the
+ * current model retry status; streamed text is only sent to live subscribers.
+ * Committed items and superseded stream epochs still take precedence.
  */
 export class SessionPreviewHub {
   private readonly frames = new Map<string, SessionPreviewFrame[]>();
   private readonly keys = new Map<string, Set<string>>();
+  private readonly retryFrames = new Map<string, Map<string, SessionPreviewFrame>>();
   private readonly subscribers = new Map<string, Set<(frame: SessionPreviewFrame) => void>>();
 
   /** Publish one frame; duplicate frame identities are dropped. */
@@ -478,6 +476,15 @@ export class SessionPreviewHub {
       this.frames.set(sessionKey, buffer);
       this.keys.set(sessionKey, seen);
     }
+    if (frame.modelRetry !== undefined) {
+      let retries = this.retryFrames.get(sessionKey);
+      if (!retries) this.retryFrames.set(sessionKey, (retries = new Map()));
+      const previous = retries.get(frame.itemId);
+      if (previous && previous.chunkIndex >= frame.chunkIndex) return;
+      retries.delete(frame.itemId);
+      retries.set(frame.itemId, frame);
+      if (retries.size > 32) retries.delete(retries.keys().next().value!);
+    }
     const key = frameKey(frame);
     if (seen.has(key)) return;
     seen.add(key);
@@ -492,8 +499,8 @@ export class SessionPreviewHub {
 
   /**
    * Observe live frames for one session. Returns the exact disposer; a
-   * disposer after cleanup is a no-op. Late subscribers do NOT receive the
-   * retained buffer — retained frames exist for diagnostics only.
+   * disposer after cleanup is a no-op. Late subscribers receive only the
+   * current retry status, through the same listener as subsequent frames.
    */
   subscribe(sessionId: string, listener: (frame: SessionPreviewFrame) => void): () => void {
     let listeners = this.subscribers.get(sessionId);
@@ -502,18 +509,25 @@ export class SessionPreviewHub {
       this.subscribers.set(sessionId, listeners);
     }
     listeners.add(listener);
+    for (const frame of this.currentModelRetries(sessionId)) listener(frame);
     return () => {
-      listeners?.delete(listener);
-      if (listeners?.size === 0) {
+      if (listeners?.delete(listener) && listeners.size === 0) {
         this.subscribers.delete(sessionId);
-        this.clear(sessionId);
+        if (!this.retryFrames.has(sessionId)) this.clear(sessionId);
       }
     };
+  }
+
+  currentModelRetries(sessionId: string): SessionPreviewFrame[] {
+    return Array.from(this.retryFrames.get(sessionId)?.values() ?? []).filter(
+      (frame) => frame.modelRetry
+    );
   }
 
   /** Drop all retained frames for a session (tombstone / test teardown). */
   clear(sessionId: string): void {
     this.frames.delete(sessionId);
     this.keys.delete(sessionId);
+    this.retryFrames.delete(sessionId);
   }
 }

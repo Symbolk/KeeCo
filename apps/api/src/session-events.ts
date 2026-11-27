@@ -112,7 +112,14 @@ export function sessionRunPreviewVisibility(
   ) => Promise<boolean>
 ): NonNullable<SessionEventRouteOptions['previewVisible']> {
   return async (scope, sessionId, frame, access, runVisibility) => {
-    if (
+    if (frame.modelRetry !== undefined) {
+      if (
+        frame.itemId !== `model-retry:${frame.runId}:${frame.attemptId}` ||
+        !frame.anchorItemId?.startsWith(`native-call:${frame.runId}:`) ||
+        frame.delta !== ''
+      )
+        return false;
+    } else if (
       !frame.itemId.startsWith(`message:${frame.runId}:`) &&
       !frame.itemId.startsWith(`native-call:${frame.runId}:tool:`) &&
       !frame.itemId.startsWith(`tool-draft:${frame.runId}:`)
@@ -453,7 +460,7 @@ export function registerSessionEventRoutes(
         ? undefined
         : await previewPoll.read(
             sessionId,
-            query['from'] === 'head' ? previewPoll.capture(sessionId).seq : previewSeq,
+            previewSeq,
             Math.max(0, 56 * 1024 - Buffer.byteLength(JSON.stringify(page))),
             (frame) =>
               options.previewVisible
@@ -462,7 +469,8 @@ export function registerSessionEventRoutes(
                   )
                 : Promise.resolve(
                     probed.access.historyFromInputSeq === 0 && probed.access.audience === 'owner'
-                  )
+                  ),
+            query['from'] === 'head'
           );
     const current = await accessFor(scope, principal.userId, sessionId);
     if (!('ok' in current)) return failure(request, reply, current);

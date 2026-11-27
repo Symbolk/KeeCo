@@ -188,6 +188,54 @@ describe('Session event route read boundaries', () => {
     }
   });
 
+  it('restores only the latest authorized retry status when opening a live poll', async () => {
+    const visible = sessionRunPreviewVisibility(
+      async (_scope, _sessionId, runId) => runId === 'r1'
+    );
+    const { app, hub } = await fixture({ previewVisible: visible });
+    const retry = (runId: string, chunkIndex: number, attempt: number | null) => ({
+      sessionId: 'stream-session',
+      runId,
+      itemId: `model-retry:${runId}:a1`,
+      anchorItemId: `native-call:${runId}:model`,
+      attemptId: 'a1',
+      streamEpoch: 'a1',
+      chunkIndex,
+      delta: '',
+      modelRetry:
+        attempt === null ? null : { attempt, maxRetries: 10, reason: 'provider_timeout' as const }
+    });
+    const open = () => app.inject('/api/v1/sessions/stream-session/events?from=head&previewSeq=0');
+
+    try {
+      const unsubscribe = hub.subscribe('stream-session', () => {});
+      hub.publish(retry('r1', 0, 1));
+      hub.publish(retry('r1', 1, 2));
+      hub.publish(retry('r2', 0, 1));
+      hub.publish({
+        ...retry('r1', 2, 3),
+        modelRetry: undefined,
+        itemId: 'message:r1:model',
+        delta: 'text'
+      });
+      unsubscribe();
+
+      const resumed: unknown[] = [];
+      const close = hub.subscribe('stream-session', (frame) => resumed.push(frame));
+      expect(resumed).toEqual([retry('r1', 1, 2), retry('r2', 0, 1)]);
+      close();
+
+      expect((await open()).json().previews).toEqual([
+        { seq: expect.any(Number), frame: retry('r1', 1, 2) }
+      ]);
+      hub.publish(retry('r1', 2, null));
+      hub.publish(retry('r1', 0, 1));
+      expect((await open()).json().previews).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('checks each queued preview and preserves the order of all visible deltas', async () => {
     const gate = deferred<boolean>();
     const readRun = vi.fn(() => gate.promise);

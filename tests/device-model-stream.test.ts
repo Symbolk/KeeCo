@@ -55,6 +55,23 @@ it('rejects a truncated stream instead of returning partial output', async () =>
   ).rejects.toThrow('provider_stream_interrupted');
 });
 
+it('requires an explicit terminal error envelope before marking model unavailability for retry', async () => {
+  await expect(
+    readDeviceModelResponse(Response.json({}, { status: 502 }), options())
+  ).rejects.toSatisfy(
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message === 'connected_model_unavailable' &&
+      !('code' in error)
+  );
+  await expect(
+    readDeviceModelResponse(
+      Response.json({ error: { code: 'connected_model_unavailable' } }, { status: 502 }),
+      options()
+    )
+  ).rejects.toHaveProperty('code', 'connected_model_unavailable');
+});
+
 it.each([
   [401, 'provider_authentication_failed'],
   [403, 'provider_permission_denied'],

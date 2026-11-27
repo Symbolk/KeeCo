@@ -1257,18 +1257,18 @@ interface PreviewTargetFacts {
 }
 
 function collectPreviewTargetFacts(previews: SessionViewState['previews']): PreviewTargetFacts {
-  const keys = Object.keys(previews);
-  const ids = new Set<string>(keys);
+  const ids = new Set<string>();
   const anchors = new Set<string>();
   const runIds = new Set<string>();
   let hasUnscopedTool = false;
-  for (const id of keys) {
-    const preview = previews[id]!;
+  for (const [id, preview] of Object.entries(previews)) {
+    if (preview.modelRetry !== undefined) continue;
+    ids.add(id);
     if (preview.anchorItemId) anchors.add(preview.anchorItemId);
     if (preview.runId) runIds.add(preview.runId);
     if (preview.tool && !preview.runId && !preview.anchorItemId) hasUnscopedTool = true;
   }
-  return { hasAny: keys.length > 0, ids, anchors, runIds, hasUnscopedTool };
+  return { hasAny: ids.size > 0, ids, anchors, runIds, hasUnscopedTool };
 }
 
 function entryTouchesPreview(entry: PresentationEntry, facts: PreviewTargetFacts): boolean {

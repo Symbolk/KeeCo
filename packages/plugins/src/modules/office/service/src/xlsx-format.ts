@@ -2861,7 +2861,15 @@ function renameUnsupportedReferences(
   ])
     for (const part of parts) maintained.add(part);
   const reasons = new Map<string, string>();
+  if (catalog.length === 0) return reasons;
   const decoder = new TextDecoder();
+  // One case-insensitive prefilter covering every sheet name keeps the scan a
+  // single pass per part instead of one pass per sheet, and the scanner below
+  // runs only for parts that mention a sheet name at all.
+  const mentioned = new RegExp(
+    catalog.map((sheet) => sheet.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|'),
+    'i'
+  );
   for (const name of archive.names()) {
     // Relationship parts are maintained too: a `#` fragment in them is an
     // internal hyperlink target and is rewritten with the sheet it addresses.
@@ -2871,20 +2879,22 @@ function renameUnsupportedReferences(
     // character it copies verbatim keeps attribute values in scope, which is
     // where an unknown part would hide a reference.
     const text = decoder.decode(archive.part(name)).replaceAll('"', '`');
-    const sql = name.startsWith('xl/queryTables/') || name === 'xl/connections.xml';
-    // One case-folded copy of the part serves as the cheap prefilter for every
-    // sheet name; the scanner only runs when the name appears at all.
-    const folded = text.toLocaleLowerCase('en-US');
-    for (const sheet of catalog) {
-      if (reasons.has(sheet.name)) continue;
-      if (!folded.includes(sheet.name.toLocaleLowerCase('en-US'))) continue;
-      const referenced =
-        rewriteFormulaSheetReferences(text, (token) =>
-          sameSheetName(token, sheet.name) ? '\u0001' : undefined
-        ) !== text;
-      if (referenced || (sql && sqlSourceReferencesSheet(text, sheet.name)))
-        reasons.set(sheet.name, renameUnsupportedReason(name));
-    }
+    if (!mentioned.test(text)) continue;
+    // Which worksheets this part addresses, read the way Excel reads a
+    // reference: the scanner consumes whole tokens, so `OtherData!A1` never
+    // counts as a reference to `Data`.
+    const addressed = new Set<string>();
+    rewriteFormulaSheetReferences(text, (token) => {
+      const match = catalog.find((sheet) => sameSheetName(token, sheet.name));
+      if (!match) return undefined;
+      addressed.add(match.name);
+      return '\u0001';
+    });
+    if (name.startsWith('xl/queryTables/') || name === 'xl/connections.xml')
+      for (const sheet of catalog)
+        if (sqlSourceReferencesSheet(text, sheet.name)) addressed.add(sheet.name);
+    for (const sheetName of addressed)
+      if (!reasons.has(sheetName)) reasons.set(sheetName, renameUnsupportedReason(name));
   }
   return reasons;
 }

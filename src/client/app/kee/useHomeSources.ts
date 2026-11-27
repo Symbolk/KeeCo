@@ -52,7 +52,16 @@ const homeEventsRefetchInterval = adaptiveRefetchInterval<{
 });
 
 const homeChatRefetchInterval = adaptiveRefetchInterval({ activeMs: 6000, maxMs: 30_000 });
-const homeSessionRefetchInterval = adaptiveRefetchInterval({ activeMs: 6000, maxMs: 30_000 });
+const homeSessionRefetchInterval = adaptiveRefetchInterval<SessionFacts>({
+  activeMs: 6000,
+  maxMs: 30_000,
+  isActive: (facts) =>
+    Boolean(
+      facts?.detail?.liveRun &&
+      facts.detail.session.lifecycle === 'open' &&
+      !facts.detail.session.dispatchPaused
+    )
+});
 
 export function useHomeSources(
   owner: string | undefined,

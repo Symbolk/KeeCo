@@ -90,4 +90,15 @@ describe('adaptiveRefetchInterval', () => {
     q.state.dataUpdateCount = 3;
     expect(interval(q)).toBe(5000);
   });
+
+  it('keeps activeMs on initial errors before any data arrives', () => {
+    const interval = adaptiveRefetchInterval<{ active: boolean }>({
+      activeMs: 4000,
+      maxMs: 24_000
+    });
+    const q = makeQuery<{ active: boolean } | undefined>(undefined, 'error', 1);
+    expect(interval(q)).toBe(4000);
+    q.state.errorUpdateCount = 2;
+    expect(interval(q)).toBe(4000);
+  });
 });

@@ -67,7 +67,7 @@ export function adaptiveRefetchInterval<TData = unknown>(options: AdaptiveRefetc
         isEqual(entry.lastData, data));
     if (status === 'success' && (!unchanged || entry.lastStatus === 'error')) {
       entry.delayMs = activeMs;
-    } else {
+    } else if (data !== undefined) {
       entry.delayMs = Math.min(maxMs, entry.delayMs * 2);
     }
     entry.lastDataCount = dataCount;

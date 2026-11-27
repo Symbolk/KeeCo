@@ -182,6 +182,7 @@ class DesktopHost {
   private companionNotifications: CompanionSystemNotifications | null = null;
   private agendaNotifications: AgendaNotifications | null = null;
   private reminderLease: ReturnType<typeof setInterval> | null = null;
+  private reminderLockExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly powerPause = new PowerPauseController();
   private readonly windowActivityTracker = new WindowActivityTracker();
   private cacheTimer: ReturnType<typeof setTimeout> | null = null;
@@ -275,6 +276,16 @@ class DesktopHost {
       join(app.getPath('sessionData'), 'Code Cache')
     );
     this.caches = caches;
+    try {
+      if (
+        typeof powerMonitor.getSystemIdleState === 'function' &&
+        powerMonitor.getSystemIdleState(1) === 'locked'
+      ) {
+        this.powerPause.onLockScreen();
+      }
+    } catch {
+      /* Platform may omit idle-state inspection at startup. */
+    }
     const disposePowerPause = bindPowerPauseHandlers(powerMonitor, this.powerPause, (paused) =>
       this.handlePowerPauseChanged(paused)
     );
@@ -295,6 +306,7 @@ class DesktopHost {
       this.clearCacheMaintenanceTimer();
       this.clearHiddenSyncTimer();
       this.clearReminderLease();
+      this.clearReminderLockExpiryTimer();
       if (process.platform === 'darwin') {
         app.removeListener('did-resign-active', onDidResignActive);
         app.removeListener('did-become-active', onDidBecomeActive);
@@ -332,6 +344,7 @@ class DesktopHost {
         if (!report?.clean) throw new Error('update_backend_drain_failed');
         this.quitting = true;
         this.clearReminderLease();
+        this.clearReminderLockExpiryTimer();
         this.clearCacheMaintenanceTimer();
       },
       recoverInstall: async () => {
@@ -543,7 +556,11 @@ class DesktopHost {
       systemCalendar,
       companionNotificationsAvailable: () => Notification.isSupported(),
       syncCompanionNotifications: async (batch) => companionNotifications.sync(batch),
-      syncAgendaReminders: async (batch) => agendaNotifications.sync(batch),
+      syncAgendaReminders: async (batch) => {
+        const receipt = agendaNotifications.sync(batch);
+        if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
+        return receipt;
+      },
       chooseProject: async () => {
         const options: OpenDialogOptions = {
           title: desktopText('选择本地项目文件夹', this.language),
@@ -1161,8 +1178,29 @@ class DesktopHost {
     }
   }
 
+  private clearReminderLockExpiryTimer(): void {
+    if (this.reminderLockExpiryTimer !== null) {
+      clearTimeout(this.reminderLockExpiryTimer);
+      this.reminderLockExpiryTimer = null;
+    }
+  }
+
+  private scheduleReminderLockExpiry(): void {
+    this.clearReminderLockExpiryTimer();
+    if (this.quitting) return;
+    const delayMs = this.agendaNotifications?.nextExpiryDelayMs?.();
+    if (delayMs === null || delayMs === undefined) return;
+    this.reminderLockExpiryTimer = setTimeout(() => {
+      this.reminderLockExpiryTimer = null;
+      this.agendaNotifications?.expire();
+      if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
+    }, delayMs + 50);
+    this.reminderLockExpiryTimer.unref();
+  }
+
   private startReminderLease(): void {
     if (this.powerPause.isPaused() || this.quitting) return;
+    this.clearReminderLockExpiryTimer();
     if (!this.reminderLease && this.agendaNotifications) {
       const reminders = this.agendaNotifications;
       this.reminderLease = setInterval(() => reminders.expire(), 10_000);
@@ -1173,11 +1211,13 @@ class DesktopHost {
   private handlePowerPauseChanged(paused: boolean): void {
     if (paused) {
       this.clearReminderLease();
+      this.scheduleReminderLockExpiry();
       this.clearCacheMaintenanceTimer();
       this.publishWindowActivity(undefined, true);
       return;
     }
     if (this.quitting) return;
+    this.clearReminderLockExpiryTimer();
     this.agendaNotifications?.expire();
     this.startReminderLease();
     this.runCacheMaintenanceOnResumeOrRecovery();
@@ -1223,10 +1263,11 @@ class DesktopHost {
     const overdue = this.nextCacheMaintenanceAtMs > 0 && now >= this.nextCacheMaintenanceAtMs;
     if (!this.deferredCacheMaintenance && !overdue) {
       if (this.cacheTimer === null && this.nextCacheMaintenanceAtMs > now) {
-        this.scheduleCacheMaintenance(
-          this.nextCacheMaintenanceAtMs - now,
-          this.nextCacheMaintenanceAtMs
+        const remainingMs = Math.min(
+          CACHE_MAINTENANCE_INTERVAL_MS,
+          this.nextCacheMaintenanceAtMs - now
         );
+        this.scheduleCacheMaintenance(remainingMs, now + remainingMs);
       }
       return;
     }
@@ -1651,6 +1692,7 @@ class DesktopHost {
     this.clearCacheMaintenanceTimer();
     this.clearHiddenSyncTimer();
     this.clearReminderLease();
+    this.clearReminderLockExpiryTimer();
     this.cancelRendererExitConfirmation?.();
     this.cancelRendererExitConfirmation = null;
     if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);

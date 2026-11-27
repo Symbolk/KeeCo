@@ -34,16 +34,31 @@ import type {
 
 import { readFile, stat } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { performance } from 'node:perf_hooks';
 
 /** Must match apps/desktop/src/protocol.ts CONTROL_MAX_LINE_BYTES. */
 const MAX_CONTROL_LINE_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_KEY_ID = 'master';
-/** Must stay comfortably below AgendaNotifications.expire()'s 60_000ms lease across 15s pump ticks. */
-const AGENDA_HEARTBEAT_REFRESH_MS = 25_000;
+/** Must stay comfortably below AgendaNotifications.expire()'s 60_000ms lease across delayed pump ticks. */
+const AGENDA_HEARTBEAT_REFRESH_MS = 20_000;
 const DEFAULT_PROXY_CACHE_TTL_MS = 15_000;
 const MAX_PROXY_CACHE_ENTRIES = 256;
+
+function currentNetworkFingerprint(): string {
+  const ifaces = networkInterfaces();
+  return Object.keys(ifaces)
+    .sort()
+    .map((name) => {
+      const addrs = (ifaces[name] ?? [])
+        .map((addr) => `${addr.family}:${addr.address}:${addr.internal ? '1' : '0'}`)
+        .sort()
+        .join(',');
+      return `${name}=${addrs}`;
+    })
+    .join(';');
+}
 
 export type HostKeyErrorCode =
   | 'host_key_unavailable'
@@ -494,12 +509,17 @@ export interface HostKeyProviderOptions {
   proxyCacheTtlMs?: number;
   /** Monotonic milliseconds for cache and reminder lease expiry. Defaults to performance.now(). */
   now?: () => number;
+  /** Wall-clock milliseconds for suspend-resilient TTL expiry. Defaults to Date.now(). */
+  wallNow?: () => number;
+  /** Network interface digest for proxy cache invalidation on VPN/adapter changes. */
+  networkFingerprint?: () => string;
 }
 
 interface AgendaSyncCacheEntry {
   serialized: string;
   hasItems: boolean;
   sentAt: number;
+  wallSentAt: number;
   shownKeys: Set<string>;
 }
 
@@ -514,17 +534,23 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   private readonly timeoutMs: number;
   private readonly proxyCacheTtlMs: number;
   private readonly monotonicNow: () => number;
+  private readonly wallNow: () => number;
+  private readonly readNetworkFingerprint: () => string;
   private closed = false;
   private agendaRemindersSupported: boolean | undefined;
   private systemProxySupported: boolean | undefined;
   private systemProxyProbeWork: Promise<void> | null = null;
   private proxyTransportBusy = false;
   private lastProxyConnGen = 0;
+  private lastNetworkFingerprint: string | undefined;
   private proxyCacheEpoch = 0;
   private lastAgendaConnGen = 0;
   private agendaCache: AgendaSyncCacheEntry | null = null;
   private agendaSyncGen = 0;
-  private readonly proxyCache = new Map<string, { route: HostNetworkRoute; expiresAt: number }>();
+  private readonly proxyCache = new Map<
+    string,
+    { route: HostNetworkRoute; expiresAt: number; wallExpiresAt: number }
+  >();
   private readonly proxyInFlight = new Map<string, Promise<HostNetworkRoute>>();
   private readonly activeOverflowTransports = new Set<HostControlTransport>();
 
@@ -535,6 +561,8 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.proxyCacheTtlMs = options.proxyCacheTtlMs ?? 0;
     this.monotonicNow = options.now ?? (() => performance.now());
+    this.wallNow = options.wallNow ?? (() => Date.now());
+    this.readNetworkFingerprint = options.networkFingerprint ?? currentNetworkFingerprint;
   }
 
   async chooseProjectDirectory(): Promise<string | null> {
@@ -629,7 +657,9 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     if (
       cached !== null &&
       cached.serialized === serialized &&
-      (!cached.hasItems || this.monotonicNow() - cached.sentAt < AGENDA_HEARTBEAT_REFRESH_MS) &&
+      (!cached.hasItems ||
+        (this.monotonicNow() - cached.sentAt < AGENDA_HEARTBEAT_REFRESH_MS &&
+          this.wallNow() - cached.wallSentAt < AGENDA_HEARTBEAT_REFRESH_MS)) &&
       announceKeys.every((key) => cached.shownKeys.has(key))
     ) {
       return { supported: true, shown: [], failed: [] };
@@ -638,6 +668,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     this.agendaCache = null;
     const syncGen = ++this.agendaSyncGen;
     const sentAt = this.monotonicNow();
+    const wallSentAt = this.wallNow();
     try {
       const result = await this.transport.request('agenda.reminders', { batch }, this.timeoutMs);
       const receipt = parseAgendaReminderReceipt(result);
@@ -652,6 +683,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
           serialized,
           hasItems,
           sentAt,
+          wallSentAt,
           shownKeys: new Set(receipt.shown.map((item) => `${item.eventId}\0${item.revision}`))
         };
       }
@@ -730,11 +762,11 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
 
     let pending = this.proxyInFlight.get(key);
     if (!pending) {
-      const requestEpoch = this.proxyCacheEpoch;
-      const requestPromise = this.fetchSystemProxy(target, requestEpoch)
+      const epochState = { epoch: this.proxyCacheEpoch };
+      const requestPromise = this.fetchSystemProxy(target, epochState)
         .then((route) => {
           this.refreshProxyConnection();
-          if (this.proxyCacheEpoch === requestEpoch) this.setCachedProxyRoute(key, route);
+          if (this.proxyCacheEpoch === epochState.epoch) this.setCachedProxyRoute(key, route);
           return route;
         })
         .finally(() => {
@@ -748,14 +780,21 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return { ...(await pending) };
   }
 
-  private async fetchSystemProxy(target: string, requestEpoch?: number): Promise<HostNetworkRoute> {
+  private async fetchSystemProxy(
+    target: string,
+    epochState?: { epoch: number }
+  ): Promise<HostNetworkRoute> {
     const persistent = this.proxyTransport;
     if (persistent && !persistent.disposed && !this.proxyTransportBusy) {
       this.proxyTransportBusy = true;
       try {
         for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (attempt > 0 && epochState) {
+            this.refreshProxyConnection();
+            epochState.epoch = this.proxyCacheEpoch;
+          }
           try {
-            return await this.requestSystemProxy(persistent, target, requestEpoch);
+            return await this.requestSystemProxy(persistent, target, epochState?.epoch);
           } catch (error) {
             if (
               this.closed ||
@@ -784,7 +823,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
         throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
       }
       if (ownsTransport) this.activeOverflowTransports.add(transport);
-      return await this.requestSystemProxy(transport, target, requestEpoch);
+      return await this.requestSystemProxy(transport, target, epochState?.epoch);
     } finally {
       if (ownsTransport) {
         this.activeOverflowTransports.delete(transport);
@@ -878,8 +917,13 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
 
   private refreshProxyConnection(): void {
     const connGen = this.proxyTransport?.connectionGeneration?.() ?? 0;
-    if (connGen === this.lastProxyConnGen) return;
+    const network = this.readNetworkFingerprint();
+    if (this.lastNetworkFingerprint === undefined) {
+      this.lastNetworkFingerprint = network;
+    }
+    if (connGen === this.lastProxyConnGen && network === this.lastNetworkFingerprint) return;
     this.lastProxyConnGen = connGen;
+    this.lastNetworkFingerprint = network;
     this.invalidateProxyCache();
   }
 
@@ -894,7 +938,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   private getCachedProxyRoute(key: string): HostNetworkRoute | null {
     const entry = this.proxyCache.get(key);
     if (!entry) return null;
-    if (entry.expiresAt <= this.monotonicNow()) {
+    if (entry.expiresAt <= this.monotonicNow() || entry.wallExpiresAt <= this.wallNow()) {
       this.proxyCache.delete(key);
       return null;
     }
@@ -903,16 +947,21 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
 
   private setCachedProxyRoute(key: string, route: HostNetworkRoute): void {
     const now = this.monotonicNow();
+    const wall = this.wallNow();
     if (this.proxyCache.size >= MAX_PROXY_CACHE_ENTRIES && !this.proxyCache.has(key)) {
       for (const [entryKey, entry] of this.proxyCache) {
-        if (entry.expiresAt <= now) this.proxyCache.delete(entryKey);
+        if (entry.expiresAt <= now || entry.wallExpiresAt <= wall) this.proxyCache.delete(entryKey);
       }
       if (this.proxyCache.size >= MAX_PROXY_CACHE_ENTRIES) {
         const oldestKey = this.proxyCache.keys().next().value;
         if (oldestKey !== undefined) this.proxyCache.delete(oldestKey);
       }
     }
-    this.proxyCache.set(key, { route: { ...route }, expiresAt: now + this.proxyCacheTtlMs });
+    this.proxyCache.set(key, {
+      route: { ...route },
+      expiresAt: now + this.proxyCacheTtlMs,
+      wallExpiresAt: wall + this.proxyCacheTtlMs
+    });
   }
 
   async resolveMasterKey(): Promise<string> {

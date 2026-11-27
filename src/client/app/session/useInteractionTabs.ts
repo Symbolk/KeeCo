@@ -31,18 +31,30 @@ export function useInteractionTabs(input: {
     let cancelled = false;
     let seen: Set<string> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let inFlight = false;
+    let activeController: AbortController | undefined;
     let refreshAfterFlight = false;
     const isHidden = () => document.visibilityState === 'hidden';
     const discover = async () => {
       clearTimeout(timer);
       timer = undefined;
-      if (cancelled || inFlight || isHidden()) return;
-      inFlight = true;
+      if (cancelled || activeController || isHidden()) return;
+      const passController = new AbortController();
+      activeController = passController;
       refreshAfterFlight = false;
       try {
-        const page = await interactionsApi.listResources(undefined, sessionId);
-        if (cancelled || !isCurrent()) return;
+        const page = await interactionsApi.listResources(
+          undefined,
+          sessionId,
+          passController.signal
+        );
+        if (
+          cancelled ||
+          passController.signal.aborted ||
+          isHidden() ||
+          refreshAfterFlight ||
+          !isCurrent()
+        )
+          return;
         const fresh = page.resources.filter((row) => !seen?.has(row.resourceId));
         seen = new Set([...(seen ?? []), ...page.resources.map((row) => row.resourceId)]);
         for (const resource of fresh.reverse())
@@ -54,7 +66,7 @@ export function useInteractionTabs(input: {
       } catch {
         /* The resource chooser exposes retry and errors; background discovery stays quiet. */
       } finally {
-        inFlight = false;
+        if (activeController === passController) activeController = undefined;
         if (!cancelled && !isHidden()) {
           if (refreshAfterFlight) {
             refreshAfterFlight = false;
@@ -70,7 +82,8 @@ export function useInteractionTabs(input: {
         refreshAfterFlight = false;
         clearTimeout(timer);
         timer = undefined;
-      } else if (inFlight) {
+        activeController?.abort();
+      } else if (activeController) {
         refreshAfterFlight = true;
       } else {
         void discover();
@@ -81,6 +94,8 @@ export function useInteractionTabs(input: {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      activeController?.abort();
+      activeController = undefined;
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled, sessionId, isCurrent, showBrowser, attach]);

@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api';
 import TerminalPanel from './TerminalPanel';
 import { readTerminal, terminalCommand } from './terminalApi';
 
 const terminal = vi.hoisted(() => ({
   options: {} as Record<string, unknown>,
-  writeCb: undefined as ((data: string, cb?: () => void) => void) | undefined
+  writeCb: undefined as ((data: string, cb?: () => void) => void) | undefined,
+  dataCb: undefined as ((data: string) => void) | undefined
 }));
 
 vi.mock('@xterm/xterm', () => {
@@ -24,7 +26,10 @@ vi.mock('@xterm/xterm', () => {
     };
     loadAddon = vi.fn();
     open = vi.fn();
-    onData = vi.fn(() => ({ dispose: vi.fn() }));
+    onData = vi.fn((cb: (data: string) => void) => {
+      terminal.dataCb = cb;
+      return { dispose: vi.fn() };
+    });
     resize = vi.fn();
     reset = vi.fn();
     write = vi.fn((data: string, cb?: () => void) =>
@@ -606,5 +611,105 @@ describe('TerminalPanel visibility throttling', () => {
     await act(async () => pendingCallbacks.shift()?.());
 
     expect(afterCursors).toEqual([undefined, 1, 2]);
+  });
+
+  it('continues renewing a valid hidden lease after a transient command failure clears local control', async () => {
+    vi.useFakeTimers();
+    try {
+      let commandCalls = 0;
+      vi.mocked(terminalCommand).mockImplementation(async (_id, cmd) => {
+        commandCalls++;
+        if (cmd.action === 'attach') return { lease: 'lease-1' };
+        if (cmd.action === 'write') throw new Error('temporary network failure');
+        return { info: runningFrame(1).info };
+      });
+      const read = vi
+        .mocked(readTerminal)
+        .mockImplementation(async (_id, after, lease) =>
+          runningFrame((after ?? 0) + 1, lease === 'lease-1')
+        );
+
+      renderTerminal();
+      await act(async () => {});
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // Simulate a transient command failure right before the renderer becomes hidden.
+      terminal.dataCb?.('ls\n');
+      await act(async () => {});
+      expect(commandCalls).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText('只读')).toBeTruthy();
+
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+
+      // Hidden lease keepalive must continue renewing the still-valid server lease.
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenLastCalledWith('term-1', 1, 'lease-1', expect.any(AbortSignal));
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
+
+  it('resets unavailable state when switching to a new terminal id after a 404', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(terminalCommand).mockImplementation(async (id, cmd) => {
+        if (id === 'term-gone' && cmd.action === 'attach') {
+          throw new ApiError(404, 'not found');
+        }
+        if (cmd.action === 'attach') return { lease: 'lease-new' };
+        return { info: runningFrame(1).info };
+      });
+      const read = vi
+        .mocked(readTerminal)
+        .mockImplementation(async (_id, after, lease) =>
+          runningFrame((after ?? 0) + 1, lease === 'lease-new')
+        );
+
+      const view = render(
+        <TerminalPanel
+          id="term-gone"
+          visible
+          fontSize={2}
+          resolvedThemeMode="light"
+          themePackageId="default"
+          customThemeColor="#000000"
+          onTitle={vi.fn()}
+        />
+      );
+      await act(async () => {});
+      expect(screen.getByText(/请在工作区新建终端。/)).toBeTruthy();
+
+      view.rerender(
+        <TerminalPanel
+          id="term-live"
+          visible
+          fontSize={2}
+          resolvedThemeMode="light"
+          themePackageId="default"
+          customThemeColor="#000000"
+          onTitle={vi.fn()}
+        />
+      );
+      await act(async () => {});
+      expect(screen.queryByText(/请在工作区新建终端。/)).toBeNull();
+      expect(read).toHaveBeenCalledWith(
+        'term-live',
+        undefined,
+        'lease-new',
+        expect.any(AbortSignal)
+      );
+
+      // Verify hidden keepalive works for the newly attached terminal.
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(read).toHaveBeenLastCalledWith('term-live', 1, 'lease-new', expect.any(AbortSignal));
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
   });
 });

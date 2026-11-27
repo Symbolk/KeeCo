@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import { SqliteOwnerError, type SqliteDatabase, type SqliteStatement } from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import { newEntityId } from '@keeco/ids';
 import { nextOccurrence, normalizeSchedule } from './contracts/schedule.js';
@@ -226,17 +226,40 @@ export class SqliteAutomationStore implements AutomationStore {
       return task ? [task] : [];
     });
   }
-  private async nonSqlRuns(taskId?: string): Promise<StoredRun[]> {
-    // Use the small partial index even when the task has many historical runs.
-    const { rows } = await this.db.query(
-      `SELECT facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
-       WHERE NOT json_valid(facts)${taskId === undefined ? '' : ' AND task_id=?'}`,
-      taskId === undefined ? [] : [taskId]
-    );
-    return rows.flatMap(({ facts }) => {
-      const row = parseNonSqlJson<StoredRun>(facts);
-      return row?.run ? [row] : [];
-    });
+  private async nonSqlRuns(taskId?: string, onlyActive = false): Promise<StoredRun[]> {
+    // Keyset-paginate the small partial index and split pages on worker byte limits.
+    const runs: StoredRun[] = [];
+    let afterId = '';
+    let pageLimit = 64;
+    for (;;) {
+      let rows: Record<string, unknown>[];
+      try {
+        ({ rows } = await this.db.query(
+          `SELECT id, facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
+           WHERE NOT json_valid(facts)${taskId === undefined ? '' : ' AND task_id=?'} AND id > ?
+           ORDER BY id LIMIT ?`,
+          taskId === undefined ? [afterId, pageLimit] : [taskId, afterId, pageLimit]
+        ));
+      } catch (error) {
+        if (
+          error instanceof SqliteOwnerError &&
+          error.code === 'sqlite_result_limit' &&
+          pageLimit > 1
+        ) {
+          pageLimit = Math.max(1, Math.floor(pageLimit / 2));
+          continue;
+        }
+        throw error;
+      }
+      if (!rows.length) break;
+      for (const { id, facts } of rows) {
+        afterId = String(id);
+        const row = parseNonSqlJson<StoredRun>(facts);
+        if (row?.run && (!onlyActive || isActiveRun(row))) runs.push(row);
+      }
+      if (rows.length < pageLimit) break;
+    }
+    return runs;
   }
   private async pendingUnstartedRunsForTask(taskId: string): Promise<StoredRun[]> {
     const { rows } = await this.db.query(
@@ -327,13 +350,7 @@ export class SqliteAutomationStore implements AutomationStore {
           [actor.tenantId, actor.userId, actor.tenantId, actor.userId]
         );
     return rows
-      .flatMap((row) => {
-        const task =
-          Number(row.non_sql) === 1
-            ? parseNonSqlJson<StoredTask>(row.facts)
-            : (JSON.parse(String(row.facts)) as StoredTask);
-        return task ? [task] : [];
-      })
+      .map((row) => JSON.parse(String(row.facts)) as StoredTask)
       .filter(
         (t) =>
           t.tenantId === actor.tenantId &&
@@ -501,34 +518,37 @@ export class SqliteAutomationStore implements AutomationStore {
   async inFlight(actor: AutomationActor, id: string) {
     actor = actorSchema.parse(actor);
     const { rows } = await this.db.query(
-      `SELECT 0 AS non_sql, facts FROM automation_runs
+      `SELECT facts FROM automation_runs
        WHERE task_id=?
          AND tenant_id=?
          AND owner_user_id=?
          AND ${jsonFieldExpr('facts', '$.run.status')} = 'running'
-         AND ${jsonType('$.run.agentExecutionId')} IS NOT 'null'
-       UNION ALL
-       SELECT 1 AS non_sql, facts FROM automation_runs INDEXED BY automation_runs_non_sql_json_idx
-       WHERE NOT json_valid(facts)
-         AND task_id=?`,
-      [id, actor.tenantId, actor.userId, id]
+         AND ${jsonType('$.run.agentExecutionId')} IS NOT 'null'`,
+      [id, actor.tenantId, actor.userId]
     );
-    return rows
-      .flatMap((row) => {
-        const parsed =
-          Number(row.non_sql) === 1
-            ? parseNonSqlJson<StoredRun>(row.facts)
-            : (JSON.parse(String(row.facts)) as StoredRun);
-        return parsed?.run ? [parsed.run] : [];
-      })
-      .filter(
-        (r) =>
-          r.tenantId === actor.tenantId &&
-          r.ownerUserId === actor.userId &&
-          r.taskId === id &&
-          r.status === 'running' &&
-          r.agentExecutionId !== null
-      );
+    const seen = new Set<string>();
+    const runs: AutomationRun[] = [];
+    for (const row of rows) {
+      const parsed = JSON.parse(String(row.facts)) as StoredRun;
+      if (parsed?.run && !seen.has(parsed.run.id)) {
+        seen.add(parsed.run.id);
+        runs.push(parsed.run);
+      }
+    }
+    for (const row of await this.nonSqlRuns(id, true)) {
+      if (!seen.has(row.run.id)) {
+        seen.add(row.run.id);
+        runs.push(row.run);
+      }
+    }
+    return runs.filter(
+      (r) =>
+        r.tenantId === actor.tenantId &&
+        r.ownerUserId === actor.userId &&
+        r.taskId === id &&
+        r.status === 'running' &&
+        r.agentExecutionId !== null
+    );
   }
   async materializeDue(limit = 50) {
     return this.db.coordinate('automation', async () => {
@@ -690,7 +710,7 @@ export class SqliteAutomationStore implements AutomationStore {
             [task.id]
           )
         ).rows[0] ||
-        (await this.nonSqlRuns(task.id)).some(isActiveRun)
+        (await this.nonSqlRuns(task.id, true)).length > 0
       )
         return false;
       const now = this.now();
@@ -761,7 +781,7 @@ export class SqliteAutomationStore implements AutomationStore {
       let row = sqlCandidate ? (JSON.parse(String(sqlCandidate.facts)) as StoredRun) : undefined;
       let rowAvailableAt = normalizeAvailableAt(row?.availableAt);
       // SQLite rejects deeply nested JSON that JavaScript can still read.
-      for (const fallback of await this.nonSqlRuns()) {
+      for (const fallback of await this.nonSqlRuns(undefined, true)) {
         const availableAt = normalizeAvailableAt(fallback.availableAt);
         const claimable =
           isActiveRun(fallback) &&

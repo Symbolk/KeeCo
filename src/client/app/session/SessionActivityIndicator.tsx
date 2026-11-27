@@ -54,35 +54,42 @@ export function SessionActivityProvider({
     if (!enabled) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let refreshing = false;
+    let activeController: AbortController | undefined;
     let refreshAfterFlight = false;
     const isHidden = () => document.visibilityState === 'hidden';
     const refresh = async () => {
       clearTimeout(timer);
       timer = undefined;
-      if (cancelled || refreshing || isHidden()) return;
-      refreshing = true;
+      if (cancelled || activeController || isHidden()) return;
+      const passController = new AbortController();
+      activeController = passController;
       refreshAfterFlight = false;
       try {
         const next = new Map<string, SessionActivityState>();
         let cursor: string | undefined;
         do {
-          if (cancelled || isHidden()) return;
-          const page = await listSessions({ runningOnly: true, limit: 100, cursor });
-          if (cancelled || isHidden() || refreshAfterFlight) return;
+          if (cancelled || passController.signal.aborted || isHidden()) return;
+          const page = await listSessions({
+            runningOnly: true,
+            limit: 100,
+            cursor,
+            signal: passController.signal
+          });
+          if (cancelled || passController.signal.aborted || isHidden() || refreshAfterFlight)
+            return;
           for (const session of page.sessions) {
             const activity = liveSessionActivity(session.liveRun);
             if (activity) next.set(session.id, activity);
           }
           cursor = page.nextCursor;
-        } while (cursor && !cancelled && !isHidden());
+        } while (cursor && !cancelled && !passController.signal.aborted && !isHidden());
         setRoster((previous) => (sameActivityMap(previous, next) ? previous : next));
       } catch {
         // Do not keep claiming a background run is active after losing its source.
-        if (!cancelled && !isHidden() && !refreshAfterFlight)
+        if (!cancelled && !passController.signal.aborted && !isHidden() && !refreshAfterFlight)
           setRoster((previous) => (previous.size === 0 ? previous : new Map()));
       } finally {
-        refreshing = false;
+        if (activeController === passController) activeController = undefined;
         if (!cancelled && !isHidden()) {
           if (refreshAfterFlight) {
             refreshAfterFlight = false;
@@ -98,7 +105,8 @@ export function SessionActivityProvider({
         refreshAfterFlight = false;
         clearTimeout(timer);
         timer = undefined;
-      } else if (refreshing) {
+        activeController?.abort();
+      } else if (activeController) {
         refreshAfterFlight = true;
       } else {
         void refresh();
@@ -109,6 +117,8 @@ export function SessionActivityProvider({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      activeController?.abort();
+      activeController = undefined;
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled]);

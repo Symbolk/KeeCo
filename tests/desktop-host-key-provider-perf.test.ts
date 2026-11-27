@@ -983,4 +983,61 @@ describe('HostKeyProvider agenda reminder dedup and proxy caching', () => {
     expect(ops.filter((op) => op === 'host.info')).toHaveLength(1);
     await provider.close();
   });
+
+  it('invalidates proxy cache on wall-clock suspend, interface changes, and warms cache on persistent reconnect retry', async () => {
+    const clock = 1_000;
+    let wall = 10_000;
+    let netDigest = 'en0=IPv4:10.0.0.2:0';
+    let routeCalls = 0;
+    let connGen = 1;
+    let closedOnce = false;
+    const proxyTransport: HostControlTransport = {
+      connectionGeneration: () => connGen,
+      request: async (op) => {
+        if (op === 'host.info') return { systemProxy: true };
+        routeCalls += 1;
+        if (!closedOnce) {
+          closedOnce = true;
+          connGen += 1;
+          throw new HostKeyError('host_control_closed', 'reconnecting');
+        }
+        return { proxyUrl: `http://127.0.0.1:${7890 + routeCalls}/` };
+      },
+      close: async () => undefined
+    };
+    const provider = new HostKeyProvider({
+      transport: {
+        request: async () => {
+          throw new Error('unused');
+        },
+        close: async () => undefined
+      },
+      proxyTransport,
+      proxyCacheTtlMs: 15_000,
+      now: () => clock,
+      wallNow: () => wall,
+      networkFingerprint: () => netDigest
+    });
+
+    // Attempt 1 fails with host_control_closed and reconnects; attempt 2 must still warm the cache.
+    const first = await provider.resolveSystemProxy('https://api.example.com/a');
+    expect(first).toEqual({ proxyUrl: 'http://127.0.0.1:7892/' });
+    expect(await provider.resolveSystemProxy('https://api.example.com/b')).toEqual(first);
+    expect(routeCalls).toBe(2);
+
+    // Wall-clock suspend (>15s while monotonic clock paused) invalidates cached route.
+    wall += 20_000;
+    expect(await provider.resolveSystemProxy('https://api.example.com/c')).toEqual({
+      proxyUrl: 'http://127.0.0.1:7893/'
+    });
+    expect(routeCalls).toBe(3);
+
+    // Network interface change (e.g. VPN connected) invalidates immediately.
+    netDigest = 'en0=IPv4:10.0.0.2:0;utun4=IPv4:100.64.0.1:0';
+    expect(await provider.resolveSystemProxy('https://api.example.com/d')).toEqual({
+      proxyUrl: 'http://127.0.0.1:7894/'
+    });
+    expect(routeCalls).toBe(4);
+    await provider.close();
+  });
 });

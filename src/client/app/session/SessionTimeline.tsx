@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import { useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
@@ -859,6 +860,26 @@ function AgentMessageItem({
   );
 }
 
+function RouterAgentAnswerSource({
+  answer,
+  request,
+  loadOlder
+}: {
+  answer: SessionItemView;
+  request: SessionItemView | undefined;
+  loadOlder?: (() => void) | undefined;
+}) {
+  const { search } = useLocation();
+  return (
+    <AgentAnswerSourceView
+      answer={answer}
+      request={request}
+      loadOlder={loadOlder}
+      search={search}
+    />
+  );
+}
+
 function AgentAnswerSource({
   answer,
   request,
@@ -868,11 +889,36 @@ function AgentAnswerSource({
   request: SessionItemView | undefined;
   loadOlder?: (() => void) | undefined;
 }) {
+  const routed = useInRouterContext();
+  if (!answer.contribution) return null;
+  if (routed)
+    return <RouterAgentAnswerSource answer={answer} request={request} loadOlder={loadOlder} />;
+  return (
+    <AgentAnswerSourceView
+      answer={answer}
+      request={request}
+      loadOlder={loadOlder}
+      search={window.location.search}
+    />
+  );
+}
+
+function AgentAnswerSourceView({
+  answer,
+  request,
+  loadOlder,
+  search
+}: {
+  answer: SessionItemView;
+  request: SessionItemView | undefined;
+  loadOlder?: (() => void) | undefined;
+  search: string;
+}) {
   const viewer = useContext(AuthContext)?.user;
   const remote = useRemoteSession();
   const source = answer.contribution;
   if (!source) return null;
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(search);
   if (request) params.set('highlightItem', request.itemId);
   const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
@@ -1584,6 +1630,8 @@ function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean 
     if (!samePresentationEntry(a.entries[i]!, b.entries[i]!)) return false;
   return true;
 }
+
+const EMPTY_RECEIVED_PREVIEWS: Record<string, string> = {};
 
 function areSessionRoundPropsEqual(
   prev: SessionRoundRowProps,
@@ -2954,8 +3002,8 @@ export default function SessionTimeline({
                       isLive={isLive}
                       state={state}
                       items={items}
-                      receivedPreviews={receivedPreviews}
-                      toolPreviews={toolPreviews}
+                      receivedPreviews={isLive ? receivedPreviews : EMPTY_RECEIVED_PREVIEWS}
+                      toolPreviews={isLive ? toolPreviews : EMPTY_TOOL_PREVIEWS}
                       conversationById={conversation.byId}
                       pluginsByItemId={pluginsByItemId}
                       failureCards={failureCards}

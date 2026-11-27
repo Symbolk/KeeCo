@@ -16,12 +16,15 @@ import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
 
 import {
+  ApiError,
   apiCommand,
   apiErrorFromResponse,
   apiGet,
   apiRequest,
   apiResponse
 } from '@keeco/shared/api';
+import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 import type {
   CreateSessionDraftResponse,
@@ -172,17 +175,60 @@ export interface SessionApiTransport {
 }
 const localTransport: SessionApiTransport = { apiGet, apiCommand, apiRequest, apiResponse };
 
+export const CONNECTION_REQUESTS_CLOCK_ANCHORS = new WeakMap<
+  object,
+  { baseNowMs: number; perfAtMs: number }
+>();
+
 /** Bind a complete view to one authority; never change a global API destination. */
 export function createSessionApi(transport: SessionApiTransport = localTransport) {
   const { apiGet, apiCommand, apiRequest, apiResponse } = transport;
 
   const BASE = '/api/v1';
 
-  function getSessionConnectionRequests(sessionId: string, signal?: AbortSignal) {
-    return apiGet<{ interactions: import('@keeco/contracts').ConnectionInteractionView[] }>(
-      `${BASE}/sessions/${encodeURIComponent(sessionId)}/connection-requests`,
-      { signal }
-    );
+  async function getSessionConnectionRequests(sessionId: string, signal?: AbortSignal) {
+    const path = `${BASE}/sessions/${encodeURIComponent(sessionId)}/connection-requests`;
+    if (apiGet !== localTransport.apiGet) {
+      return apiGet<{
+        interactions: import('@keeco/contracts').ConnectionInteractionView[];
+        serverNow?: string;
+      }>(path, { signal });
+    }
+    try {
+      return await withRequestDeadline(signal, 30000, async (deadlineSignal) => {
+        const res = await apiResponse(path, {
+          method: 'GET',
+          recoverRead: true,
+          signal: deadlineSignal
+        });
+        const headerPerfMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const headerWallMs = Date.now();
+        if (!res.ok) throw await apiErrorFromResponse(res);
+        const text = await res.text();
+        const body = text
+          ? (JSON.parse(text) as {
+              interactions: import('@keeco/contracts').ConnectionInteractionView[];
+              serverNow?: string;
+            })
+          : { interactions: [] };
+        const serverNow =
+          res.headers.get('x-keeco-server-now') ?? res.headers.get('date') ?? undefined;
+        const result = serverNow && body.serverNow === undefined ? { ...body, serverNow } : body;
+        const parsedServerNow =
+          typeof result.serverNow === 'string' ? Date.parse(result.serverNow) : NaN;
+        CONNECTION_REQUESTS_CLOCK_ANCHORS.set(result, {
+          baseNowMs: Number.isFinite(parsedServerNow) ? parsedServerNow : headerWallMs,
+          perfAtMs: headerPerfMs
+        });
+        return result;
+      });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new ApiError(408, interfaceCopy('读取超时，请重试'), { code: 'request_timeout' });
+      }
+      throw error;
+    }
   }
   function respondConnectionRequest(
     runId: string,
@@ -502,12 +548,13 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }
 
   function listSessions(
-    options: { cursor?: string; limit?: number; runningOnly?: boolean } = {}
+    options: { cursor?: string; limit?: number; runningOnly?: boolean; signal?: AbortSignal } = {}
   ): Promise<{
     sessions: SessionSummary[];
     nextCursor?: string;
   }> {
     return apiGet<{ sessions: SessionSummary[]; nextCursor?: string }>(`${BASE}/sessions`, {
+      ...(options.signal ? { signal: options.signal } : {}),
       query: {
         ...(options.runningOnly ? { runningOnly: 'true' } : {}),
         ...(options.cursor ? { cursor: options.cursor } : {}),

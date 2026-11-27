@@ -647,7 +647,7 @@ export class SqlitePeerTrustStore {
     const pair = await this.owned(token, pairingId);
     if (pair.state !== 'paired' || !pair.remoteRoute) return;
     const trustTime = await this.trustTime();
-    if (pair.remoteRoute.expiresAt <= trustTime.effective) {
+    if (Date.parse(pair.remoteRoute.expiresAt) <= Date.parse(trustTime.effective)) {
       await checkpointObservedExpiries(this.db, trustTime, [pair.remoteRoute.expiresAt]);
       return;
     }
@@ -720,7 +720,7 @@ export class SqlitePeerTrustStore {
       pair.state !== 'paired' ||
       (offer &&
         (!Number.isFinite(Date.parse(offer.expiresAt)) ||
-          offer.expiresAt <= now ||
+          Date.parse(offer.expiresAt) <= Date.parse(now) ||
           Date.parse(offer.expiresAt) > Date.parse(now) + 86400000))
     )
       throw new PeerTrustError('peer_relay_policy_invalid', 400);
@@ -730,17 +730,20 @@ export class SqlitePeerTrustStore {
     };
     if (connectionPolicy.mode === 'direct-preferred' && (!offer || !connectionPolicy.interfaceName))
       throw new PeerTrustError('peer_webrtc_policy_invalid', 400);
+    const offerExpiryMs = offer ? Date.parse(offer.expiresAt) : NaN;
+    const nowMs = Date.parse(now);
     const retained = offer
       ? (pair.relayRoutes ?? [])
           .filter(
             (route) =>
               route.connectionId === offer.connectionId &&
               route.instanceId === offer.instanceId &&
-              route.expiresAt > now
+              Date.parse(route.expiresAt) > nowMs
           )
           .map((route) => ({
             ...route,
-            expiresAt: route.expiresAt < offer.expiresAt ? route.expiresAt : offer.expiresAt
+            expiresAt:
+              Date.parse(route.expiresAt) < offerExpiryMs ? route.expiresAt : offer.expiresAt
           }))
       : [];
     await this.db.transaction([
@@ -988,7 +991,7 @@ export class SqlitePeerTrustStore {
       pair.state !== 'paired' ||
       (expiresAt !== null &&
         (!Number.isFinite(Date.parse(expiresAt)) ||
-          expiresAt <= now ||
+          Date.parse(expiresAt) <= Date.parse(now) ||
           Date.parse(expiresAt) > Date.parse(now) + 86400000))
     )
       throw new PeerTrustError('peer_webrtc_policy_invalid', 400);
@@ -1021,7 +1024,7 @@ export class SqlitePeerTrustStore {
       if (
         ![route.connectionId, route.instanceId, route.remoteDeviceId].every(isEntityId) ||
         !Number.isFinite(Date.parse(route.expiresAt)) ||
-        route.expiresAt <= now ||
+        Date.parse(route.expiresAt) <= Date.parse(now) ||
         Date.parse(route.expiresAt) > Date.parse(now) + 86400000
       )
         throw new PeerTrustError('peer_relay_policy_invalid', 400);

@@ -241,6 +241,10 @@ export function InteractionView({
   const leaseResourceRef = useRef<string | null>(null);
   const [leaseKeepalive, setLeaseKeepalive] = useState(false);
   const visibilityEpoch = useRef(0);
+  const deferredRefreshRef = useRef(false);
+  const deferredObservationRef = useRef(false);
+  const refreshStateRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const refreshObservationRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const factsRef = useRef(facts);
   factsRef.current = facts;
   const stateProbeRef = useRef<{
@@ -256,8 +260,14 @@ export function InteractionView({
     current?.controller.abort();
   }, []);
   useEffect(() => {
+    deferredRefreshRef.current = false;
+    deferredObservationRef.current = false;
+  }, [active, resourceId]);
+  useEffect(() => {
     if (!active) {
       abortStateProbe();
+      deferredRefreshRef.current = false;
+      deferredObservationRef.current = false;
       leaseResourceRef.current = null;
       setLeaseKeepalive(false);
       return;
@@ -267,6 +277,14 @@ export function InteractionView({
         abortStateProbe();
       } else {
         visibilityEpoch.current++;
+        if (deferredRefreshRef.current) {
+          deferredRefreshRef.current = false;
+          void refreshStateRef.current();
+        }
+        if (deferredObservationRef.current) {
+          deferredObservationRef.current = false;
+          void refreshObservationRef.current();
+        }
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -352,6 +370,7 @@ export function InteractionView({
   } | null>(null);
   const inputEpoch = useRef(0);
   const transferring = useRef(false);
+  const controlHandoffInFlight = useRef(false);
   const transferInFlight = useRef<{
     resourceId: string;
     kind: 'takeover' | 'resume';
@@ -890,7 +909,7 @@ export function InteractionView({
       const isCurrent = () =>
         !cancelled &&
         !passController.signal.aborted &&
-        !transferring.current &&
+        !controlHandoffInFlight.current &&
         controlGeneration.current === startedControlGen &&
         visibilityEpoch.current === startedEpoch;
       let keepPolling = true;
@@ -1023,7 +1042,13 @@ export function InteractionView({
 
   const refreshState = useCallback(async () => {
     const generation = viewGeneration.current;
+    const isHidden = () => document.visibilityState === 'hidden';
     abortStateProbe();
+    if (isHidden()) {
+      deferredRefreshRef.current = true;
+      return;
+    }
+    deferredRefreshRef.current = false;
     try {
       const current = await probeState();
       if (generation === viewGeneration.current) {
@@ -1031,14 +1056,29 @@ export function InteractionView({
         setFacts(current);
       }
     } catch (cause) {
+      if (
+        (cause instanceof DOMException || cause instanceof Error) &&
+        cause.name === 'AbortError' &&
+        isHidden()
+      ) {
+        deferredRefreshRef.current = true;
+        return;
+      }
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [probeState, abortStateProbe]);
+  refreshStateRef.current = refreshState;
 
   /** 重新观察：目标列表与 pointer 引用的 revision 都取最新一次。 */
   const refreshObservation = useCallback(async () => {
     const generation = viewGeneration.current;
+    const isHidden = () => document.visibilityState === 'hidden';
+    if (isHidden()) {
+      deferredObservationRef.current = true;
+      return;
+    }
+    deferredObservationRef.current = false;
     try {
       const observed = await interactionsApi.observe(
         resourceId,
@@ -1046,10 +1086,19 @@ export function InteractionView({
       );
       if (generation === viewGeneration.current) acceptObservation(observed);
     } catch (cause) {
+      if (
+        (cause instanceof DOMException || cause instanceof Error) &&
+        cause.name === 'AbortError' &&
+        isHidden()
+      ) {
+        deferredObservationRef.current = true;
+        return;
+      }
       if (generation === viewGeneration.current)
         setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [resourceId, layout, resourceKind, acceptObservation]);
+  refreshObservationRef.current = refreshObservation;
 
   /** 已交付文件索引（WP09 文件接收）：独立加载，失败不影响控制面。 */
   const refreshDeliveries = useCallback(async () => {
@@ -1069,6 +1118,7 @@ export function InteractionView({
   const handleTakeover = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
+    controlHandoffInFlight.current = true;
     const generation = viewGeneration.current;
     const actionGen = ++actionGeneration.current;
     controlGeneration.current++;
@@ -1111,6 +1161,7 @@ export function InteractionView({
           setLeaseKeepalive(true);
           setControllerToken(token.controllerToken);
         } finally {
+          controlHandoffInFlight.current = false;
           settleControl();
         }
         await refreshState();
@@ -1121,6 +1172,7 @@ export function InteractionView({
       })
       .finally(() => {
         if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+        controlHandoffInFlight.current = false;
         transferring.current = false;
         setBusy(false);
       });
@@ -1131,6 +1183,7 @@ export function InteractionView({
   const handleResume = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
+    controlHandoffInFlight.current = true;
     const generation = viewGeneration.current;
     const expectedFence = retryWorkflowFence ?? facts?.fence;
     actionGeneration.current++;
@@ -1160,6 +1213,7 @@ export function InteractionView({
             setLastOutcome(null);
           }
         } finally {
+          controlHandoffInFlight.current = false;
           settleControl();
         }
         if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
@@ -1183,6 +1237,7 @@ export function InteractionView({
       })
       .finally(() => {
         if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
+        controlHandoffInFlight.current = false;
         transferring.current = false;
         setBusy(false);
       });

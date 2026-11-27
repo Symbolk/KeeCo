@@ -2336,6 +2336,161 @@ it('does not present cached complex formulas as current or allow unsafe sheet re
   expect(screen.queryByRole('button', { name: '删除工作表' })).toBeNull();
 });
 
+it('renames a worksheet from the tab menu while unrelated objects only lock delete', async () => {
+  const sheetWindow = { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 };
+  const sheets = [
+    { sheetId: 's1', name: '数据', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow },
+    { sheetId: 's2', name: '汇总', rowCount: 1, columnCount: 1, cells: [], window: sheetWindow }
+  ];
+  const structureReason = '当前文件受保护或含图表、透视表、外部链接，不能安全删除或复制工作表';
+  const inspect = (next: typeof sheets) => ({
+    kind: 'xlsx' as const,
+    sheetRenameEditable: true,
+    sheetStructureEditable: false,
+    sheetStructureReason: structureReason,
+    sheetStructureConstraint: 'external_or_structured_references' as const,
+    sheets: next
+  });
+  view = { ...view, format: 'xlsx', result: { inspect: inspect(sheets) } };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['renameSheet', 'deleteSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (input as { commands: Array<Record<string, unknown>> }).commands;
+      transacted.push(commands);
+      const rename = commands[0]!;
+      // Mirror the engine: the name follows, ids and cells stay.
+      view = {
+        ...view,
+        version: 2,
+        digest: 'renamed',
+        result: {
+          inspect: inspect(
+            sheets.map((sheet) =>
+              sheet.sheetId === rename['sheetId']
+                ? { ...sheet, name: String(rename['name']) }
+                : sheet
+            )
+          )
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  const item = (label: string) => within(menu).getByText(label).closest('li');
+  // A workbook full of charts, tables and pivots still offers a rename; only
+  // delete stays locked, and it says why.
+  expect(item('重命名工作表')?.getAttribute('aria-disabled')).not.toBe('true');
+  expect(item('删除工作表')?.getAttribute('aria-disabled')).toBe('true');
+  expect(item('删除工作表')?.closest('[title]')?.getAttribute('title')).toContain('不能安全删除');
+
+  fireEvent.click(within(menu).getByText('重命名工作表'));
+  const field = (await screen.findByRole('textbox', { name: '工作表名称' })) as HTMLInputElement;
+  expect(field.value).toBe('数据');
+  // Both refusals keep the dialog open and the file untouched.
+  fireEvent.change(field, { target: { value: '  ' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect((await screen.findByRole('alert')).textContent).toContain('工作表名称不能为空');
+  fireEvent.change(field, { target: { value: '汇总' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.getByRole('alert').textContent).toContain('工作表名称已存在');
+  expect(transacted).toEqual([]);
+  // Enter submits exactly like 确定, and the refreshed tab shows the new name.
+  fireEvent.change(field, { target: { value: '报表' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'renameSheet', sheetId: 's1', name: '报表' }]])
+  );
+  await waitFor(() => expect(screen.getByRole('tab', { name: '报表' })).toBeTruthy());
+  expect(screen.queryByRole('textbox', { name: '工作表名称' })).toBeNull();
+});
+
+/** A workbook whose 数据 tab is referenced by a legacy control the engine does
+ * not maintain: the blocker is per sheet, so 汇总 stays renamable and delete —
+ * an independent capability — stays available on both tabs. */
+function mockUnsupportedRename() {
+  const sheetWindow = { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 };
+  const reason = '遗留 VML 控件（xl/drawings/vmlDrawing1.vml）仍引用该工作表，暂不支持安全重命名';
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheetRenameEditable: false,
+        sheetStructureEditable: true,
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 1,
+            columnCount: 1,
+            cells: [],
+            window: sheetWindow,
+            renameBlocked: true,
+            renameReason: reason
+          },
+          {
+            sheetId: 's2',
+            name: '汇总',
+            rowCount: 1,
+            columnCount: 1,
+            cells: [],
+            window: sheetWindow
+          }
+        ]
+      }
+    }
+  };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['renameSheet', 'deleteSheet'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  const transacted: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') transacted.push((input as { commands: unknown[] }).commands);
+    return view;
+  });
+  return { reason, transacted };
+}
+
+it('shows the unsupported dependency that blocks renaming one worksheet', async () => {
+  const { reason } = mockUnsupportedRename();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '数据' }));
+  const menu = await screen.findByRole('menu');
+  const blocked = within(menu).getByText('重命名工作表').closest('li');
+  expect(blocked?.getAttribute('aria-disabled')).toBe('true');
+  // The menu states the reason instead of failing after the click.
+  expect(blocked?.closest('[title]')?.getAttribute('title')).toBe(reason);
+  // Rename and delete are independent capabilities: the same workbook still
+  // offers delete, whose objects the engine does maintain.
+  expect(
+    within(menu).getByText('删除工作表').closest('li')?.getAttribute('aria-disabled')
+  ).not.toBe('true');
+});
+
+it('still renames a worksheet an unsupported dependency does not reference', async () => {
+  const { transacted } = mockUnsupportedRename();
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: '汇总' }));
+  const menu = await screen.findByRole('menu');
+  expect(
+    within(menu).getByText('重命名工作表').closest('li')?.getAttribute('aria-disabled')
+  ).not.toBe('true');
+  fireEvent.click(within(menu).getByText('重命名工作表'));
+  const field = (await screen.findByRole('textbox', { name: '工作表名称' })) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '总表' } });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  await waitFor(() =>
+    expect(transacted).toEqual([[{ type: 'renameSheet', sheetId: 's2', name: '总表' }]])
+  );
+});
+
 it('maps legacy Office extensions onto native editable formats', () => {
   expect(resolveOfficeDocumentFormat('论文.doc')).toBe('docx');
   expect(resolveOfficeDocumentFormat('台账.xls', 'xlsm')).toBe('xlsx');

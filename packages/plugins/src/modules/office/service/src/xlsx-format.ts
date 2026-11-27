@@ -37,8 +37,14 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
-/** Microsoft extension namespaces for extended validation formulas (x14) and
- * sparkline formulas (`xm:f`). */
+/** Chart extension parts (treemap, sunburst, histogram, waterfall, funnel and
+ * box-and-whisker charts) carry their references in `cx:f`, in a namespace of
+ * their own. */
+const CHART_EX = 'http://schemas.microsoft.com/office/drawing/2014/chartex';
+/** DrawingML main namespace: shape hyperlinks carry their jump target. */
+const DRAWING_MAIN = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+/** Microsoft extension namespaces for extended validation formulas (x14),
+ * sparkline formulas (`xm:f`) and form-control properties. */
 const SHEET_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
 const SHEET_XM = 'http://schemas.microsoft.com/office/excel/2006/main';
 const WORKSHEET_CONTENT_TYPE =
@@ -2323,7 +2329,8 @@ const EXTENSION_FORMULA_ELEMENTS = new Set(['f', 'formula', 'formula1', 'formula
 
 function rewriteWorksheetSheetReferences(
   source: Uint8Array,
-  resolve: SheetReferenceResolver
+  resolve: SheetReferenceResolver,
+  internalLinkIds: ReadonlySet<string> = new Set()
 ): Uint8Array {
   const root = parseXml(source);
   const encoder = new TextEncoder();
@@ -2340,8 +2347,10 @@ function rewriteWorksheetSheetReferences(
       // to a renamed sheet follows the new name and a deleted sheet
       // invalidates it to #REF!, matching how cell formulas are rewritten.
       // Relationship-backed hyperlinks address a separate target; their
-      // optional location belongs to that target, not this workbook.
-      if (attr(element, 'id', REL) !== undefined) return;
+      // optional location belongs to that target, not this workbook — unless
+      // the target is a `#` fragment, which is this workbook's own jump.
+      const relationshipId = attr(element, 'id', REL);
+      if (relationshipId !== undefined && !internalLinkIds.has(relationshipId)) return;
       const location = attr(element, 'location');
       if (location === undefined) return;
       if (location.length > 2048)
@@ -2402,20 +2411,30 @@ function rewriteWorksheetSheetReferences(
 }
 
 /** Follow every package relationship to the parts that carry sheet names —
- * charts (`<c:f>` formulas), tables (calculated-column and totals formulas) and
- * pivot caches (`worksheetSource@sheet`). Discovering them through
- * relationships, not by directory listing, is what lets a rename keep the
- * objects themselves intact: only formula text and the source attribute
- * change. External-link relationships describe another workbook's own sheets
- * and are not collected. */
-function renameDependentParts(archive: OoxmlPackage): {
+ * charts (`<c:f>` formulas), chart extensions (`<cx:f>`), tables
+ * (calculated-column and totals formulas), pivot caches
+ * (`worksheetSource@sheet`), form controls (`fmla*` attributes) and drawings
+ * (shape hyperlink locations). Discovering them through relationships, not by
+ * directory listing, is what lets a rename keep the objects themselves intact:
+ * only formula text, the source attribute and the hyperlink target change.
+ * External-link relationships describe another workbook's own sheets and are
+ * not collected. */
+interface RenameDependentParts {
   charts: string[];
+  chartExtensions: string[];
   tables: string[];
   pivotCaches: string[];
-} {
+  controlProperties: string[];
+  drawings: string[];
+}
+
+function renameDependentParts(archive: OoxmlPackage): RenameDependentParts {
   const charts = new Set<string>();
+  const chartExtensions = new Set<string>();
   const tables = new Set<string>();
   const pivotCaches = new Set<string>();
+  const controlProperties = new Set<string>();
+  const drawings = new Set<string>();
   for (const name of archive.names()) {
     if (!name.includes('/_rels/') || !name.endsWith('.rels')) continue;
     // `xl/drawings/_rels/drawing1.xml.rels` belongs to `xl/drawings/drawing1.xml`;
@@ -2433,12 +2452,24 @@ function renameDependentParts(archive: OoxmlPackage): {
         ? posix.normalize(target).slice(1)
         : posix.normalize(posix.join(ownerDirectory, target));
       if (!archive.has(part)) continue;
-      if (type.endsWith('/chart')) charts.add(part);
+      // `/chartEx` is a relationship type of its own and must be tested first:
+      // the extension parts are where the newer chart types keep their data.
+      if (type.endsWith('/chartEx')) chartExtensions.add(part);
+      else if (type.endsWith('/chart')) charts.add(part);
       else if (type.endsWith('/table')) tables.add(part);
       else if (type.endsWith('/pivotCacheDefinition')) pivotCaches.add(part);
+      else if (type.endsWith('/ctrlProp')) controlProperties.add(part);
+      else if (type.endsWith('/drawing')) drawings.add(part);
     }
   }
-  return { charts: [...charts], tables: [...tables], pivotCaches: [...pivotCaches] };
+  return {
+    charts: [...charts],
+    chartExtensions: [...chartExtensions],
+    tables: [...tables],
+    pivotCaches: [...pivotCaches],
+    controlProperties: [...controlProperties],
+    drawings: [...drawings]
+  };
 }
 
 /** Chart parts embed their series, category and title references as `<c:f>`
@@ -2471,8 +2502,10 @@ function rewriteChartSheetReferences(
 
 /** Table formulas that address cells explicitly use the same reference syntax
  * as worksheet formulas; `Table1[金额]` structured references carry no sheet
- * name at all and pass through the scanner unchanged. */
+ * name at all and pass through the scanner unchanged. Writers that store the
+ * same formulas in the x14 extension namespace are covered too. */
 const TABLE_FORMULA_ELEMENTS = new Set(['calculatedColumnFormula', 'totalsRowFormula']);
+const TABLE_FORMULA_NAMESPACES = new Set([SHEET, SHEET_X14]);
 
 function rewriteTableSheetReferences(
   source: Uint8Array,
@@ -2482,7 +2515,8 @@ function rewriteTableSheetReferences(
   const encoder = new TextEncoder();
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   walkElements(root, (element) => {
-    if (element.ns !== SHEET || !TABLE_FORMULA_ELEMENTS.has(element.localName)) return;
+    if (!TABLE_FORMULA_NAMESPACES.has(element.ns) || !TABLE_FORMULA_ELEMENTS.has(element.localName))
+      return;
     if (element.end === element.openEnd) return;
     if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
       throw new OfficeError('operationUnsupported', 'Table formula has unsupported content.');
@@ -2526,6 +2560,331 @@ function rewritePivotCacheSheetReferences(
     });
   });
   return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Chart extension parts store their series, category and axis references as
+ * `cx:f` formula text, the same way a classic chart part uses `c:f`; caches,
+ * layout and styling carry no sheet names. */
+function rewriteChartExtensionSheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    if (element.ns !== CHART_EX || element.localName !== 'f') return;
+    if (element.end === element.openEnd) return;
+    if (element.children.some((node) => node.kind === 'element' || node.kind === 'other'))
+      throw new OfficeError(
+        'operationUnsupported',
+        'Chart extension formula has unsupported content.'
+      );
+    const formula = text(element);
+    if (formula.length > 8192)
+      throw new OfficeError(
+        'operationUnsupported',
+        'Chart extension formula exceeds the safe edit limit.'
+      );
+    const rewritten = rewriteFormulaSheetReferences(formula, resolve);
+    if (rewritten !== formula)
+      patches.push({
+        start: element.openEnd,
+        end: element.closeStart,
+        bytes: encoder.encode(escapeXmlText(rewritten))
+      });
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Form controls keep the cells they are bound to in the `fmla*` attributes of
+ * their `formControlPr` part: `fmlaLink` is the linked cell of a check box or
+ * spinner, `fmlaRange` the source range of a list box, `fmlaTxbx` the text of
+ * an edit box. Those are sheet references like any other, so a rename follows
+ * them or the control ends up pointing at a sheet that no longer exists. */
+const CONTROL_FORMULA_ATTRIBUTE = /^fmla/;
+
+function rewriteControlPropertySheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    if (element.localName !== 'formControlPr') return;
+    for (const attribute of element.attrs) {
+      if (attribute.ns !== '' || !CONTROL_FORMULA_ATTRIBUTE.test(attribute.localName)) continue;
+      const formula = attribute.value;
+      if (formula === '') continue;
+      if (formula.length > 8192)
+        throw new OfficeError(
+          'operationUnsupported',
+          'Form control formula exceeds the safe edit limit.'
+        );
+      const rewritten = rewriteFormulaSheetReferences(formula, resolve);
+      if (rewritten === formula) continue;
+      patches.push({
+        start: attribute.valueStart,
+        end: attribute.valueEnd,
+        bytes: encoder.encode(xmlAttribute(rewritten))
+      });
+    }
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** A shape can carry an internal hyperlink: `a:hlinkClick` and its hover
+ * variant address a place in this workbook through `location` when they have no
+ * relationship id, exactly like a worksheet hyperlink does. A link with an id
+ * addresses a separate target and keeps its own location. Shapes repeat the
+ * same jump in their `textlink` attribute, which is rewritten with it. */
+const DRAWING_LINK_ELEMENTS = new Set(['hlinkClick', 'hlinkHover']);
+
+function rewriteDrawingSheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  walkElements(root, (element) => {
+    const link =
+      element.ns === DRAWING_MAIN && DRAWING_LINK_ELEMENTS.has(element.localName)
+        ? element.attrs.find((item) => item.localName === 'location' && item.ns === '')
+        : element.attrs.find((item) => item.localName === 'textlink' && item.ns === '');
+    if (!link || link.value === '') return;
+    if (link.localName === 'location' && attr(element, 'id', REL) !== undefined) return;
+    if (link.value.length > 2048)
+      throw new OfficeError(
+        'operationUnsupported',
+        'Drawing hyperlink location exceeds the safe edit limit.'
+      );
+    const hash = link.value.startsWith('#');
+    const body = hash ? link.value.slice(1) : link.value;
+    const rewritten = rewriteFormulaSheetReferences(body, resolve);
+    if (rewritten === body) return;
+    patches.push({
+      start: link.valueStart,
+      end: link.valueEnd,
+      bytes: encoder.encode(xmlAttribute(`${hash ? '#' : ''}${rewritten}`))
+    });
+  });
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Internal hyperlink targets are also written as `#` fragments of a
+ * relationship target — `Target="#'Q1 Data'!A1" TargetMode="External"` is how
+ * LibreOffice stores a jump to another worksheet, and how Excel stores a shape
+ * link. The fragment addresses this workbook, so it follows the rename; every
+ * other external target (a file, a URL, another workbook's sheets) stays
+ * verbatim. */
+function rewriteRelationshipFragmentSheetReferences(
+  source: Uint8Array,
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return source;
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const target = relationship.attrs.find((item) => item.localName === 'Target' && item.ns === '');
+    if (!target || !target.value.startsWith('#')) continue;
+    const body = target.value.slice(1);
+    if (body === '') continue;
+    if (body.length > 2048)
+      throw new OfficeError(
+        'operationUnsupported',
+        'Relationship hyperlink target exceeds the safe edit limit.'
+      );
+    const rewritten = rewriteFormulaSheetReferences(body, resolve);
+    if (rewritten === body) continue;
+    patches.push({
+      start: target.valueStart,
+      end: target.valueEnd,
+      bytes: encoder.encode(xmlAttribute(`#${rewritten}`))
+    });
+  }
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
+/** Relationship ids whose external target is a `#` fragment: an internal jump
+ * spelled the way LibreOffice writes it. A worksheet hyperlink pointing at one
+ * of these repeats the same jump in its `location`, so both follow the rename
+ * and the two spellings cannot drift apart. */
+function internalFragmentRelationshipIds(source: Uint8Array): Set<string> {
+  const ids = new Set<string>();
+  const root = parseXml(source);
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return ids;
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const id = attr(relationship, 'Id');
+    const target = attr(relationship, 'Target');
+    if (id && target?.startsWith('#')) ids.add(id);
+  }
+  return ids;
+}
+
+/** Build every part replacement a worksheet rename needs apart from the
+ * workbook part itself, which also carries the new sheet name. One plan shared
+ * by the capability analysis and the apply path is what keeps them from
+ * disagreeing, and building it completely before `replaceParts` is what makes
+ * an unsupported dependency refuse the whole rename instead of writing half of
+ * it. */
+function renameReferenceReplacements(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  dependent: RenameDependentParts,
+  resolve: SheetReferenceResolver
+): Record<string, Uint8Array> {
+  const replacements: Record<string, Uint8Array> = {};
+  // Which worksheet hyperlinks address a `#` fragment relationship, and so
+  // carry an internal jump in their `location` as well.
+  const internalLinkIds = new Map<string, Set<string>>();
+  for (const sheet of catalog) {
+    const relations = posix.join('xl/worksheets/_rels', `${posix.basename(sheet.part)}.rels`);
+    if (!archive.has(relations)) continue;
+    const ids = internalFragmentRelationshipIds(archive.part(relations));
+    if (ids.size > 0) internalLinkIds.set(sheet.part, ids);
+  }
+  const rewrite = (
+    part: string,
+    patch: (source: Uint8Array, resolve: SheetReferenceResolver) => Uint8Array
+  ): void => {
+    const source = archive.part(part);
+    const next = patch(source, resolve);
+    if (next !== source) replacements[part] = next;
+  };
+  for (const sheet of catalog) {
+    const source = archive.part(sheet.part);
+    const fragmentIds = internalLinkIds.get(sheet.part);
+    const next = fragmentIds
+      ? rewriteWorksheetSheetReferences(source, resolve, fragmentIds)
+      : rewriteWorksheetSheetReferences(source, resolve);
+    if (next !== source) replacements[sheet.part] = next;
+  }
+  for (const part of dependent.charts) rewrite(part, rewriteChartSheetReferences);
+  for (const part of dependent.chartExtensions) rewrite(part, rewriteChartExtensionSheetReferences);
+  for (const part of dependent.tables) rewrite(part, rewriteTableSheetReferences);
+  for (const part of dependent.pivotCaches) rewrite(part, rewritePivotCacheSheetReferences);
+  for (const part of dependent.controlProperties)
+    rewrite(part, rewriteControlPropertySheetReferences);
+  for (const part of dependent.drawings) rewrite(part, rewriteDrawingSheetReferences);
+  for (const name of archive.names())
+    if (name.endsWith('.rels')) rewrite(name, rewriteRelationshipFragmentSheetReferences);
+  return replacements;
+}
+
+/** Parts a rename neither maintains nor reads: binary payloads, another
+ * workbook's own sheets (external links), prose (comments, shared strings) and
+ * cached values. None of them can carry an addressable sheet reference, so the
+ * dependency scan skips them instead of inflating them on every inspect. */
+function renameNeutralPart(name: string): boolean {
+  if (name === '[Content_Types].xml' || name.startsWith('docProps/')) return true;
+  if (name.endsWith('.bin')) return true;
+  return [
+    'xl/media/',
+    'xl/embeddings/',
+    'xl/printerSettings/',
+    'xl/activeX/',
+    'xl/styles.xml',
+    'xl/sharedStrings.xml',
+    'xl/theme/',
+    'xl/calcChain.xml',
+    'xl/externalLinks/',
+    'xl/comments',
+    'xl/threadedComments/',
+    'xl/persons/',
+    'xl/richData/',
+    'xl/customXml/',
+    'xl/pivotCache/pivotCacheRecords',
+    'xl/slicers/',
+    'xl/slicerCaches/',
+    'xl/timelines/',
+    'xl/timelineCaches/',
+    'xl/charts/colors',
+    'xl/charts/style'
+  ].some((prefix) => name.startsWith(prefix));
+}
+
+/** Name the object a refusal is about, so the reason says what to look at
+ * instead of only that something blocked the rename. */
+function renameUnsupportedReason(part: string): string {
+  const label = part.endsWith('.vml')
+    ? '遗留 VML 控件'
+    : part.startsWith('xl/queryTables/')
+      ? '查询表'
+      : part === 'xl/connections.xml'
+        ? '数据连接'
+        : part.startsWith('xl/maps/')
+          ? 'XML 映射'
+          : part.startsWith('xl/pivotTables/')
+            ? '透视表扩展'
+            : part.startsWith('xl/chartsheets/')
+              ? '图表工作表'
+              : part.startsWith('xl/dialogsheets/')
+                ? '对话框工作表'
+                : '';
+  return label === ''
+    ? `部件 ${part} 仍引用该工作表，暂不支持安全重命名`
+    : `${label}（${part}）仍引用该工作表，暂不支持安全重命名`;
+}
+
+/** A query table or a connection names its source sheet the way SQL does
+ * (`SELECT * FROM [Data$A1:B3]`). Neither the query nor the connection follows
+ * a rename, so the dependency is reported rather than silently broken. */
+function sqlSourceReferencesSheet(text: string, name: string): boolean {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(`\\[${escaped}(?:\\$[^\\]]{0,64})?\\]`, 'iu').test(text);
+}
+
+/** Find the worksheets that parts the engine cannot maintain still address.
+ * Detection reuses the formula scanner, so it reads references the way Excel
+ * does: `OtherData!A1` does not block renaming `Data`, prose and cached values
+ * never block anything, and the blocker stays scoped to the sheets the
+ * unsupported part actually references — an unrelated legacy control leaves the
+ * rest of the workbook renamable. */
+function renameUnsupportedReferences(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  dependent: RenameDependentParts
+): Map<string, string> {
+  const maintained = new Set<string>(['xl/workbook.xml', ...catalog.map((sheet) => sheet.part)]);
+  for (const parts of [
+    dependent.charts,
+    dependent.chartExtensions,
+    dependent.tables,
+    dependent.pivotCaches,
+    dependent.controlProperties,
+    dependent.drawings
+  ])
+    for (const part of parts) maintained.add(part);
+  const reasons = new Map<string, string>();
+  const decoder = new TextDecoder();
+  for (const name of archive.names()) {
+    // Relationship parts are maintained too: a `#` fragment in them is an
+    // internal hyperlink target and is rewritten with the sheet it addresses.
+    if (maintained.has(name) || name.endsWith('.rels') || renameNeutralPart(name)) continue;
+    // XML quotes attribute values, and the scanner reads a double quote as the
+    // start of a string literal it must leave alone. Swapping the quotes for a
+    // character it copies verbatim keeps attribute values in scope, which is
+    // where an unknown part would hide a reference.
+    const text = decoder.decode(archive.part(name)).replaceAll('"', '`');
+    const sql = name.startsWith('xl/queryTables/') || name === 'xl/connections.xml';
+    // One case-folded copy of the part serves as the cheap prefilter for every
+    // sheet name; the scanner only runs when the name appears at all.
+    const folded = text.toLocaleLowerCase('en-US');
+    for (const sheet of catalog) {
+      if (reasons.has(sheet.name)) continue;
+      if (!folded.includes(sheet.name.toLocaleLowerCase('en-US'))) continue;
+      const referenced =
+        rewriteFormulaSheetReferences(text, (token) =>
+          sameSheetName(token, sheet.name) ? '\u0001' : undefined
+        ) !== text;
+      if (referenced || (sql && sqlSourceReferencesSheet(text, sheet.name)))
+        reasons.set(sheet.name, renameUnsupportedReason(name));
+    }
+  }
+  return reasons;
 }
 
 function nextWorksheetIdentity(
@@ -5170,15 +5529,29 @@ export class XlsxFormatEngine {
     const structure = {
       structureSafe: !protectedWorkbook && !safety.packageConstraint
     };
-    // Rename capability is per sheet and independent from delete: protection
-    // (workbook-level or on any sheet) is the only blocker, reported on every
-    // tab so the menu can state the reason exactly where it applies.
-    const renameBlocked = protectedWorkbook || safety.protected;
-    if (renameBlocked)
-      for (const view of sheets) {
-        view['renameBlocked'] = true;
-        view['renameReason'] = '工作簿受保护，不能重命名工作表';
-      }
+    // Rename capability is per sheet and independent from delete. Protection
+    // (workbook-level or on any sheet) blocks every tab; an object the engine
+    // cannot maintain — a legacy VML control, a query table source — blocks
+    // only the tabs it actually references. Both report a reason the sheet menu
+    // can show instead of failing after the click.
+    const renameProtected = protectedWorkbook || safety.protected;
+    const unsupportedReferences = renameUnsupportedReferences(
+      archive,
+      catalog,
+      renameDependentParts(archive)
+    );
+    for (const view of sheets) {
+      const entry = catalog.find((sheet) => sheet.id === view['sheetId']);
+      const reason = renameProtected
+        ? '工作簿受保护，不能重命名工作表'
+        : entry
+          ? unsupportedReferences.get(entry.name)
+          : undefined;
+      if (reason === undefined) continue;
+      view['renameBlocked'] = true;
+      view['renameReason'] = reason;
+    }
+    const renameBlocked = renameProtected || unsupportedReferences.size > 0;
     // Delete capability is per sheet as well, and independent from rename:
     // the objects the sheet owns, and the charts or pivot caches on other
     // tabs that name it, state their exact blocker instead of locking the
@@ -5200,6 +5573,7 @@ export class XlsxFormatEngine {
         view['deleteReason'] = SHEET_DELETE_BLOCKERS[blocker].reason;
       }
     }
+
     return {
       document: content,
       metadata: {
@@ -5615,6 +5989,12 @@ export class XlsxFormatEngine {
           if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
           const previous = catalog[index]!.name;
           if (previous === command.name) continue;
+          const dependent = renameDependentParts(archive);
+          // A dependency the engine cannot maintain refuses only the sheets it
+          // actually references, and it refuses before a single part is
+          // written, so a partial rename can never reach the file.
+          const blocked = renameUnsupportedReferences(archive, catalog, dependent).get(previous);
+          if (blocked) throw new OfficeError('operationUnsupported', blocked);
           // Every formula and defined name that addresses the sheet follows the
           // rename; cached values stay valid because no cell moves. Charts,
           // tables and pivot caches follow through their own formulas and
@@ -5624,35 +6004,18 @@ export class XlsxFormatEngine {
             referenced.toLocaleLowerCase('en-US') === previous.toLocaleLowerCase('en-US')
               ? command.name
               : undefined;
-          const replacements: Record<string, Uint8Array> = {
-            'xl/workbook.xml': renameWorkbookSheet(
-              archive.part('xl/workbook.xml'),
-              index,
-              previous,
-              command.name
-            )
-          };
-          for (const sheet of catalog) {
-            const source = archive.part(sheet.part);
-            const rewrittenSheet = rewriteWorksheetSheetReferences(source, matchRenamed);
-            if (rewrittenSheet !== source) replacements[sheet.part] = rewrittenSheet;
-          }
-          const dependent = renameDependentParts(archive);
-          for (const part of dependent.charts) {
-            const source = archive.part(part);
-            const rewritten = rewriteChartSheetReferences(source, matchRenamed);
-            if (rewritten !== source) replacements[part] = rewritten;
-          }
-          for (const part of dependent.tables) {
-            const source = archive.part(part);
-            const rewritten = rewriteTableSheetReferences(source, matchRenamed);
-            if (rewritten !== source) replacements[part] = rewritten;
-          }
-          for (const part of dependent.pivotCaches) {
-            const source = archive.part(part);
-            const rewritten = rewritePivotCacheSheetReferences(source, matchRenamed);
-            if (rewritten !== source) replacements[part] = rewritten;
-          }
+          const replacements = renameReferenceReplacements(
+            archive,
+            catalog,
+            dependent,
+            matchRenamed
+          );
+          replacements['xl/workbook.xml'] = renameWorkbookSheet(
+            archive.part('xl/workbook.xml'),
+            index,
+            previous,
+            command.name
+          );
           updated = archive.replaceParts(replacements);
         }
         continue;

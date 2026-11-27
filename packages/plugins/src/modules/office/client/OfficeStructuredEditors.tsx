@@ -3456,6 +3456,36 @@ export function OfficeSheetEditor({
   const locked = Boolean(
     workbookBusy || inspect?.editable === false || sheet?.editable === false || !sheetWindow.sheet
   );
+  /** Validate the pending worksheet name and submit it. One handler for the
+   * 确定 button and for Enter in the field, so the keyboard path behaves exactly
+   * like the click: same validation feedback, and the same refusal while the
+   * document is locked. */
+  const submitSheetRename = (): void => {
+    if (!renamingSheet || locked) return;
+    const name = renamingSheet.name.trim();
+    if (name === '') {
+      setRenameError(interfaceCopy('工作表名称不能为空'));
+      return;
+    }
+    if (
+      sheets.some(
+        (entry) =>
+          entry.sheetId !== renamingSheet.sheetId && entry.name.toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      setRenameError(interfaceCopy('工作表名称已存在'));
+      return;
+    }
+    const { sheetId } = renamingSheet;
+    if (name === sheets.find((entry) => entry.sheetId === sheetId)?.name) {
+      setRenamingSheet(undefined);
+      setRenameError('');
+      return;
+    }
+    setRenamingSheet(undefined);
+    setRenameError('');
+    void session.run('transact', { commands: [{ type: 'renameSheet', sheetId, name }] });
+  };
   const cellLocked = Boolean(
     (session.busy && session.busy !== 'transact') ||
     session.conflict ||
@@ -5300,37 +5330,7 @@ export function OfficeSheetEditor({
               >
                 {interfaceCopy('取消')}
               </TextButton>
-              <TextButton
-                type="text"
-                disabled={locked}
-                onClick={() => {
-                  const name = renamingSheet.name.trim();
-                  if (name === '') {
-                    setRenameError(interfaceCopy('工作表名称不能为空'));
-                    return;
-                  }
-                  if (
-                    sheets.some(
-                      (entry) =>
-                        entry.sheetId !== renamingSheet.sheetId &&
-                        entry.name.toLowerCase() === name.toLowerCase()
-                    )
-                  ) {
-                    setRenameError(interfaceCopy('工作表名称已存在'));
-                    return;
-                  }
-                  if (name === sheets.find((e) => e.sheetId === renamingSheet.sheetId)?.name) {
-                    setRenamingSheet(undefined);
-                    setRenameError('');
-                    return;
-                  }
-                  setRenamingSheet(undefined);
-                  setRenameError('');
-                  void session.run('transact', {
-                    commands: [{ type: 'renameSheet', sheetId: renamingSheet.sheetId, name }]
-                  });
-                }}
-              >
+              <TextButton type="text" disabled={locked} onClick={submitSheetRename}>
                 {interfaceCopy('确定')}
               </TextButton>
             </>
@@ -5341,6 +5341,17 @@ export function OfficeSheetEditor({
             <TextInput
               aria-label={interfaceCopy('工作表名称')}
               value={renamingSheet.name}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  submitSheetRename();
+                }
+              }}
               onChange={(event) => {
                 setRenameError('');
                 setRenamingSheet((current) =>

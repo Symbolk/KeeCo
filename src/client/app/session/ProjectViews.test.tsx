@@ -196,10 +196,16 @@ it('reports archive/restore availability and rejects silent success on a stale u
     </MemoryRouter>
   );
   const archive = await screen.findByRole('button', { name: '归档' });
+  expect(archive.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '编辑' }).classList.contains('ant-btn-variant-outlined')
+  ).toBe(true);
   mocks.get.mockResolvedValue({ project: { ...project, lifecycle: 'archived', revision: 2 } });
   fireEvent.click(archive);
   expect(mocks.update).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole('button', { name: '确认' }));
+  const confirm = await screen.findByRole('button', { name: '确认' });
+  expect(confirm.classList.contains('ant-btn-variant-solid')).toBe(true);
+  fireEvent.click(confirm);
   await screen.findByText('项目已归档，历史会话仍然保留。恢复后可以继续工作。');
   expect(availability).toHaveBeenLastCalledWith(false);
   mocks.update.mockRejectedValueOnce(new Error('项目已变化，请刷新后重试。'));
@@ -363,7 +369,14 @@ it('browses project files one level at a time and reads paginated text', async (
     </MemoryRouter>
   );
   fireEvent.click(await within(screen.getByRole('list', { name: '文件列表' })).findByText('src'));
-  await waitFor(() => expect(mocks.filesList).toHaveBeenCalledWith('project-a', 'src'));
+  await waitFor(() =>
+    expect(mocks.filesList).toHaveBeenCalledWith(
+      'project-a',
+      'src',
+      undefined,
+      expect.any(AbortSignal)
+    )
+  );
   mocks.fileRead.mockResolvedValueOnce({
     file: {
       path: 'src/app.ts',
@@ -470,7 +483,7 @@ it.each([401, 403])(
     );
     await screen.findByText('无法查看此项目的会话');
     expect(screen.queryByRole('link', { name: '受保护的项目会话' })).toBeNull();
-    expect(screen.getByRole('button', { name: '收起项目 个人产品' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '个人产品' })).toBeTruthy();
     mocks.sessions.mockResolvedValue({
       sessions: [
         {
@@ -492,6 +505,7 @@ it.each([401, 403])(
 );
 
 it('nests sessions in the project tree and collapsing does not navigate', async () => {
+  const onOpen = vi.fn();
   mocks.sessions.mockResolvedValue({
     sessions: [
       {
@@ -505,14 +519,18 @@ it('nests sessions in the project tree and collapsing does not navigate', async 
   });
   render(
     <MemoryRouter>
-      <ProjectNavigation onOpen={() => {}} activeId="child" />
+      <ProjectNavigation onOpen={onOpen} activeId="child" />
     </MemoryRouter>
   );
   const child = await screen.findByRole('link', { name: '项目中的会话' });
   expect(child.getAttribute('aria-current')).toBe('page');
-  fireEvent.click(screen.getByRole('button', { name: '收起项目 个人产品' }));
+  const projectButton = screen.getByRole('button', { name: '个人产品' });
+  fireEvent.click(projectButton);
   expect(screen.queryByRole('link', { name: '项目中的会话' })).toBeNull();
+  fireEvent.click(projectButton);
+  expect(await screen.findByRole('link', { name: '项目中的会话' })).toBeTruthy();
   expect(mocks.navigate).not.toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
   expect(screen.getByRole('link', { name: '在 个人产品 中新建会话' }).getAttribute('href')).toBe(
     '/session?project=project-a&compose=1'
   );
@@ -702,7 +720,9 @@ it('shows the authoritative folder and opens its files, ignoring external source
   expect(screen.queryByText('/source/elsewhere')).toBeNull();
   expect(screen.getByRole('tab', { name: '文件' }).getAttribute('aria-selected')).toBe('true');
   fireEvent.click(await screen.findByRole('tab', { name: '文件' }));
-  await waitFor(() => expect(mocks.filesList).toHaveBeenCalledWith(project.id, ''));
+  await waitFor(() =>
+    expect(mocks.filesList).toHaveBeenCalledWith(project.id, '', undefined, expect.any(AbortSignal))
+  );
 });
 
 it('does not infer folder access from an imported agent path', async () => {

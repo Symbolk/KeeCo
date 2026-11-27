@@ -123,6 +123,45 @@ it('reports unavailable Git without claiming a clean repository', async () => {
   expect(screen.queryByText('没有已跟踪文件的未暂存差异')).toBeNull();
 });
 
+it('shows the requested file when opening or reusing a project changes tab', async () => {
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 2,
+      entries: [' M workflow.json', 'A  catalog.json'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  });
+  vi.mocked(getProjectWorkspaceDiff).mockResolvedValue({
+    exitCode: 0,
+    patch: '',
+    truncated: false,
+    totalBytes: 0
+  });
+  const { rerender } = render(
+    <ProjectGitWorkspace
+      projectId="p"
+      actionsContainer={null}
+      focus={{ path: 'catalog.json', staged: true }}
+    />
+  );
+  await waitFor(() =>
+    expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'catalog.json', true)
+  );
+  rerender(
+    <ProjectGitWorkspace
+      projectId="p"
+      actionsContainer={null}
+      focus={{ path: 'workflow.json', staged: false }}
+    />
+  );
+  await waitFor(() =>
+    expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'workflow.json', false)
+  );
+});
+
 it('refreshes an open diff after saving a file in the same project', async () => {
   vi.mocked(getProjectWorkspace).mockResolvedValue({
     state: null,

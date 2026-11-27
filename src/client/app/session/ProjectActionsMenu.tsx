@@ -35,7 +35,7 @@ import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayout';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
-/** The tree and pinned shortcuts expose the same context and keyboard menu. */
+/** Project rows expose the same commands through context and keyboard menus. */
 export function ProjectActionsMenu({
   project,
   relatedProjects = [],

@@ -83,7 +83,10 @@ import {
   projectFileTabKey
 } from '../../shared/pluginUI/fileNavigation';
 import { ProjectFileEditor } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
-import { ProjectGitWorkspace } from '@keeco/plugins/projects/client/workspace/ProjectGitWorkspace';
+import {
+  ProjectGitWorkspace,
+  projectWorkspaceChanges
+} from '@keeco/plugins/projects/client/workspace/ProjectGitWorkspace';
 import { ProjectEnvironment } from '@keeco/plugins/projects/client/workspace/ProjectEnvironment';
 import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
 import { FileEditingProvider } from '@keeco/plugins/documents/client/FileEditingState';
@@ -124,7 +127,7 @@ import { useLocation, useNavigate, useOutletContext, useParams } from 'react-rou
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
-import { getProject } from '@keeco/plugins/projects/client/projectApi';
+import { getProject, getProjectWorkspace } from '@keeco/plugins/projects/client/projectApi';
 import {
   ProjectFilesNavigation,
   ProjectFilesHome
@@ -488,28 +491,73 @@ function SessionPageContent() {
   >(undefined);
   useEffect(() => setOpenDocument(undefined), [workspaceScope]);
   const workspaceGuards = useWorkspaceGuards();
-  const projectOpen = useMemo(
-    () => ({
-      openProjectFile: (id: string, path: string, options?: { preview?: boolean }) => {
-        const preview = latestTabs.current.tabs.find(
-          (tab) => tab.kind === 'project-file' && tab.preview
-        );
-        openTab(
-          {
-            key: projectFileTabKey(id, path),
-            kind: 'project-file',
-            projectId: id,
-            path,
-            title: path.split('/').at(-1) || path,
-            ...(options?.preview ? { preview: true } : {})
-          },
-          {
-            replacePreviewKey:
-              options?.preview && preview && workspaceGuards.canReplacePreview(preview.key)
-                ? preview.key
-                : undefined
-          }
-        );
+  const pendingProjectChange = useRef<AbortController | null>(null);
+  const currentProjectId = session.state.session?.projectId;
+  useEffect(
+    () => () => pendingProjectChange.current?.abort(),
+    [openTab, sessionId, currentProjectId]
+  );
+  const projectOpen = useMemo(() => {
+    const openProjectFile = (id: string, path: string, options?: { preview?: boolean }) => {
+      pendingProjectChange.current?.abort();
+      const preview = latestTabs.current.tabs.find(
+        (tab) => tab.kind === 'project-file' && tab.preview
+      );
+      openTab(
+        {
+          key: projectFileTabKey(id, path),
+          kind: 'project-file',
+          projectId: id,
+          path,
+          title: path.split('/').at(-1) || path,
+          ...(options?.preview ? { preview: true } : {})
+        },
+        {
+          replacePreviewKey:
+            options?.preview && preview && workspaceGuards.canReplacePreview(preview.key)
+              ? preview.key
+              : undefined
+        }
+      );
+    };
+    const openGit = (projectId: string, focus?: { path: string; staged: boolean }) => {
+      pendingProjectChange.current?.abort();
+      openTab({
+        key: `git:${projectId}`,
+        kind: 'git',
+        projectId,
+        title: interfaceCopy('项目变更'),
+        ...(focus ? { focus } : {})
+      });
+    };
+    return {
+      ...(!remoteSession && currentProjectId ? { sessionProjectId: currentProjectId } : {}),
+      openProjectFile,
+      openProjectChange: (projectId: string, path: string) => {
+        pendingProjectChange.current?.abort();
+        const request = new AbortController();
+        pendingProjectChange.current = request;
+        void getProjectWorkspace(projectId, request.signal)
+          .then(
+            ({ status }) => {
+              if (request.signal.aborted) return;
+              const entry =
+                status.exitCode === 0 &&
+                projectWorkspaceChanges(status).find((entry) => entry.path === path);
+              if (entry && (entry.conflicted || entry.unstaged || entry.staged))
+                openGit(projectId, {
+                  path,
+                  staged: entry.staged && !entry.unstaged && !entry.conflicted
+                });
+              else openProjectFile(projectId, path, { preview: true });
+            },
+            () => {
+              if (!request.signal.aborted) openProjectFile(projectId, path, { preview: true });
+            }
+          )
+          .finally(() => {
+            if (pendingProjectChange.current === request) pendingProjectChange.current = null;
+          });
       },
       openProjectReference: (id: string, materialId: string, title: string) =>
         openTab({
@@ -529,13 +577,7 @@ function SessionPageContent() {
               (tab) => tab.kind === 'project-files' && tab.projectId === id
             )?.title ?? interfaceCopy('文件')
         }),
-      openGit: (id: string) =>
-        openTab({
-          key: `git:${id}`,
-          kind: 'git',
-          projectId: id,
-          title: interfaceCopy('项目变更')
-        }),
+      openGit,
       openEnvironment: (id: string) =>
         openTab({
           key: `project-environment:${id}`,
@@ -571,9 +613,14 @@ function SessionPageContent() {
             )
             .map((tab) => tab.key)
         )
-    }),
-    [openTab, closeTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]
-  );
+    };
+  }, [
+    openTab,
+    currentProjectId,
+    remoteSession,
+    workspaceGuards.canReplacePreview,
+    workspaceGuards.canClose
+  ]);
   const setProjectFilesOpener = layout?.setProjectFilesOpener;
   useEffect(() => {
     setProjectFilesOpener?.((id, name) =>
@@ -1522,6 +1569,7 @@ function SessionPageContent() {
           projectId={tab.projectId}
           actionsContainer={actionsContainer}
           active={tabs.active === tab.key}
+          focus={tab.focus}
         />
       );
     if (tab.kind === 'project-environment') return <ProjectEnvironment projectId={tab.projectId} />;

@@ -1,3 +1,4 @@
+import { projectFilePathSchema } from '@keeco/contracts';
 import {
   callFileCategory,
   decodeCallValue,
@@ -13,6 +14,7 @@ import type { SessionItemView } from './types';
 export interface CallFile {
   name: string;
   path: string;
+  projectChangePath?: string;
   documentId?: string;
   resourceId?: string;
   versionRef?: string;
@@ -53,7 +55,22 @@ export function callFile(
   const documentId = office ? string(fields?.documentId ?? args?.documentId) : undefined;
   const resource = ['session.resource.read', 'session.resource.link'].includes(view.identity);
   const resourceId = resource ? string(args?.resourceId) : undefined;
+  const result = record(view.output);
+  let projectChangePath: string | undefined;
+  if (
+    view.status === 'succeeded' &&
+    fields?.isError !== true &&
+    (['project.files.write', 'project.files.edit', 'project.files.remove'].includes(
+      view.identity
+    ) ||
+      (view.identity === 'project.files.remove_node' && result?.kind === 'file'))
+  ) {
+    projectChangePath = projectFilePathSchema.safeParse(
+      record(result?.file)?.path ?? result?.path ?? args?.path
+    ).data;
+  }
   const path =
+    projectChangePath ??
     string(fields?.path ?? fields?.filePath ?? args?.path ?? args?.filePath ?? args?.file_path) ??
     (['fileRead', 'fileWrite'].includes(view.activity?.action ?? '')
       ? string(view.activity?.target)
@@ -74,6 +91,7 @@ export function callFile(
   return {
     name,
     path: fullPath ?? string(fields?.sourcePath) ?? name,
+    ...(projectChangePath ? { projectChangePath } : {}),
     documentId,
     resourceId,
     versionRef: resource ? string(args?.versionRef) : undefined,

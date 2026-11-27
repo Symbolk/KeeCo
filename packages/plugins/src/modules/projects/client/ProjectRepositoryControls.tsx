@@ -72,9 +72,7 @@ export function ProjectRepositoryControls({
   }
   return (
     <div className="repository-project-link">
-      {current.isError && (
-        <LoadFailure title={current.error.message} onRetry={current.refetch} />
-      )}
+      {current.isError && <LoadFailure title={current.error.message} onRetry={current.refetch} />}
       {current.data && (
         <>
           <div className="repository-project-link-summary">
@@ -91,11 +89,13 @@ export function ProjectRepositoryControls({
                   {interfaceCopy('常用分支：')}
                   {saved?.branch ?? interfaceCopy('每次选择')}
                 </small>
-                <Button onClick={() => setEditing(true)}>{interfaceCopy('管理关联')}</Button>
+                <Button variant="outlined" onClick={() => setEditing(true)}>
+                  {interfaceCopy('管理关联')}
+                </Button>
               </>
             )}
             {!same && (
-              <Button disabled={busy} onClick={() => void save()}>
+              <Button variant="outlined" disabled={busy} onClick={() => void save()}>
                 {saved ? interfaceCopy('改为关联此仓库') : interfaceCopy('关联到此项目')}
               </Button>
             )}
@@ -114,6 +114,7 @@ export function ProjectRepositoryControls({
               </label>
               <div className="repository-browser-actions">
                 <Button
+                  type="primary"
                   disabled={
                     busy ||
                     (!!value && !repositoryBranchNameSchema.safeParse(value).success) ||
@@ -123,7 +124,7 @@ export function ProjectRepositoryControls({
                 >
                   {interfaceCopy('保存分支')}
                 </Button>
-                <Button disabled={busy} onClick={() => void save(true)}>
+                <Button variant="outlined" danger disabled={busy} onClick={() => void save(true)}>
                   {interfaceCopy('取消关联')}
                 </Button>
                 <Button

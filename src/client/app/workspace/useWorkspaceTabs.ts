@@ -63,7 +63,14 @@ export type SessionTab =
     }
   | {
       key: string;
-      kind: 'git' | 'project-files' | 'project-environment';
+      kind: 'git';
+      title: string;
+      projectId: string;
+      focus?: { path: string; staged: boolean };
+    }
+  | {
+      key: string;
+      kind: 'project-files' | 'project-environment';
       title: string;
       projectId: string;
     }

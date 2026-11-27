@@ -35,11 +35,18 @@ const ProjectGitConflictView = lazy(() =>
   import('./ProjectGitConflictView').then((module) => ({ default: module.ProjectGitConflictView }))
 );
 
-export function ProjectGitWorkspace(props: {
+export function projectWorkspaceChanges(status: ProjectWorkspaceStatus) {
+  return status.changes ?? status.entries.map(parseGitEntry).filter((entry) => entry !== null);
+}
+
+interface ProjectGitWorkspaceProps {
   projectId: string;
   actionsContainer: HTMLElement | null;
   active?: boolean;
-}) {
+  focus?: { path: string; staged: boolean } | undefined;
+}
+
+export function ProjectGitWorkspace(props: ProjectGitWorkspaceProps) {
   useInterfaceLanguage();
   return <ProjectGitView key={props.projectId} {...props} />;
 }
@@ -47,12 +54,9 @@ export function ProjectGitWorkspace(props: {
 function ProjectGitView({
   projectId,
   actionsContainer,
-  active = true
-}: {
-  projectId: string;
-  actionsContainer: HTMLElement | null;
-  active?: boolean;
-}) {
+  active = true,
+  focus
+}: ProjectGitWorkspaceProps) {
   useInterfaceLanguage();
   const [indexReview, setIndexReview] = useState<ProjectGitIndexReview>();
   const [indexBusy, setIndexBusy] = useState(false);
@@ -65,7 +69,9 @@ function ProjectGitView({
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [selection, setSelection] = useState<{ path?: string; staged: boolean }>({ staged: false });
+  const [selection, setSelection] = useState<{ path?: string; staged: boolean }>(
+    focus ?? { staged: false }
+  );
   const [history, setHistory] = useState(false);
   const [commitOpen, setCommitOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
@@ -79,6 +85,11 @@ function ProjectGitView({
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [log, setLog] = useState<string[]>();
   const wasActive = useRef(active);
+  useEffect(() => {
+    if (!focus) return;
+    setSelection(focus);
+    setHistory(false);
+  }, [focus]);
   useEffect(() => {
     if (active && !wasActive.current) setReload((value) => value + 1);
     wasActive.current = active;
@@ -107,9 +118,7 @@ function ProjectGitView({
             throw new Error(interfaceCopy('当前项目尚无可读取的 Git 仓库。'));
           setStatus(result.status);
           setRevision((value) => value + 1);
-          const entries =
-            result.status.changes ??
-            result.status.entries.map(parseGitEntry).filter((entry) => entry !== null);
+          const entries = projectWorkspaceChanges(result.status);
           setSelection((current) => {
             if (!current.path && entries.some((entry) => entry.conflicted)) {
               return { path: entries.find((entry) => entry.conflicted)!.path, staged: false };
@@ -149,8 +158,7 @@ function ProjectGitView({
       active = false;
     };
   }, [projectId, reload]);
-  const entries =
-    status?.changes ?? (status?.entries ?? []).map(parseGitEntry).filter((entry) => entry !== null);
+  const entries = status ? projectWorkspaceChanges(status) : [];
   const selectedConflict = entries.find(
     (entry) => entry.path === selection.path && entry.conflicted
   )?.path;

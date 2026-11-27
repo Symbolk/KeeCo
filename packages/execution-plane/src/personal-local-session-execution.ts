@@ -162,6 +162,8 @@ export interface PersonalLocalSessionLoopOptions {
    */
   readonly delegations?: Pick<SessionDelegationStore, 'listDelegations'>;
   readonly titles?: Pick<SessionTitleGeneration, 'afterTurn'>;
+  /** Closes plugin rows a host restart left without their release. Absent ⇒ they stay as written. */
+  readonly pluginLifecycle?: import('./session-advance.js').SessionAdvanceOptions['pluginLifecycle'];
   /** Upper bound on sessions advanced per pass (SessionScheduler default 50). */
   readonly schedulerLimit?: number;
   /** Per-session fault isolation hook (durable facts stay queued on error). */
@@ -196,6 +198,7 @@ export function createPersonalLocalSessionLoop(
     ...(options.steer ? { steer: options.steer } : {}),
     ...(options.steerAttachments ? { steerAttachments: options.steerAttachments } : {}),
     ...(options.titles ? { titles: options.titles } : {}),
+    ...(options.pluginLifecycle ? { pluginLifecycle: options.pluginLifecycle } : {}),
     // This loop belongs to the exclusive SQLite owner. Prior-process
     // admissions cannot still be delivering; new admissions retain grace.
     interruptedBefore: new Date(),

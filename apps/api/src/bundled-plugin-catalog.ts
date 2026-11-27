@@ -51,6 +51,7 @@ export interface BundledPluginDocument {
 
 const keyByEntryId: Readonly<Record<string, string>> = {
   'keeco-account-identity': 'identity',
+  'keeco-creation': 'keeco-creation',
   'keeco-agent-runs': 'agent-loop',
   'keeco-channel-wecom': 'wecom',
   'keeco-channel-wechat': 'wechat',

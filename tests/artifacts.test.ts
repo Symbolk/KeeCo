@@ -228,6 +228,7 @@ describe('artifact service (metadata commit failure cleanup)', () => {
         patch.status === 'available' ? false : inner.updateStatus(tenantId, id, patch, now),
       insert: (record, key) => inner.insert(record, key),
       get: (t, id) => inner.get(t, id),
+      getMany: (t, ids) => inner.getMany(t, ids),
       findById: (id) => inner.findById(id),
       findByIdempotencyKey: (t, k) => inner.findByIdempotencyKey(t, k),
       readPublicationKey: (t, id) => inner.readPublicationKey(t, id),

@@ -1,6 +1,6 @@
 import type { PluginInstallationRecord, PluginPackageRecord } from './types.js';
 import type { ManifestInstallIndex } from '@keeco/imports/local-preview';
-import type { PluginOwner } from '@keeco/contracts';
+import type { PluginAcquisition, PluginOwner } from '@keeco/contracts';
 
 export interface StandardActor {
   tenantId: string;
@@ -93,6 +93,8 @@ export interface StandardRevision {
   components: StandardComponent[];
   assets: StandardAssetRecord[];
   createdAt: string;
+  /** How these bytes entered the host. Absent on revisions imported before channels were recorded. */
+  acquisition?: PluginAcquisition;
 }
 /** Only immutable copied bytes from the imports boundary, never a filesystem path to reopen. */
 export interface StandardPackageSupply {

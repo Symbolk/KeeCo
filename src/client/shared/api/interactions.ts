@@ -6,7 +6,7 @@ import type {
   BrowserViewport,
   SemanticAction
 } from '@keeco/contracts/interaction';
-import { apiBaseUrl, apiCommand, apiQuery, apiRequest } from './client';
+import { apiBaseUrl, apiCommand, apiGet, apiQuery, apiRequest } from './client';
 import { getActiveTenantScope } from './tenantScope';
 import { withRequestDeadline } from './requestDeadline';
 
@@ -236,14 +236,14 @@ export const interactionsApi = {
       viewport,
       controllerToken
     }),
-  pageInfo: (resourceId: string) =>
-    apiQuery<{
+  pageInfo: (resourceId: string, signal?: AbortSignal) =>
+    apiGet<{
       url: string;
       title: string;
       canGoBack?: boolean;
       canGoForward?: boolean;
       tabs?: BrowserPageTab[];
-    }>(interactionPath(resourceId, '/navigation')),
+    }>(interactionPath(resourceId, '/navigation'), { signal }),
   launch: (
     input: (
       | {
@@ -295,15 +295,19 @@ export const interactionsApi = {
       issuedAt: new Date().toISOString()
     }),
 
-  state: (resourceId: string) =>
-    apiQuery<InteractionStateFacts>(interactionPath(resourceId, '/state')),
+  state: (resourceId: string, signal?: AbortSignal) =>
+    apiQuery<InteractionStateFacts>(
+      interactionPath(resourceId, '/state'),
+      signal ? { signal } : undefined
+    ),
 
   /**
    * 属主发现面（A11：服务端只返回本账号的存活资源行）。带 sessionId 时为
    * 显式会话面——仅该会话 run 打开的资源（服务端 browser.open 时记录）。
    */
-  listResources: (kind?: 'browser' | 'computer', sessionId?: string) =>
+  listResources: (kind?: 'browser' | 'computer', sessionId?: string, signal?: AbortSignal) =>
     apiQuery<{ resources: InteractionResourceSummary[] }>('/api/v1/interactions/resources', {
+      ...(signal ? { signal } : {}),
       query: {
         ...(kind === undefined ? {} : { kind }),
         ...(sessionId === undefined ? {} : { sessionId })
@@ -345,7 +349,11 @@ export const interactionsApi = {
     ),
 
   takeover: (resourceId: string) =>
-    apiCommand<InteractionTakeoverResult>(interactionPath(resourceId, '/takeover')),
+    withRequestDeadline(undefined, 15000, (signal) =>
+      apiCommand<InteractionTakeoverResult>(interactionPath(resourceId, '/takeover'), undefined, {
+        signal
+      })
+    ),
 
   controllerToken: (resourceId: string) =>
     withRequestDeadline(undefined, 15000, (signal) =>
@@ -357,10 +365,12 @@ export const interactionsApi = {
     ),
 
   resume: (resourceId: string, workflow = false, expectedFence?: number) =>
-    apiCommand<InteractionResumeResult>(
-      interactionPath(resourceId, '/resume'),
-      expectedFence === undefined ? undefined : { expectedFence },
-      workflow ? { query: { workflow: true } } : undefined
+    withRequestDeadline(undefined, 15000, (signal) =>
+      apiCommand<InteractionResumeResult>(
+        interactionPath(resourceId, '/resume'),
+        expectedFence === undefined ? undefined : { expectedFence },
+        workflow ? { query: { workflow: true }, signal } : { signal }
+      )
     ),
 
   stop: (resourceId: string, reason: string) =>

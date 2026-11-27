@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -69,9 +69,21 @@ test('documentation bridge validates live identity and fails closed', async () =
   }
 });
 
-test('documentation bridge CLI starts without release-manifest.json and honors KEECO_RELEASE', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), 'docs-bridge-cli-'));
+test('documentation bridge CLI starts from a checkout path with spaces without release-manifest.json and honors KEECO_RELEASE', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'docs bridge checkout-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
+  const project = new URL('../../', import.meta.url);
+  const entry = 'scripts/maintenance/documentation-host.mjs';
+  for (const file of [entry, 'scripts/lib/release-receipt.mjs', 'apps/api/dist/documentation.js']) {
+    const target = join(cwd, file);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(new URL(file, project), target);
+  }
+  await symlink(
+    fileURLToPath(new URL('node_modules', project)),
+    join(cwd, 'node_modules'),
+    'junction'
+  );
   await mkdir(join(cwd, 'dist', 'documentation'), { recursive: true });
   await writeFile(join(cwd, 'dist', 'documentation', 'index.html'), '<html>docs</html>');
 
@@ -89,7 +101,7 @@ test('documentation bridge CLI starts without release-manifest.json and honors K
     if (upstream.listening) await new Promise((resolve) => upstream.close(resolve));
   });
 
-  const script = fileURLToPath(new URL('./documentation-host.mjs', import.meta.url));
+  const script = join(cwd, entry);
   const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`;
   for (const [override, expected] of [
     [undefined, 'development'],

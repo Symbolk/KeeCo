@@ -112,7 +112,9 @@ export async function linkeeMemInstallRevision(
     actor,
     supply,
     'shipped:' + supply.digest,
-    head && previousDigests.has(head.digest) ? head.digest : null
+    head && previousDigests.has(head.digest) ? head.digest : null,
+    undefined,
+    { channel: 'builtin' }
   );
 }
 

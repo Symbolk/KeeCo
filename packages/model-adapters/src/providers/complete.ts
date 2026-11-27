@@ -110,7 +110,7 @@ export async function completeProviderTurn(input: {
         posted.response,
         input.options.maxResponseBytes,
         input.options.timeoutMs,
-        input.request.signal
+        posted.signal
       ),
       (usage) => {
         seenUsage = mergeUsage(seenUsage, usage);
@@ -146,11 +146,15 @@ export async function completeProviderTurn(input: {
     const partial = input.request.acceptTruncatedOutput ? truncatedTurn(error) : undefined;
     if (partial) return partial;
     if (error instanceof ProviderHttpError) {
-      if (error.code === 'provider_cancelled' || error.code === 'provider_timeout')
+      if (
+        error.code === 'provider_cancelled' ||
+        error.code === 'provider_timeout' ||
+        error.code === 'provider_stream_interrupted'
+      )
         throw providerError(error.code, error.status, error.message, error.usage ?? seenUsage);
       throw error;
     }
-    throw classifyAbort(input.request.signal, input.options.timeoutMs);
+    throw classifyAbort(posted.signal, input.options.timeoutMs);
   } finally {
     posted.done();
   }

@@ -1,6 +1,7 @@
 import {
   projectFileActivity,
   sessionActivitySchema,
+  SESSION_PLUGIN_LIFECYCLE_EVENT,
   type SessionActivity,
   type SessionItemView
 } from '@keeco/contracts';
@@ -28,7 +29,15 @@ function text(value: unknown, limit = 300): string | undefined {
     .trim();
   return clean ? (clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean) : undefined;
 }
-const actions: Readonly<Record<string, SessionActivity['action']>> = {
+/** The command a command call ran: one script, or an argv joined with spaces. */
+function commandLine(value: unknown): string | undefined {
+  if (Array.isArray(value))
+    return value.every((part) => typeof part === 'string') ? value.join(' ') : undefined;
+  return typeof value === 'string' ? value : undefined;
+}
+/** Calls recorded before a tool declared its own activity. Never add an id here: a tool
+ * states its `activity` where it is defined, and that is recorded on each of its calls. */
+const recordedActivities: Readonly<Record<string, SessionActivity['action']>> = {
   'external.codex.commandExecution': 'command',
   'external.codex.fileChange': 'fileWrite',
   'external.codex.webSearch': 'search',
@@ -46,6 +55,12 @@ const actions: Readonly<Record<string, SessionActivity['action']>> = {
   'skill.read': 'skillRead',
   'web.search': 'search',
   'web.fetch': 'webRead',
+  'project.files.write': 'fileWrite',
+  'project.files.edit': 'fileWrite',
+  'project.files.remove': 'fileWrite',
+  'project.files.remove_node': 'fileWrite',
+  'project.process.run': 'command',
+  'project.shell.run': 'command',
   'files.scan': 'fileFind',
   'files.read': 'fileRead',
   read_file: 'fileRead',
@@ -67,7 +82,10 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
   const title = text(p.title, 200);
   const display = sessionActivitySchema.shape.toolDisplay.safeParse(p.toolDisplay);
   const skill = p.lastEventType === 'skill.applied' || receipt.adoption === 'prompt_context';
-  const plugin = p.lastEventType === 'plugin.applied' || receipt.adoption === 'execution_binding';
+  const plugin =
+    p.lastEventType === 'plugin.applied' ||
+    p.lastEventType === SESSION_PLUGIN_LIFECYCLE_EVENT ||
+    receipt.adoption === 'execution_binding';
   const externalKind = p.externalActivity ? identity.split('.').at(-1) : undefined;
   const externalActions: Record<string, SessionActivity['action']> = {
     commandExecution: 'command',
@@ -75,12 +93,25 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     fileRead: 'fileRead',
     webSearch: 'search'
   };
-  const fileActivity = projectFileActivity(identity);
+  // The owner's declaration, recorded with the call, decides. Only a call made before tools
+  // declared their activity falls back to what its id was known to do at the time.
+  const declared = sessionActivitySchema.shape.action.safeParse(p['toolActivity']);
+  const recorded = projectFileActivity(identity);
+  const fileActivity = declared.success
+    ? declared.data === 'fileRead' || declared.data === 'fileFind'
+      ? declared.data
+      : undefined
+    : recorded;
   const action = skill
     ? 'skillLoad'
     : plugin
       ? 'pluginLoad'
-      : (fileActivity ?? actions[identity] ?? externalActions[externalKind ?? ''] ?? 'tool');
+      : declared.success
+        ? declared.data
+        : (recorded ??
+          recordedActivities[identity] ??
+          externalActions[externalKind ?? ''] ??
+          'tool');
   const name = skill
     ? text(receipt.name ?? receipt.skillName, 200)
     : plugin
@@ -90,19 +121,22 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
         : undefined;
   const description = skill || plugin ? text(receipt.description, 500) : undefined;
   const snapshot = sessionActivitySchema.shape.skillSnapshot.safeParse(receipt.snapshot);
-  const target =
-    skill || plugin
-      ? undefined
-      : text(
-          args.path ??
-            (action === 'fileFind' ? args.prefix : undefined) ??
-            args.filePath ??
-            args.file_path ??
-            args.url ??
-            args.resourceId ??
-            args.skillId ??
-            (action === 'normalize' ? args.text : undefined)
-        );
+  const named = text(
+    args.path ??
+      (action === 'fileFind' ? args.prefix : undefined) ??
+      args.filePath ??
+      args.file_path ??
+      args.url ??
+      args.resourceId ??
+      args.skillId ??
+      (action === 'normalize' ? args.text : undefined)
+  );
+  // As much of the command as the row shows before this activity arrives.
+  const command =
+    action === 'command'
+      ? text(commandLine(args.command) ?? commandLine(args.script), 110)
+      : undefined;
+  const target = skill || plugin ? undefined : (named ?? command);
   const query = text(args.query ?? args.pattern, 200);
   const output = decode(receipt.output);
   // Only actual settled success may produce a result summary. Never interpret free text as status.

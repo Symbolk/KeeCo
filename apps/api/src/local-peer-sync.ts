@@ -332,7 +332,10 @@ export class LocalPeerSync implements PeerSyncPort {
     return { snapshot, materials: attachments.materials };
   }
   private readonly negotiated = new Map<string, number>();
-  private readonly useCredentials = new Map<string, z.infer<typeof PeerCredentialSchema>>();
+  private readonly useCredentials = new Map<
+    string,
+    { credential: z.infer<typeof PeerCredentialSchema>; deadlineMs: number }
+  >();
   private async remoteGrant(pair: PeerPair, grantId: string) {
     const now = Date.now();
     for (const [id, at] of this.negotiated) if (at + 60000 <= now) this.negotiated.delete(id);
@@ -361,18 +364,48 @@ export class LocalPeerSync implements PeerSyncPort {
       (g) => g.id === grantId && !g.revoked && g.sync && g.resourceId === pair.peerDeviceId
     );
     if (!grant?.sync) throw new PeerTrustError('peer_grant_unavailable');
+    const trustTime = await this.deps.peer.trust.time();
+    const trustNowMs = Date.parse(trustTime);
+    if (Date.parse(grant.expiresAt) <= trustNowMs) {
+      await this.deps.peer.trust.checkpointExpiries?.([grant.expiresAt], trustTime);
+      throw new PeerTrustError('peer_grant_unavailable');
+    }
+    const credentialDeadlineMs = (
+      value: z.infer<typeof PeerCredentialSchema>,
+      issuedAtMs: number
+    ) =>
+      value.lifetimeMs !== undefined ? issuedAtMs + value.lifetimeMs : Date.parse(value.expiresAt);
     const credentialKey = `${pair.id}:${grant.id}:${grant.revision}`;
-    for (const [key, value] of this.useCredentials)
-      if (Date.parse(value.expiresAt) <= now + 1000) this.useCredentials.delete(key);
-    let credential = this.useCredentials.get(credentialKey);
-    if (!credential) {
-      credential = PeerCredentialSchema.parse(
+    for (const [key, entry] of this.useCredentials)
+      if (entry.deadlineMs <= trustNowMs + 1000) this.useCredentials.delete(key);
+    let cached = this.useCredentials.get(credentialKey);
+    let currentTrustTime = trustTime;
+    let currentTrustNowMs = trustNowMs;
+    if (!cached) {
+      const requestTrustTime = await this.deps.peer.trust.time();
+      const issuedAtMs = Date.parse(requestTrustTime);
+      const credential = PeerCredentialSchema.parse(
         await this.deps.peer.call(pair, '/v1/credentials', {
           version: 1,
           pairingId: pair.id,
           grantId
         })
       );
+      const deadlineMs = credentialDeadlineMs(credential, issuedAtMs);
+      currentTrustTime = await this.deps.peer.trust.time();
+      currentTrustNowMs = Date.parse(currentTrustTime);
+      cached = { credential, deadlineMs };
+    }
+    const { credential, deadlineMs } = cached;
+    if (deadlineMs <= currentTrustNowMs) {
+      this.useCredentials.delete(credentialKey);
+      if (
+        credential.lifetimeMs === undefined &&
+        Date.parse(credential.expiresAt) <= currentTrustNowMs
+      ) {
+        await this.deps.peer.trust.checkpointExpiries?.([credential.expiresAt], currentTrustTime);
+      }
+      throw new PeerTrustError('peer_credential_invalid');
     }
     if (
       credential.grantId !== grantId ||
@@ -382,7 +415,7 @@ export class LocalPeerSync implements PeerSyncPort {
       throw new PeerTrustError('peer_credential_invalid');
     if (!this.useCredentials.has(credentialKey) && this.useCredentials.size >= 200)
       this.useCredentials.delete(this.useCredentials.keys().next().value!);
-    this.useCredentials.set(credentialKey, credential);
+    this.useCredentials.set(credentialKey, { credential, deadlineMs });
     return { grant, scope: grant.sync, token: credential.token };
   }
   private async attachmentMaterials(
@@ -405,15 +438,21 @@ export class LocalPeerSync implements PeerSyncPort {
       );
       for (const ref of refs) {
         await assert();
-        const grant = grants.find(
+        const trustTime = await this.deps.peer.trust.trustTime();
+        const nowMs = Date.parse(trustTime.effective);
+        const matching = grants.filter(
           (grant) =>
             !grant.revoked &&
-            Date.parse(grant.expiresAt) > Date.now() &&
             grant.sync?.resourceKind === 'artifact' &&
             grant.sync.includeContent &&
             (!independent || grant.sync.allowImport) &&
             grant.sync.resourceIds.includes(ref.resourceId)
         );
+        const expiredDeadlines = matching
+          .filter((grant) => Date.parse(grant.expiresAt) <= nowMs)
+          .map((grant) => grant.expiresAt);
+        await this.deps.peer.trust.checkpointExpiries(expiredDeadlines, trustTime);
+        const grant = matching.find((grant) => Date.parse(grant.expiresAt) > nowMs);
         if (!grant) {
           missing.push(ref);
           continue;
@@ -497,7 +536,12 @@ export class LocalPeerSync implements PeerSyncPort {
       `peer-sync:${ownerId}:${pair.peerDeviceId}:${grantId}`,
       async () => {
         const proof = await this.remoteGrant(pair, grantId);
-        const now = await this.deps.peer.trust.time();
+        const trust = this.deps.peer.trust;
+        const now = await trust.time();
+        if (Date.parse(proof.grant.expiresAt) <= Date.parse(now)) {
+          await trust.checkpointExpiries?.([proof.grant.expiresAt], now);
+          throw new PeerTrustError('peer_grant_unavailable');
+        }
         const expiresAt = new Date(
           Math.min(
             Date.parse(proof.grant.expiresAt),

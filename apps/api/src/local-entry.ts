@@ -129,10 +129,12 @@ import {
   startTodoReminderPump
 } from '@keeco/plugins/todos';
 import {
+  PluginLifecycleWriter,
   SqliteDelegationCommands,
   SqliteSessionHandoff,
   SqliteSyncReplicas,
-  readingPositionOf
+  readingPositionOf,
+  type PluginLifecycleInstallation
 } from '@keeco/session';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { z } from 'zod';
@@ -285,6 +287,7 @@ import {
   SessionModelMessages,
   SessionResourceArtifactRetainer,
   SessionTitleGeneration,
+  deliveredDocumentHeadline,
   SqliteCapabilityPermissionStorage,
   SqliteSessionMessageEvidenceSource,
   applicationDomain,
@@ -659,7 +662,8 @@ import { createLocalOfficePublicationReview } from './local-office-publication-r
 import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
 import { createLocalPerformanceReader } from './local-performance.js';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
-import { localPluginComponents } from './local-plugin-components.js';
+import { localPluginComponents, withPluginComponentScope } from './local-plugin-components.js';
+import { memoizePluginOwner, withPluginOwnerScope } from './local-plugin-owner.js';
 import { openLocalPluginHost } from './local-plugin-platform.js';
 import { localPluginPolicy } from './local-plugin-policy.js';
 import { LOCAL_UNAVAILABLE_FEATURES, registerLocalProductRoutes } from './local-product-routes.js';
@@ -1897,6 +1901,7 @@ export async function startPersonalLocal(
     if (!service) throw new PluginUnavailableError();
     return service;
   };
+  const memoizedOwner = () => memoizePluginOwner(owners, 'device', () => owners.current());
   const localHostPlugin = (packageKey: string) =>
     new LocalPluginAuthority({
       packageKey,
@@ -1915,7 +1920,7 @@ export async function startPersonalLocal(
       get database() {
         return database;
       },
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime: () => {
         if (!pluginPlatform?.hostBundles) throw new Error('plugin_host_unavailable');
         return pluginPlatform.hostBundles.lifetime(packageKey);
@@ -1923,7 +1928,9 @@ export async function startPersonalLocal(
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
   let ttsSpeechList:
-    | ((actor: LocalActor) => Promise<
+    | ((
+        actor: LocalActor
+      ) => Promise<
         Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
       >)
     | undefined;
@@ -2017,7 +2024,7 @@ export async function startPersonalLocal(
           identityDirectory ??= await SqliteIdentityStore.open(database);
           localBindingAuthority = createPersonalLocalSubmissionResolver({
             components: localPluginComponents({
-              owner: () => owners.current(),
+              owner: memoizedOwner,
               authority: builtinComponentAuthority,
               context: async (actor) => {
                 if (!pluginPlatform) throw new Error('plugin_context_unavailable');
@@ -2038,7 +2045,7 @@ export async function startPersonalLocal(
                 );
               },
               owner: async (principal) => {
-                const current = await owners.current();
+                const current = await memoizedOwner();
                 if (
                   !current ||
                   principal.subject.kind !== 'user' ||
@@ -2111,6 +2118,10 @@ export async function startPersonalLocal(
               ),
             scope
           });
+          const resolveForSubmission =
+            localBindingAuthority.resolveForSubmission.bind(localBindingAuthority);
+          localBindingAuthority.resolveForSubmission = (input) =>
+            withPluginComponentScope(() => withPluginOwnerScope(() => resolveForSubmission(input)));
           const revalidate =
             localBindingAuthority.revalidateForDispatch.bind(localBindingAuthority);
           localBindingAuthority.revalidateForDispatch = async (claim) => {
@@ -3357,16 +3368,8 @@ export async function startPersonalLocal(
       app.log.warn({ err: error }, 'outbound credential sealing migration deferred');
     }
   }
-  // A2 execution pump (user priority ④, 2026-10-18): the single-flight pass
-  // that makes the bound ledger LIVE without the cloud's HTTP submission
-  // loop — recover (crash-window replay) then dispatchReady (claim ready
-  // runs and hand their model-call intents to the bound target), one pass at
-  // a time, fault-isolated per phase. The service wraps the LAZY agent:
-  // before first bootstrap agent() answers null and the pass counts zero —
-  // honest idling, never a fabricated dispatch. The timer unrefs so a bare
-  // CLI host still exits; the immediate kick converges restart recovery
-  // without waiting a full interval. No session-scheduler lane yet — this
-  // host's submissions go through admission synchronously.
+  // The session loop below owns recovery and dispatch once the Session
+  // services are mounted. This standalone pump is not started.
   let executionPump: ReturnType<typeof createPersonalLocalExecutionPump> | undefined;
   if (options.admissionRuns === true && runtime.context.personalLocalRuns) {
     const runs = runtime.context.personalLocalRuns;
@@ -3385,8 +3388,6 @@ export async function startPersonalLocal(
       onError: (error, phase) =>
         app.log.warn(error, `personal-local execution pump ${phase} pass failed`)
     });
-    // Start only after tool owners and the bridge are mounted below.
-    // Early recovery would cache a model-only submission authority on restart.
   }
   // Shared tool owners, account authorization, and harness execution all use
   // this SQLite owner. Only dependencies actually mounted here are advertised.
@@ -3706,7 +3707,14 @@ export async function startPersonalLocal(
                       Promise.resolve(
                         ttsSpeechList
                           ? ttsSpeechList(owner)
-                          : Promise.resolve([] as { modelId: string; name: string; source: string; upstreamModelId: string }[])
+                          : Promise.resolve(
+                              [] as {
+                                modelId: string;
+                                name: string;
+                                source: string;
+                                upstreamModelId: string;
+                              }[]
+                            )
                       ),
                       Promise.resolve(knowledgePlans.speechDefaults()),
                       Promise.resolve(process.platform === 'darwin')
@@ -3745,8 +3753,7 @@ export async function startPersonalLocal(
                     provider === 'gateway-tts'
                       ? (prefs?.modelId ?? registration.configuration['speechTtsModel'])
                       : undefined;
-                  const voice =
-                    prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
+                  const voice = prefs?.voice ?? registration.configuration['speechVoice'] ?? '';
                   // An explicitly saved-but-empty voice means the user reset it
                   // by switching provider/model and has not picked a new one.
                   if (prefs && !voice) {
@@ -3758,7 +3765,12 @@ export async function startPersonalLocal(
                   const effectiveVoice =
                     voice || (provider === 'gateway-tts' ? 'Cherry' : 'Tingting');
                   let gatewayTts;
-                  if (provider === 'gateway-tts' && ttsModel && secrets && catalogServices.get()?.catalog) {
+                  if (
+                    provider === 'gateway-tts' &&
+                    ttsModel &&
+                    secrets &&
+                    catalogServices.get()?.catalog
+                  ) {
                     const resolved = await resolveGatewayTts(
                       {
                         store: catalogServices.get()!.catalog,
@@ -3783,23 +3795,17 @@ export async function startPersonalLocal(
                     else {
                       // A selected model that no longer resolves must surface as an
                       // actionable speech error, not a generic backend failure.
-                      throw Object.assign(
-                        new Error('app_host_speech_route_changed'),
-                        {
-                          userGuidance:
-                            '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
-                        }
-                      );
+                      throw Object.assign(new Error('app_host_speech_route_changed'), {
+                        userGuidance:
+                          '所选语音模型已不可用（可能被停用或凭据失效）。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域重新选择语音模型。'
+                      });
                     }
                   }
                   if (provider === 'gateway-tts' && !ttsModel) {
-                    throw Object.assign(
-                      new Error('app_host_speech_unavailable'),
-                      {
-                        userGuidance:
-                          '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
-                      }
-                    );
+                    throw Object.assign(new Error('app_host_speech_unavailable'), {
+                      userGuidance:
+                        '尚未选择语音合成模型。请到「能力 → 插件 → 知识订阅」页面的“视频配音”区域选择语音模型和音色。'
+                    });
                   }
                   return synthesizeApplicationSpeech(value, {
                     configuration: {
@@ -3942,7 +3948,8 @@ export async function startPersonalLocal(
                   fileName,
                   sizeBytes,
                   posterId,
-                  attachments
+                  attachments,
+                  document
                 }) => {
                   const invocation = input.invocation;
                   const run = await runtime.context.personalLocalRuns?.store.getRun(
@@ -3966,6 +3973,7 @@ export async function startPersonalLocal(
                         callId: invocation.callId,
                         text,
                         title,
+                        ...(document ? { document } : {}),
                         pluginDelivery: {
                           ...pluginSource,
                           name: registration.displayName ?? input.executableId,
@@ -3993,6 +4001,27 @@ export async function startPersonalLocal(
                       occurredAt: now
                     }
                   ]);
+                  // A delivered document names the conversation once its own title is known.
+                  const headline = partial ? '' : deliveredDocumentHeadline(document, text);
+                  const modelIdentifier =
+                    run.binding?.model?.identifier ?? invocation.modelIdentifier;
+                  if (headline && modelIdentifier && run.runRole !== 'child')
+                    sessionTitleGeneration?.afterDelivery(
+                      { tenantId: actor.tenantId },
+                      invocation.sessionId,
+                      {
+                        runId: invocation.runId,
+                        callId: invocation.callId,
+                        inputSeq:
+                          run.input.sessionContext?.answeringInputSeq ??
+                          run.input.sessionContext?.sourceInputSeq ??
+                          0,
+                        principalUserId: actor.userId,
+                        modelIdentifier,
+                        pluginName: registration.displayName ?? input.executableId,
+                        headline
+                      }
+                    );
                 },
                 onError: (operation, error) =>
                   app.log.warn(
@@ -4151,8 +4180,9 @@ export async function startPersonalLocal(
     );
     // Voice-model saves must reference an authorized TTS route (selection,
     // not free text). Same resolver the tts-models listing route uses.
-    if (ttsSpeechList) knowledgePlans.ttsModelIds = async (actor) =>
-      (await ttsSpeechList(actor)).map((model) => model.modelId);
+    if (ttsSpeechList)
+      knowledgePlans.ttsModelIds = async (actor) =>
+        (await ttsSpeechList(actor)).map((model) => model.modelId);
     await knowledgePlans.initialize();
     registerKnowledgePlanRoutes(app, knowledgePlans);
     if (ttsSpeechList) registerKnowledgeTtsModelsRoute(app, ttsSpeechList);
@@ -4170,7 +4200,7 @@ export async function startPersonalLocal(
         kleinPlugins,
         kleinTools,
         createKleinPlugin,
-        'skills/klein-author/SKILL.md'
+        'skills/web-app-workflow/SKILL.md'
       );
     }
     appweavePlugins = new AppWeaveHost({
@@ -4223,9 +4253,11 @@ export async function startPersonalLocal(
       }
     };
     const current = todoService.forInvocation(invocation);
-    await deliverTodoReminders({
-      list: (cursor) => current.list(owner.ownerId, cursor),
-      deliver: (todo, sourceKey) =>
+    type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
+    const reminderPort = {
+      list: (cursor?: string) => current.list(owner.ownerId, cursor),
+      listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
+      deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
         database.withCommitGuard(
           [
             {
@@ -4248,7 +4280,8 @@ export async function startPersonalLocal(
             });
           }
         )
-    });
+    };
+    await deliverTodoReminders(reminderPort);
   };
   let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
   app.addHook('onReady', async () => {
@@ -5523,10 +5556,7 @@ export async function startPersonalLocal(
     await restoreLocalBundleResources(service, actor, hostBundles);
     for (const bundle of hostBundles) {
       const available = runtime.composition.snapshot();
-      // First-time use of the bundled news sources starts with the user's Enable action.
-      const enabled =
-        (bundle.supply.packageKey !== '@keeco/plugins/knowledge-subscription' ||
-          !!config.knowledgeSubscription) &&
+      const acquirable =
         supportsHostPlatform(
           bundle,
           options.hostProfile === 'mobile' ? 'mobile' : process.platform
@@ -5534,9 +5564,15 @@ export async function startPersonalLocal(
         bundle.entries.every((entry) =>
           available.some((row) => row.id === entry.id && row.name === entry.name && row.registered)
         );
+      // First-time use of the bundled news sources starts with the user's Enable action.
+      const enabled =
+        (bundle.supply.packageKey !== '@keeco/plugins/knowledge-subscription' ||
+          !!config.knowledgeSubscription) &&
+        acquirable;
       const installation = await initializeHostBundle(service, actor, bundle, {
         syncShippedRevision: true,
-        enabled
+        enabled,
+        recoverSystemCleanup: acquirable
       });
       hostInstallationIds.set(bundle.supply.packageKey, installation.id);
     }
@@ -6892,7 +6928,7 @@ export async function startPersonalLocal(
       store: () => pluginPlatform!.store,
       host: () => pluginPlatform!.hostBundles!,
       database,
-      currentOwner: () => owners.current(),
+      currentOwner: memoizedOwner,
       lifetime() {
         const host = runtime.context.dataPluginHost;
         if (!localData || host?.service !== localData) throw new Error('data_host_unavailable');
@@ -7234,7 +7270,8 @@ export async function startPersonalLocal(
             }
             return undefined;
           }
-          if (!run.input.principal || !sessionId) throw new Error('project_grant_identity_required');
+          if (!run.input.principal || !sessionId)
+            throw new Error('project_grant_identity_required');
           const accountId = (await permissions.identity(permissionSource(run.input.principal)))
             .subjectId;
           const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
@@ -7419,12 +7456,12 @@ export async function startPersonalLocal(
       localResourceInsights({
         db: database,
         catalog: runtime.context.pluginResources.catalog,
-        currentOwner: () => owners.current(),
+        currentOwner: memoizedOwner,
         navigation: resourceUsageNavigation({
           db: database,
           sessions: sessions.store,
           application: () => sessionApplicationGuard,
-          currentOwner: () => owners.current()
+          currentOwner: memoizedOwner
         })
       })
     );
@@ -7542,6 +7579,14 @@ export async function startPersonalLocal(
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
         composition: runtime.composition,
+        creationWorkspace: {
+          workspaceId: config.runtime.workspaceId,
+          connectedModels,
+          plugins: () => {
+            if (!pluginPlatform) throw new Error('plugin_platform_unavailable');
+            return pluginPlatform.service;
+          }
+        },
         creationProofActive: connectionActorActive,
         ...(connectorRuns
           ? {
@@ -7691,6 +7736,33 @@ export async function startPersonalLocal(
     await automationCreatorFiber;
     app.addHook('onClose', () => automationCreatorFiber.dispose());
     app.addHook('onClose', async () => releaseDataCatalog?.());
+    pluginBrowser.authorizeWorkflowReturn = async (call) => {
+      const principal = call.invocation.principal;
+      const owner = await owners.current();
+      const sessionId = call.invocation.sessionId;
+      if (
+        !owner ||
+        owner.userId !== principal.subjectId ||
+        owner.tenantId !== principal.tenantId ||
+        !sessionId
+      )
+        throw Error('workflow_return_owner_changed');
+      const scope = { tenantId: principal.tenantId };
+      const session = await sessions.store.getSession(scope, sessionId);
+      const role = effectiveRole(
+        await sessions.store.listMemberships(scope, sessionId),
+        'human',
+        principal.subjectId
+      );
+      if (
+        !session ||
+        session.lifecycle !== 'open' ||
+        session.dispatchPaused ||
+        !role ||
+        !['owner', 'editor'].includes(role)
+      )
+        throw Error('workflow_return_session_unavailable');
+    };
     mountLocalInteraction(
       app,
       localBuiltins,
@@ -7724,8 +7796,22 @@ export async function startPersonalLocal(
         )
           throw new ClientPortError('resource_use_forbidden', '当前会话不可编辑。');
       },
-      (tenant, user, resource, fence) => kleinWorkflows.handback(tenant, user, resource, fence),
-      (tenant, user, resource) => kleinWorkflows.requestTakeover(tenant, user, resource)
+      (tenant, user, resource, fence, execute) =>
+        kleinWorkflows.handback(tenant, user, resource, fence, execute),
+      (tenant, user, resource) => kleinWorkflows.requestTakeover(tenant, user, resource),
+      (principal, { sessionId, resourceId, nodeId, handoffId }) =>
+        kleinWorkflows.locateWaitingForm(
+          principal.tenantId,
+          principal.userId,
+          sessionId,
+          resourceId,
+          nodeId,
+          handoffId
+        ),
+      (tenant, user, resource, fence) =>
+        kleinWorkflows.prepareHandback(tenant, user, resource, fence),
+      (tenant, user, resource, fence) =>
+        kleinWorkflows.isHandbackPrepared(tenant, user, resource, fence)
     );
     registerProjectRoutes(
       app,
@@ -8390,6 +8476,16 @@ export async function startPersonalLocal(
     }
   });
   if (localMcp) await localMcp.mount(readLocalCordisCatalog);
+  // What an earlier process's cleanup stopped returns now that every owner has resumed.
+  const stoppedOwner = await owners.current();
+  if (stoppedOwner && pluginPlatform)
+    await pluginPlatform.service
+      .recoverSystemStopped({
+        tenantId: stoppedOwner.tenantId,
+        subjectId: stoppedOwner.userId,
+        subjectKind: 'user'
+      })
+      .catch((error: unknown) => app.log.warn({ err: error }, 'System plugin restore failed'));
   void memoryServer?.resumeHosted();
   async function composeLocalPluginsLazy(
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
@@ -8529,6 +8625,16 @@ export async function startPersonalLocal(
   });
   registerSessionPluginRoutes(app, {
     catalog: null,
+    ...(localAuthoring
+      ? {
+          hideBundledPackages: [
+            'skill-creator',
+            'agent-creator',
+            'skill-optimizer',
+            'agent-optimizer'
+          ]
+        }
+      : {}),
     cordis: readLocalCordisCatalog,
     search: localCatalog,
     workspaceId: config.runtime.workspaceId,
@@ -8551,6 +8657,7 @@ export async function startPersonalLocal(
         readonly previewHub: SessionPreviewHub;
       }
     | undefined;
+  let pluginLifecycle: PluginLifecycleWriter | undefined;
   if (options.admissionRuns === true && runtime.context.personalLocalRuns) {
     const runs = runtime.context.personalLocalRuns;
     const sqliteRunLedger = localFolderRunLedger ?? new SqliteRunLedgerPort(database);
@@ -8729,8 +8836,8 @@ export async function startPersonalLocal(
       // Read it once per composition load: the memo lives and dies with this
       // run's binding, so admission revalidation on later runs still sees
       // fresh install/config/version state.
-      const readCompositionCatalog = readCatalogOnce((actor: { tenantId: string; userId: string }) =>
-        readLocalCordisCatalog(actor, false, true)
+      const readCompositionCatalog = readCatalogOnce(
+        (actor: { tenantId: string; userId: string }) => readLocalCordisCatalog(actor, false, true)
       );
       return sessionPluginComposition(
         binding,
@@ -8825,10 +8932,13 @@ export async function startPersonalLocal(
         },
         currentActor: resolveActor,
         service: () => runs.agent(),
-        wake: () => executionPump?.kick()
+        wake: () => (sessionLoop ?? executionPump)?.kick()
       });
     }
 
+    // Where a run's plugins record how they stand in their session. Each checkpoint is a
+    // record of the run: one that fails to be written is logged and never fails the run.
+    pluginLifecycle = new PluginLifecycleWriter(sessions.store);
     const orchestrator = new AgentRunOrchestrator({
       ...(restoreBrowserPage ? { restoreBrowserPage } : {}),
       ...(localConnectionPreparation ? { preparation: localConnectionPreparation } : {}),
@@ -8838,6 +8948,24 @@ export async function startPersonalLocal(
       bootstrap: runtime.harness,
       ledger: sqliteRunLedger,
       sessionPlugins: loadLocalSessionComposition,
+      pluginLifecycle: ({ runId, sessionId, tenantId }) =>
+        sessionId
+          ? (update) => {
+              const { title, installationId, controlVersion } = update;
+              void pluginLifecycle!
+                .write(
+                  { tenantId },
+                  sessionId,
+                  runId,
+                  { installationId, controlVersion, title },
+                  update,
+                  new Date()
+                )
+                .catch((err: unknown) =>
+                  app.log.warn({ err, runId, sessionId }, 'session plugin lifecycle not recorded')
+                );
+            }
+          : undefined,
       plainReplyContinuation: async (runId) => revisionTasks?.plainReplyContinuation(runId),
       completionGuard: async (runId) => {
         const run = await runs.store.getRun(runId);
@@ -9066,13 +9194,10 @@ export async function startPersonalLocal(
         )
     });
   }
-  // The wake seam the delegation execution has carried since A2, now filled:
-  // a durable admit (created or duplicate) kicks the legacy pump AND routes
-  // through the bridge — the router's verdict decides which loop owns the
-  // run; route() itself never throws into the admit path (failures log and
-  // converge via the pump passes and the next-start adoption scan).
+  // A durable admission wakes the session loop and asks the bridge to route
+  // the run. A failed route is retried by the loop's adoption pass.
   submissionWake.wake = (runId: string) => {
-    executionPump?.kick();
+    sessionLoop?.kick();
     if (bridge !== undefined) {
       void bridge.router.route(runId).catch((error: unknown) => {
         app.log.warn(error, `personal-local bridge route after submit failed for ${runId}`);
@@ -9127,10 +9252,9 @@ export async function startPersonalLocal(
   // unreachable in practice because a session route only answers for an
   // authenticated local actor, whose existence is exactly what agent()
   // needs. An A1 host (no ledger) mounts neither port nor loop: the
-  // unavailable twin keeps its structured refusals, unchanged. The loop and
-  // the earlier execution pump both pass over the SAME atomic ledger —
-  // claims CAS, so redundant beats never double-execute; the loop owns the
-  // session cadence, the pump keeps the delegation lane's.
+  // unavailable twin keeps its structured refusals, unchanged. When runsLedger
+  // is mounted, sessionLoop drives both the session scheduler and the
+  // execution-pump passes on one timer instead of running a duplicate idle pump.
   const runsLedger = runtime.context.personalLocalRuns;
   const messageLedger = new SqliteRunLedgerPort(database);
   const sessionMessages = runsLedger
@@ -9482,10 +9606,7 @@ export async function startPersonalLocal(
           }
         };
       },
-      kickExecution: () => {
-        executionPump?.kick();
-        sessionLoop?.kick();
-      },
+      kickExecution: () => sessionLoop?.kick(),
       routeRun: async (run) => (await bridge?.router.route(run.id)) ?? 'unrouted',
       ...(bridge ? { cancelBridgedRun: (id) => bridge.orchestrator.cancelBridgedRun(id) } : {}),
       bridgedApprovals: new SqliteRunToolApprovalPort(database),
@@ -9618,22 +9739,24 @@ export async function startPersonalLocal(
                   ?.selections ?? [],
               defaultSessionPlugins: async (principal, nativeTools) => {
                 const key = await sessionPluginContextKey(principal, ['defaults', nativeTools]);
-                return sessionPluginContexts.read(key, async () => {
-                  const documents = await readLocalCordisCatalog(
-                    {
-                      tenantId: principal.tenantId,
-                      userId: principal.subject.id
-                    },
-                    false,
-                    true
-                  );
-                  return [
-                    ...readySessionSelections(documents, nativeTools).filter(
-                      (item) => !isDataSelection(item)
-                    ),
-                    ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
-                  ];
-                });
+                return sessionPluginContexts.read(key, () =>
+                  withPluginOwnerScope(async () => {
+                    const documents = await readLocalCordisCatalog(
+                      {
+                        tenantId: principal.tenantId,
+                        userId: principal.subject.id
+                      },
+                      false,
+                      true
+                    );
+                    return [
+                      ...readySessionSelections(documents, nativeTools).filter(
+                        (item) => !isDataSelection(item)
+                      ),
+                      ...(localData ? await localData.defaultSessionPlugins(principal, true) : [])
+                    ];
+                  })
+                );
               },
               ...(externalDiscovery && localPermissions
                 ? {
@@ -9798,6 +9921,26 @@ export async function startPersonalLocal(
           ...(sessionTitlePublication ? { publication: sessionTitlePublication } : {}),
           store: sessions.store,
           admission: sessions.admission,
+          // A saved subscription plan is the person's own name for what the brief covers.
+          pluginContext: async (scope, _sessionId, principalUserId, selections) => {
+            const plans: string[] = [];
+            for (const selection of selections) {
+              const planId = isKnowledgeSubscription(selection)
+                ? selection.config?.planId
+                : undefined;
+              if (typeof planId !== 'string' || !knowledgePlans) continue;
+              const owner = await owners.current();
+              if (!owner || owner.tenantId !== scope.tenantId || owner.userId !== principalUserId)
+                continue;
+              // sessionConfig answers `{}` or `{ plan }`; only the plan matters here.
+              const found = (await knowledgePlans
+                .sessionConfig(owner, { planId })
+                .catch(() => undefined)) as { plan?: { name: string; focus: string } } | undefined;
+              if (found?.plan)
+                plans.push([found.plan.name, found.plan.focus].filter(Boolean).join('；'));
+            }
+            return plans.length ? `订阅方案：${plans.join('、')}` : null;
+          },
           complete: async ({
             tenantId,
             userId,
@@ -10210,7 +10353,43 @@ export async function startPersonalLocal(
       await runtime.context.plugin(knowledgeAutomationResources(knowledgePlans, resolveActor));
     if (localAutomation && localMemory)
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
+    let companionRecovery: Promise<void> | undefined;
+    let companionNotificationPump: Promise<void> | undefined;
+    let capabilityRevisionWork: Promise<void> | undefined;
+    let bridgeAdoption: Promise<void> | undefined;
+    let nextCompanionRecoveryAt = 0;
+    app.addHook('onClose', async () => {
+      await sessionLoop?.stop();
+      await Promise.all([
+        companionRecovery,
+        companionNotificationPump,
+        capabilityRevisionWork,
+        bridgeAdoption
+      ]);
+    });
     sessionLoop = createPersonalLocalSessionLoop({
+      ...(pluginLifecycle
+        ? {
+            pluginLifecycle: {
+              releaseInterrupted: ({
+                tenantId,
+                sessionId,
+                runId,
+                installations
+              }: {
+                tenantId: string;
+                sessionId: string;
+                runId: string;
+                installations: readonly PluginLifecycleInstallation[];
+              }) =>
+                pluginLifecycle!.releaseInterrupted({ tenantId }, sessionId, {
+                  runId,
+                  installations,
+                  at: new Date()
+                })
+            }
+          }
+        : {}),
       currentCodingSource: async (actor, sessionId, rootId, executionId, digest) => {
         if ((await codingRoot?.(actor, sessionId)) !== rootId) return false;
         const execution = runtime.context.get('workspaceExecution');
@@ -10266,15 +10445,59 @@ export async function startPersonalLocal(
       }),
       delegations: sessions.delegations,
       recoverRuns: async () => {
-        await bridge?.router.adopt();
+        try {
+          await localWorkflows?.pump();
+        } catch (err) {
+          app.log.warn({ err }, 'personal-local workflow pump failed');
+        }
+        if (bridge) {
+          // Recovered browser restoration inside adopt() must not delay ready runs.
+          bridgeAdoption ??= bridge.router
+            .adopt()
+            .then((routed) => {
+              if (routed > 0) sessionLoop?.kick();
+            })
+            .catch((err: unknown) => app.log.warn({ err }, 'personal-local bridge adoption failed'))
+            .finally(() => {
+              bridgeAdoption = undefined;
+            });
+        }
       },
       recoverCapabilities: async () => {
-        await localSessionCapabilities?.recover();
-        await revisionTasks?.advance();
-        await companionNotifications.pump();
-        const actor = await resolveActor();
-        if (actor?.ownerId)
-          await companionGoalMigration?.recover({ ...actor, ownerId: actor.ownerId });
+        const migration = companionGoalMigration;
+        if (migration && !companionRecovery && performance.now() >= nextCompanionRecoveryAt) {
+          // A cloud retry can outlast a session pump pass. Keep it single-flight
+          // without delaying run recovery or dispatch.
+          nextCompanionRecoveryAt = performance.now() + 5_000;
+          companionRecovery = (async () => {
+            const actor = await resolveActor();
+            if (actor?.ownerId) await migration.recover({ ...actor, ownerId: actor.ownerId });
+          })()
+            .catch((err: unknown) => app.log.warn({ err }, 'companion goal recovery failed'))
+            .finally(() => {
+              companionRecovery = undefined;
+            });
+        }
+        // Keep slow session capability recovery & document revision reads off the ready-run dispatch path.
+        if (localSessionCapabilities || revisionTasks) {
+          capabilityRevisionWork ??= (async () => {
+            await localSessionCapabilities?.recover();
+            await revisionTasks?.advance();
+          })()
+            .catch((err: unknown) =>
+              app.log.warn({ err }, 'session capability/revision recovery failed')
+            )
+            .finally(() => {
+              capabilityRevisionWork = undefined;
+            });
+        }
+        // Keep desktop notification IPC off the ready-run dispatch path.
+        companionNotificationPump ??= companionNotifications
+          .pump()
+          .catch((err: unknown) => app.log.warn({ err }, 'companion notification pump failed'))
+          .finally(() => {
+            companionNotificationPump = undefined;
+          });
       },
       ...(localSessionCapabilities ? { artifacts: localSessionCapabilities.artifacts } : {}),
       ...(localSteer ? { steer: localSteer } : {}),
@@ -10295,8 +10518,6 @@ export async function startPersonalLocal(
       onError: (error, phase) =>
         app.log.warn(error, `personal-local session loop ${phase} pass failed`)
     });
-    executionPump?.start();
-    executionPump?.kick();
     sessionLoop.start();
     sessionLoop.kick();
   }
@@ -10690,7 +10911,8 @@ export async function startPersonalLocal(
     await runtime.context.plugin(
       createPeerConnectivityPlugin({
         links: new SqliteAccountConnections(database, outboundSealer),
-        credentials: deviceTrust
+        credentials: deviceTrust,
+        database
       })
     );
   }
@@ -11310,6 +11532,9 @@ export async function startPersonalLocal(
         // before the runtime closes it — a pass in flight is waited out, and
         // its half-written pair can never outlive the process.
         await maintenance.stop();
+        // Kee owns an asynchronous inbox drain on the owner database. Stop it
+        // before HTTP/plugin teardown and the runtime's storage owner disposal.
+        await keeFiber.dispose();
         await app.close();
         if (delegationAuthorization !== null) {
           delegationAuthorization.close();

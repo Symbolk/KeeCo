@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
-import { dirname, posix, resolve } from 'node:path';
+import { posix, resolve, sep } from 'node:path';
 
 export const scopes = ['system', 'plugins', 'docs', 'client', 'client-docs'];
 
@@ -49,7 +49,9 @@ export function clientBackendFiles(directory) {
       ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs'].map((extension) => `${base}/**/*.${extension}`)
     ),
     { cwd: directory }
-  ).sort();
+  )
+    .map((file) => file.split(sep).join('/'))
+    .sort();
   const known = new Set(sources);
   const dependencies = new Map();
   const related = new Set();
@@ -67,7 +69,7 @@ export function clientBackendFiles(directory) {
       /['"`]((?:\.\.\/|\.\/|scripts\/|tests\/)[^'"`\s$]+)['"`]/g
     )) {
       const path = posix.normalize(
-        match[1].startsWith('.') ? posix.join(dirname(file), match[1]) : match[1]
+        match[1].startsWith('.') ? posix.join(posix.dirname(file), match[1]) : match[1]
       );
       const stem = path.replace(/\.(?:[cm]?js|tsx?)$/, '');
       for (const candidate of [

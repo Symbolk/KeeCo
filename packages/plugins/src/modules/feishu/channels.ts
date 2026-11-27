@@ -114,11 +114,7 @@ interface FeishuEvent {
 }
 
 /** Legacy Outcome: exactly one of challenge / ignored / message. */
-interface FeishuOutcome {
-  challenge?: string;
-  ignored?: string;
-  message?: InboundMessage;
-}
+type FeishuOutcome = Exclude<ChannelDecodeOutcome, { readonly binding: unknown }>;
 
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : '';

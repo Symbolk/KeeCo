@@ -61,6 +61,19 @@ it('shapes an extracted tool for the runtime and names what the runtime cannot e
   });
   expect(bound.blocking).toEqual(['path_binding', 'headers', 'csrf']);
   expect(bound.entry.request).toEqual({ method: 'GET' });
+  expect(
+    runtimeEntry({
+      name: 'search_page',
+      request: {
+        method: 'GET',
+        path: '/search',
+        query: {
+          context: { dom: { selector: '#root', attribute: 'data-context' } },
+          filter: { literal: { dom: { selector: 'literal value' } } }
+        }
+      }
+    }).blocking
+  ).toEqual(['query.dom']);
   // The multipart contract is shared when the compiler used its exact form.
   const multipart = runtimeEntry({
     name: 'issue',

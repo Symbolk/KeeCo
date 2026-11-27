@@ -23,7 +23,9 @@ function fixture(allowProgress = false, allowDelivery = false) {
   }));
   const guarded = vi.fn();
   const progress = vi.fn(async () => {});
-  const deliver = vi.fn(async () => {});
+  const deliver = vi.fn<NonNullable<Parameters<typeof createPluginHostCapabilities>[0]['deliver']>>(
+    async () => {}
+  );
   const operation = vi.fn();
   const guard = async <T>(work: () => Promise<T>): Promise<T> => {
     guarded();
@@ -175,6 +177,62 @@ describe('plugin host ports', () => {
         ]
       })
     );
+  });
+  it('records a bounded document only with registered sources and the pictures this delivery attaches', async () => {
+    const f = fixture(false, true);
+    const write = async (name: string, mime: string, content: string) =>
+      (await f.host.call('artifacts.write', {
+        name,
+        mime,
+        body: Buffer.from(content).toString('base64')
+      })) as { id: string };
+    const brief = await write('brief.md', 'text/markdown', '# 今日简报');
+    const cover = await write('cover.webp', 'image/webp', 'RIFFimage');
+    const story = {
+      headline: '头条',
+      body: '正文',
+      sources: ['S1'],
+      image: { artifactId: cover.id }
+    };
+    const source = {
+      id: 'S1',
+      publisher: '量子位',
+      title: '原文标题',
+      url: 'https://example.org/a',
+      publishedAt: '2026-11-26T08:00:00+08:00'
+    };
+    const document = {
+      kind: 'brief',
+      layout: 'paper',
+      title: '今日简报',
+      date: '2026-11-26',
+      items: [story],
+      sources: [source]
+    };
+    const deliver = (value: object) =>
+      f.host.call('artifacts.deliver', { title: '今日简报', artifactId: brief.id, ...value });
+    const attached = { attachments: [{ artifactId: cover.id }] };
+    for (const refused of [
+      { document },
+      { ...attached, document: { ...document, items: [{ ...story, sources: ['S9'] }] } },
+      { ...attached, document: { ...document, sources: [{ ...source, id: 'S2' }] } },
+      {
+        ...attached,
+        document: {
+          ...document,
+          sources: [{ ...source, url: 'https://user:secret@example.org/a' }]
+        }
+      },
+      { ...attached, document: { ...document, items: [{ ...story, headline: ' ' }] } },
+      { ...attached, document: { ...document, url: 'https://example.org/extra' } }
+    ])
+      await expect(deliver(refused)).rejects.toThrow('app_host_delivery_invalid');
+    await deliver({ ...attached, document });
+    expect(f.deliver).toHaveBeenCalledTimes(1);
+    expect(f.deliver.mock.calls[0]![0]).toMatchObject({
+      attachments: [{ artifactId: cover.id, mediaType: 'image/webp' }],
+      document: { ...document, items: [{ ...story, sources: ['S1'] }] }
+    });
   });
   it('reports bounded progress only under the original authority and measures failures', async () => {
     const denied = fixture();

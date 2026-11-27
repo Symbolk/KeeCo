@@ -6,22 +6,40 @@ import {
   AgentComposerToolbar,
   AgentComposerAction
 } from '../../src/client/components/advanced/AgentComposer';
-import { createThemePackageCssVars } from '../../src/client/shared/theme';
+import { Disclosure } from '../../src/client/components/basic/Disclosure';
+import { createComponentThemeStyle } from '../../src/client/components/basic/themeStyle';
+import { useCompactViewport } from '../../src/client/shared/hooks/useCompactViewport';
+import { defaultThemePackageId, themePackagePalette } from '../../src/client/shared/theme';
 import '../../src/client/components/advanced/AgentInputComposer.css';
 import '../../src/client/app/kee/keeWorkspace.css';
 
 const mode = new URLSearchParams(location.search).get('mode') === 'dark' ? 'dark' : 'light';
-for (const [key, value] of Object.entries(createThemePackageCssVars('default', mode)))
+const themeStyle = createComponentThemeStyle(
+  themePackagePalette(defaultThemePackageId, mode),
+  mode
+);
+for (const [key, value] of Object.entries(themeStyle))
   document.documentElement.style.setProperty(key, value);
+document.documentElement.style.setProperty(
+  '--ant-color-primary',
+  themeStyle['--keeco-color-primary']
+);
 
 function Fixture() {
   const [value, setValue] = useState('');
+  const mobile = useCompactViewport();
   return (
     <main className="kee-home">
-      <button id="outside">和 Kee 对话</button>
+      <button id="outside" type="button">
+        和 Kee 对话
+      </button>
       <section className="kee-home-composer">
         <h2>你和 Kee</h2>
-        <div className="agent-input-composer" data-layout="single">
+        <div
+          className="agent-input-composer"
+          data-layout="single"
+          data-mobile={mobile ? '' : undefined}
+        >
           <AgentComposer
             className="agent-home-composer-host"
             surfaceClassName="agent-home-composer"
@@ -35,12 +53,32 @@ function Fixture() {
             />
             <AgentComposerToolbar
               className="agent-home-composer-actions"
-              start={<AgentComposerAction aria-label="添加">+</AgentComposerAction>}
+              start={
+                <AgentComposerAction className="agent-home-circle-action" aria-label="添加">
+                  +
+                </AgentComposerAction>
+              }
               end={<AgentComposerAction aria-label="发送">↑</AgentComposerAction>}
             />
           </AgentComposer>
         </div>
       </section>
+      <Disclosure className="kee-more">
+        <Disclosure.Summary>再看 2 条</Disclosure.Summary>
+        <p>折叠内容</p>
+      </Disclosure>
+      <div className="agent-home-palette-options" role="listbox" aria-label="palette-options">
+        <button type="button" role="option" aria-selected="true">
+          <span>
+            <b>已选项</b>
+          </span>
+        </button>
+        <button type="button" role="option" aria-selected="false">
+          <span>
+            <b>普通项</b>
+          </span>
+        </button>
+      </div>
     </main>
   );
 }

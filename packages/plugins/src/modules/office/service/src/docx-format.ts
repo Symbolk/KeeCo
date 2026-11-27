@@ -29,6 +29,12 @@ import {
   wordRunLink,
   type WordLinkCommand
 } from './docx-hyperlinks.js';
+import {
+  applyWordBookmark,
+  validWordBookmarkName,
+  wordParagraphBookmarks,
+  type WordBookmarkCommand
+} from './docx-bookmarks.js';
 import { applyDocxListLabels, ensureDocxListStyles } from './docx-numbering.js';
 import { wordTableGeometry, type WordCellView } from './docx-tables.js';
 import { WordImageReader } from './docx-images.js';
@@ -227,7 +233,19 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     ['strike', 'strike']
   ] as const) {
     const element = child(props, name);
-    if (element) format[key] = !['0', 'false', 'off', 'none'].includes(attribute(element, 'val'));
+    if (!element) continue;
+    const value = attribute(element, 'val');
+    if (key !== 'underline') {
+      format[key] = !['0', 'false', 'off', 'none'].includes(value);
+      continue;
+    }
+    // Keep the line style, but report single as `true` so existing data and
+    // callers that treat underline as a flag keep working; unknown heavy
+    // variants fall back to `true` rather than being dropped.
+    if (['0', 'false', 'off', 'none'].includes(value)) format[key] = false;
+    else if (value !== 'single' && (UNDERLINE_STYLES as readonly string[]).includes(value))
+      format[key] = value;
+    else format[key] = true;
   }
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
@@ -237,6 +255,23 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const shading = child(props, 'shd');
   const fill = shading ? attribute(shading, 'fill') : undefined;
   if (fill && /^[0-9a-fA-F]{6}$/.test(fill)) format['shading'] = `#${fill.toUpperCase()}`;
+  else if (shading && fill?.toLowerCase() === 'auto') {
+    const shdVal = attribute(shading, 'val').toLowerCase();
+    const shdColor = attribute(shading, 'color').toLowerCase();
+    if (
+      (!shdVal || shdVal === 'clear' || shdVal === 'nil') &&
+      (!shdColor || shdColor === 'auto') &&
+      [
+        'themeFill',
+        'themeFillTint',
+        'themeFillShade',
+        'themeColor',
+        'themeTint',
+        'themeShade'
+      ].every((name) => !attribute(shading, name))
+    )
+      format['shading'] = 'none';
+  }
   const verticalAlign = child(props, 'vertAlign');
   if (
     verticalAlign &&
@@ -318,7 +353,70 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const level = Number(attribute(outline, 'val'));
     if (Number.isInteger(level) && level >= 0 && level <= 9) format['outlineLevel'] = level;
   }
+  const border = child(properties, 'pBdr');
+  const bottom = border ? child(border, 'bottom') : undefined;
+  if (bottom && ['single', 'thin', 'medium', 'thick'].includes(attribute(bottom, 'val')))
+    format['border'] = 'horizontal';
   return format;
+}
+
+/** Outline level (0-based) for every paragraph style, resolved through basedOn
+ * and falling back to the built-in Heading/Title names. 9 means body text. */
+function styleOutlineLevels(archive: OoxmlPackage): Map<string, number> {
+  const levels = new Map<string, number>();
+  const part = stylePart(archive);
+  if (!part) return levels;
+  const root = parseXml(archive.part(part));
+  if (root.ns !== WORD || root.localName !== 'styles') return levels;
+  const definitions = new Map<string, XmlElement>();
+  for (const style of directChildren(root, WORD, 'style')) {
+    if (attribute(style, 'type') !== 'paragraph') continue;
+    const id = attribute(style, 'styleId');
+    if (id) definitions.set(id, style);
+  }
+  const resolve = (id: string, seen = new Set<string>()): number | undefined => {
+    const definition = definitions.get(id);
+    if (!definition || seen.has(id) || seen.size > 64) return undefined;
+    seen.add(id);
+    const props = child(definition, 'pPr');
+    const outline = props ? child(props, 'outlineLvl') : undefined;
+    if (outline) {
+      const level = Number(attribute(outline, 'val'));
+      if (Number.isInteger(level) && level >= 0 && level <= 8) return level;
+    }
+    const styleName = attribute(child(definition, 'name') ?? definition, 'val') || id;
+    const heading = /^heading\s*([1-9])$/i.exec(styleName);
+    if (heading) return Number(heading[1]) - 1;
+    const base = child(definition, 'basedOn');
+    return base ? resolve(attribute(base, 'val'), seen) : undefined;
+  };
+  for (const id of definitions.keys()) {
+    const level = resolve(id);
+    if (level !== undefined) levels.set(id, level);
+  }
+  return levels;
+}
+
+/** Heading level of a paragraph: a direct outlineLvl wins, then its style's
+ * resolved level, then the built-in Heading/Title style IDs. */
+function paragraphHeadingLevel(
+  paragraph: XmlElement,
+  styleLevels: Map<string, number>
+): number | undefined {
+  const props = child(paragraph, 'pPr');
+  if (!props) return undefined;
+  const outline = child(props, 'outlineLvl');
+  if (outline) {
+    const level = Number(attribute(outline, 'val'));
+    if (Number.isInteger(level) && level >= 0 && level <= 8) return level;
+  }
+  const style = child(props, 'pStyle');
+  const id = style ? attribute(style, 'val') : '';
+  if (!id) return undefined;
+  if (styleLevels.has(id)) return styleLevels.get(id);
+  const heading = /^heading\s*([1-9])$/i.exec(id);
+  if (heading) return Number(heading[1]) - 1;
+  return undefined;
 }
 
 function stylePart(archive: OoxmlPackage): string | undefined {
@@ -468,6 +566,10 @@ function paragraphView(
     style: style ? attribute(style, 'val') : '',
     editable,
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
+    ...(() => {
+      const bookmarks = wordParagraphBookmarks(paragraph, wordText);
+      return bookmarks.length ? { bookmarks } : {};
+    })(),
     ...(regions.length > 1
       ? {
           textSegments: regions.map((region) =>
@@ -506,7 +608,8 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
     if (width > 0 && height > 0) {
       view['widthPt'] = width / 20;
       view['heightPt'] = height / 20;
-      if (width > height) view['orientation'] = 'landscape';
+      if (width > height || (width === height && attribute(size, 'orient') === 'landscape'))
+        view['orientation'] = 'landscape';
       if (Math.min(width, height) === 12_240 && Math.max(width, height) === 15_840)
         view['pageSize'] = 'Letter';
       else if (Math.min(width, height) !== 11_906 || Math.max(width, height) !== 16_838)
@@ -954,6 +1057,23 @@ interface InsertParagraphCommand {
   afterBlockId?: string;
   style?: string;
   text: string;
+  /** Insert the paragraph as a horizontal line (a bottom border). */
+  border?: 'horizontal';
+  /** Wrap the inserted text in an internal `#bookmark` hyperlink. */
+  link?: string;
+  /** Left indent in characters; used by table-of-contents entries. */
+  leftChars?: number;
+}
+
+/** Build a static table of contents: bookmark every heading and insert one
+ * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
+ * so a click jumps to the heading. */
+interface InsertTableOfContentsCommand {
+  type: 'insertTableOfContents';
+  /** Insert the generated entries after this paragraph; omit to append. */
+  afterBlockId?: string;
+  /** Insert the entries at the very start of the body, before any content. */
+  position?: 'start';
 }
 
 interface SplitParagraphCommand {
@@ -982,6 +1102,10 @@ interface InsertTableCommand {
   columns: number;
 }
 
+/** Bookmarks are invisible anchors: `start`/`count` address a native text range
+ * and the bookmark spans exactly that range (or a caret point when count is 0). */
+type SetBookmarkCommand = WordBookmarkCommand;
+
 interface PageLayoutCommand {
   type: 'setPageLayout';
   pageLayout: {
@@ -1007,7 +1131,7 @@ interface RunStyleFields {
   fontSizePt?: number;
   bold?: boolean;
   italic?: boolean;
-  underline?: boolean;
+  underline?: boolean | UnderlineStyle;
   textColor?: string;
   strike?: boolean;
   highlight?: string;
@@ -1030,6 +1154,9 @@ interface ParagraphStyleCommand extends RunStyleFields {
   firstLineChars?: number;
   /** Left indent in characters; 0 clears it. */
   leftChars?: number;
+  /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
+   *  clears it. */
+  border?: 'horizontal' | 'none';
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1047,10 +1174,12 @@ type WordCommand =
   | SegmentTextCommand
   | BulkCommand
   | InsertParagraphCommand
+  | InsertTableOfContentsCommand
   | SplitParagraphCommand
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
+  | SetBookmarkCommand
   | PageLayoutCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
@@ -1085,6 +1214,24 @@ const SHADING_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
 /** Text color accepts one color or `none` to restore the inherited color. */
 const TEXT_COLOR_VALUES = /^(#[0-9a-fA-F]{6}|none)$/;
 
+/** The `w:u w:val` line styles Word writes. `false` means no underline and
+ *  `true` is the legacy alias for single, so `none` is not listed here. */
+const UNDERLINE_STYLES = [
+  'single',
+  'double',
+  'thick',
+  'dotted',
+  'dashed',
+  'dotDash',
+  'dotDotDash',
+  'wave'
+] as const;
+type UnderlineStyle = (typeof UNDERLINE_STYLES)[number];
+/** Convert a run underline value to its `w:u w:val` attribute. */
+function underlineXmlValue(value: boolean | UnderlineStyle): string {
+  return value === false ? 'none' : value === true ? 'single' : value;
+}
+
 const RUN_STYLE_FIELDS = [
   'fontLatin',
   'fontEa',
@@ -1102,10 +1249,10 @@ const RUN_STYLE_FIELDS = [
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
-  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. For whole-heading character formatting use setRunStyle without start/count.';
+  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -1122,8 +1269,15 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     )
       return false;
   }
-  for (const field of ['bold', 'italic', 'underline', 'strike'])
+  for (const field of ['bold', 'italic', 'strike'])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
+  const underline = command['underline'];
+  if (
+    underline !== undefined &&
+    typeof underline !== 'boolean' &&
+    !(typeof underline === 'string' && (UNDERLINE_STYLES as readonly string[]).includes(underline))
+  )
+    return false;
   const size = command['fontSizePt'];
   if (
     size !== undefined &&
@@ -1198,9 +1352,11 @@ function textCommands(raw: unknown): WordCommand[] {
       continue;
     }
     if (command['type'] === 'insertParagraph') {
+      const border = command['border'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'afterBlockId', 'style', 'text'].includes(key)
+          (key) =>
+            !['type', 'afterBlockId', 'style', 'text', 'border', 'link', 'leftChars'].includes(key)
         ) ||
         (command['afterBlockId'] !== undefined &&
           command['afterBlockId'] !== '' &&
@@ -1211,10 +1367,33 @@ function textCommands(raw: unknown): WordCommand[] {
             [...command['style']].length > 120 ||
             !validWordText(command['style']))) ||
         typeof command['text'] !== 'string' ||
-        !validWordText(command['text'])
+        !validWordText(command['text']) ||
+        (border !== undefined &&
+          (border !== 'horizontal' ||
+            typeof command['text'] !== 'string' ||
+            command['text'].trim())) ||
+        (command['link'] !== undefined &&
+          (typeof command['link'] !== 'string' || !validWordLink(command['link']))) ||
+        (command['leftChars'] !== undefined &&
+          (typeof command['leftChars'] !== 'number' ||
+            !Number.isInteger(command['leftChars']) ||
+            command['leftChars'] < 0 ||
+            command['leftChars'] > 16))
       )
         throw new OfficeError('operationInvalid', 'Word paragraph insertion is invalid.');
       parsed.push(command as unknown as InsertParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'insertTableOfContents') {
+      if (
+        Object.keys(command).some((key) => !['type', 'afterBlockId', 'position'].includes(key)) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        (command['position'] !== undefined && command['position'] !== 'start')
+      )
+        throw new OfficeError('operationInvalid', 'Word table of contents command is invalid.');
+      parsed.push(command as unknown as InsertTableOfContentsCommand);
       continue;
     }
     if (command['type'] === 'deleteParagraphRange' || command['type'] === 'replaceParagraphRange') {
@@ -1341,6 +1520,28 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as WordLinkCommand);
       continue;
     }
+    if (command['type'] === 'setBookmark') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'start', 'count', 'expectedText', 'name'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        !Number.isSafeInteger(command['start']) ||
+        (command['start'] as number) < 0 ||
+        !Number.isSafeInteger(command['count']) ||
+        (command['count'] as number) < 0 ||
+        typeof command['expectedText'] !== 'string' ||
+        !validWordText(command['expectedText']) ||
+        [...command['expectedText']].length !== command['count'] ||
+        !validWordBookmarkName(command['name'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word bookmark requires blockId, a scalar start/count range matching expectedText, and a valid bookmark name.'
+        );
+      parsed.push(command as unknown as SetBookmarkCommand);
+      continue;
+    }
     if (command['type'] === 'setPageLayout') {
       const layout = command['pageLayout'];
       if (
@@ -1412,7 +1613,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceBeforePt',
             'spaceAfterPt',
             'firstLineChars',
-            'leftChars'
+            'leftChars',
+            'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -1471,6 +1673,8 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
+          (command['border'] !== undefined &&
+            !['horizontal', 'none'].includes(command['border'] as string)) ||
           ![
             'style',
             'align',
@@ -1479,6 +1683,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
+            'border',
             'fontSizePt',
             'bold',
             'italic',
@@ -1708,14 +1913,36 @@ function xmlName(prefix: string, local: string): string {
   return prefix ? `${prefix}:${local}` : local;
 }
 
-function insertedParagraph(text: string, style: string, id: number, prefix: string): string {
+function insertedParagraph(
+  text: string,
+  style: string,
+  id: number,
+  prefix: string,
+  border?: 'horizontal',
+  link?: string,
+  leftChars?: number
+): string {
   const name = (local: string): string => xmlName(prefix, local);
   const styleValue = escapeXmlText(style).replaceAll('"', '&quot;');
-  const props = style
-    ? `<${name('pPr')}><${name('pStyle')} w:val="${styleValue}"/></${name('pPr')}>`
+  // TOC entries carry the Hyperlink character style so they read as links.
+  const runProps = link
+    ? `<${name('rPr')}><${name('rStyle')} w:val="Hyperlink"/></${name('rPr')}>`
     : '';
-  const content = text ? `<${name('r')}>${textParts(text, prefix)}</${name('r')}>` : '';
-  return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${props}${content}</${name('p')}>`;
+  const run = text ? `<${name('r')}>${runProps}${textParts(text, prefix)}</${name('r')}>` : '';
+  // Wrap the run in an internal `#bookmark` hyperlink for TOC entries.
+  const content = link
+    ? `<${name('hyperlink')} xmlns:wl="${WORD}" wl:anchor="${escapeXmlText(link.replace(/^#/, '')).replaceAll('"', '&quot;')}">${run}</${name('hyperlink')}>`
+    : run;
+  // pStyle precedes pBdr precedes spacing precedes ind in the CT_PPr sequence.
+  const props = [
+    style ? `<${name('pStyle')} w:val="${styleValue}"/>` : '',
+    border === 'horizontal'
+      ? `<${name('pBdr')}><${name('bottom')} w:val="single" w:sz="6" w:space="1" w:color="auto"/></${name('pBdr')}>`
+      : '',
+    leftChars !== undefined ? `<${name('ind')} w:leftChars="${leftChars * 100}"/>` : ''
+  ].join('');
+  const pPr = props ? `<${name('pPr')}>${props}</${name('pPr')}>` : '';
+  return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${pPr}${content}</${name('p')}>`;
 }
 
 function parentOf(root: XmlElement, target: XmlElement): XmlElement | undefined {
@@ -1748,6 +1975,174 @@ function insertAt(
       bytes: new TextEncoder().encode(`>${markup}</${body.rawName}>`)
     }
   ]);
+}
+
+/** Bookmark every heading and insert a matching table-of-contents entry for it.
+ * Each entry is a paragraph of the heading text wrapped in an internal
+ * `#bookmark` hyperlink, indented by its heading level. Bookmark names are
+ * `_Toc_<n>` and are unique per document; a heading that already carries any
+ * bookmark is reused instead of re-bookmarked. */
+function applyTableOfContents(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: InsertTableOfContentsCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  if (afterBlockId && !named.has(afterBlockId))
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  const styleLevels = styleOutlineLevels(archive);
+
+  // Every bookmark name already present anywhere in the document, so generated
+  // anchors never collide with existing ones.
+  const usedNames = new Set<string>();
+  const usedIds = new Set<number>();
+  walkElements(root, (node) => {
+    if (node.ns !== WORD || node.localName !== 'bookmarkStart') return;
+    const name = attr(node, 'name', WORD);
+    if (name) usedNames.add(name.toLowerCase());
+    const id = Number(attr(node, 'id', WORD));
+    if (Number.isSafeInteger(id)) usedIds.add(id);
+  });
+  let nextId = 0;
+  const allocateId = (): number => {
+    while (usedIds.has(nextId)) nextId += 1;
+    const id = nextId;
+    usedIds.add(id);
+    nextId += 1;
+    return id;
+  };
+
+  // Word's table of contents lists body-level headings only; text inside table
+  // cells is never a TOC entry. Walk the body, descend into content controls
+  // (sdt/sdtContent/customXml) but stop at tables so cell headings stay out.
+  const bodyParagraphs: XmlElement[] = [];
+  const collectBodyParagraphs = (container: XmlElement): void => {
+    for (const node of container.children) {
+      if (node.kind !== 'element' || node.ns !== WORD) continue;
+      if (node.localName === 'p') bodyParagraphs.push(node);
+      else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName))
+        collectBodyParagraphs(node);
+    }
+  };
+  collectBodyParagraphs(body);
+  const headings: Array<{ paragraph: XmlElement; level: number; text: string; blockId: string }> =
+    [];
+  for (const paragraph of bodyParagraphs) {
+    if (!editableParagraph(paragraph)) continue;
+    const level = paragraphHeadingLevel(paragraph, styleLevels);
+    if (level === undefined) continue;
+    const text = wordText(paragraph).trim();
+    if (!text) continue;
+    const blockId = ids.get(paragraph);
+    if (!blockId) continue;
+    headings.push({ paragraph, level, text, blockId });
+  }
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
+    );
+  // A second insertion would append a whole second TOC: the entries carry no
+  // marker of their own, so nothing downstream can tell the two apart. Refuse
+  // instead of silently stacking duplicates the user cannot remove as a unit.
+  const headingSet = new Set(headings.map((heading) => heading.paragraph));
+  // A TOC entry is a whole paragraph that is only an internal hyperlink. One
+  // such paragraph can be ordinary content (a plain link line), so an existing
+  // TOC is a run of at least two in a row — which is how this engine writes it.
+  const isEntry = (paragraph: XmlElement): boolean => {
+    if (headingSet.has(paragraph)) return false;
+    const links = directChildren(paragraph, WORD, 'hyperlink');
+    return (
+      links.length > 0 &&
+      links.every((link) => attr(link, 'anchor', WORD) !== undefined) &&
+      directChildren(paragraph, WORD, 'r').length === 0
+    );
+  };
+  const existingToc = (() => {
+    let run = 0;
+    for (const paragraph of bodyParagraphs) {
+      run = isEntry(paragraph) ? run + 1 : 0;
+      if (run >= 2) return true;
+    }
+    return false;
+  })();
+  if (existingToc)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document already has a table of contents; remove the existing entries before inserting a new one.'
+    );
+
+  // Attach a bookmark to each heading that does not already have a usable one.
+  // A reused bookmark must be a valid `#name` anchor target, or the entry link
+  // would be unreadable, so only reuse names that pass the link grammar.
+  let document = documentPart;
+  const bookmarkNames: string[] = [];
+  for (const [index, heading] of headings.entries()) {
+    const existing = wordParagraphBookmarks(heading.paragraph, wordText)[0]?.name;
+    if (existing && validWordLink(`#${existing}`)) {
+      bookmarkNames.push(existing);
+      continue;
+    }
+    let name = `_Toc_${index + 1}`;
+    while (usedNames.has(name.toLowerCase())) name = `_${name}`;
+    usedNames.add(name.toLowerCase());
+    const id = allocateId();
+    const startName = heading.paragraph.prefix
+      ? `${heading.paragraph.prefix}:bookmarkStart`
+      : 'bookmarkStart';
+    const endName = heading.paragraph.prefix
+      ? `${heading.paragraph.prefix}:bookmarkEnd`
+      : 'bookmarkEnd';
+    const safe = escapeXmlText(name).replaceAll('"', '&quot;');
+    const markers = `<${startName} w:id="${id}" w:name="${safe}"/><${endName} w:id="${id}"/>`;
+    const { paragraph } = paragraphById(document, heading.blockId);
+    document = applyBytePatches(document, [
+      {
+        start: paragraph.closeStart,
+        end: paragraph.closeStart,
+        bytes: new TextEncoder().encode(markers)
+      }
+    ]);
+    bookmarkNames.push(name);
+  }
+
+  // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
+  const updatedRoot = parseXml(document);
+  const updatedBody = child(updatedRoot, 'body')!;
+  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
+  const updatedNamed = new Map([...updatedIds].map(([paragraph, id]) => [id, paragraph]));
+  const updatedAnchor = afterBlockId ? updatedNamed.get(afterBlockId) : undefined;
+  const allocate = paragraphIdAllocator(updatedIds);
+  const prefix = updatedBody.prefix;
+  const entries = headings
+    .map((heading, index) =>
+      insertedParagraph(
+        heading.text,
+        '',
+        allocate(),
+        prefix,
+        undefined,
+        `#${bookmarkNames[index]}`,
+        Math.min(heading.level, 8)
+      )
+    )
+    .join('');
+  // `position: 'start'` inserts the entries before any body content, so a
+  // document whose first paragraph is a heading still gets its TOC at the top.
+  if (command.position === 'start')
+    return applyBytePatches(document, [
+      {
+        start: updatedBody.openEnd,
+        end: updatedBody.openEnd,
+        bytes: new TextEncoder().encode(entries)
+      }
+    ]);
+  return insertAt(document, updatedBody, updatedAnchor, entries);
 }
 
 /** Merge only a contiguous plain-text selection, retaining both unselected run fragments.
@@ -1840,6 +2235,7 @@ function replaceParagraphRange(
   const tailBase = views.at(-1)!['textBaseFormat'] as RunStyleFields;
   const tail = selected.at(-1)!;
   const inheritance = directChildren(tail, WORD, 'r').flatMap((run) => {
+    const props = child(run, 'rPr');
     const format = {
       bold: false,
       italic: false,
@@ -1850,12 +2246,14 @@ function replaceParagraphRange(
       ...tailBase,
       ...runFormat(run)
     };
+    if (props && child(props, 'shd')) delete format.shading;
     return propertyContainerPatches(
       bytes,
       run,
       'rPr',
-      runStyleProperties(format),
-      RUN_PROPERTY_ORDER
+      runStyleProperties(format, { stripOverrides: false }),
+      RUN_PROPERTY_ORDER,
+      root
     );
   });
   if (inheritance.length) bytes = applyBytePatches(bytes, inheritance);
@@ -1947,6 +2345,11 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
   const properties = (tail: boolean) => {
     if (!props) return '';
     const removed = directChildren(props, WORD, tail ? 'pageBreakBefore' : 'sectPr');
+    // A horizontal divider belongs to the original paragraph, never the new line.
+    if (tail && paragraphFormat(props)['border'] === 'horizontal') {
+      const bottom = child(child(props, 'pBdr')!, 'bottom');
+      if (bottom) removed.push(bottom);
+    }
     if (!removed.length) return raw(props);
     return decode(
       applyBytePatches(
@@ -2057,7 +2460,7 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
   ]);
   const targetId = `p${id}`;
   if (command.pageBreakBefore) {
-    const target = paragraphById(updated, targetId).paragraph;
+    const { root: targetRoot, paragraph: target } = paragraphById(updated, targetId);
     updated = applyBytePatches(
       updated,
       propertyContainerPatches(
@@ -2065,7 +2468,8 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
         target,
         'pPr',
         [{ localName: 'pageBreakBefore', values: { val: '1' } }],
-        PARAGRAPH_PROPERTY_ORDER
+        PARAGRAPH_PROPERTY_ORDER,
+        targetRoot
       )
     );
   }
@@ -2165,13 +2569,31 @@ function applyStructure(
     throw new OfficeError('operationInvalid', 'Word tables must be inserted in the body.');
   const allocate = paragraphIdAllocator(ids);
   const prefix = body.prefix;
-  if (command.type === 'insertParagraph')
-    return insertAt(
-      documentPart,
-      body,
-      anchor,
-      insertedParagraph(command.text, command.style ?? '', allocate(), prefix)
+  if (command.type === 'insertParagraph') {
+    const parent = anchor ? parentOf(body, anchor)! : body;
+    const following = parent.children.some(
+      (node) =>
+        node.kind === 'element' &&
+        node !== anchor &&
+        (!anchor || node.start >= anchor.end) &&
+        node.ns === WORD &&
+        ['p', 'tbl'].includes(node.localName)
     );
+    const paragraphMarkup = insertedParagraph(
+      command.text,
+      command.style ?? '',
+      allocate(),
+      prefix,
+      command.border,
+      command.link,
+      command.leftChars
+    );
+    const trailing =
+      command.border === 'horizontal' && (anchor ? !following : true)
+        ? insertedParagraph('', '', allocate(), prefix)
+        : '';
+    return insertAt(documentPart, body, anchor, paragraphMarkup + trailing);
+  }
   const geometry = pageLayout(body);
   const available =
     ((geometry['widthPt'] as number) -
@@ -2248,15 +2670,23 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     left: layout.marginLeftPt ?? (original['marginLeftPt'] as number),
     right: layout.marginRightPt ?? (original['marginRightPt'] as number)
   };
-  if (margins.left + margins.right >= width - 36 || margins.top + margins.bottom >= height - 36)
+  const wTwips = Math.round(width * 20);
+  const hTwips = Math.round(height * 20);
+  const mTwips = {
+    top: Math.round(margins.top * 20),
+    bottom: Math.round(margins.bottom * 20),
+    left: Math.round(margins.left * 20),
+    right: Math.round(margins.right * 20)
+  };
+  if (mTwips.left + mTwips.right >= wTwips - 720 || mTwips.top + mTwips.bottom >= hTwips - 720)
     throw new OfficeError('operationInvalid', 'Word page margins leave too little content area.');
   const sizeValues = {
-    w: String(Math.round(width * 20)),
-    h: String(Math.round(height * 20)),
+    w: String(wTwips),
+    h: String(hTwips),
     orient: orientation
   };
   const marginValues = Object.fromEntries(
-    Object.entries(margins).map(([name, value]) => [name, String(Math.round(value * 20))])
+    Object.entries(mTwips).map(([name, value]) => [name, String(value)])
   );
   const section = child(body, 'sectPr');
   const prefix = section?.prefix ?? body.prefix;
@@ -2310,9 +2740,13 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
 }
 
 interface WordProperty {
+  ns?: string;
   localName: string;
-  values: Record<string, string>;
-  removeAttributes?: string[];
+  values?: Record<string, string>;
+  remove?: true;
+  clearAttrs?: string[];
+  /** Nested child properties, such as a paragraph bottom border. */
+  children?: WordProperty[];
 }
 
 const PARAGRAPH_PROPERTY_ORDER = [
@@ -2321,6 +2755,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'keepLines',
   'pageBreakBefore',
   'numPr',
+  'pBdr',
   'spacing',
   'ind',
   'jc',
@@ -2356,47 +2791,150 @@ function escapedWordAttribute(value: string): string {
   return escapeXmlText(value).replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
 
-function wordPropertyMarkup(prefix: string, property: WordProperty): string {
+function xmlAncestors(root: XmlElement, target: XmlElement): XmlElement[] {
+  const path: XmlElement[] = [root];
+  let current = root;
+  while (current !== target) {
+    const next = current.children.find(
+      (node): node is XmlElement =>
+        node.kind === 'element' && node.start <= target.start && target.end <= node.end
+    );
+    if (!next) break;
+    path.push(next);
+    current = next;
+  }
+  return path;
+}
+
+function resolveWordAttrPrefix(
+  ancestors: XmlElement[],
+  existing?: XmlElement
+): { prefix: string; xmlns?: string } {
+  const qualified = existing?.attrs.find((item) => item.ns === WORD && item.rawName.includes(':'));
+  if (qualified) return { prefix: qualified.rawName.slice(0, qualified.rawName.indexOf(':')) };
+  if (existing?.prefix) return { prefix: existing.prefix };
+  const bindings = new Map<string, string>();
+  const used = new Set<string>();
+  const scope = existing ? [...ancestors, existing] : ancestors;
+  for (const element of scope) {
+    for (const item of element.attrs) {
+      if (item.rawName.startsWith('xmlns:')) bindings.set(item.rawName.slice(6), item.value);
+    }
+  }
+  const container = ancestors.at(-1);
+  for (const element of existing
+    ? container
+      ? [container, existing]
+      : [existing]
+    : container
+      ? [container]
+      : []) {
+    for (const item of element.attrs) {
+      if (!item.rawName.startsWith('xmlns:') && item.rawName.includes(':'))
+        used.add(item.rawName.slice(0, item.rawName.indexOf(':')));
+    }
+  }
+  for (const [prefix, uri] of bindings) if (uri === WORD) return { prefix };
+  if (container?.prefix && !bindings.has(container.prefix)) return { prefix: container.prefix };
+  if (!bindings.has('w') && !used.has('w')) return { prefix: 'w' };
+  for (let index = 0; ; index++) {
+    const candidate = `w${index}`;
+    if (!bindings.has(candidate) && !used.has(candidate))
+      return { prefix: candidate, xmlns: candidate };
+  }
+}
+
+function wordPropertyMarkup(
+  prefix: string,
+  property: WordProperty,
+  attrBinding: { prefix: string; xmlns?: string } = { prefix: prefix || 'w' }
+): string {
+  if (property.remove || !property.values) return '';
   const name = xmlName(prefix, property.localName);
+  const xmlnsDecl = attrBinding.xmlns ? ` xmlns:${attrBinding.xmlns}="${WORD}"` : '';
   const values = Object.entries(property.values)
-    .map(([key, value]) => ` w:${key}="${escapedWordAttribute(value)}"`)
+    .map(([key, value]) => ` ${attrBinding.prefix}:${key}="${escapedWordAttribute(value)}"`)
     .join('');
-  return `<${name}${values}/>`;
+  if (property.children?.length)
+    return `<${name}${xmlnsDecl}${values}>${property.children
+      .map((child) => wordPropertyMarkup(prefix, child, { prefix: attrBinding.prefix }))
+      .join('')}</${name}>`;
+  return `<${name}${xmlnsDecl}${values}/>`;
 }
 
 function wordPropertyPatches(
   documentPart: Uint8Array,
   container: XmlElement,
   properties: WordProperty[],
-  order: string[]
+  order: string[],
+  ancestors: XmlElement[] = [container]
 ): Array<{ start: number; end: number; bytes: Uint8Array }> {
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   const missing = new Map<number, WordProperty[]>();
   const children = container.children.filter((node): node is XmlElement => node.kind === 'element');
+  const containerBinding = resolveWordAttrPrefix(ancestors);
   const rank = (name: string): number => {
     const index = order.indexOf(name);
     return index < 0 ? order.length : index;
   };
+  const removedNodes = new Set<XmlElement>();
   for (const property of properties) {
-    const existing = directChildren(container, WORD, property.localName)[0];
+    if (!property.remove) continue;
+    for (const node of directChildren(container, property.ns ?? WORD, property.localName)) {
+      removedNodes.add(node);
+      patches.push({ start: node.start, end: node.end, bytes: new Uint8Array() });
+    }
+  }
+  const remainingChildren = children.filter((node) => !removedNodes.has(node));
+  for (const property of properties) {
+    if (property.remove) continue;
+    const values = property.values ?? {};
+    const existing = directChildren(container, property.ns ?? WORD, property.localName)[0];
+    if (existing && property.children) {
+      // Update only the requested children, preserving other borders and extensions.
+      patches.push(
+        ...wordPropertyPatches(
+          documentPart,
+          existing,
+          property.children,
+          ['top', 'left', 'bottom', 'right', 'between', 'bar'],
+          [...ancestors, existing]
+        )
+      );
+    }
     if (existing) {
-      let additions = '';
-      for (const attribute of existing.attrs) {
-        if (attribute.ns !== WORD || !property.removeAttributes?.includes(attribute.localName))
-          continue;
-        // Walk back over the opening quote, optional whitespace, and equals
-        // sign to remove only this attribute, preserving unrelated extensions.
-        let start = attribute.valueStart - 2;
-        const whitespace = (byte: number | undefined) =>
-          byte !== undefined && [9, 10, 13, 32].includes(byte);
-        while (whitespace(documentPart[start])) start--;
-        start--; // equals sign
-        while (whitespace(documentPart[start])) start--;
-        start -= encode(attribute.rawName).length - 1;
-        patches.push({ start, end: attribute.valueEnd + 1, bytes: new Uint8Array() });
+      const existingBinding = resolveWordAttrPrefix(ancestors, existing);
+      const hasClearedAttr =
+        property.clearAttrs?.some((name) =>
+          existing.attrs.some((item) => item.ns === WORD && item.localName === name)
+        ) ?? false;
+      if (hasClearedAttr) {
+        const cleared = new Set(property.clearAttrs);
+        const retained = existing.attrs.filter(
+          (item) => !(item.ns === WORD && (cleared.has(item.localName) || item.localName in values))
+        );
+        const retainedAttrs = retained
+          .map((item) => ` ${item.rawName}="${escapedWordAttribute(item.value)}"`)
+          .join('');
+        const xmlnsDecl = existingBinding.xmlns ? ` xmlns:${existingBinding.xmlns}="${WORD}"` : '';
+        const valueAttrs = Object.entries(values)
+          .map(
+            ([key, value]) => ` ${existingBinding.prefix}:${key}="${escapedWordAttribute(value)}"`
+          )
+          .join('');
+        // Start after `<rawName` so missing-property inserts at `existing.start` never overlap.
+        const tagStart = existing.start + 1 + existing.rawName.length;
+        const tagClose = documentPart[existing.openEnd - 2] === 47 ? '/>' : '>';
+        patches.push({
+          start: tagStart,
+          end: existing.openEnd,
+          bytes: encode(`${retainedAttrs}${xmlnsDecl}${valueAttrs}${tagClose}`)
+        });
+        continue;
       }
-      for (const [key, value] of Object.entries(property.values)) {
+      let additions = existingBinding.xmlns ? ` xmlns:${existingBinding.xmlns}="${WORD}"` : '';
+      for (const [key, value] of Object.entries(values)) {
         const attribute = existing.attrs.find((item) => item.ns === WORD && item.localName === key);
         if (attribute) {
           if (attribute.value !== value)
@@ -2405,14 +2943,17 @@ function wordPropertyPatches(
               end: attribute.valueEnd,
               bytes: encode(escapedWordAttribute(value))
             });
-        } else additions += ` w:${key}="${escapedWordAttribute(value)}"`;
+        } else additions += ` ${existingBinding.prefix}:${key}="${escapedWordAttribute(value)}"`;
       }
-      if (additions) {
+      if (
+        additions &&
+        additions !== (existingBinding.xmlns ? ` xmlns:${existingBinding.xmlns}="${WORD}"` : '')
+      ) {
         const offset = insertionOffset(documentPart, existing);
         patches.push({ start: offset, end: offset, bytes: encode(additions) });
       }
     } else {
-      const next = children.find(
+      const next = remainingChildren.find(
         (node) => node.ns !== WORD || rank(node.localName) > rank(property.localName)
       );
       const offset = next?.start ?? container.closeStart;
@@ -2424,7 +2965,7 @@ function wordPropertyPatches(
     const markup = [...missing.values()]
       .flat()
       .sort((left, right) => rank(left.localName) - rank(right.localName))
-      .map((property) => wordPropertyMarkup(container.prefix, property))
+      .map((property) => wordPropertyMarkup(container.prefix, property, containerBinding))
       .join('');
     patches.push({
       start: container.openEnd - 2,
@@ -2436,7 +2977,7 @@ function wordPropertyPatches(
   for (const [offset, entries] of missing) {
     const markup = entries
       .sort((left, right) => rank(left.localName) - rank(right.localName))
-      .map((property) => wordPropertyMarkup(container.prefix, property))
+      .map((property) => wordPropertyMarkup(container.prefix, property, containerBinding))
       .join('');
     patches.push({ start: offset, end: offset, bytes: encode(markup) });
   }
@@ -2448,20 +2989,29 @@ function propertyContainerPatches(
   owner: XmlElement,
   containerName: 'pPr' | 'rPr',
   properties: WordProperty[],
-  order: string[]
+  order: string[],
+  root?: XmlElement
 ): Array<{ start: number; end: number; bytes: Uint8Array }> {
   if (properties.length === 0) return [];
+  const ownerAncestors = root ? xmlAncestors(root, owner) : [owner];
   const existing = child(owner, containerName);
-  if (existing) return wordPropertyPatches(documentPart, existing, properties, order);
+  if (existing)
+    return wordPropertyPatches(documentPart, existing, properties, order, [
+      ...ownerAncestors,
+      existing
+    ]);
+  const additions = properties.filter((property) => !property.remove);
+  if (additions.length === 0) return [];
   const prefix = owner.prefix;
   const container = xmlName(prefix, containerName);
   const rank = (name: string): number => {
     const index = order.indexOf(name);
     return index < 0 ? order.length : index;
   };
-  const markup = `<${container}>${[...properties]
+  const attrBinding = resolveWordAttrPrefix(ownerAncestors);
+  const markup = `<${container}>${[...additions]
     .sort((left, right) => rank(left.localName) - rank(right.localName))
-    .map((property) => wordPropertyMarkup(prefix, property))
+    .map((property) => wordPropertyMarkup(prefix, property, attrBinding))
     .join('')}</${container}>`;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (documentPart[owner.openEnd - 2] === 47)
@@ -2475,7 +3025,10 @@ function propertyContainerPatches(
   return [{ start: owner.openEnd, end: owner.openEnd, bytes: encode(markup) }];
 }
 
-function runStyleProperties(command: RunStyleFields): WordProperty[] {
+function runStyleProperties(
+  command: RunStyleFields,
+  { stripOverrides = true }: { stripOverrides?: boolean } = {}
+): WordProperty[] {
   const properties: WordProperty[] = [];
   const fonts: Record<string, string> = {};
   if (command.fontLatin !== undefined) {
@@ -2494,7 +3047,14 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     if (value !== undefined)
       properties.push({
         localName: name,
-        values: { val: key === 'underline' ? (value ? 'single' : 'none') : value ? '1' : '0' }
+        values: {
+          val:
+            key === 'underline'
+              ? underlineXmlValue(value as boolean | UnderlineStyle)
+              : value
+                ? '1'
+                : '0'
+        }
       });
   }
   if (command.strike !== undefined) properties.push({ localName: 'dstrike', values: { val: '0' } });
@@ -2508,16 +3068,16 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     properties.push({ localName: 'szCs', values: { val: size } });
   }
   if (command.textColor !== undefined) {
-    // Word writes the automatic text color as `auto`, which restores the
-    // inherited color; a literal #RRGGBB drops the leading hash.
-    const value = command.textColor === 'none' ? 'auto' : command.textColor.slice(1);
-    properties.push({
-      localName: 'color',
-      values: { val: value },
-      ...(command.textColor === 'none'
-        ? { removeAttributes: ['themeColor', 'themeTint', 'themeShade'] }
-        : {})
-    });
+    // `none` deletes direct `w:color` so the run inherits its style color;
+    // explicit formatting edits also strip stale theme overrides and `w14:textFill`.
+    if (command.textColor === 'none') properties.push({ localName: 'color', remove: true });
+    else
+      properties.push({
+        localName: 'color',
+        values: { val: command.textColor.slice(1) },
+        ...(stripOverrides ? { clearAttrs: ['themeColor', 'themeTint', 'themeShade'] } : {})
+      });
+    if (stripOverrides) properties.push({ ns: WORD14, localName: 'textFill', remove: true });
   }
   if (command.charSpacingPt !== undefined)
     properties.push({
@@ -2532,16 +3092,47 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
     const fill = command.shading === 'none' ? 'auto' : command.shading.slice(1).toUpperCase();
     properties.push({
       localName: 'shd',
-      values: { val: 'clear', color: 'auto', fill }
+      values: { val: 'clear', color: 'auto', fill },
+      ...(stripOverrides
+        ? {
+            clearAttrs: [
+              'themeFill',
+              'themeFillTint',
+              'themeFillShade',
+              'themeColor',
+              'themeTint',
+              'themeShade'
+            ]
+          }
+        : {})
     });
   }
   return properties;
+}
+
+/** A paragraph border element; `horizontal` draws the Word horizontal line as a
+ *  single bottom border, `none` clears it. */
+function paragraphBorderProperty(border: 'horizontal' | 'none'): WordProperty {
+  return {
+    localName: 'pBdr',
+    values: {},
+    children: [
+      {
+        localName: 'bottom',
+        values:
+          border === 'horizontal'
+            ? { val: 'single', sz: '6', space: '1', color: 'auto' }
+            : { val: 'none', sz: '0', space: '0', color: 'auto' }
+      }
+    ]
+  };
 }
 
 function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[] {
   const properties: WordProperty[] = [];
   if (command.style !== undefined)
     properties.push({ localName: 'pStyle', values: { val: command.style } });
+  if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
@@ -2575,14 +3166,14 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
 function paragraphById(
   documentPart: Uint8Array,
   blockId: string
-): { paragraph: XmlElement; body: XmlElement } {
+): { root: XmlElement; paragraph: XmlElement; body: XmlElement } {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
   const ids = paragraphIDs(root, body, documentPart);
   const paragraph = [...ids.entries()].find(([, id]) => id === blockId)?.[0];
   if (!paragraph) throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
-  return { paragraph, body };
+  return { root, paragraph, body };
 }
 
 // Preserve language/proofing, revision metadata and unknown extensions. Only
@@ -2622,7 +3213,9 @@ const CLEAR_RUN_PROPERTIES = new Set([
 ]);
 function clearRunPropertyPatches(properties: XmlElement) {
   return properties.children.flatMap((node) =>
-    node.kind === 'element' && node.ns === WORD && CLEAR_RUN_PROPERTIES.has(node.localName)
+    node.kind === 'element' &&
+    ((node.ns === WORD && CLEAR_RUN_PROPERTIES.has(node.localName)) ||
+      (node.ns === WORD14 && node.localName === 'textFill'))
       ? [{ start: node.start, end: node.end, bytes: new Uint8Array() }]
       : []
   );
@@ -2637,7 +3230,7 @@ function applyWholeRunStyle(
   blockId: string,
   fields: RunStyleFields
 ): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, blockId);
+  const { root, paragraph } = paragraphById(documentPart, blockId);
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
   const properties = runStyleProperties(fields);
@@ -2647,15 +3240,18 @@ function applyWholeRunStyle(
     return patches.length ? applyBytePatches(documentPart, patches) : documentPart;
   }
   if (runs.length === 0) {
+    const additions = properties.filter((property) => !property.remove);
+    if (additions.length === 0) return documentPart;
+    const attrBinding = resolveWordAttrPrefix(xmlAncestors(root, paragraph));
     const run = xmlName(paragraph.prefix, 'r');
     const props = xmlName(paragraph.prefix, 'rPr');
     const text = xmlName(paragraph.prefix, 't');
-    const markup = `<${run}><${props}>${properties
+    const markup = `<${run}><${props}>${additions
       .sort(
         (left, right) =>
           RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
       )
-      .map((property) => wordPropertyMarkup(paragraph.prefix, property))
+      .map((property) => wordPropertyMarkup(paragraph.prefix, property, attrBinding))
       .join('')}</${props}><${text}/></${run}>`;
     const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
     if (documentPart[paragraph.openEnd - 2] === 47)
@@ -2671,7 +3267,7 @@ function applyWholeRunStyle(
     ]);
   }
   const patches = runs.flatMap((run) =>
-    propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER)
+    propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER, root)
   );
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
@@ -2693,7 +3289,7 @@ function rangeRunCanSplit(run: XmlElement): boolean {
 }
 
 function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
   const value = wordText(paragraph);
@@ -2734,47 +3330,65 @@ function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand):
       patches.push(
         ...(command.clearFormatting
           ? clearRunPatches(run)
-          : propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER))
+          : propertyContainerPatches(
+              documentPart,
+              run,
+              'rPr',
+              properties,
+              RUN_PROPERTY_ORDER,
+              root
+            ))
       );
       continue;
     }
+    const runAncestors = xmlAncestors(root, run);
+    const originalProps = child(run, 'rPr');
+    const localPatches = originalProps
+      ? (command.clearFormatting
+          ? clearRunPropertyPatches(originalProps)
+          : wordPropertyPatches(documentPart, originalProps, properties, RUN_PROPERTY_ORDER, [
+              ...runAncestors,
+              originalProps
+            ])
+        ).map((patch) => ({
+          ...patch,
+          start: patch.start - originalProps.start,
+          end: patch.end - originalProps.start
+        }))
+      : properties.some((property) => !property.remove)
+        ? undefined
+        : [];
+    if (localPatches && localPatches.length === 0) continue;
     if (!rangeRunCanSplit(run))
       throw new OfficeError(
         'unsupportedFeature',
         'Word run has content that cannot be split safely.'
       );
-    const originalProps = child(run, 'rPr');
     const propsText = originalProps
       ? decode(documentPart.subarray(originalProps.start, originalProps.end))
       : '';
     let formattedProps: string;
-    if (originalProps) {
-      const localPatches = (
-        command.clearFormatting
-          ? clearRunPropertyPatches(originalProps)
-          : wordPropertyPatches(documentPart, originalProps, properties, RUN_PROPERTY_ORDER)
-      ).map((patch) => ({
-        ...patch,
-        start: patch.start - originalProps.start,
-        end: patch.end - originalProps.start
-      }));
+    if (originalProps && localPatches) {
       formattedProps = decode(
-        localPatches.length > 0
-          ? applyBytePatches(
-              documentPart.subarray(originalProps.start, originalProps.end),
-              localPatches
-            )
-          : documentPart.subarray(originalProps.start, originalProps.end)
+        applyBytePatches(
+          documentPart.subarray(originalProps.start, originalProps.end),
+          localPatches
+        )
       );
     } else {
+      const additions = properties.filter((property) => !property.remove);
       const name = xmlName(run.prefix, 'rPr');
-      formattedProps = `<${name}>${[...properties]
-        .sort(
-          (left, right) =>
-            RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
-        )
-        .map((property) => wordPropertyMarkup(run.prefix, property))
-        .join('')}</${name}>`;
+      const attrBinding = resolveWordAttrPrefix(runAncestors);
+      formattedProps = additions.length
+        ? `<${name}>${additions
+            .sort(
+              (left, right) =>
+                RUN_PROPERTY_ORDER.indexOf(left.localName) -
+                RUN_PROPERTY_ORDER.indexOf(right.localName)
+            )
+            .map((property) => wordPropertyMarkup(run.prefix, property, attrBinding))
+            .join('')}</${name}>`
+        : '';
     }
     const open = decode(documentPart.subarray(run.start, run.openEnd));
     const close = decode(documentPart.subarray(run.closeStart, run.end));
@@ -2794,7 +3408,7 @@ function applyParagraphFormatting(
   documentPart: Uint8Array,
   command: ParagraphStyleCommand
 ): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
   const properties = paragraphStyleProperties(command);
@@ -2803,7 +3417,8 @@ function applyParagraphFormatting(
     paragraph,
     'pPr',
     properties,
-    PARAGRAPH_PROPERTY_ORDER
+    PARAGRAPH_PROPERTY_ORDER,
+    root
   );
   const withParagraph = patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
   return RUN_STYLE_FIELDS.some((field) => command[field] !== undefined)
@@ -3479,13 +4094,59 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'insertTableOfContents',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
+        'setBookmark',
         'setRunStyle'
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        setPageLayout: {
+          type: 'object',
+          required: ['type', 'pageLayout'],
+          additionalProperties: false,
+          description:
+            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+          properties: {
+            type: { const: 'setPageLayout' },
+            pageLayout: {
+              type: 'object',
+              additionalProperties: false,
+              oneOf: [
+                {
+                  required: ['pageSize'],
+                  not: { anyOf: [{ required: ['widthPt'] }, { required: ['heightPt'] }] }
+                },
+                {
+                  required: ['widthPt', 'heightPt'],
+                  not: { required: ['pageSize'] }
+                },
+                {
+                  not: {
+                    anyOf: [
+                      { required: ['pageSize'] },
+                      { required: ['widthPt'] },
+                      { required: ['heightPt'] }
+                    ]
+                  }
+                }
+              ],
+              properties: {
+                pageSize: { type: 'string', enum: ['A4', 'Letter'] },
+                widthPt: { type: 'number', minimum: 7.2, maximum: 1584 },
+                heightPt: { type: 'number', minimum: 7.2, maximum: 1584 },
+                orientation: { type: 'string', enum: ['portrait', 'landscape'] },
+                marginTopPt: { type: 'number', minimum: 0, maximum: 288 },
+                marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
+                marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
+                marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
+                columns: { type: 'integer', minimum: 1, maximum: 9 }
+              }
+            }
+          }
+        },
         splitParagraph: {
           type: 'object',
           required: ['type', 'blockId', 'start', 'count', 'expectedText'],
@@ -3515,6 +4176,21 @@ export class DocxFormatEngine {
             count: { type: 'integer', minimum: 1 },
             expectedText: { type: 'string' },
             url: { type: ['string', 'null'], maxLength: 2048 }
+          }
+        },
+        setBookmark: {
+          type: 'object',
+          required: ['type', 'blockId', 'start', 'count', 'expectedText', 'name'],
+          additionalProperties: false,
+          description:
+            'Insert a bookmark spanning an exact Unicode scalar range, or a caret point when count is 0. The name starts with a letter/underscore and uses letters, digits or underscores (max 40); duplicate names in the same paragraph are rejected. Use a #name hyperlink to link to it. Does not split grapheme clusters or pictures.',
+          properties: {
+            type: { const: 'setBookmark' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            start: { type: 'integer', minimum: 0 },
+            count: { type: 'integer', minimum: 0 },
+            expectedText: { type: 'string' },
+            name: { type: 'string', pattern: '^[\\p{L}_][\\p{L}\\p{N}_]{0,39}$' }
           }
         },
         deleteParagraphRange: {
@@ -3587,11 +4263,19 @@ export class DocxFormatEngine {
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
             leftChars: { type: 'number', minimum: 0, maximum: 20 },
+            border: {
+              type: 'string',
+              enum: ['horizontal', 'none'],
+              description:
+                'Paragraph bottom border: horizontal draws a Word horizontal line, none clears it.'
+            },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             bold: { type: 'boolean' },
             italic: { type: 'boolean' },
-            underline: { type: 'boolean' },
+            underline: {
+              anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
+            },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
@@ -3617,7 +4301,9 @@ export class DocxFormatEngine {
             clearFormatting: { const: true },
             bold: { type: 'boolean' },
             italic: { type: 'boolean' },
-            underline: { type: 'boolean' },
+            underline: {
+              anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
+            },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
@@ -3649,7 +4335,40 @@ export class DocxFormatEngine {
             type: { const: 'insertParagraph' },
             text: { type: 'string' },
             style: { type: 'string', minLength: 1, maxLength: 120 },
-            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' }
+            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' },
+            border: {
+              const: 'horizontal',
+              description: 'Insert the paragraph as a horizontal line; text must be empty.'
+            },
+            link: {
+              type: 'string',
+              description: 'Wrap the text in an internal #bookmark hyperlink.'
+            },
+            leftChars: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 16,
+              description: 'Left indent in characters.'
+            }
+          }
+        },
+        insertTableOfContents: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Insert a static table of contents: bookmark every heading and add one hyperlinked entry paragraph per heading, indented by heading level. Requires at least one heading (a paragraph with a heading style or outline level). Inspect the saved revision to see the new entries.',
+          properties: {
+            type: { const: 'insertTableOfContents' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description: 'Insert the entries after this paragraph; omit to append to the body.'
+            },
+            position: {
+              const: 'start',
+              description: 'Insert the entries at the very start of the body, before any content.'
+            }
           }
         },
         insertTable: {
@@ -3675,7 +4394,7 @@ export class DocxFormatEngine {
         }
       },
       paragraphWorkflow:
-        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. Reusing the same afterBlockId inserts each paragraph immediately after that anchor, reversing their order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId.',
+        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. Reusing the same afterBlockId inserts each paragraph immediately after that anchor, reversing their order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId. insertParagraph accepts optional link ("#bookmark") to wrap its text in an internal hyperlink and leftChars for a left indent. insertTableOfContents bookmarks every heading and appends one hyperlinked entry paragraph per heading, indented by heading level; it requires at least one heading and is meant to run once near the top of the document.',
       tableWorkflow:
         'insertTable creates empty cells. Inspect the saved revision for each table-cell paragraph blockId, then write cell text with setTextBody using the new version and digest.',
       pictureTextWorkflow:
@@ -3871,6 +4590,45 @@ export class DocxFormatEngine {
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;
       }
+      if (command.type === 'setBookmark') {
+        const { root, paragraph } = paragraphById(documentPart, command.blockId);
+        if (!editableParagraph(paragraph))
+          throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
+        // Word requires bookmark names and ids to be unique across the whole
+        // document, not just within one paragraph; duplicates open as a corrupt
+        // document. Reject a name already used by another paragraph (names
+        // inside the target paragraph are left to applyWordBookmark, which owns
+        // the same-paragraph check and error message), and collect every id in
+        // use so the new marker never reuses one.
+        const lower = command.name.toLowerCase();
+        let takenElsewhere = false;
+        const usedIds = new Set<number>();
+        walkElements(root, (node) => {
+          if (node.ns !== WORD || node.localName !== 'bookmarkStart') return;
+          const id = Number(attr(node, 'id', WORD));
+          if (Number.isSafeInteger(id)) usedIds.add(id);
+          if (takenElsewhere) return;
+          const name = attr(node, 'name', WORD);
+          if (!name || name.toLowerCase() !== lower) return;
+          if (paragraph.start <= node.start && node.end <= paragraph.end) return;
+          takenElsewhere = true;
+        });
+        if (takenElsewhere)
+          throw new OfficeError(
+            'operationInvalid',
+            `Bookmark "${command.name}" already exists in this document.`
+          );
+        documentPart = applyWordBookmark(
+          documentPart,
+          paragraph,
+          command,
+          wordText,
+          rangeRunCanSplit,
+          textParts,
+          usedIds
+        );
+        continue;
+      }
       if (
         command.type === 'insertImage' ||
         command.type === 'replaceImage' ||
@@ -3952,6 +4710,10 @@ export class DocxFormatEngine {
         documentPart = applyStructure(documentPart, command, wordTableDesign(archive));
         continue;
       }
+      if (command.type === 'insertTableOfContents') {
+        documentPart = applyTableOfContents(archive, documentPart, command);
+        continue;
+      }
       const root = parseXml(documentPart);
       const body = child(root, 'body');
       if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
@@ -3991,7 +4753,14 @@ export class DocxFormatEngine {
       .filter((style): style is string => style !== undefined);
     for (const command of commands)
       if (command.type === 'splitParagraph' && command.nextStyle) styles.push(command.nextStyle);
-    if (commands.some((command) => command.type === 'setHyperlink' && command.url))
+    if (
+      commands.some(
+        (command) =>
+          (command.type === 'setHyperlink' && command.url) ||
+          (command.type === 'insertParagraph' && command.link) ||
+          command.type === 'insertTableOfContents'
+      )
+    )
       styles.push('Hyperlink');
     const styled = ensureDocxListStyles(ensureDocxStyles(updated, styles), styles);
     return this.inspect(styled);

@@ -17,6 +17,7 @@ import { checkModelReadiness, modelCheckFailure } from './modelReadiness';
 export class SetupConnectionError extends Error {}
 export interface ModelSetupValues {
   name: string;
+  alias?: string;
   baseUrl: string;
   apiKey: string;
   upstreamModelId: string;
@@ -34,8 +35,10 @@ export interface SetupProgress {
 /** Discovery uses the same persisted, encrypted connection contract as submission. */
 export async function saveModelSetupConnection(values: ModelSetupValues, progress: SetupProgress) {
   const baseUrl = values.baseUrl.trim().replace(/\/+$/, '');
+  const name = values.name?.trim() || progress.savedProvider?.name || new URL(baseUrl).hostname;
   const provider = {
-    name: values.name?.trim() || new URL(baseUrl).hostname,
+    name,
+    ...(values.alias !== undefined ? { alias: values.alias.trim() || name } : {}),
     baseUrl,
     ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
   };

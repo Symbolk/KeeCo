@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
-import { openComposition } from '@keeco/plugins/composition';
+import { openComposition, type HostBundle } from '@keeco/plugins/composition';
 import { toBundlePackageSupply } from '@keeco/imports';
 import {
   permissionControlPlugin,
@@ -23,7 +23,8 @@ import {
   type StandardActor,
   type StandardAssetRecord,
   type StandardPluginStore,
-  type StandardPackageSupply
+  type StandardPackageSupply,
+  type StandardResourceOwner
 } from '@keeco/plugin-platform';
 import {
   HostBundleOwner,
@@ -101,6 +102,42 @@ it('preserves the permission plugin stop and uninstall across provisioning and a
     await composition.dispose();
     await context.fiber.dispose();
   }
+});
+
+it('reinstalls a rebuilt bundle by superseding its earlier revision head', async () => {
+  const actor = {
+    tenantId: newEntityId(),
+    subjectId: newEntityId(),
+    subjectKind: 'user' as const
+  };
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  const original = await readHostBundle('permission-control');
+  const rebuilt = {
+    ...original,
+    supply: toBundlePackageSupply([
+      ...original.supply.files,
+      { path: 'release-note.txt', content: new TextEncoder().encode('rebuilt') }
+    ])
+  };
+  expect(rebuilt.supply.digest).not.toBe(original.supply.digest);
+
+  const installed = await initializeHostBundle(service, actor, original, { enabled: false });
+  await service.revoke(actor, installed.id, installed.controlVersion, 'uninstall');
+  const options = { enabled: false, reinstallKey: 'rebuilt-reinstall' };
+  const reinstalled = await initializeHostBundle(service, actor, rebuilt, options);
+
+  expect(reinstalled.id).not.toBe(installed.id);
+  expect(reinstalled.packageId).not.toBe(installed.packageId);
+  expect(reinstalled.observedState).toBe('installed_disabled');
+  expect(
+    (await service.listRevisions(actor))
+      .filter((revision) => revision.packageKey === original.supply.packageKey)
+      .map((revision) => revision.digest)
+  ).toEqual([rebuilt.supply.digest, original.supply.digest]);
+  expect(await initializeHostBundle(service, actor, rebuilt, options)).toEqual(reinstalled);
 });
 
 it('recovers a pre-index installation from identical bundle bytes without changing its identity or intent', async () => {
@@ -437,7 +474,12 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
             JSON.stringify({
               ...bundle.supply.originalManifest,
               name: '@keeco/bundle-klein',
-              keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+              keeco: {
+                runtime: {
+                  schemaVersion: 1,
+                  bundle: { patch: ['keeco.v1alpha1.generated.patch.json'] }
+                }
+              }
             })
           )
         },
@@ -713,7 +755,12 @@ it.each(['@keeco/bundle-feishu', '@keeco/feishu'])(
                 JSON.stringify({
                   ...bundle.supply.originalManifest,
                   name: previousName,
-                  keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+                  keeco: {
+                    runtime: {
+                      schemaVersion: 1,
+                      bundle: { patch: ['keeco.v1alpha1.generated.patch.json'] }
+                    }
+                  }
                 })
               )
             }
@@ -772,3 +819,298 @@ it.each(['@keeco/bundle-feishu', '@keeco/feishu'])(
     expect(await initializeHostBundle(service, actor, bundle)).toEqual(reinstalled);
   }
 );
+
+// One service per host start over one durable store. A start that cannot acquire its Bundle
+// fails the restore, and the regular cleanup then stops the installation without an actor.
+async function bundleStart(
+  store: StandardPluginStore,
+  artifacts: ArtifactService,
+  acquirable: boolean
+): Promise<StandardPluginService> {
+  const owner: StandardResourceOwner = acquirable
+    ? {
+        acquire: async (context) => ({
+          resourceId: newEntityId(),
+          acquisitionKey: context.acquisitionKey
+        }),
+        release: async () => {}
+      }
+    : {
+        acquire: async () => {
+          throw new Error('Host Bundle entry is unavailable or already owned');
+        },
+        release: async () => {}
+      };
+  return new StandardPluginService(store, {
+    artifacts,
+    authority: { authorize: async () => true },
+    owners: { 'bundle-host': owner }
+  });
+}
+
+async function systemCleanup(
+  service: StandardPluginService,
+  actor: StandardActor,
+  bundle: HostBundle,
+  id: string
+) {
+  await restoreLocalBundleResources(service, actor, [bundle]);
+  expect((await service.inspect(actor, id)).control.phase).toBe('activation_failed');
+  expect(await service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
+  expect((await service.inspect(actor, id)).installation).toMatchObject({
+    desiredState: 'disabled',
+    observedState: 'installed_disabled'
+  });
+  expect(await service.stoppedByActivationCleanup(actor, id)).toBe(true);
+}
+
+async function systemStopped(actor: StandardActor, artifacts: ArtifactService, bundle: HostBundle) {
+  const store = new InMemoryPluginPlatformStore();
+  const installed = await initializeHostBundle(
+    await bundleStart(store, artifacts, true),
+    actor,
+    bundle
+  );
+  expect(installed.observedState).toBe('active');
+  await systemCleanup(await bundleStart(store, artifacts, false), actor, bundle, installed.id);
+  return { store, installed };
+}
+
+it('restores a Bundle that the system cleanup stopped, while an actor stop stands', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const bundle = await readHostBundle('permission-control');
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  type Started = {
+    service: StandardPluginService;
+    active: () => boolean;
+    close: () => Promise<void>;
+  };
+  // Each host start has its own composition, owner and service over the durable store.
+  const opens: Started[] = [];
+  const start = async (withEntry: boolean): Promise<Started> => {
+    const context = new Context();
+    const composition = openComposition(
+      context,
+      bundle.entries.map((entry) => ({ ...entry, disabled: true }))
+    );
+    if (withEntry)
+      await composition.mountAll([
+        {
+          name: bundle.supply.packageKey,
+          plugin: permissionControlPlugin,
+          projection: permissionControlProjection
+        }
+      ]);
+    const owner: HostBundleOwner = new HostBundleOwner({
+      bundles: [bundle],
+      composition,
+      platform: 'desktop',
+      service: () => service
+    });
+    const service = new StandardPluginService(store, {
+      artifacts,
+      authority: { authorize: async () => true },
+      owners: { 'bundle-host': owner }
+    });
+    let closing: Promise<void> | undefined;
+    const row: Started = {
+      service,
+      active: () => composition.snapshot()[0]?.active === true,
+      close: () =>
+        (closing ??= (async () => {
+          await composition.dispose();
+          await context.fiber.dispose();
+        })())
+    };
+    opens.push(row);
+    return row;
+  };
+  try {
+    const first = await start(true);
+    const installed = await initializeHostBundle(first.service, actor, bundle);
+    expect(installed.observedState).toBe('active');
+    await first.close();
+
+    // The next start has no entry for the Bundle: its restore fails and the system stops it.
+    const second = await start(false);
+    await systemCleanup(second.service, actor, bundle, installed.id);
+    // Nothing can be acquired in that start. Provisioning tries once and keeps the stop.
+    expect(await initializeHostBundle(second.service, actor, bundle)).toMatchObject({
+      desiredState: 'enabled',
+      observedState: 'failed'
+    });
+    await second.service.reconcileTransitions();
+    expect(await initializeHostBundle(second.service, actor, bundle)).toMatchObject({
+      desiredState: 'disabled',
+      observedState: 'installed_disabled'
+    });
+    expect(
+      await store.readStandard(actor.tenantId, (state) =>
+        state.audits.filter(
+          (row) => row.installationId === installed.id && row.action === 'enable_requested'
+        )
+      )
+    ).toHaveLength(2);
+    await second.close();
+
+    // With its entry back, the next start restores the Bundle without an actor.
+    const third = await start(true);
+    const restored = await initializeHostBundle(third.service, actor, bundle);
+    expect(restored).toMatchObject({
+      id: installed.id,
+      desiredState: 'enabled',
+      observedState: 'active'
+    });
+    expect(third.active()).toBe(true);
+    expect(
+      await third.service.codeApproved({
+        actor,
+        packageId: installed.packageId,
+        revisionDigest: bundle.supply.digest
+      })
+    ).toBe(true);
+    const stopped = await third.service.disable(actor, installed.id, restored.controlVersion);
+    await third.close();
+
+    // An actor's stop still stands across provisioning.
+    const fourth = await start(true);
+    expect(await initializeHostBundle(fourth.service, actor, bundle)).toEqual(stopped);
+    expect(fourth.active()).toBe(false);
+  } finally {
+    for (const opened of opens) await opened.close();
+  }
+});
+
+it('keeps a Bundle stopped when its trust was withdrawn after the system cleanup', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const bundle = await readHostBundle('permission-control');
+  const { store, installed } = await systemStopped(actor, artifacts, bundle);
+  // No installation is active, so the withdrawal leaves no disable request of its own.
+  const withdrawn = await bundleStart(store, artifacts, false);
+  await withdrawn.setCodeApproval(actor, installed.packageId, bundle.supply.digest, false);
+  const next = await bundleStart(store, artifacts, true);
+  expect(await next.stoppedByActivationCleanup(actor, installed.id)).toBe(false);
+  expect(await initializeHostBundle(next, actor, bundle)).toMatchObject({
+    desiredState: 'disabled',
+    observedState: 'installed_disabled'
+  });
+});
+
+it('waits for an available Bundle before restoring what the system cleanup stopped', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const bundle = await readHostBundle('permission-control');
+  const { store, installed } = await systemStopped(actor, artifacts, bundle);
+  const withheld = await bundleStart(store, artifacts, true);
+  expect(
+    await initializeHostBundle(withheld, actor, bundle, { recoverSystemCleanup: false })
+  ).toMatchObject({ desiredState: 'disabled', observedState: 'installed_disabled' });
+  // Without an explicit decision, availability follows the first-time selection.
+  const unselected = await bundleStart(store, artifacts, true);
+  expect(await initializeHostBundle(unselected, actor, bundle, { enabled: false })).toMatchObject({
+    desiredState: 'disabled',
+    observedState: 'installed_disabled'
+  });
+  const available = await bundleStart(store, artifacts, true);
+  expect(await initializeHostBundle(available, actor, bundle)).toMatchObject({
+    id: installed.id,
+    desiredState: 'enabled',
+    observedState: 'active'
+  });
+});
+
+it('restores an installation under an import key when it carries the shipped bytes', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const bundle = await readHostBundle('permission-control');
+  const store = new InMemoryPluginPlatformStore();
+  const first = await bundleStart(store, artifacts, true);
+  const revision = await first.importPackage(actor, bundle.supply, 'folder-import');
+  expect(revision.digest).toBe(bundle.supply.digest);
+  await first.setCodeApproval(actor, revision.packageId, revision.digest, true);
+  const installed = await first.install(actor, {
+    packageId: revision.packageId,
+    idempotencyKey: 'plugin-import',
+    scopeKind: 'user',
+    scopeId: actor.subjectId
+  });
+  expect((await first.enable(actor, installed.id, installed.controlVersion)).observedState).toBe(
+    'active'
+  );
+  await systemCleanup(await bundleStart(store, artifacts, false), actor, bundle, installed.id);
+  const next = await bundleStart(store, artifacts, true);
+  expect(await initializeHostBundle(next, actor, bundle)).toMatchObject({
+    id: installed.id,
+    desiredState: 'enabled',
+    observedState: 'active'
+  });
+});
+
+it('leaves another package under a builtin name to its manual lifecycle', async () => {
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const bundle = await readHostBundle('permission-control');
+  const store = new InMemoryPluginPlatformStore();
+  // Same package name and manifest, other bytes.
+  const oldSupply = toBundlePackageSupply([
+    ...bundle.supply.files,
+    { path: 'release-note.txt', content: new TextEncoder().encode('Earlier desktop release') }
+  ]);
+  expect(oldSupply.digest).not.toBe(bundle.supply.digest);
+  const seeded = await previousInstallation(
+    store,
+    actor,
+    artifacts,
+    oldSupply,
+    'manual-install',
+    'disabled'
+  );
+  // The system cleaned up a later activation of that package.
+  await store.transactStandard(actor.tenantId, (state) => {
+    const common = {
+      tenantId: actor.tenantId,
+      actorId: actor.subjectId,
+      actorKind: actor.subjectKind,
+      installationId: seeded.id,
+      packageId: seeded.packageId
+    };
+    state.audits.push(
+      {
+        ...common,
+        id: newEntityId(),
+        at: '2026-11-01T00:00:00.000Z',
+        action: 'enable_requested',
+        detail: { controlVersion: 1, operationId: 'failed-activation' }
+      },
+      {
+        ...common,
+        id: newEntityId(),
+        at: '2026-11-01T00:00:01.000Z',
+        action: 'activation_cleanup_requested',
+        detail: {
+          controlVersion: 2,
+          operationId: 'cleanup',
+          failedOperationId: 'failed-activation',
+          initiatedBy: 'system'
+        }
+      }
+    );
+  });
+  const next = await bundleStart(store, artifacts, true);
+  expect(await next.stoppedByActivationCleanup(actor, seeded.id)).toBe(true);
+  expect(await initializeHostBundle(next, actor, bundle)).toMatchObject({
+    id: seeded.id,
+    packageId: seeded.packageId,
+    desiredState: 'disabled',
+    observedState: 'installed_disabled'
+  });
+  expect(
+    await store.readStandard(actor.tenantId, (state) =>
+      state.audits.filter(
+        (row) => row.installationId === seeded.id && row.action === 'enable_requested'
+      )
+    )
+  ).toHaveLength(1);
+});

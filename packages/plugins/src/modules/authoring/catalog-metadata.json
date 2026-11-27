@@ -1,4 +1,13 @@
 {
+  "keeco-creation": {
+    "name": "KeeCo 创作",
+    "summary": "创建和改进技能、智能体、KeeCo 插件与工作流，审阅候选清单和差异后发布。",
+    "tags": [],
+    "english": [
+      "KeeCo-Creation",
+      "Create and improve skills, agents, KeeCo plugins, and workflows with a reviewed release candidate."
+    ]
+  },
   "benchmark-registry": {
     "name": "评测基准目录",
     "summary": "登记评测基准及其版本，供技能评测选择和复用。",

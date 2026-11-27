@@ -109,6 +109,9 @@ it('keeps provider details scoped to the chosen service and saves a name without
   expect(container.textContent).not.toContain('private-provider-id');
   expect(container.textContent).not.toContain('private-call-alias');
   fireEvent.click(screen.getByRole('button', { name: '编辑连接' }));
+  const alias = screen.getByLabelText('供应商别称') as HTMLInputElement;
+  expect(alias.value).toBe('');
+  expect(alias.placeholder).toBe(service.name);
   fireEvent.change(screen.getByLabelText('服务名称'), { target: { value: '旅行使用' } });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
@@ -119,6 +122,26 @@ it('keeps provider details scoped to the chosen service and saves a name without
   );
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑连接' })).toBeNull());
   expect(screen.getByRole('heading', { name: '我的服务' })).toBeTruthy();
+});
+it.each([
+  ['retains an untouched alias', undefined, {}],
+  ['clears the saved alias', '', { alias: '旅行使用' }],
+  ['saves an explicit alias', '出差专用', { alias: '出差专用' }]
+] as const)('%s when editing a provider', async (_title, input, aliasPatch) => {
+  state.providers.data = [{ ...service, alias: '备用连接' }];
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: /备用连接/ }));
+  fireEvent.click(screen.getByRole('button', { name: '编辑连接' }));
+  fireEvent.change(screen.getByLabelText('服务名称'), { target: { value: '旅行使用' } });
+  if (input !== undefined)
+    fireEvent.change(screen.getByLabelText('供应商别称'), { target: { value: input } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(state.update).toHaveBeenCalledWith({
+      id: service.id,
+      body: { name: '旅行使用', baseUrl: service.baseUrl, status: 'active', ...aliasPatch }
+    })
+  );
 });
 it('keeps edits and the error visible after a failed save', async () => {
   state.providers.data = [service];

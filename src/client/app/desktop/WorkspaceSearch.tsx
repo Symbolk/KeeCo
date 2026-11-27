@@ -81,10 +81,30 @@ const categories: { id: Category; label: string }[] = [
       return interfaceCopy('项目');
     }
   },
-  { id: 'files', label: applicationCatalog.files.name },
-  { id: 'knowledge', label: applicationCatalog.knowledge.name },
-  { id: 'matters', label: applicationCatalog.matters.name },
-  { id: 'memory', label: applicationCatalog.memory.name },
+  {
+    id: 'files',
+    get label() {
+      return applicationCatalog.files.name;
+    }
+  },
+  {
+    id: 'knowledge',
+    get label() {
+      return applicationCatalog.knowledge.name;
+    }
+  },
+  {
+    id: 'matters',
+    get label() {
+      return applicationCatalog.matters.name;
+    }
+  },
+  {
+    id: 'memory',
+    get label() {
+      return applicationCatalog.memory.name;
+    }
+  },
   {
     id: 'capabilities',
     get label() {
@@ -98,7 +118,7 @@ const categories: { id: Category; label: string }[] = [
     }
   }
 ];
-const categoryName = Object.fromEntries(categories.map(({ id, label }) => [id, label]));
+const categoryName = (id: Category) => categories.find((category) => category.id === id)?.label;
 const icons = {
   projects: FolderOpen,
   actions: SquarePen,
@@ -464,7 +484,7 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
         {signedIn && !loading && !error && response.unavailable.length ? (
           <StatusNotice as="p" tone="warning" className="os-search-status" role="status">
             {interfaceCopy('部分内容暂时无法搜索：')}
-            {response.unavailable.map((item) => categoryName[item]).join('、')}
+            {response.unavailable.map(categoryName).join('、')}
           </StatusNotice>
         ) : null}
         {signedIn && !loading && !error && !items.length && !response.unavailable.length ? (

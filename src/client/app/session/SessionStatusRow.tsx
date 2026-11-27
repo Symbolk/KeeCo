@@ -10,9 +10,11 @@ import { memberStatusLabel, type MemberActivityRow } from './CollaborationActivi
 import { LiveElapsed, elapsedLabel } from './LiveActivity';
 import { activityStatus, taskRows, type PlanStatus } from './sessionStatusModel';
 import type { CollaborationTask } from './collaborationTasks';
+import { pluginStateLabel, pluginStatus, type SessionPluginRow } from './pluginSessionModel';
+import { PluginMarkStack, PluginStateBadge } from './PluginTags';
 import './SessionStatusRow.css';
 
-type CapsuleId = 'plan' | 'activity';
+type CapsuleId = 'plan' | 'activity' | 'plugin';
 
 const PLAN_LABEL = {
   running: '进行中',
@@ -31,6 +33,7 @@ const STEP_LABEL = { completed: '已完成', in_progress: '进行中', pending: 
 
 const NO_ROWS: readonly MemberActivityRow[] = [];
 const NO_TASKS: readonly CollaborationTask[] = [];
+const NO_PLUGINS: readonly SessionPluginRow[] = [];
 
 interface CapsuleProps {
   id: CapsuleId;
@@ -277,10 +280,28 @@ function MemberRows({
   );
 }
 
-/** Summaries of long work in this session: the current checklist and the collaborating members.
- * The same row stays above the composer while the timeline scrolls underneath it. */
+/** The plugins the current work assembled, each with how it stands in the session. */
+function PluginRows({ rows }: { rows: readonly SessionPluginRow[] }) {
+  return (
+    <ul className="sess-status-plugins">
+      {rows.map((row) => (
+        <li key={row.itemId} className="sess-status-plugin">
+          <PluginMarkStack rows={[row]} />
+          <span className="sess-status-plugin-name">{row.name}</span>
+          <PluginStateBadge row={row} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Summaries of long work in this session: the current checklist, the assembled plugins and
+ * the collaborating members. The same row stays above the composer while the timeline scrolls
+ * underneath it. */
 export function SessionStatusRow({
   plan,
+  children,
+  plugins: pluginRows,
   members,
   tasks,
   taskCount = 0,
@@ -289,6 +310,9 @@ export function SessionStatusRow({
   onLoadOlder
 }: {
   plan: PlanStatus | null | undefined;
+  children?: ReactNode;
+  /** The plugins the main conversation's runs assembled, each with its standing. */
+  plugins?: readonly SessionPluginRow[] | null | undefined;
   /** `undefined` while member conversations cannot be opened, as in a revoked session. */
   members: readonly MemberActivityRow[] | null | undefined;
   /** Delegations that are not agent members; they count as work without a face. */
@@ -306,7 +330,8 @@ export function SessionStatusRow({
     [members, tasks]
   );
   const activity = useMemo(() => activityStatus(rows), [rows]);
-  if (!plan && !activity) return null;
+  const plugins = useMemo(() => pluginStatus(pluginRows ?? NO_PLUGINS), [pluginRows]);
+  if (!plan && !activity && !plugins && !children) return null;
   return (
     <div className="sess-status-row" role="group" aria-label={interfaceCopy('会话状态')}>
       {plan ? (
@@ -321,6 +346,19 @@ export function SessionStatusRow({
           dialog={() => <PlanSteps plan={plan} />}
         />
       ) : null}
+      {plugins ? (
+        <Capsule
+          id="plugin"
+          name={interfaceCopy('插件')}
+          label={interfaceCopy(pluginStateLabel(plugins.state))}
+          secondary={String(plugins.count)}
+          icon={<PluginMarkStack rows={plugins.marks} />}
+          open={open}
+          setOpen={setOpen}
+          dialog={() => <PluginRows rows={pluginRows ?? NO_PLUGINS} />}
+        />
+      ) : null}
+      {children}
       {activity ? (
         <Capsule
           id="activity"

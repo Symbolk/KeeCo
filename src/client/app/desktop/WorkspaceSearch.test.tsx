@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '@keeco/shared/i18n';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { applicationCatalog } from '../../shared/applications/catalog';
 const api = vi.hoisted(() => ({
@@ -156,6 +157,22 @@ it('switches search scope through category tabs and respects the search length l
   fireEvent.click(screen.getByRole('tab', { name: '知识库' }));
   await waitFor(() => expect(api.query.mock.calls.at(-1)?.[1].category).toBe('knowledge'));
   expect(document.activeElement).toBe(input());
+});
+it('updates scope tabs and unavailable category names when the interface language changes', async () => {
+  api.query.mockResolvedValue({ items: [], unavailable: ['files'], hasMore: false });
+  show();
+  const warning = await screen.findByText(/部分内容暂时无法搜索/);
+  expect(warning.textContent).toContain('资料');
+  expect(screen.getByRole('tab', { name: '资料' })).toBeTruthy();
+
+  try {
+    await act(() => i18n.changeLanguage('en-US'));
+    const translated = await screen.findByText(/Some content cannot be searched/);
+    expect(translated.textContent).toContain('Files');
+    expect(screen.getByRole('tab', { name: 'Files' })).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
 });
 it('uses one global panel for quick actions and backend-supported categories', async () => {
   api.query.mockResolvedValue({

@@ -124,7 +124,8 @@ function fixture() {
       kind: 'skill',
       name: 'Market pack',
       publisherName: 'Publisher',
-      summary: ''
+      summary: '',
+      owner: owner.owner
     },
     version: { label: 'v3' }
   };
@@ -203,6 +204,15 @@ describe('installed skill catalog', () => {
         'standard',
         'standard'
       ]);
+      // The host names the origin from its records: hub and public imports are the
+      // community, while a package installed here and my own publication are the user's.
+      expect(catalog.data.map((s) => s.source.kind + ':' + s.origin).sort()).toEqual([
+        'community:community',
+        'imported:community',
+        'published:user',
+        'standard:user',
+        'standard:user'
+      ]);
       expect(catalog.data.find((s) => s.state === 'installed_disabled')?.versions).toEqual([]);
       expect(
         catalog.data.find((s) => s.source.kind === 'published')?.versions[0]?.selections
@@ -236,5 +246,68 @@ describe('installed skill catalog', () => {
     expect(result.unavailable).toEqual(['published']);
     expect(result.data.map((s) => s.source.kind)).toEqual(['community', 'imported']);
     expect(f.standard.listInstallations).not.toHaveBeenCalled();
+  });
+
+  it('stops dequeuing remaining standard member lookups after a worker fails', async () => {
+    const f = fixture();
+    const pkgId = newEntityId();
+    const members = Array.from({ length: 20 }, (_, i) => ({
+      id: `skill:s${i}`,
+      kind: 'agent-skill' as const,
+      name: `s${i}`,
+      descriptor: {},
+      assetPaths: []
+    }));
+    const acquisitions = members.map((m, i) => ({
+      key: `k${i}`,
+      componentId: m.id,
+      packageId: pkgId,
+      resourceId: newEntityId(),
+      released: false
+    }));
+    (f.standard.listInstallations as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      {
+        installation: {
+          id: newEntityId(),
+          tenantId: actor.tenantId,
+          scopeKind: 'user',
+          scopeId: actor.userId,
+          observedState: 'active',
+          desiredState: 'enabled'
+        },
+        control: { phase: 'idle', acquisitions },
+        revision: {
+          originalManifest: { name: 'Many Skills' },
+          originalVersion: '1',
+          components: members,
+          assets: [],
+          packageKey: 'many-skills',
+          packageId: pkgId,
+          digest: 'sha256:' + 'f'.repeat(64)
+        }
+      }
+    ]);
+    let calls = 0;
+    const inFlight: Promise<unknown>[] = [];
+    (f.options.service!.getRevision as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new Error('boom'));
+      const task = new Promise((resolve) => setTimeout(resolve, 10)).then(() => ({
+        id: newEntityId(),
+        skillId: newEntityId(),
+        status: 'ready',
+        revoked: false,
+        revisionNumber: 1
+      }));
+      inFlight.push(task);
+      return task;
+    });
+    const catalog = await installedSkillCatalog(f.options, actor, owner, true);
+    expect(catalog.unavailable).toContain('standard');
+    for (let i = 0; i < inFlight.length; i = inFlight.length) {
+      await Promise.allSettled(inFlight.slice(i));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(calls).toBeLessThanOrEqual(8);
   });
 });

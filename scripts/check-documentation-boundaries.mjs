@@ -117,8 +117,10 @@ for (const entry of entries) {
         ? body.split('\n# Third-Party Notices\n', 1)[0]
         : body;
     const prose = projectText.replace(/```[\s\S]*?```/g, '');
-    for (const link of prose.matchAll(/\]\(([^)]+)\)/g)) {
-      const href = link[1].split('#')[0].replace(/^<|>$/g, '');
+    for (const [, angledPath, barePath] of prose.matchAll(
+      /\]\(\s*(?:<([^>\n]*)>|([^\s)]+))[^)]*\)/g
+    )) {
+      const href = (angledPath ?? barePath).split('#', 1)[0];
       if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('/')) continue;
       const target = posix.join(dirname(file), href).replace(/\/$/, '');
       const publicTarget =

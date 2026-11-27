@@ -7,6 +7,7 @@ import {
   appCapabilityDisplaySchema,
   appPackagePathSchema,
   externalAgentProviderSchema,
+  sessionActivitySchema,
   type AppCapabilityDisplay,
   type AppInvocationCapabilityReference
 } from '@keeco/contracts';
@@ -362,6 +363,8 @@ export interface BoundTool {
     readonly provider: import('@keeco/contracts').AssetText;
     readonly operation: import('@keeco/contracts').AssetText;
   };
+  /** The activity the tool's owner declared for it, captured with the display. */
+  readonly activity?: import('@keeco/contracts').SessionActivity['action'];
   readonly capability: string;
   /** Registry version recorded at resolution; 'unresolved' when undeclared. */
   readonly capabilityVersion: string;
@@ -1032,6 +1035,11 @@ export function buildExecutionBinding(
         100
       );
     }
+    if (
+      tool.activity !== undefined &&
+      !sessionActivitySchema.shape.action.safeParse(tool.activity).success
+    )
+      throw new Error('execution binding: tool.activity must be a known activity');
     // B03 sealed executor facts: epoch is the live registry's snapshot
     // counter (positive integer); digests/ids follow the shared bounds.
     if (tool.executorEpoch !== undefined) {

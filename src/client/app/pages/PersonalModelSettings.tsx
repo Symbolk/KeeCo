@@ -112,6 +112,7 @@ export function PersonalModelSettings({
   const filteredServices = services.filter((service) =>
     [
       service.name,
+      service.alias,
       addressLabel(service.baseUrl),
       ...(models.data ?? [])
         .filter((model) => model.providerId === service.id)
@@ -552,8 +553,11 @@ export function PersonalModelSettings({
                           >
                             <ProviderMark name={service.name} address={service.baseUrl} />
                             <span className="personal-model-row-copy">
-                              <strong>{service.name}</strong>
+                              <strong>{service.alias || service.name}</strong>
                               <span>
+                                {service.alias && service.alias !== service.name
+                                  ? `${service.name} · `
+                                  : null}
                                 {addressLabel(service.baseUrl)}
                                 {models.isSuccess &&
                                   ' · ' +
@@ -878,6 +882,7 @@ function EditService({
 }) {
   const update = useUpdateSelfMaasProvider();
   const [form] = Form.useForm();
+  const name = Form.useWatch('name', form);
   const working = useRef(false);
   const [error, setError] = useState('');
   return (
@@ -897,17 +902,26 @@ function EditService({
         form={form}
         layout="vertical"
         requiredMark={false}
-        initialValues={{ name: service.name, baseUrl: service.baseUrl, status: service.status }}
+        initialValues={{
+          name: service.name,
+          alias: service.alias ?? '',
+          baseUrl: service.baseUrl,
+          status: service.status
+        }}
         disabled={update.isPending}
         onFinish={async (values) => {
           if (working.current) return;
           working.current = true;
           setError('');
           try {
+            const name = values.name.trim();
+            const alias = values.alias?.trim() || '';
             await update.mutateAsync({
               id: service.id,
               body: {
-                name: values.name.trim(),
+                name,
+                // The provider API clears an alias when it equals the service name.
+                ...(alias !== (service.alias ?? '') ? { alias: alias || name } : {}),
                 baseUrl: values.baseUrl.trim(),
                 status: values.status,
                 ...(values.apiKey?.trim() ? { apiKey: values.apiKey.trim() } : {})
@@ -929,6 +943,9 @@ function EditService({
           rules={[{ required: true, whitespace: true }]}
         >
           <Input maxLength={128} />
+        </Form.Item>
+        <Form.Item name="alias" label={interfaceCopy('供应商别称')}>
+          <Input maxLength={256} placeholder={name?.trim() || service.name} />
         </Form.Item>
         <Form.Item
           name="baseUrl"

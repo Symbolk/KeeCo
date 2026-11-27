@@ -122,7 +122,7 @@ object KeecoNativeBridge {
     private val PROVIDER_KEY_PATTERN = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
     private val HTTPS_URL_PATTERN = Regex("^https?://[^\\s]{1,500}$")
     private val PROVIDER_SAVE_FIELDS = listOf(
-        "providerId", "providerKey", "name", "baseUrl", "apiKey", "status"
+        "providerId", "providerKey", "name", "alias", "baseUrl", "apiKey", "status"
     )
     private val MODEL_SETUP_PROTOCOLS = setOf("openai.chat", "openai.responses", "anthropic.messages", "gemini.generate_content")
     private val MODEL_SAVE_FIELDS = listOf(
@@ -903,7 +903,7 @@ object KeecoNativeBridge {
 
     /**
      * model.provider.save (mirror of the shared v1.2 validator): accepts only
-     * providerId/providerKey/name/baseUrl/apiKey/status; NULL EQUALS ABSENT
+     * providerId/providerKey/name/alias/baseUrl/apiKey/status; NULL EQUALS ABSENT
      * for every optional field. Create (no providerId) requires providerKey
      * (lowercase slug), name and an http(s) baseUrl; update refuses providerKey
      * (immutable — providerId addresses the row). apiKey is WRITE-ONLY: a
@@ -1014,6 +1014,8 @@ object KeecoNativeBridge {
                 return false
             }
         }
+        val alias = payload["alias"] as? String
+        if (alias != null && alias.trim().length !in 1..256) return false
         val creating = !has("providerId")
         if (creating) {
             if (!has("providerKey") || !has("name") || !has("baseUrl")) return false

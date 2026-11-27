@@ -993,6 +993,29 @@ it('renders arbitrary task graph nodes from an installed workflow in the Session
   );
 });
 
+it('leaves live handback progress to the task graph instead of repeating a stale receipt', () => {
+  const view = presentCall(
+    {
+      tool: 'plugin.native-installed',
+      status: 'succeeded',
+      receipt: {
+        parameters: { operation: 'run_workflow', arguments: { action: 'start' } },
+        output: {
+          isError: false,
+          value: {
+            status: 'waiting_user',
+            steps: [{ id: 'create', status: 'waiting_user' }]
+          }
+        }
+      }
+    },
+    'zh-CN'
+  );
+  expect(view.statusLabel).toBe('进度见执行步骤');
+  expect(view.workflowProgress).toBeUndefined();
+  expect(view.resultSummary).toBeUndefined();
+});
+
 it('shows an interrupted graph as requiring verification', () => {
   expect(
     presentCall(

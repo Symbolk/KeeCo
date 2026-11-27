@@ -35,12 +35,14 @@ export function OfficePptFindReplace({
   const [scope, setScope] = useState<FindScope>(storedScope);
   const [notice, setNotice] = useState('');
   const inspect = session.document?.result?.inspect;
-  const slides = inspect?.slides ?? [];
+  const slides = useMemo(() => inspect?.slides ?? [], [inspect?.slides]);
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
-  const scopeSlides =
-    scope === 'slide' ? slides.filter((item) => item.slideId === slide.slideId) : slides;
+  const scopeSlides = useMemo(
+    () => (scope === 'slide' ? slides.filter((item) => item.slideId === slide.slideId) : slides),
+    [slides, scope, slide.slideId]
+  );
   const search = useMemo(() => countMatches(scopeSlides, query), [scopeSlides, query]);
   const tooLong = [...query].length > 256;
   const disabled = locked || session.dirty || !search.matchCount || search.unsafe || tooLong;

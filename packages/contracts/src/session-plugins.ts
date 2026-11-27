@@ -60,3 +60,63 @@ export const sessionPluginHistorySchema = z
   )
   .max(32);
 export type SessionPluginHistory = z.infer<typeof sessionPluginHistorySchema>;
+
+/** How a plugin stands in one run of a session, following the states of its Cordis fibers. */
+export const sessionPluginLifecycleStateSchema = z.enum([
+  /** A declared dependency is not available yet. */
+  'pending',
+  /** Dependencies are met and the plugin is starting. */
+  'mounting',
+  /** Registered and providing; it stays so until it is released. */
+  'mounted',
+  /** Its registrations are being released. */
+  'releasing',
+  /** Cleanup is confirmed: it no longer affects the session nor holds resources. */
+  'released',
+  /** It did not start, or its cleanup could not be confirmed. */
+  'failed'
+]);
+export type SessionPluginLifecycleState = z.infer<typeof sessionPluginLifecycleStateSchema>;
+
+/** Public facts about one plugin installation in one run. The names a plugin gives its
+ * services and the first line of a failure are the only text; configuration, credentials
+ * and executable references never enter it. */
+export const sessionPluginLifecycleSchema = z.strictObject({
+  /** Increases within one run and installation. A lower or equal revision is a replay. */
+  revision: z.number().int().positive(),
+  state: sessionPluginLifecycleStateSchema,
+  at: z.iso.datetime(),
+  /** Why it left the session; absent while only the runtime knows the cause. */
+  reason: z.enum(['run_end', 'disabled', 'dependency_lost', 'host_restart', 'error']).optional(),
+  /** For a failed state: whether the plugin did not start or its cleanup is unconfirmed. */
+  phase: z.enum(['mount', 'release']).optional(),
+  error: z.string().max(300).optional(),
+  pluginId: z.string().min(1),
+  installationId: z.string().min(1),
+  controlVersion: z.number().int().positive(),
+  packageVersion: z.string().optional(),
+  /** The plugin's public identity, as the run bound it: its icon and publisher. */
+  product: sessionPluginProductSchema.optional(),
+  /** Services the plugin declared, each whether it was available at this checkpoint. */
+  dependencies: z
+    .array(z.strictObject({ name: z.string().min(1), satisfied: z.boolean() }))
+    .max(32),
+  /** What the plugin registered while mounted. */
+  effects: z.strictObject({
+    provided: z.array(z.string().max(200)).max(32),
+    capabilities: z.number().int().nonnegative()
+  })
+});
+export type SessionPluginLifecycle = z.infer<typeof sessionPluginLifecycleSchema>;
+
+/** Only trusted producers append this event through the existing Session store. */
+export const SESSION_PLUGIN_LIFECYCLE_EVENT = 'plugin.lifecycle';
+
+/** One row per plugin installation in one run: its adoption fact and its lifecycle share it. */
+export function sessionPluginItemId(
+  runId: string,
+  installationId: string,
+  controlVersion: number
+): string {
+  return `plugin:${runId}:${installationId}:${controlVersion}:bound`;
+}

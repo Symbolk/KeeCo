@@ -227,6 +227,37 @@ it('explicit delegation stays pending when a legacy run switches to full access'
   expect((pending as { approval: { status: string } }).approval.status).toBe('pending');
 });
 
+it('records a persistent grant as an approval for an effectful operation', () => {
+  const now = new Date();
+  const run = {
+    id: 'r',
+    tenantId: 't',
+    workspaceId: 'w',
+    leaseGeneration: 0,
+    input: { approvalMode: 'on_demand' },
+    createdAt: now,
+    budget: { runDeadlineMs: 60000 }
+  } as never;
+  const call = {
+    id: 'c',
+    kind: 'tool',
+    status: 'intended',
+    generation: 0,
+    input: {},
+    sideEffect: 'external-unknown',
+    createdAt: now
+  } as never;
+  expect(createCallApproval(run, call, 'persistent-grant')).toMatchObject({
+    status: 'approved',
+    decidedBy: 'policy:persistent-grant'
+  });
+  // A mandatory confirmation still wins over a persistent grant.
+  expect(createCallApproval(run, call, 'confirmation-required')).toMatchObject({
+    status: 'pending',
+    reason: 'mandatory-confirmation'
+  });
+});
+
 it('projects concise product copy without modifying model instructions or execution identity', () => {
   const catalog = new SystemCapabilityCatalog();
   const original = {

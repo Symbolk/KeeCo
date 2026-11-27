@@ -1964,9 +1964,22 @@ function convertShape(
       latin: TITLE_PH.has(ph?.type ?? '') ? theme.majorLatin : theme.minorLatin,
       ea: TITLE_PH.has(ph?.type ?? '') ? theme.majorEa : theme.minorEa
     };
-    item.paragraphs = directChildren(txBody, NS.drawing, 'p').map((node) =>
-      paragraphOf(node, chain, theme, defaults, ph?.type)
-    );
+    item.paragraphs = directChildren(txBody, NS.drawing, 'p').map((node) => {
+      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type);
+      let scalarOffset = 0;
+      const softBreakOffsets: number[] = [];
+      for (const child of node.children) {
+        if (child.kind !== 'element' || child.ns !== NS.drawing) continue;
+        if (child.localName === 'br') {
+          softBreakOffsets.push(scalarOffset);
+          scalarOffset++;
+        } else if (child.localName === 'r') {
+          scalarOffset += [...runText(child)].length;
+        }
+      }
+      if (softBreakOffsets.length) paragraph.softBreakOffsets = softBreakOffsets;
+      return paragraph;
+    });
     const insets = px(91440 + 91440) * 0;
     void insets;
     const innerWidth = Math.max(4, width - item.body.insetL - item.body.insetR);
@@ -1978,6 +1991,7 @@ function convertShape(
         used += paragraphLineHeight(paragraph);
         void _line;
       }
+      used -= (paragraph.softBreakOffsets?.length ?? 0) * paragraphLineHeight(paragraph) * 0.25;
     }
     item.textOccupancyRatio = used / innerHeight;
     if (used > innerHeight + 2) item.overflow = true;

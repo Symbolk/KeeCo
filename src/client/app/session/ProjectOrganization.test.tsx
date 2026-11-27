@@ -343,6 +343,8 @@ it('opens mobile projects in place and keeps the authoritative new-session desti
   fireEvent.click(project);
   await waitFor(() => expect(api.pages).toHaveBeenCalledWith({ projectIds: ['a'] }));
   expect(project.getAttribute('aria-expanded')).toBe('true');
+  const item = project.closest('.sess-project-tree-item')!;
+  await waitFor(() => expect(item.querySelector('.sess-project-children')).toBeNull());
   expect(screen.getByRole('link', { name: '在 项目a 中新建会话' }).getAttribute('href')).toBe(
     '/session?project=a&compose=1'
   );

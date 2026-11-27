@@ -30,11 +30,31 @@ export function useInteractionTabs(input: {
     if (!enabled || !sessionId) return;
     let cancelled = false;
     let seen: Set<string> | undefined;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let activeController: AbortController | undefined;
+    let refreshAfterFlight = false;
+    const isHidden = () => document.visibilityState === 'hidden';
     const discover = async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (cancelled || activeController || isHidden()) return;
+      const passController = new AbortController();
+      activeController = passController;
+      refreshAfterFlight = false;
       try {
-        const page = await interactionsApi.listResources(undefined, sessionId);
-        if (cancelled || !isCurrent()) return;
+        const page = await interactionsApi.listResources(
+          undefined,
+          sessionId,
+          passController.signal
+        );
+        if (
+          cancelled ||
+          passController.signal.aborted ||
+          isHidden() ||
+          refreshAfterFlight ||
+          !isCurrent()
+        )
+          return;
         const fresh = page.resources.filter((row) => !seen?.has(row.resourceId));
         seen = new Set([...(seen ?? []), ...page.resources.map((row) => row.resourceId)]);
         for (const resource of fresh.reverse())
@@ -45,13 +65,38 @@ export function useInteractionTabs(input: {
           );
       } catch {
         /* The resource chooser exposes retry and errors; background discovery stays quiet. */
+      } finally {
+        if (activeController === passController) activeController = undefined;
+        if (!cancelled && !isHidden()) {
+          if (refreshAfterFlight) {
+            refreshAfterFlight = false;
+            void discover();
+          } else {
+            timer = setTimeout(() => void discover(), 3000);
+          }
+        }
       }
-      if (!cancelled) timer = setTimeout(() => void discover(), 3000);
     };
+    const onVisibilityChange = () => {
+      if (isHidden()) {
+        refreshAfterFlight = false;
+        clearTimeout(timer);
+        timer = undefined;
+        activeController?.abort();
+      } else if (activeController) {
+        refreshAfterFlight = true;
+      } else {
+        void discover();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     void discover();
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      activeController?.abort();
+      activeController = undefined;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled, sessionId, isCurrent, showBrowser, attach]);
 }

@@ -10,6 +10,12 @@ import { z } from 'zod';
 import { createFeishuCalendarConnector } from '../connection/index.js';
 import { feishuAppInput, feishuCredential } from '../connection/api.js';
 import { createFeishuWorkspaceConnector } from './workspace.js';
+import { createFeishuDriveConnector } from './drive.js';
+import { createFeishuSheetsConnector } from './sheets.js';
+import { createFeishuBaseConnector } from './base.js';
+import { createFeishuTaskConnector } from './task.js';
+import { createFeishuMinutesConnector } from './minutes.js';
+import { createFeishuWhiteboardConnector } from './whiteboard.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -205,6 +211,14 @@ export function feishuProviderDefinition(
         title: '读取多维表格记录',
         dataClasses: ['personal-read', 'enterprise-read']
       },
+      'base:record:read': {
+        title: '读取多维表格记录',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'base:table:read': {
+        title: '读取多维表格数据表',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'base:record:update': {
         title: '修改多维表格记录',
         dataClasses: ['personal-write', 'enterprise-write', 'external-write']
@@ -214,6 +228,10 @@ export function feishuProviderDefinition(
         dataClasses: ['personal-read', 'enterprise-read']
       },
       'task:task:read': { title: '读取任务', dataClasses: ['personal-read', 'enterprise-read'] },
+      'task:tasklist:read': {
+        title: '读取任务清单',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'task:task:write': {
         title: '查看、创建、更新和删除任务',
         dataClasses: [
@@ -230,6 +248,18 @@ export function feishuProviderDefinition(
       },
       'minutes:minutes.transcript:export': {
         title: '读取妙记转写',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.search:read': {
+        title: '搜索妙记',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.basic:read': {
+        title: '读取妙记基础信息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.artifacts:read': {
+        title: '读取妙记产物',
         dataClasses: ['personal-read', 'enterprise-read']
       },
       'board:whiteboard:node:read': {
@@ -395,6 +425,12 @@ export function createFeishuProviderPlugin(
       ctx.connections.provider(feishuProviderDefinition());
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
+      ctx.connections.connector(createFeishuDriveConnector());
+      ctx.connections.connector(createFeishuSheetsConnector());
+      ctx.connections.connector(createFeishuBaseConnector());
+      ctx.connections.connector(createFeishuTaskConnector());
+      ctx.connections.connector(createFeishuMinutesConnector());
+      ctx.connections.connector(createFeishuWhiteboardConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -413,6 +449,12 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.provider(feishuProviderDefinition(resolveSystemProxy));
       await ctx.plugin(createFeishuCalendarPlugin());
       ctx.connections.connector(createFeishuWorkspaceConnector());
+      ctx.connections.connector(createFeishuDriveConnector());
+      ctx.connections.connector(createFeishuSheetsConnector());
+      ctx.connections.connector(createFeishuBaseConnector());
+      ctx.connections.connector(createFeishuTaskConnector());
+      ctx.connections.connector(createFeishuMinutesConnector());
+      ctx.connections.connector(createFeishuWhiteboardConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

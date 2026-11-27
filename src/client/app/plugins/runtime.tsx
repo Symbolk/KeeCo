@@ -34,11 +34,12 @@ import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documen
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
 import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
 import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
+import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/creation';
 import { PermissionActivityView } from '../permissions/PermissionActivityRoute';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
-import { pluginClientModuleSchema } from '@keeco/contracts';
+import { keecoCreationPlugin, pluginClientModuleSchema } from '@keeco/contracts';
 import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
 import { dshClientPlugin } from './dshClientAdapter';
 import { ClientPluginFailuresContext } from './clientStatus';
@@ -65,6 +66,10 @@ export function createApplicationUI(
   const root = new Context(),
     registry = new UISurfaceRegistry(root);
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
+    [
+      keecoCreationPlugin.uiKey,
+      { versions: [keecoCreationPlugin.version], create: createKeeCoCreationUIPlugin }
+    ],
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
     [
       memoryManagement.key,

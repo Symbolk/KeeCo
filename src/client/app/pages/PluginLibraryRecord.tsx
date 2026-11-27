@@ -20,7 +20,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
-import { Button, Modal, ProductTags } from '@keeco/components/basic';
+import { Button, Modal } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
   type PluginDetailSection
@@ -40,25 +40,19 @@ import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
 import { isPluginReferenceUrl } from '@keeco/contracts';
 import type { PluginInstallControl } from './pluginEnablement';
-import {
-  packagePurpose,
-  pluginCatalogLabels,
-  pluginCatalogPlacement,
-  pluginPurposes
-} from './pluginDirectory';
+import { packagePurpose, pluginPurposes } from './pluginDirectory';
 import {
   activePackageInstall,
   packageExamples,
   componentMembers,
   pluginMembers,
-  groups,
   localText,
-  packageProductTags,
   packageKeywords,
-  pluginGroup,
   pluginName,
   type PluginPackage
 } from './pluginLibraryPresentation';
+import { capabilityOriginLabel, packageOrigin } from './capabilityOrigin';
+import { CapabilitySourceTag } from './CapabilitySourceTag';
 
 export function PluginLibraryRecord({
   pkg,
@@ -107,10 +101,7 @@ export function PluginLibraryRecord({
   const examples = packageExamples(pkg);
   const draft = (launchPrompt: string) => go('/session', { state: { launchPrompt } });
   const keywords = packageKeywords(pkg, category, language);
-  const categoryLabel =
-    category === 'plugins'
-      ? copy(pluginPurposes[packagePurpose(pkg)])
-      : copy(groups[pluginGroup(pkg)]);
+  const categoryLabel = copy(pluginPurposes[packagePurpose(pkg)]);
   const servicePanel = pkg.builtin && pkg.servicePanel;
   const servers = componentMembers(pkg, ['mcp-server']);
   const accountManagement = management || category === 'plugins';
@@ -136,30 +127,29 @@ export function PluginLibraryRecord({
   const [showDetails, setShowDetails] = useState(accountPage && hash === '#runtime-modules');
   const source = localText(pkg.source, language);
   const facts = [
-    ...(category === 'plugins'
-      ? [{ label: copy('分区'), value: copy(pluginCatalogLabels[pluginCatalogPlacement(pkg)]) }]
-      : []),
-    { label: copy(!accountPage && category === 'plugins' ? '用途' : '类别'), value: categoryLabel },
+    { label: copy('分类'), value: categoryLabel },
     ...((!accountPage || pkg.localizedTags) && keywords.length
       ? [{ label: copy('标签'), value: keywords.join(' · ') }]
       : []),
     ...(pkg.publisher
       ? [{ label: copy(accountPage ? '开发者' : '发布者'), value: pkg.publisher }]
       : []),
-    ...(source
-      ? [
-          {
-            label: copy('来源'),
-            value: isPluginReferenceUrl(source) ? (
+    {
+      label: copy('来源'),
+      value: (
+        <>
+          {capabilityOriginLabel(packageOrigin(pkg))}
+          {isPluginReferenceUrl(source) && (
+            <>
+              {' · '}
               <a href={source} target="_blank" rel="noopener noreferrer">
                 {source}
               </a>
-            ) : (
-              source
-            )
-          }
-        ]
-      : []),
+            </>
+          )}
+        </>
+      )
+    },
     ...(!accountPage || pkg.originalVersion
       ? [{ label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }]
       : [])
@@ -554,9 +544,9 @@ export function PluginLibraryRecord({
           name={name}
           titleTags={
             <>
-              {!accountPage && (
+              {!accountPage && !detail.hideActiveBadges && (
                 <>
-                  <ProductTags tags={packageProductTags(pkg, category)} />
+                  <CapabilitySourceTag origin={packageOrigin(pkg)} />
                   {status}
                 </>
               )}

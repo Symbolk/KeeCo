@@ -6,11 +6,11 @@ export const feishuModuleOperations = {
   'document-writing': ['create-document', 'append-paragraphs', 'replace-text-block'],
   wiki: ['list-wiki-spaces', 'get-wiki-node', 'list-wiki-nodes'],
   drive: ['list-files'],
-  sheets: ['read-sheet-range'],
-  base: ['read-base-records'],
-  tasks: ['read-task'],
-  minutes: ['read-transcript'],
-  whiteboard: ['read-nodes']
+  sheets: ['read-sheet-range', 'cells-get', 'list-sheets'],
+  base: ['read-base-records', 'table-list', 'field-list'],
+  tasks: ['read-task', 'get-my-tasks', 'get-related-tasks', 'search', 'list-tasklists'],
+  minutes: ['read-transcript', 'search', 'detail', 'artifacts'],
+  whiteboard: ['read-nodes', 'export-source']
 } satisfies Record<string, string[]>;
 
 export function feishuModuleOfOperation(operation: string) {

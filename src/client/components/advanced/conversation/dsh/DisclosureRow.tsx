@@ -35,6 +35,10 @@ export interface DisclosureRowProps {
   leadingClassName?: string | undefined;
   chevronClassName?: string | undefined;
   titleClassName?: string | undefined;
+  /** False inside a process group, where rows align with the header text and carry no leading glyph. */
+  showLeading?: boolean | undefined;
+  /** Shows a disclosure chevron after the content on hover or focus, where no leading glyph can turn into one. */
+  trailingChevron?: boolean | undefined;
 }
 
 /**
@@ -65,7 +69,9 @@ export const DisclosureRow = memo(function DisclosureRow({
   contentLayoutClassName,
   leadingClassName,
   chevronClassName,
-  titleClassName
+  titleClassName,
+  showLeading = true,
+  trailingChevron = false
 }: DisclosureRowProps) {
   const rowExpands = expandable && expandOnRowClick;
   const toggleFromLeading = (event: MouseEvent<HTMLButtonElement>) => {
@@ -111,19 +117,21 @@ export const DisclosureRow = memo(function DisclosureRow({
           onClick={rowExpands ? onToggle : undefined}
           onKeyDown={rowExpands ? toggleFromKeyboard : undefined}
         >
-          {expandable && !rowExpands ? (
-            <button
-              type="button"
-              className={clsx(css.leading, leadingClassName)}
-              aria-label={title}
-              aria-expanded={open}
-              onClick={toggleFromLeading}
-            >
-              {leading}
-            </button>
-          ) : (
-            <span className={clsx(css.leading, leadingClassName)}>{leading}</span>
-          )}
+          {showLeading ? (
+            expandable && !rowExpands ? (
+              <button
+                type="button"
+                className={clsx(css.leading, leadingClassName)}
+                aria-label={title}
+                aria-expanded={open}
+                onClick={toggleFromLeading}
+              >
+                {leading}
+              </button>
+            ) : (
+              <span className={clsx(css.leading, leadingClassName)}>{leading}</span>
+            )
+          ) : null}
           <TextShimmer
             active={running}
             className={contentClassName}
@@ -132,6 +140,15 @@ export const DisclosureRow = memo(function DisclosureRow({
             <TextShimmer className={clsx(css.title, titleClassName)}>{title}</TextShimmer>
             {(keepContentWhenOpen || !open) && collapsedContent}
           </TextShimmer>
+          {trailingChevron && expandable ? (
+            <span
+              className={clsx(css.trailing, open && css.trailingOpen)}
+              data-summary-chevron
+              aria-hidden
+            >
+              <IconChevronDownOutlineRegular />
+            </span>
+          ) : null}
         </div>
         {headerAccessory}
       </div>

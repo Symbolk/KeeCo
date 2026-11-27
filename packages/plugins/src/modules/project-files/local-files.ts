@@ -25,6 +25,7 @@ import {
   ProjectError,
   projectTextWindow,
   normalizePrefix,
+  lineChangeStat,
   type ProjectActor,
   type ProjectFileStore,
   type FileSearch,
@@ -720,7 +721,11 @@ export class LocalCodeFiles implements ProjectFileStore {
           }
           const verified = await this.bytes(access, path);
           if ((verified?.bytes.toString('utf8') ?? null) !== next) throw conflict();
-          return this.observe(id, path, verified?.bytes ?? null);
+          const lines = lineChangeStat(text, next);
+          return {
+            ...(await this.observe(id, path, verified?.bytes ?? null)),
+            ...(lines ? { changes: lines } : {})
+          };
         } finally {
           if (temporary) await rm(temporary, { force: true });
         }

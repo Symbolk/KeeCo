@@ -8,9 +8,10 @@ import { communitySites, type CommunityOptions } from './sites.js';
 export { defaultCommunity, communitySkillSource } from './sites.js';
 export type { CommunityOptions } from './sites.js';
 
-import type {
-  LinkeeCommunityStatus as CommunityStatus,
-  LinkeeCommunityAuthorization as CommunityAuthorization
+import {
+  canAccessCommunityMarkets,
+  type LinkeeCommunityStatus as CommunityStatus,
+  type LinkeeCommunityAuthorization as CommunityAuthorization
 } from '@keeco/contracts';
 
 export const communityPackage = '@keeco/plugins/linkee-community';
@@ -78,6 +79,11 @@ export class CommunityError extends Error {
     message: string
   ) {
     super(message);
+  }
+}
+export class CommunityIdentityUntrusted extends CommunityError {
+  constructor(readonly settingsUrl: string) {
+    super(403, '社区尚未信任当前 KeeCo 身份，请联系运营方核验主机配置。');
   }
 }
 type PublishPath =
@@ -179,6 +185,7 @@ export class LinkeeCommunity {
     }
   }
   async search(actor: CommunityActor, { category, locale, q }: z.infer<typeof directoryQuery>) {
+    await this.requireMarketAuthorization(actor);
     const query = new URLSearchParams({
       hub: category === 'agents' || category === 'skills' ? category : 'capabilities',
       ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
@@ -339,6 +346,11 @@ export class LinkeeCommunity {
     return raw ? record.parse(raw) : null;
   }
 
+  async requireMarketAuthorization(actor: CommunityActor) {
+    if (!canAccessCommunityMarkets(await this.status(actor)))
+      throw new CommunityError(403, '请先关联社区账号再访问市场。');
+  }
+
   async status(actor: CommunityActor, verify = true): Promise<CommunityStatus> {
     let saved = await this.readConnection(actor);
     if (verify && saved?.attempt) {
@@ -351,6 +363,7 @@ export class LinkeeCommunity {
     }
     const previousOrigin = saved?.origin;
     let authorization: CommunityAuthorization = { state: 'unchecked' };
+    let verifiedAccount: CommunityStatus['account'] = null;
     if (saved) this.drain(actor, saved.pending);
     if (
       verify &&
@@ -365,6 +378,7 @@ export class LinkeeCommunity {
           await this.publish(actor, '/api/keeco/identity', undefined, grant.user.id)
         );
         if (identity.success && identity.data.user.id === grant.user.id) {
+          verifiedAccount = identity.data.user;
           authorization = {
             state: 'verified',
             canPublish: identity.data.canPublish,
@@ -380,34 +394,35 @@ export class LinkeeCommunity {
         saved?.origin !== previousOrigin ||
         saved?.session?.connectionId !== grant.connectionId ||
         saved.session.user.id !== grant.user.id
-      )
+      ) {
         authorization = { state: 'unchecked' };
+        verifiedAccount = null;
+      }
     }
     const bound = this.sites.find((site) => site.publishOrigin === saved?.origin);
     const site = bound ?? this.sites[0];
-    const settings = (origin: string) => new URL('/admin/publish/tokens', origin).href;
     return {
       enabled: true,
       authorization,
-      settingsUrl: settings(site.publishOrigin),
+      settingsUrl: this.authorizationUrl(site.publishOrigin),
       authorizationRequest:
         saved?.attempt && this.sites.some((item) => item.publishOrigin === saved.attempt?.origin)
           ? {
-              url: this.consentUrl(saved.attempt.origin, saved.attempt.requestId),
+              url: this.authorizationUrl(saved.attempt.origin, saved.attempt.requestId),
               expiresAt: saved.attempt.expiresAt
             }
           : null,
       authorizationNotice: saved?.notice ?? null,
       reconnectRequired: !!saved?.session && (!bound || saved.invalid),
-      account: bound && !saved?.invalid ? (saved?.session?.user ?? null) : null,
+      account: bound && !saved?.invalid ? (verifiedAccount ?? saved?.session?.user ?? null) : null,
       expiresAt: bound && !saved?.invalid ? (saved?.session?.expiresAt ?? null) : null,
       credentialStorage: !!this.vault,
       attribution: `KeeCo用户<${actor.subjectId}>`
     };
   }
-  private consentUrl(origin: string, id: string) {
+  private authorizationUrl(origin: string, requestId?: string) {
     const url = new URL('/admin/publish/tokens', origin);
-    url.searchParams.set('keeco', id);
+    if (requestId) url.searchParams.set('keeco', requestId);
     return url.href;
   }
 
@@ -455,10 +470,7 @@ export class LinkeeCommunity {
           return { ...saved, notice: null, attempt: { ...ticket, secret: token, origin } };
         } catch (error) {
           if (error instanceof CommunityError && error.status === 403)
-            throw new CommunityError(
-              403,
-              '社区尚未信任当前 KeeCo 身份，请联系运营方核验主机配置。'
-            );
+            throw new CommunityIdentityUntrusted(this.authorizationUrl(origin));
           if (
             site === sites.at(-1) ||
             !(error instanceof CommunityError) ||
@@ -471,7 +483,7 @@ export class LinkeeCommunity {
     });
     const attempt = record.parse(raw).attempt!;
     return {
-      url: this.consentUrl(attempt.origin, attempt.requestId),
+      url: this.authorizationUrl(attempt.origin, attempt.requestId),
       expiresAt: attempt.expiresAt
     };
   }

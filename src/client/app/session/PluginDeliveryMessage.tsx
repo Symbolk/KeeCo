@@ -15,20 +15,25 @@ import {
 } from './SessionMedia';
 import { SessionImageGallery } from './SessionImageGallery';
 import SessionMessageText from './SessionMessageText';
+import { DeliveryDocument, deliveryPublication } from './DeliveryDocument';
 
 /** Only host delivery events and authorized attachment references produce players. */
 export function PluginDeliveryMessage({
   title,
   text,
-  media
+  media,
+  document
 }: {
   title: string;
   text: string;
   media?: DeliveryMedia;
+  /** The structured copy of the delivered document, when the plugin supplied one. */
+  document?: unknown;
 }) {
   const remote = useRemoteSession();
   const [preview, setPreview] = useState<AgentAttachmentView>();
   const [error, setError] = useState('');
+  const publication = deliveryPublication(document);
   const typedFile = media?.mediaType && media.mediaType !== 'text/markdown' ? media : undefined;
   const evidenceUrl = media?.evidenceId && attachmentDownloadUrl(media.evidenceId);
   const footer =
@@ -77,6 +82,29 @@ export function PluginDeliveryMessage({
     if (file.mediaType?.startsWith('image/') && last?.[0]?.mediaType?.startsWith('image/'))
       last.push(file);
     else groups.push([file]);
+  }
+  if (publication) {
+    // The publication shows the document's own pictures in place; the rest stay as delivered.
+    const placed = new Set(
+      publication.items.flatMap((item) => (item.image ? [item.image.artifactId] : []))
+    );
+    const rest = (media?.attachments ?? []).filter((file) => !placed.has(file.artifactId));
+    return (
+      <>
+        <DeliveryDocument document={publication} title={title} {...(media ? { media } : {})} />
+        {rest.length > 0 && (
+          <div className="sess-pub-extras">{rest.map((file) => renderFile(file))}</div>
+        )}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
+        {preview && (
+          <SessionAttachmentPreview attachment={preview} onClose={() => setPreview(undefined)} />
+        )}
+      </>
+    );
   }
   return (
     <section className="sess-message-bubble sess-delivery" aria-label={title}>

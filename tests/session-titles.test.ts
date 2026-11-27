@@ -22,6 +22,8 @@ import {
 import {
   SessionTitleGeneration,
   cleanGeneratedTitle,
+  deliveredDocumentHeadline,
+  type DeliveryTitleFacts,
   type SessionTitleModelCall,
   type TitleTurnFacts
 } from '@keeco/execution-plane';
@@ -240,7 +242,14 @@ describe('SessionTitleGeneration', () => {
     ...overrides
   });
 
-  async function generator(reply: SessionTitleModelCall | string) {
+  async function generator(
+    reply: SessionTitleModelCall | string,
+    extra: {
+      pluginContext?: NonNullable<
+        ConstructorParameters<typeof SessionTitleGeneration>[0]['pluginContext']
+      >;
+    } = {}
+  ) {
     const session = await started('帮我写一份季度复盘，覆盖收入、成本和下季度计划');
     const complete = vi.fn<SessionTitleModelCall>(
       typeof reply === 'string' ? async () => reply : reply
@@ -251,7 +260,8 @@ describe('SessionTitleGeneration', () => {
       store: session.store,
       admission: session.admission,
       complete,
-      onError
+      onError,
+      ...extra
     });
     return { ...session, complete, onError, generation };
   }
@@ -392,6 +402,125 @@ describe('SessionTitleGeneration', () => {
     generation.afterTurn(scope, sessionId, settled({ runId: 'run-2' }));
     expect((await store.getSession(scope, sessionId))?.title).toBe(before);
   });
+
+  const delivered = (overrides: Partial<DeliveryTitleFacts> = {}): DeliveryTitleFacts => ({
+    runId: 'run-1',
+    callId: 'call-1',
+    inputSeq: 1,
+    principalUserId: owner.id,
+    modelIdentifier: 'model-a',
+    pluginName: '知识订阅',
+    headline: '2026-11-25 科技趣闻日报：AI 纯代码手搓 MV',
+    ...overrides
+  });
+
+  it('names a casual request by the plugins attached and what they are set to produce', async () => {
+    const pluginContext = vi.fn(async () => '订阅方案：科技日报；AI 大模型');
+    const { store, sessionId, complete, generation } = await generator('科技趣闻日报', {
+      pluginContext
+    });
+    await generation.generate(
+      scope,
+      sessionId,
+      settled({ plugins: ['知识订阅', ' 知识订阅 ', ''], pluginSelections: [] })
+    );
+    const call = complete.mock.calls[0]![0];
+    expect(call.prompt).toContain(
+      '<plugins>\n- 知识订阅\n订阅方案：科技日报；AI 大模型\n</plugins>'
+    );
+    expect(call.instruction).toContain('The plugins are context for the topic');
+    expect(pluginContext).toHaveBeenCalledWith(scope, sessionId, owner.id, []);
+    expect((await store.getSession(scope, sessionId))?.title).toBe('科技趣闻日报');
+  });
+
+  it('leaves the prompt to the conversation alone when no plugin is attached', async () => {
+    const pluginContext = vi.fn(async () => '订阅方案：科技日报');
+    const { sessionId, complete, generation } = await generator('季度复盘', { pluginContext });
+    await generation.generate(scope, sessionId, settled());
+    expect(complete.mock.calls[0]![0].prompt).not.toContain('<plugins>');
+    expect(complete.mock.calls[0]![0].instruction).not.toContain('plugins are context');
+    expect(pluginContext).not.toHaveBeenCalled();
+  });
+
+  it('renames an automatic title once a plugin delivers a document that answers the first input', async () => {
+    const { store, sessionId, complete, generation, renamedEvents } =
+      await generator('今日娱乐推荐');
+    await generation.generate(scope, sessionId, settled());
+    complete.mockResolvedValueOnce('科技趣闻日报');
+    generation.afterDelivery(scope, sessionId, delivered());
+    generation.afterDelivery(scope, sessionId, delivered());
+    await vi.waitFor(async () =>
+      expect((await store.getSession(scope, sessionId))?.title).toBe('科技趣闻日报')
+    );
+    expect(complete).toHaveBeenCalledTimes(2);
+    const call = complete.mock.calls[1]![0];
+    expect(call.prompt).toBe(
+      '<conversation>\nUser: 帮我写一份季度复盘，覆盖收入、成本和下季度计划\n\n' +
+        'Assistant: 2026-11-25 科技趣闻日报：AI 纯代码手搓 MV\n</conversation>\n' +
+        '<plugins>\n- 知识订阅\n</plugins>'
+    );
+    expect(call.instruction).toContain('document a plugin delivered');
+    expect(call.sourceEvidence).toEqual({
+      inputs: [{ inputSeq: 1, audience: 'members' }],
+      output: { inputSeq: 1, audience: 'members' }
+    });
+    const events = await renamedEvents();
+    expect(events.at(-1)?.payload).toMatchObject({ title: '科技趣闻日报', source: 'auto' });
+  });
+
+  it('keeps a person’s title and ignores a document that answers a later input', async () => {
+    const { store, titles, sessionId, complete, generation } = await generator('今日娱乐推荐');
+    await generation.generate(scope, sessionId, settled());
+    generation.afterDelivery(scope, sessionId, delivered({ callId: 'later', inputSeq: 2 }));
+    const calls = complete.mock.calls.length;
+    const revision = (await store.getSession(scope, sessionId))!.revision;
+    await titles.rename(scope, owner, sessionId, {
+      title: '我的标题',
+      source: 'manual',
+      expectedRevision: revision,
+      eventId: 'manual:mine'
+    });
+    generation.afterDelivery(scope, sessionId, delivered({ callId: 'after-manual' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(complete).toHaveBeenCalledTimes(calls);
+    expect((await store.getSession(scope, sessionId))?.title).toBe('我的标题');
+  });
+
+  it('keeps a manual rename made while the delivered title is in flight', async () => {
+    const { store, titles, sessionId, complete, generation } = await generator('今日娱乐推荐');
+    await generation.generate(scope, sessionId, settled());
+    complete.mockImplementationOnce(async () => {
+      await titles.rename(scope, owner, sessionId, {
+        title: '我的标题',
+        source: 'manual',
+        eventId: 'manual:during-delivery'
+      });
+      return '科技趣闻日报';
+    });
+    generation.afterDelivery(scope, sessionId, delivered());
+    await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await store.getSession(scope, sessionId))?.title).toBe('我的标题');
+  });
+});
+
+describe('deliveredDocumentHeadline', () => {
+  it.each([
+    [
+      { title: '科技趣闻日报', deck: 'AI 手搓 MV', date: '2026-11-25' },
+      '',
+      '2026-11-25 科技趣闻日报：AI 手搓 MV'
+    ],
+    [
+      undefined,
+      '# 2026-11-25 科技趣闻日报：AI 纯代码手搓\\*MV\\*\n\n正文',
+      '2026-11-25 科技趣闻日报：AI 纯代码手搓*MV*'
+    ],
+    [undefined, '正文没有标题', ''],
+    [{ title: '观测周报' }, '', '观测周报']
+  ] as const)('%j + %j → %j', (document, text, headline) =>
+    expect(deliveredDocumentHeadline(document, text)).toBe(headline)
+  );
 });
 
 describe('cleanGeneratedTitle', () => {

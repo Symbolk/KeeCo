@@ -1,3 +1,4 @@
+import { graphemeSegments } from '@keeco/office-kernel/text';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
 
 export interface DeckSearch {
@@ -5,12 +6,13 @@ export interface DeckSearch {
   unsafe: boolean;
 }
 
-/** Collect UTF-16 boundaries so indexOf matches need no scalar conversion. */
+/**
+ * Collect UTF-16 boundaries using the kernel's segmenter so indexOf matches
+ * need no scalar conversion and match server validation across ICU versions.
+ */
 function graphemeBoundaries(text: string): Set<number> {
   const boundaries = new Set<number>([0, text.length]);
-  for (const { index } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
-    text
-  )) {
+  for (const { index } of graphemeSegments(text)) {
     boundaries.add(index);
   }
   return boundaries;

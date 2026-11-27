@@ -1,4 +1,3 @@
-import type { Context } from '@keeco/cordis';
 import type { PluginObject } from '@keeco/plugin-metadata';
 
 /** Each activation owns its cancellation signal. A later enable cannot revive an old call. */
@@ -43,13 +42,7 @@ export function createProducerPlugin(
         ...(sessionConfig ? { Config: sessionConfig } : {}),
         inject: ['sessionCapabilities', 'systemPrompt'],
         apply(ctx) {
-          const host = ctx.get('sessionCapabilities') as {
-            register(
-              ctx: Context,
-              ids: readonly string[],
-              options: { initiallyVisible: readonly string[] }
-            ): void;
-          };
+          const host = ctx.get('sessionCapabilities')!;
           host.register(ctx, capabilities, { initiallyVisible });
           ctx.systemPrompt.section({
             name: `${name}:workflow`,

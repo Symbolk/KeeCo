@@ -14,3 +14,17 @@ export type LinkeeCommunityStatus = {
   credentialStorage: boolean;
   attribution: string;
 };
+
+export function canAccessCommunityMarkets(
+  status: LinkeeCommunityStatus | { enabled: false } | undefined,
+  now = Date.now()
+): boolean {
+  return !!(
+    status?.enabled &&
+    !status.reconnectRequired &&
+    status.account &&
+    status.expiresAt &&
+    Date.parse(status.expiresAt) > now &&
+    status.authorization?.state === 'verified'
+  );
+}

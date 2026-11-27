@@ -69,6 +69,13 @@ export interface OfficeSlide {
   layout?: string;
 }
 
+/** Word underline line styles, matching the OOXML `w:u w:val` values Word
+ *  writes. `false` means no underline and `undefined` means inherited, so
+ *  `'none'` is deliberately absent: every member is a real underline, keeping
+ *  existing truthiness checks working. */
+export type UnderlineStyle =
+  'single' | 'double' | 'thick' | 'dotted' | 'dashed' | 'dotDash' | 'dotDotDash' | 'wave';
+
 /** Format-specific inspect views returned by the document engines. */
 export interface DocxBlock {
   /** Native text regions before/between/after immutable pictures. */
@@ -101,6 +108,8 @@ export interface DocxBlock {
   truncated?: boolean;
   editable?: boolean;
   hasHyperlinks?: boolean;
+  /** Bookmark anchors in this paragraph, in document order. */
+  bookmarks?: { name: string; start: number; end: number }[];
   pageBreakBefore?: boolean;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
@@ -121,7 +130,9 @@ export interface DocxBlock {
     align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     bold?: boolean;
     italic?: boolean;
-    underline?: boolean;
+    /** A style name underlines with that line style; `true` is single and
+     *  `false` clears it. Absent when the run inherits the paragraph default. */
+    underline?: boolean | UnderlineStyle;
     strike?: boolean;
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */
@@ -139,6 +150,8 @@ export interface DocxBlock {
     charSpacingPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    /** A paragraph bottom border, i.e. the Word "horizontal line". */
+    border?: 'horizontal';
   };
 }
 
@@ -184,6 +197,15 @@ export interface XlsxSheet {
   /** True when the tab has any tabColor, including theme or indexed colors
    * that expose no rgb value; use it to offer clearing such a color. */
   tabColored?: boolean;
+  /** True when this tab cannot be renamed (protection); the reason explains
+   * why, so the sheet menu can state it instead of failing silently. */
+  renameBlocked?: boolean;
+  renameReason?: string;
+  /** True when this tab cannot be deleted (it owns objects another part
+   * depends on, another tab's chart or pivot cache names it, or protection
+   * applies); the reason explains the exact blocker. */
+  deleteBlocked?: boolean;
+  deleteReason?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   defaultRowHeight?: number;
@@ -263,9 +285,13 @@ export interface OfficeInspectResult {
   editable?: boolean;
   readOnlyReason?: string;
   readOnlyCode?: string;
+  /** Whether any sheet can be duplicated (the objects' lifecycle locks it);
+   * sheet deletion is per sheet — blockers live on each sheet. */
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
   sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';
+  /** Whether any sheet can be renamed; per-sheet blockers live on each sheet. */
+  sheetRenameEditable?: boolean;
   annotationEditable?: boolean;
   pageRotationEditable?: boolean;
   pageStructureEditable?: boolean;

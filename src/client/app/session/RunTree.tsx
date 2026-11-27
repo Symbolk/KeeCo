@@ -1,19 +1,26 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
+import { ProcessGroupContext } from '@keeco/components/advanced/conversation/dsh/groupContext';
 import { localizedAssetField, projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
-import { localizedAsset } from '@keeco/contracts';
+import {
+  localizedAsset,
+  sessionPluginLifecycleSchema,
+  type SessionPluginProduct
+} from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
-import { useState, type JSX, type ReactNode } from 'react';
+import { useContext, useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SessionCallOwner } from '@keeco/client-ui';
 import type { SessionItemView } from './types';
 import {
   callFamily,
+  directCallChildren,
+  callVerb,
   presentCall,
   officeTargetName,
   formatCallValue,
@@ -32,6 +39,8 @@ import css from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css'
 import ToolResult from './tool-presentation/ToolResult';
 import ToolFileLink from './tool-presentation/ToolFileLink';
 import { ToolPluginLink } from './ToolPluginLink';
+import { PluginIdentityIcon } from '../plugins/catalog/PluginIdentityIcon';
+import { toolIcon } from './tool-presentation/toolIcon';
 import { toolFailureText } from './executionFailure';
 import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import './tool-presentation/tool.css';
@@ -45,6 +54,7 @@ interface RunTreeProps {
   /** Sub-tasks running side by side; only their steps branch off the baseline. */
   parallel?: ReadonlySet<string>;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
+  openBrowserResource?: SessionCallOwner['openBrowserResource'];
   /** Plugins may show their own view below a call row. The page turns this off like its other
    * plugin contributions, for remote sessions and revoked connections. */
   callExtensions?: boolean;
@@ -72,9 +82,7 @@ export default function RunTree(props: RunTreeProps): JSX.Element | null {
             {...props}
             key={child.itemId}
             item={child}
-            children={descendants.filter(
-              (row) => row.kind === 'call' && row.parentItemId === child.itemId
-            )}
+            children={directCallChildren(child.itemId, descendants)}
           />
         ))}
       </BranchEvidence>
@@ -90,6 +98,29 @@ export default function RunTree(props: RunTreeProps): JSX.Element | null {
   );
 }
 
+/** The plugin a call names as its provider, when the session recorded it as a loaded plugin.
+ * A built-in capability group named as provider has no plugin row: it stays in the details. */
+function recordedPlugin(
+  provider: string,
+  descendants: readonly SessionItemView[]
+): { product?: SessionPluginProduct } | undefined {
+  for (const item of descendants) {
+    const payload = record(item.payload);
+    const type = payload?.lastEventType;
+    if (payload?.pluginLifecycle === undefined && type !== 'plugin.applied') continue;
+    const title = typeof payload?.title === 'string' ? payload.title : '';
+    const name = title.replace(/^(?:载入插件|加载插件|加载)\s*/, '');
+    const lifecycle = sessionPluginLifecycleSchema.safeParse(payload?.pluginLifecycle);
+    const product = lifecycle.success ? lifecycle.data.product : undefined;
+    if (
+      (title !== name && name === provider) ||
+      (product && (product.name === provider || product.packageKey === provider))
+    )
+      return product ? { product } : {};
+  }
+  return undefined;
+}
+
 function ToolCallTree({
   item,
   children = [],
@@ -98,24 +129,29 @@ function ToolCallTree({
   renderInteraction,
   executionRelation,
   onOpenArtifact,
+  openBrowserResource,
   callExtensions
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
   const { i18n } = useTranslation();
+  const grouped = useContext(ProcessGroupContext);
   const view = presentCall(item.payload, i18n.language);
   const applicationDeclaration = record(record(view.technical)?.applicationDeclaration);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
   const summaryOnly = executionRelation === true;
+  // A delivered report, document or resource stays an accessory beside the row. A plain file
+  // is the row's subject, in the conversation as in the relation view.
   const file =
     linkedFile &&
-    (!summaryOnly ||
-      linkedFile.reportId ||
+    (linkedFile.reportId ||
       linkedFile.documentId ||
       (linkedFile.resourceId && linkedFile.versionRef))
       ? linkedFile
       : undefined;
-  const subject = projectFileActivity(view.identity)
+  const fileTarget = linkedFile && !file ? linkedFile : undefined;
+  const fileActivity = projectFileActivity(view.identity);
+  const subject = fileActivity
     ? view.subject
     : (linkedFile?.name ??
       (view.activity || !summaryOnly ? view.subject : undefined) ??
@@ -221,6 +257,7 @@ function ToolCallTree({
           ...(typeof installationId === 'string' ? { installationId } : {}),
           identity: view.identity,
           status: view.status,
+          ...(openBrowserResource ? { openBrowserResource } : {}),
           ...(view.callResult != null ? { result: view.callResult } : {})
         }
       : undefined;
@@ -243,6 +280,11 @@ function ToolCallTree({
   const inputFields = record(view.input);
   const command =
     !summaryOnly && view.category === 'command'
+      ? (inputFields?.command ?? inputFields?.cmd ?? inputFields?.script)
+      : undefined;
+  // A command names itself on its row, in the conversation as in the relation view.
+  const commandText =
+    view.category === 'command'
       ? (inputFields?.command ?? inputFields?.cmd ?? inputFields?.script)
       : undefined;
   const hasInput =
@@ -273,31 +315,91 @@ function ToolCallTree({
     view.provider && view.label.startsWith(`${view.provider} · `)
       ? view.label.slice(view.provider.length + 3)
       : view.label;
+  // A read, change, command or search is named by what it is doing or has done.
+  const verb = callVerb(view, i18n.language);
+  const title = verb === view.label ? operationLabel : verb;
+  const Icon = toolIcon(view.rowDisplay?.category ?? view.category);
+  const change = view.changeStat;
+  // The provider is named on the row only where the session recorded it as a loaded plugin.
+  const source = view.provider ? recordedPlugin(view.provider, descendants) : undefined;
+  // What the row names after its verb: the file, or else the command.
+  const named =
+    subject ?? (!fileTarget && typeof commandText === 'string' ? commandText : undefined);
+  // A read, change, command or search acts on something: the file it touched, or else the
+  // command or query it ran. That subject follows the verb directly, with no separator.
+  const subjectNode = fileTarget ? (
+    <ToolFileLink
+      file={fileTarget}
+      // The chip reads as the row always named the file: its name, or the project path and lines a read returned.
+      label={subject}
+      leading={grouped ? <Icon aria-hidden /> : undefined}
+      hint={fileActivity && view.subject?.startsWith(fileTarget.path) ? view.subject : undefined}
+      onOpenArtifact={onOpenArtifact}
+    />
+  ) : (
+    named
+  );
+  const showsSubject = verb !== view.label && subjectNode !== undefined;
+  // What else the call says: what it found, or how it ended.
+  const found =
+    view.resultSummary !== subject &&
+    view.resultSummary !== named &&
+    view.resultSummary !== errorText
+      ? view.resultSummary
+      : undefined;
+  const text = showsSubject
+    ? found
+    : [subject, !subject && typeof commandText === 'string' ? commandText : undefined, found]
+        .filter(Boolean)
+        .join(' · ');
+  const diffCount =
+    change && (change.added > 0 || change.removed > 0) ? (
+      <span
+        className="sess-tool-diff"
+        aria-label={
+          change.added > 0 && change.removed > 0
+            ? interfaceCopy('新增 {{v0}} 行，删除 {{v1}} 行', {
+                v0: change.added,
+                v1: change.removed
+              })
+            : change.added > 0
+              ? interfaceCopy('新增 {{v0}} 行', { v0: change.added })
+              : interfaceCopy('删除 {{v0}} 行', { v0: change.removed })
+        }
+      >
+        {change.added > 0 ? (
+          <span className="sess-tool-diff-added" aria-hidden>
+            +{change.added}
+          </span>
+        ) : null}
+        {change.removed > 0 ? (
+          <span className="sess-tool-diff-removed" aria-hidden>
+            −{change.removed}
+          </span>
+        ) : null}
+      </span>
+    ) : undefined;
   return (
     <div className="sess-dsh sess-tool-call" data-status={view.status}>
       <HostToolRow
         providerLink={
-          !summaryOnly && view.provider ? (
-            <ToolPluginLink name={view.provider} identity={view.identity} />
+          view.provider && (!summaryOnly || source) ? (
+            <ToolPluginLink
+              name={view.provider}
+              identity={view.identity}
+              mark={source?.product ? <PluginIdentityIcon product={source.product} /> : undefined}
+            />
           ) : undefined
         }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
-        label={`${operationLabel}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
-        title={operationLabel}
+        label={`${title}${named ? ` · ${named}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
+        title={title}
         hint={errorText}
         errorSummary={view.rowDisplay?.structured && expanded ? statusLabel : errorText}
         resultTone={view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
-        summary={[
-          !file ? subject : undefined,
-          !subject && typeof command === 'string' ? command : undefined,
-          view.resultSummary !== subject && view.resultSummary !== errorText
-            ? view.resultSummary
-            : undefined
-        ]
-          .filter(Boolean)
-          .join(' · ')}
+        summary={text}
         category={view.rowDisplay?.category ?? view.category}
         running={view.status === 'running'}
         open={expanded}
@@ -307,6 +409,8 @@ function ToolCallTree({
             ? statusLabel
             : undefined
         }
+        grouped={grouped}
+        subject={subjectNode}
         fileLink={
           file ? (
             <ToolFileLink
@@ -316,6 +420,7 @@ function ToolCallTree({
             />
           ) : undefined
         }
+        diffCount={diffCount}
       />
       {callOwner ? <SlotOutlet name="session.call" owner={callOwner} /> : null}
       <div hidden={!expanded}>
@@ -433,7 +538,8 @@ function ToolCallTree({
             </ToolBody>
           )}
           <div className="sess-tool-attribution">
-            {summaryOnly && view.provider ? (
+            {/* A provider the row does not name is still read in the details. */}
+            {summaryOnly && view.provider && !source ? (
               <span aria-label={interfaceCopy('工具来源')}>
                 <ToolPluginLink name={view.provider} identity={view.identity} />
               </span>
@@ -463,12 +569,11 @@ function ToolCallTree({
             <RunTree
               key={child.itemId}
               item={child}
-              children={descendants.filter(
-                (candidate) => candidate.kind === 'call' && candidate.parentItemId === child.itemId
-              )}
+              children={directCallChildren(child.itemId, descendants)}
               descendants={descendants}
               renderInteraction={renderInteraction}
               callExtensions={callExtensions}
+              openBrowserResource={openBrowserResource}
               executionRelation={executionRelation}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}
@@ -496,9 +601,7 @@ export function CallActivity({
         <RunTree
           key={item.itemId}
           item={item}
-          children={descendants.filter(
-            (child) => child.kind === 'call' && child.parentItemId === item.itemId
-          )}
+          children={directCallChildren(item.itemId, descendants)}
           descendants={descendants}
           parallel={parallel}
           onOpenArtifact={onOpenArtifact}

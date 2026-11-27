@@ -12,12 +12,12 @@ import {
 } from 'react';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import type { OfficeSelection } from '@keeco/shared/api/types/office';
-import { Button, IconButton, Select } from '@keeco/components/basic';
+import { Button, IconButton, ListItemButton, Select } from '@keeco/components/basic';
 import {
   AppearanceRow,
   appearanceSelectProps
 } from '@keeco/components/advanced/AppearanceSettings';
-import { ArrowLeft, FileText, Settings2, TextQuote } from 'lucide-react';
+import { ArrowLeft, FileText, Settings2, Quote } from 'lucide-react';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
@@ -173,7 +173,7 @@ export function OfficeReferenceSettings({ documentId }: { documentId: string }) 
           aria-label={interfaceCopy('查看 {{v0}} 处引用', { v0: references.length })}
           aria-expanded={expanded}
         >
-          <TextQuote size={16} aria-hidden />
+          <Quote size={16} aria-hidden />
           <span>{interfaceCopy('引用')}</span>
           <span className="office-reference-count">{references.length}</span>
         </Button>
@@ -206,8 +206,7 @@ export function OfficeReferenceSettings({ documentId }: { documentId: string }) 
           <ul onMouseLeave={() => show()}>
             {references.map((reference) => (
               <li key={JSON.stringify(reference.selection)}>
-                <Button
-                  htmlType="button"
+                <ListItemButton
                   className="office-reference-list-item"
                   aria-label={`${reference.selection.name} ${reference.selection.label}`}
                   onMouseEnter={() => show(reference.selection)}
@@ -223,7 +222,7 @@ export function OfficeReferenceSettings({ documentId }: { documentId: string }) 
                     <span>{reference.selection.name}</span>
                     <small>{reference.selection.label}</small>
                   </span>
-                </Button>
+                </ListItemButton>
               </li>
             ))}
           </ul>

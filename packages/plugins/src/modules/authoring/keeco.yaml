@@ -1,0 +1,178 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: keeco-creation
+  version: 0.1.0
+  title: KeeCo 创作
+  description: 创建和改进技能、智能体、KeeCo 插件与工作流，审阅候选清单和差异后发布。
+  i18n:
+    en:
+      title: KeeCo-Creation
+      description: Create and improve skills, agents, KeeCo plugins, and workflows with a reviewed release candidate.
+spec:
+  contains:
+    skills:
+      - keeco-creation
+      - keeco-package-assembly
+      - create-skill
+      - optimize-skill
+      - create-agent
+      - optimize-agent
+      - create-plugin
+      - optimize-plugin
+      - create-workflow
+      - optimize-workflow
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: keeco-creation
+  title: KeeCo 创作
+  description: 基于需求或已发布版本，生成可校验、可审阅的候选发行包。
+  i18n:
+    en:
+      title: KeeCo-Creation
+      description: Prepare a verifiable release candidate from requirements or a published baseline.
+spec:
+  path: skills/keeco-creation/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: keeco-package-assembly
+  title: KeeCo 包组装
+  description: 描述包内成员归属、引用和权限，生成完整候选清单。
+  i18n:
+    en:
+      title: KeeCo Package Assembly
+      description: Describe package ownership, references and permissions in a complete manifest.
+spec:
+  path: skills/keeco-package-assembly/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: create-skill
+  title: 技能创建
+  description: 从任务需求生成技能指令与示例。
+  labels:
+    keeco.dev/creation-kind: Skill
+    keeco.dev/creation-mode: create
+  i18n:
+    en:
+      title: Create a skill
+      description: Turn requirements into skill instructions and examples.
+spec:
+  path: skills/create-skill/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: optimize-skill
+  title: 技能优化
+  description: 基于现有技能改进指令或示例。
+  labels:
+    keeco.dev/creation-kind: Skill
+    keeco.dev/creation-mode: optimize
+  i18n:
+    en:
+      title: Optimize a skill
+      description: Improve the instructions or examples of an existing skill.
+spec:
+  path: skills/optimize-skill/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: create-agent
+  title: 智能体创建
+  description: 组合任务指令、模型和所需能力形成智能体。
+  labels:
+    keeco.dev/creation-kind: Agent
+    keeco.dev/creation-mode: create
+  i18n:
+    en:
+      title: Create an agent
+      description: Compose instructions, a model, and the required capabilities into an agent.
+spec:
+  path: skills/create-agent/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: optimize-agent
+  title: 智能体优化
+  description: 基于现有智能体改进指令、能力组合或图。
+  labels:
+    keeco.dev/creation-kind: Agent
+    keeco.dev/creation-mode: optimize
+  i18n:
+    en:
+      title: Optimize an agent
+      description: Improve the instructions, capability composition, or graph of an existing agent.
+spec:
+  path: skills/optimize-agent/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: create-plugin
+  title: 插件创建
+  description: 组装插件成员、引用、入口与权限。
+  labels:
+    keeco.dev/creation-kind: Plugin
+    keeco.dev/creation-mode: create
+  i18n:
+    en:
+      title: Create a plugin
+      description: Assemble plugin members, references, entry points, and permissions.
+spec:
+  path: skills/create-plugin/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: optimize-plugin
+  title: 插件优化
+  description: 基于已发行插件改进成员或对外契约。
+  labels:
+    keeco.dev/creation-kind: Plugin
+    keeco.dev/creation-mode: optimize
+  i18n:
+    en:
+      title: Optimize a plugin
+      description: Improve members or public contracts from a released plugin.
+spec:
+  path: skills/optimize-plugin/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: create-workflow
+  title: 工作流创建
+  description: 把任务转换为带输入、输出和控制边的工作流。
+  labels:
+    keeco.dev/creation-kind: Workflow
+    keeco.dev/creation-mode: create
+  i18n:
+    en:
+      title: Create a workflow
+      description: Turn a task into a workflow with input, output, and control edges.
+spec:
+  path: skills/create-workflow/SKILL.md
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: optimize-workflow
+  title: 工作流优化
+  description: 基于现有工作流改进节点或执行路径。
+  labels:
+    keeco.dev/creation-kind: Workflow
+    keeco.dev/creation-mode: optimize
+  i18n:
+    en:
+      title: Optimize a workflow
+      description: Improve nodes or execution paths from an existing workflow.
+spec:
+  path: skills/optimize-workflow/SKILL.md

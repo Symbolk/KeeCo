@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
+  Download,
   FolderInput,
   Globe,
   Network,
   Pencil,
   ScanSearch,
-  Sparkles,
   Store,
   Terminal,
   type LucideIcon
@@ -18,6 +18,7 @@ import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { marketAgentEditorHref } from '@keeco/shared/menu/marketRoutes';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import type { CatalogCategory } from '../../workspace/capabilitySections';
 import { SessionSkillInstall } from '@keeco/plugins/skills/client/SessionSkillInstall';
 import type { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
@@ -39,7 +40,9 @@ export function CapabilityAddMenu({
   onMarket,
   onMcpConnect,
   externalDialogOpen,
-  onDiscover
+  onDiscover,
+  onDiscoverSkills,
+  communityAction
 }: {
   category: CatalogCategory;
   busy: boolean;
@@ -51,9 +54,13 @@ export function CapabilityAddMenu({
   onMarket(): void;
   onMcpConnect(transport: 'streamable-http' | 'stdio'): void;
   onDiscover?: () => void;
+  onDiscoverSkills?: () => void;
+  communityAction?: { label: string; run: () => void };
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
+  // The editor's back arrow returns to the page whose add menu opened it.
+  const origin = marketDetailOrigin(useLocation());
   const [dialog, setDialog] = useState<AgentProtocol | 'skill-import' | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnToMenu = useRef(false);
@@ -71,14 +78,12 @@ export function CapabilityAddMenu({
     returnToMenu.current = true;
     open();
   }
-  const create = (launchPrompt: string) =>
-    menuItem('create', '使用 KeeCo 创建', Sparkles, () =>
-      navigate('/session', { state: { launchPrompt } })
-    );
   const localImport = canImport
     ? menuItem('import', '本地导入', FolderInput, () => launch(onImport))
     : null;
-  const canAuthor = !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
+  const community = communityAction
+    ? menuItem('community', communityAction.label, Globe, communityAction.run)
+    : null;
   let items: NonNullable<MenuProps['items']>;
   switch (category) {
     case 'agents': {
@@ -87,9 +92,10 @@ export function CapabilityAddMenu({
         !user?.unavailableFeatures?.includes('agentCatalog');
       items = [
         canEdit
-          ? menuItem('manual', '手工创建', Pencil, () => navigate(marketAgentEditorHref()))
+          ? menuItem('manual', '手工创建', Pencil, () =>
+              navigate(marketAgentEditorHref(), { state: origin })
+            )
           : null,
-        canAuthor ? create('/agent-creator ') : null,
         menuItem(
           'a2a',
           'A2A 接入',
@@ -101,22 +107,26 @@ export function CapabilityAddMenu({
           'ACP 接入',
           Terminal,
           directory.supported ? () => launch(() => setDialog('ACP')) : undefined
-        )
+        ),
+        community
       ];
       break;
     }
     case 'skills':
       items = [
         localImport,
-        menuItem('external', '外部导入', Globe, () => launch(() => setDialog('skill-import'))),
-        canAuthor ? create('/skill-creator ') : null
+        menuItem('external', '外部导入', Download, () => launch(() => setDialog('skill-import'))),
+        onDiscoverSkills
+          ? menuItem('discover-skills', '发现技能', ScanSearch, onDiscoverSkills)
+          : null,
+        community
       ];
       break;
     case 'plugins':
       items = [
         localImport,
         canImport ? menuItem('market', 'DSH 插件市场', Store, onMarket) : null,
-        create(copy('我想创建一个可导入 KeeCo 的插件，用来'))
+        community
       ];
       break;
     case 'mcp':

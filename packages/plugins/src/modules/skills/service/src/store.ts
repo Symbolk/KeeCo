@@ -26,7 +26,8 @@ export interface SkillStore {
     tenantId: string,
     id: string,
     localization: AssetLocalization,
-    now: Date
+    now: Date,
+    expectedLatestRevisionId?: string | null
   ): Promise<boolean>;
   updateSkillStatus(
     tenantId: string,
@@ -60,6 +61,8 @@ export interface SkillStore {
     skipIfLatestDigest?: string;
     /** Compare-and-swap publication guard, checked under the skill row lock. */
     expectedLatestRevisionId?: string | null;
+    /** Apply this profile patch only when a new revision commits. */
+    profile?: AssetLocalization;
     /** Creator confirmation guard, checked atomically with the publication. */
     expectedDraft?: {
       ownerUserId: string;

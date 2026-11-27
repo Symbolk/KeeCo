@@ -429,20 +429,30 @@ export class SqliteRunStore implements RunStore {
       sessions?: SqliteSessionLedgerQueries;
     } = {}
   ): Promise<SqliteRunStore> {
-    await applyDomainMigrations(database, 'agent-runtime', [
-      { version: RUN_STORE_SCHEMA_VERSION, statements: runStoreMigrateStatements() },
-      { version: 2, statements: [{ sql: RUN_CONNECTION_SCHEMA_SQL, script: true }] },
-      { version: 3, statements: [{ sql: RUN_CONNECTION_PROTOCOL_SCHEMA_SQL, script: true }] },
-      { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] },
-      {
-        version: 5,
-        statements: [
-          {
-            sql: 'CREATE INDEX IF NOT EXISTS agent_runs_parent_idx ON agent_runs(parent_run_id) WHERE parent_run_id IS NOT NULL'
-          }
-        ]
-      }
-    ]);
+    await database.coordinate('agent-runtime:initialize', async () => {
+      await applyDomainMigrations(database, 'agent-runtime', [
+        { version: RUN_STORE_SCHEMA_VERSION, statements: runStoreMigrateStatements() },
+        { version: 2, statements: [{ sql: RUN_CONNECTION_SCHEMA_SQL, script: true }] },
+        { version: 3, statements: [{ sql: RUN_CONNECTION_PROTOCOL_SCHEMA_SQL, script: true }] },
+        { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] },
+        {
+          version: 5,
+          statements: [
+            {
+              sql: 'CREATE INDEX IF NOT EXISTS agent_runs_parent_idx ON agent_runs(parent_run_id) WHERE parent_run_id IS NOT NULL'
+            }
+          ]
+        },
+        {
+          version: 6,
+          statements: [
+            {
+              sql: "CREATE INDEX IF NOT EXISTS agent_runs_active_status_idx ON agent_runs(execution_scope, created_at, id) WHERE status IN ('pending', 'running', 'canceling')"
+            }
+          ]
+        }
+      ]);
+    });
     return new SqliteRunStore(database, options.composition, options.sessions);
   }
 
@@ -1321,7 +1331,7 @@ export class SqliteRunStore implements RunStore {
     scope: RunScope,
     options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]> {
-    const params: SqliteValue[] = [scope.tenantId, scope.workspaceId, options.limit];
+    const params: SqliteValue[] = [scope.tenantId, scope.workspaceId];
     let clause = '';
     if (options.afterCreatedAt && options.afterRunId) {
       params.push(iso(options.afterCreatedAt), options.afterRunId);
@@ -1334,7 +1344,7 @@ export class SqliteRunStore implements RunStore {
     const result = await this.database.query(
       `SELECT * FROM agent_runs WHERE tenant_id = ? AND workspace_id = ? ${clause}
        ORDER BY created_at, id LIMIT ?`,
-      params
+      [...params, options.limit]
     );
     return result.rows.map((row) => toRun(row as RunRow));
   }

@@ -328,6 +328,62 @@ describe('data: personal local authority ceiling trusted source', () => {
     }
   });
 
+  it('refuses cross-tenant onBehalfOf representatives while allowing same-tenant users', async () => {
+    const ctx = await world();
+    try {
+      const sameTenantUserId = newEntityId();
+      const foreignTenantId = newEntityId();
+      const foreignUserId = newEntityId();
+      await ctx.db.transaction([
+        {
+          sql: "INSERT INTO identity_users(id,tenant_id,email,display_name,created_at,updated_at) VALUES (?,?, 'peer@keeco.test','Same Tenant Peer',?,?)",
+          params: [
+            sameTenantUserId,
+            ctx.ids.tenantId,
+            '2026-10-17T10:00:00.000Z',
+            '2026-10-17T10:00:00.000Z'
+          ]
+        },
+        {
+          sql: "INSERT INTO identity_tenants(id,name,kind,status,created_at) VALUES (?,'foreign-org','organization','active',?)",
+          params: [foreignTenantId, '2026-10-17T10:00:00.000Z']
+        },
+        {
+          sql: "INSERT INTO identity_users(id,tenant_id,email,display_name,created_at,updated_at) VALUES (?,?, 'foreign@keeco.test','Foreign User',?,?)",
+          params: [
+            foreignUserId,
+            foreignTenantId,
+            '2026-10-17T10:00:00.000Z',
+            '2026-10-17T10:00:00.000Z'
+          ]
+        }
+      ]);
+      const serviceAccountId = await ctx.seedServiceAccount({});
+      const crossTenant = await ctx.source.ceiling({
+        subject: { kind: 'service_account', serviceAccountId },
+        onBehalfOf: { userId: foreignUserId }
+      });
+      expect(crossTenant).toMatchObject({ ok: false, code: 'authority_on_behalf_of_unknown' });
+      expect(await ctx.auditCount('authority.ceiling.refused')).toBe(1);
+      expect(await ctx.auditCount('authority.ceiling.resolved')).toBe(0);
+
+      const sameTenant = await ctx.source.ceiling({
+        subject: { kind: 'service_account', serviceAccountId },
+        onBehalfOf: { userId: sameTenantUserId }
+      });
+      expect(sameTenant).toMatchObject({
+        ok: true,
+        facts: {
+          tenantId: ctx.ids.tenantId,
+          onBehalfOf: { userId: sameTenantUserId }
+        }
+      });
+      expect(await ctx.auditCount('authority.ceiling.resolved')).toBe(1);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
   it('pins the A03 consumption shape: tenantId/workspaceId/onBehalfOf.userId survive verbatim', async () => {
     const ctx = await world();
     try {

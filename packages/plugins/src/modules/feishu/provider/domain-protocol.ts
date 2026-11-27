@@ -139,13 +139,13 @@ export const feishuDomainOperations: readonly FeishuDomainOperation[] = [
       scope: 'space:document:retrieve',
       resourceType: 'feishu.folder'
     },
-    z.object({ folderToken: token }).strict(),
+    z.object({ folderToken: token.optional() }).strict(),
     async ({ folderToken }, transport) => ({
-      folderToken,
+      folderToken: folderToken ?? null,
       files: await pages(
         (cursor) =>
           transport.json(
-            `drive/v1/files?${new URLSearchParams({ folder_token: folderToken, page_size: '200', user_id_type: 'open_id', ...(cursor ? { page_token: cursor } : {}) })}`
+            `drive/v1/files?${new URLSearchParams({ ...(folderToken ? { folder_token: folderToken } : {}), page_size: '200', user_id_type: 'open_id', ...(cursor ? { page_token: cursor } : {}) })}`
           ),
         (value) => {
           const data = z

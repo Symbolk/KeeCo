@@ -1,6 +1,4 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { projectFileActivity } from '@keeco/contracts';
-import { dshProcessTitle } from '@keeco/session/conversation';
 import { useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import '@keeco/components/advanced/conversation/dsh/host.css';
@@ -14,6 +12,15 @@ import {
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { presentCall } from './callPresentation';
+import { ChangeFileChips } from './ChangeFileChips';
+import {
+  activityLabelsFor,
+  changeOnly,
+  closedGroupTitle,
+  liveActivityLabel,
+  statisticsActivity,
+  summarizeGroup
+} from './processStatistics';
 import './conversation.css';
 
 function groupsSteps(turnClosed: boolean) {
@@ -27,36 +34,6 @@ export interface GroupActivity {
   itemId: string;
   indicator: ReactNode;
   fallback: ReactNode;
-}
-const activityLabels: Record<string, string> = {
-  thinking: '思考',
-  read: '读取文件',
-  readImage: '查看图片',
-  search: '搜索资料',
-  edit: '编辑文件',
-  write: '写入文件',
-  commands: '执行命令',
-  code: '运行代码',
-  webSearch: '搜索网页',
-  webFetch: '读取网页',
-  subagents: '委派任务',
-  plan: '更新计划',
-  questions: '提问',
-  tools: '使用工具',
-  context: '读取上下文'
-};
-function processTranslation(
-  key: string,
-  values: Record<string, string> | undefined,
-  labels: Record<string, string>
-): string {
-  if (key.endsWith('sharedPrefix')) return interfaceCopy('已');
-  if (key.endsWith('joinTwo')) return `${values?.first}、${values?.second}`;
-  if (key.endsWith('comma')) return '、';
-  if (key.endsWith('more')) return `${values?.title}${interfaceCopy('等操作')}`;
-  return interfaceCopy('已{{v0}}', {
-    v0: interfaceCopy(labels[key.split('.').at(-1)!] ?? '处理')
-  });
 }
 function ProcessGroup({
   sessionId,
@@ -76,37 +53,47 @@ function ProcessGroup({
   parallelGroup: (entry: TimelineEntry) => string | undefined;
 }) {
   const summary = group.summary;
-  const labels = { ...activityLabels };
-  let fileSearches = 0;
-  let discoveries = 0;
+  const labels = activityLabelsFor(group);
+  const statistics = summarizeGroup(group, labels);
   let workflowProgress: string | undefined;
   for (const entry of group.entries) {
     if (entry.kind !== 'item' || entry.item.kind !== 'call') continue;
     const tool = (entry.item.payload as { tool?: string } | null)?.tool;
-    if (tool?.startsWith('plugin.native-')) {
+    if (tool?.startsWith('plugin.native-'))
       workflowProgress = presentCall(entry.item.payload).workflowProgress ?? workflowProgress;
-    }
-    if (tool && projectFileActivity(tool) === 'fileFind') fileSearches++;
-    if (tool === 'tools.load' || tool === 'capabilities.search') discoveries++;
   }
-  // Specialize a DSH activity label only when it accounts for every call of that kind.
-  for (const { kind, count } of summary.counts) {
-    if (kind === 'search' && count === fileSearches) labels.search = '查找文件';
-    if (kind === 'tools' && count === discoveries) labels.tools = '查看可用能力';
-  }
-  const activity = group.closed
-    ? (summary.counts[0]?.kind ?? 'thinking')
-    : (summary.running ?? 'thinking');
-  const label = group.closed
-    ? dshProcessTitle(summary, (key, values) => processTranslation(key, values, labels))
-    : interfaceCopy('正在{{v0}}', {
-        v0: interfaceCopy(labels[activity] ?? '处理')
-      });
+  // A closed group reads as counted statistics; the running tail keeps its live activity.
+  const activity = group.closed ? statisticsActivity(statistics) : (summary.running ?? 'thinking');
+  const label = group.closed ? closedGroupTitle(statistics) : liveActivityLabel(labels, activity);
   const title =
     workflowProgress ??
     (transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
       ? `${label} · ${summary.runningDetail}`
       : label);
+  // Only a group that changed files and did nothing else names them in its header.
+  const files = group.closed && changeOnly(statistics) ? statistics.files : undefined;
+  const collapsedTitle = files ? (
+    <>
+      {files.length === 1 && !statistics.unresolved ? interfaceCopy('已修改') : title}
+      <ChangeFileChips files={files} />
+    </>
+  ) : undefined;
+  // One member is its own row: a counted header would only hide the call behind a click.
+  if (grouped && group.entries.length === 1) {
+    const entry = group.entries[0]!;
+    return (
+      <div
+        className="sess-process-single"
+        data-chat-group-key={group.key}
+        data-chat-flow-key={group.key}
+        data-chat-anchor-key={`group:${group.key}`}
+        hidden={!visible}
+      >
+        <div data-process-item-id={conversationEntryKey(entry)}>{renderEntry(entry)}</div>
+        {indicator}
+      </div>
+    );
+  }
   return (
     <ChatProcessGroup
       grouped={grouped}
@@ -115,6 +102,7 @@ function ProcessGroup({
       closed={group.closed}
       activity={activity}
       title={title}
+      collapsedTitle={collapsedTitle}
       trailing={
         <>
           {group.hasFailure && (

@@ -1,0 +1,40 @@
+.creator-skill-editor {
+  display: grid;
+  gap: var(--keeco-space-4);
+}
+.creator-skill-instruction {
+  font-family: var(--keeco-font-mono, ui-monospace, monospace);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.creator-skill-source {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.creator-skill-file {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--keeco-space-3);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+}
+.creator-skill-file > h3 {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-weight: var(--keeco-weight-medium);
+}
+.creator-skill-file > pre {
+  max-block-size: 18rem;
+  margin: 0;
+  overflow: auto;
+  color: var(--keeco-color-text-body);
+  font-family: var(--keeco-font-mono, ui-monospace, monospace);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

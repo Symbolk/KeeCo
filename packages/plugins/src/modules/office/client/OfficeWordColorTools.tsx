@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, ColorSwatch, Tooltip } from '@keeco/components/basic';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
 import { ChevronDown, ChevronRight, PaintBucket } from 'lucide-react';
@@ -118,6 +118,27 @@ export function OfficeWordColorTool({
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const keyboardOpenRef = useRef(false);
+  const focusPanel = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !node.isConnected || !keyboardOpenRef.current) return;
+    const target = node.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (!target) return;
+    keyboardOpenRef.current = false;
+    target.focus();
+  }, []);
+  const attachPanel = useCallback(
+    (node: HTMLDivElement | null) => {
+      panelRef.current = node;
+      focusPanel(node);
+    },
+    [focusPanel]
+  );
+  useEffect(() => {
+    if (open) focusPanel(panelRef.current);
+    else keyboardOpenRef.current = false;
+  }, [open, focusPanel]);
   const shading = kind === 'shading';
   const label = shading ? interfaceCopy('底纹颜色') : interfaceCopy('文字颜色');
   const unavailable = disabled || !onChange;
@@ -127,8 +148,12 @@ export function OfficeWordColorTool({
   const lastColor = recent[0] || explicit || (shading ? '#FFFF00' : '#263445');
   const pick = (color: string, close = true) => {
     if (unavailable) return;
+    const keyboardClose = close && panelRef.current?.contains(document.activeElement);
     onChange?.(color);
-    if (close) setOpen(false);
+    if (close) {
+      setOpen(false);
+      if (keyboardClose) triggerRef.current?.focus();
+    }
   };
   const swatches = (colors: string[], name: string) => (
     <div className="office-word-color-grid" role="listbox" aria-label={name} onKeyDown={moveSwatch}>
@@ -172,10 +197,14 @@ export function OfficeWordColorTool({
       </Tooltip>
       <OfficeToolbarPopover
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={(nextOpen) => {
+          keyboardOpenRef.current = nextOpen && document.activeElement === triggerRef.current;
+          setOpen(nextOpen);
+        }}
         placement="bottomLeft"
         trigger={(expanded) => (
           <Button
+            ref={triggerRef}
             type="text"
             size="small"
             className="office-word-split-arrow"
@@ -184,11 +213,12 @@ export function OfficeWordColorTool({
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}
           >
-            <ChevronDown size={10} aria-hidden />
+            <ChevronDown size={12} aria-hidden />
           </Button>
         )}
       >
         <div
+          ref={attachPanel}
           className="office-word-color-panel"
           role="group"
           aria-label={interfaceCopy('{{v0}}色板', { v0: label })}
@@ -196,18 +226,18 @@ export function OfficeWordColorTool({
           <Tooltip
             title={
               shading
-                ? interfaceCopy('无颜色 · 清除字符底纹')
-                : interfaceCopy('默认 · 恢复继承的文字颜色')
+                ? interfaceCopy('无底纹颜色 · 清除字符底纹')
+                : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
             }
           >
-            <span className="office-word-color-reset" tabIndex={0}>
+            <span className="office-word-color-reset" tabIndex={unavailable ? 0 : undefined}>
               <Button
                 type="text"
                 disabled={unavailable}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => pick('none')}
               >
-                {shading ? interfaceCopy('无颜色') : interfaceCopy('默认')}
+                {shading ? interfaceCopy('无底纹颜色') : interfaceCopy('默认文字颜色')}
               </Button>
             </span>
           </Tooltip>
@@ -223,9 +253,9 @@ export function OfficeWordColorTool({
           </div>
           <div className="office-word-custom-color">
             <ColorInput
-              placement="right"
+              placement="rightTop"
               aria-label={interfaceCopy('{{v0}}更多颜色', { v0: label })}
-              value={value || (shading ? '#FFFF00' : '#263445')}
+              value={explicit || (shading ? '#FFFF00' : '#263445')}
               disabled={unavailable}
               onChange={(color) => pick(color, false)}
             >

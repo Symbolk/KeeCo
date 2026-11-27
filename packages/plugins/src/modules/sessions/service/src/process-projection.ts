@@ -1,4 +1,10 @@
-import { sessionProcessSchema, type SessionItemView, type SessionProcess } from '@keeco/contracts';
+import {
+  sessionPluginLifecycleSchema,
+  sessionProcessSchema,
+  type SessionPluginLifecycleState,
+  type SessionItemView,
+  type SessionProcess
+} from '@keeco/contracts';
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -33,13 +39,56 @@ const statuses: Record<string, SessionProcess['status']> = {
   cancelled: 'cancelled'
 };
 
+/** A plugin's lifecycle read through the existing status vocabulary. An assembled plugin is
+ * a finished mount and so is a released one; only a reader of the checkpoint tells them apart. */
+const PLUGIN_LIFECYCLE_STATUS = {
+  pending: 'waiting',
+  mounting: 'running',
+  mounted: 'succeeded',
+  releasing: 'running',
+  released: 'succeeded',
+  failed: 'failed'
+} as const satisfies Record<SessionPluginLifecycleState, SessionProcess['status']>;
+
+/** Result readbacks and capability discovery are bookkeeping, not work the user follows.
+ * Keep this equal to the lookups that publish no reply (agent-runtime session-lookup). */
+const bookkeepingLookups = new Set([
+  'tools.load',
+  'catalog.search',
+  'agent.result',
+  'office.listthemes',
+  'office.listtemplates',
+  'agent.capabilities',
+  'catalog.result'
+]);
+/** A lookup leaves the conversation unless it failed or waits for the user: that one is
+ * something to diagnose or answer. */
+const isBookkeepingLookup = (item: SessionItemView, status: SessionProcess['status']): boolean =>
+  item.kind === 'call' &&
+  !['failed', 'cancelled', 'waiting'].includes(status) &&
+  bookkeepingLookups.has(text(object(item.payload)['tool']) ?? '');
+
 /** The server owns interpretation of domain facts. Both storage adapters and
  * all clients receive this projection after the existing authorized hydration.
  * No text matching, tool-name regex or client-side business lineage inference. */
 export function projectSessionProcess(item: SessionItemView): SessionProcess {
   const p = object(item.payload);
   const committed = sessionProcessSchema.safeParse(p['conversation']);
-  if (committed.success && p['lastEventType'] !== 'process.updated') return committed.data;
+  if (committed.success && p['lastEventType'] !== 'process.updated') {
+    // Committed snapshots read the same as live rows, so earlier history follows the rule too.
+    if (isBookkeepingLookup(item, committed.data.status))
+      return committed.data.visibility === 'trajectory'
+        ? committed.data
+        : { ...committed.data, visibility: 'trajectory' };
+    // The row's latest lifecycle checkpoint decides how its plugin stands, whatever event
+    // the snapshot was computed for.
+    const lifecycle = sessionPluginLifecycleSchema.safeParse(p['pluginLifecycle']);
+    if (!lifecycle.success) return committed.data;
+    const status = PLUGIN_LIFECYCLE_STATUS[lifecycle.data.state];
+    return status === committed.data.status
+      ? committed.data
+      : { ...committed.data, kind: 'plugin', status };
+  }
   if (p['lastEventType'] === 'process.updated') {
     const checkpoint = sessionProcessSchema.safeParse(p['process']);
     return checkpoint.success
@@ -108,6 +157,13 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
       kind = 'skill';
       title = text(p['title']) ?? '加载技能';
       status = 'succeeded';
+    }
+    // The row keeps its latest lifecycle checkpoint whatever event arrived last.
+    const lifecycle = sessionPluginLifecycleSchema.safeParse(p['pluginLifecycle']);
+    if (lifecycle.success) {
+      kind = 'plugin';
+      title = text(p['title']) ?? '装配应用能力';
+      status = PLUGIN_LIFECYCLE_STATUS[lifecycle.data.state];
     }
   }
   if (item.kind === 'question') {
@@ -190,7 +246,8 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
     p['tool'] === 'agent.plan' ||
     p['tool'] === 'session.title' ||
     (p['tool'] === 'agent.finish' && status === 'succeeded') ||
-    (kind !== 'plugin' && receipt['adoption'] === 'execution_binding');
+    (kind !== 'plugin' && receipt['adoption'] === 'execution_binding') ||
+    isBookkeepingLookup(item, status);
   const background =
     item.kind !== 'user_message' && p['origin'] === 'meeting-organizer' && !p['rejected'];
   const emptyPublicMessage =

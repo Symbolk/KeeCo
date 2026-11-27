@@ -64,6 +64,8 @@ export async function loadPublishedPluginResources(
       publisher: resource.item.publisherName,
       originalVersion: resource.version.label,
       digest: resource.version.artifactDigest,
+      // The catalog lists what the host classified; an unclassified entry stays the user's.
+      origin: resource.origin ?? 'user',
       resource,
       components: [
         {

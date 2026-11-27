@@ -383,7 +383,9 @@ it('shows the capacity field for a fixed Anthropic preset and clears it when swi
 });
 
 it('shows a clicked provider as a connection panel with its known models', async () => {
-  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({ id: 'catalog-1' } as SelfMaasCatalogView);
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'catalog-1'
+  } as SelfMaasCatalogView);
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
@@ -402,6 +404,9 @@ it('shows a clicked provider as a connection panel with its known models', async
   expect((screen.getByLabelText('Base URL') as HTMLInputElement).value).toBe(
     'https://api.moonshot.ai/v1'
   );
+  const alias = screen.getByLabelText('供应商别称') as HTMLInputElement;
+  expect(alias.value).toBe('Moonshot AI · Kimi');
+  fireEvent.change(alias, { target: { value: '个人 Kimi' } });
   expect(screen.getByRole('combobox', { name: 'API 格式' })).toBeTruthy();
   expect(screen.getByText('kimi-k2.6')).toBeTruthy();
   expect(screen.queryByText('1M')).toBeNull();
@@ -415,7 +420,8 @@ it('shows a clicked provider as a connection panel with its known models', async
       expect.objectContaining({
         baseUrl: 'https://api.moonshot.ai/v1',
         apiKey: 'test-kimi-key',
-        name: 'Moonshot AI · Kimi'
+        name: 'Moonshot AI · Kimi',
+        alias: '个人 Kimi'
       })
     )
   );
@@ -433,7 +439,9 @@ it('shows a clicked provider as a connection panel with its known models', async
 });
 
 it('updates switch state on a saved connection without creating another provider', async () => {
-  vi.spyOn(selfMaasCatalogApi, 'update').mockResolvedValue({ id: 'updated' } as SelfMaasCatalogView);
+  vi.spyOn(selfMaasCatalogApi, 'update').mockResolvedValue({
+    id: 'updated'
+  } as SelfMaasCatalogView);
   const saved = {
     ...provider,
     id: 'moonshot-provider',
@@ -474,6 +482,8 @@ it('updates switch state on a saved connection without creating another provider
     </QueryClientProvider>
   );
   await screen.findByText('已加入 2 个模型');
+  expect((screen.getByLabelText('供应商别称') as HTMLInputElement).value).toBe(saved.name);
+  fireEvent.change(screen.getByLabelText('供应商别称'), { target: { value: '备用 Kimi' } });
   expect(screen.getByRole('switch', { name: '启用 kimi-k2.6' }).getAttribute('aria-checked')).toBe(
     'true'
   );
@@ -488,6 +498,7 @@ it('updates switch state on a saved connection without creating another provider
       'moonshot-provider',
       expect.objectContaining({
         name: 'Moonshot AI · Kimi',
+        alias: '备用 Kimi',
         baseUrl: 'https://api.moonshot.ai/v1'
       })
     )

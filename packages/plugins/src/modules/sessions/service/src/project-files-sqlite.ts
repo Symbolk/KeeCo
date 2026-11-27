@@ -13,6 +13,7 @@ import { migrateProjectFileTree } from './project-file-tree-migration.js';
 import { SqliteProjectFileTree } from './project-file-tree-sqlite.js';
 import { SqliteProjects } from './projects-sqlite.js';
 import { ProjectError } from './project-errors.js';
+import { lineChangeStat } from './project-line-changes.js';
 import type { ProjectActor } from './project-store.js';
 import {
   applyFileEdit,
@@ -259,6 +260,19 @@ export class SqliteProjectFiles implements ProjectFileStore {
       const prior = await this.row(actor, id, path);
       const next = await plan(prior);
       if (next.unchanged) return view(prior!);
+      // The lines this mutation added and removed, when both sides are text. A deleted or
+      // binary predecessor has no text to compare, so the write counts as a creation.
+      const text = (bytes: Buffer) => bytes.toString('utf8');
+      const live = prior && prior.deleted_at === null ? prior : undefined;
+      const previous =
+        live && Number(live.is_text) === 1 ? text(Buffer.from(live.content as Uint8Array)) : null;
+      const changes = next.remove
+        ? previous === null
+          ? undefined
+          : lineChangeStat(previous, null)
+        : isTextContent(next.content!)
+          ? lineChangeStat(previous, text(next.content!))
+          : undefined;
       const now = Date.now();
       const parents = await this.tree.prepareWrite(actor, id, path);
       const version =
@@ -330,7 +344,8 @@ export class SqliteProjectFiles implements ProjectFileStore {
         statement,
         this.tree.recordVersion(actor, id, path, version)
       ]);
-      return view(result[1 + parents.length]!.rows[0]!);
+      const stored = view(result[1 + parents.length]!.rows[0]!);
+      return changes ? { ...stored, changes } : stored;
     });
   }
 }

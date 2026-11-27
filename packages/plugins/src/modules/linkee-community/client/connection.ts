@@ -20,6 +20,7 @@ export function useCommunityConnection(enabled = true) {
     queryKey: ['linkee-community', authSubjectId(user), user?.tenantId],
     enabled: !!user && enabled,
     retry: false,
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) =>
       query.state.data?.enabled && query.state.data.authorizationRequest
         ? 3000
@@ -44,7 +45,10 @@ export function connectionPhase(status: CommunityStatus, now: number) {
   if (!status.account) return 'unpaired';
   if (status.expiresAt && Date.parse(status.expiresAt) <= now) return 'expired';
   if (status.authorization?.state !== 'verified') return 'unavailable';
-  return status.authorization.canPublish ? 'active' : 'profile';
+  const { canPublish, scopes } = status.authorization;
+  const hasPostingScope =
+    scopes.includes('skills:publish') || scopes.includes('capabilities:submit');
+  return hasPostingScope && !canPublish ? 'profile' : 'active';
 }
 
 export function canContribute(status: CommunityStatus, category: HubKind, now: number) {

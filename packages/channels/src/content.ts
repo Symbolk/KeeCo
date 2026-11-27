@@ -138,9 +138,23 @@ export function encodeChannelPayload(text: string, content?: ChannelContent): Bu
 export function decodeChannelPayload(payload: Buffer): { text: string; content?: ChannelContent } {
   const value = payload.toString('utf8');
   if (!value.startsWith(PAYLOAD_PREFIX)) return { text: value };
-  const parsed = JSON.parse(value.slice(PAYLOAD_PREFIX.length)) as Record<string, unknown>;
-  if (typeof parsed['text'] !== 'string') throw new Error('payload_unreadable');
-  return { text: parsed['text'], content: validateChannelContent(parsed['content']) };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value.slice(PAYLOAD_PREFIX.length));
+  } catch {
+    throw new Error('payload_unreadable');
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !('text' in parsed) ||
+    typeof parsed.text !== 'string'
+  )
+    throw new Error('payload_unreadable');
+  return {
+    text: parsed.text,
+    content: validateChannelContent('content' in parsed ? parsed.content : undefined)
+  };
 }
 
 /** Split on code points; never cut a UTF-8 sequence or silently truncate a reply. */

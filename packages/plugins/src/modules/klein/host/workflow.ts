@@ -22,41 +22,88 @@ const profileSchema = z.strictObject({
   name: z.string().min(1).max(128),
   version: z.string().regex(/^\d+\.\d+\.\d+$/)
 });
+
+type BundleVersion = {
+  compilerSha256: string;
+  runtimeFiles: Record<string, string>;
+  adapterFiles: Record<string, string>;
+};
+
 export function workflowTrust(producer: HostBundle) {
   const files = new Map(producer.supply.files.map((f) => [f.path, f.content]));
-  const lock = JSON.parse(Buffer.from(files.get('compiler/upstream.lock.json')!).toString());
-  const hashes = new Map<string, string>();
-  for (const [name, digest] of Object.entries(lock.runtimeFiles))
-    hashes.set('runtime/' + name, String(digest));
-  for (const [path, source] of Object.entries({
-    'index.mjs': 'plugin.mjs',
-    'runtime/driver.mjs': 'driver.mjs',
-    'skills/use-compiled-plugin/SKILL.md': 'SKILL.md'
-  }))
-    hashes.set(path, sha(files.get('compiler/engine/' + source)!));
-  return { hashes, commit: String(lock.commit), compilerSha256: String(lock.compilerSha256) };
+  const lock = JSON.parse(
+    Buffer.from(files.get('compiler/upstream.lock.json')!).toString()
+  ) as Omit<BundleVersion, 'adapterFiles'> & {
+    commit: string;
+    previousBundles?: Record<string, BundleVersion>;
+    previousSkillHashes?: string[];
+  };
+  const versions: Record<string, BundleVersion> = {
+    ...lock.previousBundles,
+    [lock.commit]: {
+      compilerSha256: lock.compilerSha256,
+      runtimeFiles: lock.runtimeFiles,
+      adapterFiles: Object.fromEntries(
+        Object.entries({
+          'index.mjs': 'plugin.mjs',
+          'runtime/driver.mjs': 'driver.mjs',
+          'skills/use-compiled-plugin/SKILL.md': 'SKILL.md'
+        }).map(([path, source]) => [path, sha(files.get('compiler/engine/' + source)!)])
+      )
+    }
+  };
+  return new Map(
+    Object.entries(versions).map(([commit, version]) => [
+      commit,
+      {
+        compilerSha256: version.compilerSha256,
+        previousSkillHashes: commit === lock.commit ? (lock.previousSkillHashes ?? []) : [],
+        hashes: new Map([
+          ...Object.entries(version.runtimeFiles).map(
+            ([name, digest]) => ['runtime/' + name, digest] as const
+          ),
+          ...Object.entries(version.adapterFiles)
+        ])
+      }
+    ])
+  );
 }
 export function checkWorkflowBundle(
   files: readonly Asset[],
   trust: ReturnType<typeof workflowTrust>
 ) {
   const byPath = new Map(files.map((f) => [f.path, f.bytes]));
-  const allowed = new Set([
-    ...trust.hashes.keys(),
+  const documents = [
     'package.json',
     'cordis.patch.yml',
     'provenance.json',
     'contracts/bundle.json',
     'contracts/build.json'
-  ]);
+  ];
+  if (documents.some((path) => !byPath.has(path))) throw Error('klein_workflow_assets_changed');
+  const json = (path: string) => JSON.parse(Buffer.from(byPath.get(path)!).toString());
+  const provenance = json('provenance.json');
+  const version = trust.get(provenance?.commit);
+  if (!version || provenance.schema !== 'keeco.mcpworkflow/2')
+    throw Error('klein_workflow_provenance_changed');
+  const standard = byPath.has('keeco.yaml');
+  if (standard !== (provenance.manifest === 'keeco.dev/v1alpha1'))
+    throw Error('klein_workflow_provenance_changed');
+  if (standard) documents.push('keeco.yaml', 'contracts/operations.json');
+  const allowed = new Set([...version.hashes.keys(), ...documents]);
   if (files.length !== allowed.size || [...allowed].some((path) => !byPath.has(path)))
     throw Error('klein_workflow_assets_changed');
-  for (const [path, digest] of trust.hashes)
-    if (sha(byPath.get(path)!) !== digest) throw Error('klein_workflow_code_changed');
-  const json = (path: string) => JSON.parse(Buffer.from(byPath.get(path)!).toString());
+  for (const [path, digest] of version.hashes)
+    if (
+      sha(byPath.get(path)!) !== digest &&
+      !(
+        path === 'skills/use-compiled-plugin/SKILL.md' &&
+        version.previousSkillHashes.includes(sha(byPath.get(path)!))
+      )
+    )
+      throw Error('klein_workflow_code_changed');
   const graph = json('contracts/bundle.json'),
-    report = json('contracts/build.json'),
-    provenance = json('provenance.json');
+    report = json('contracts/build.json');
   const profile = profileSchema.parse(provenance.profile);
   if (profile.key.startsWith('@keeco/') || profile.key.startsWith('keeco-command-'))
     throw Error('klein_workflow_reserved_name');
@@ -64,13 +111,11 @@ export function checkWorkflowBundle(
     graph.schema !== 'mcp.runtime/2' ||
     !graph.content?.plan ||
     graph.revision !== sha(JSON.stringify(graph.content)) ||
-    provenance.schema !== 'keeco.mcpworkflow/2' ||
-    provenance.commit !== trust.commit ||
     provenance.bundleRevision !== graph.revision ||
     report.schema !== 'mcp.graph-build/2' ||
     report.workflow_id !== graph.content.plan.id ||
     report.bundle_revision !== graph.revision ||
-    report.compiler_sha256 !== trust.compilerSha256 ||
+    report.compiler_sha256 !== version.compilerSha256 ||
     report.validation !== 'requires_live_acceptance' ||
     !isDeepStrictEqual(
       report.nodes,
@@ -80,14 +125,18 @@ export function checkWorkflowBundle(
     )
   )
     throw Error('klein_workflow_provenance_changed');
-  return { graph, profile };
+  return { graph, profile, standard };
 }
 const request = z.strictObject({
   action: z.enum(['start', 'resume']),
   input: z.record(z.string(), z.unknown()).optional(),
   resourceId: z.string().optional()
 });
-type Snapshot = { status: 'waiting_user' | 'completed'; steps: unknown[] };
+type Snapshot = {
+  status: 'waiting_user' | 'completed';
+  steps: unknown[];
+  handoff?: { id: string; node: string } | null;
+};
 /** The task graph as a conversation shows it: each node, what it waits for and what it reads back. */
 type GraphNode = {
   id: string;
@@ -181,6 +230,14 @@ export class KleinWorkflowHost {
       controlVersion: number;
       fence: number;
       returnedFence?: number;
+      resume?: () => Promise<unknown>;
+      form?: {
+        handoffId: string;
+        nodeId: string;
+        selector: string;
+        url: string;
+        document: Promise<number | undefined>;
+      };
     }
   >();
   /** Advances that have not returned yet, by the model call waiting on each one. */
@@ -195,8 +252,49 @@ export class KleinWorkflowHost {
     }
   >();
   /** Live view for the caller of an advance in progress; null once the call has returned. */
-  state(tenantId: string, subjectId: string, sessionId: string, runId: string, callId: string) {
+  async state(
+    tenantId: string,
+    subjectId: string,
+    sessionId: string,
+    runId: string,
+    callId: string
+  ) {
     const live = this.inFlight.get(`${runId}:${callId}`);
+    if (!live) {
+      const row = (
+        await this.db.query(
+          `SELECT w.* FROM klein_mcp_workflows w JOIN klein_workflow_calls c ON c.workflow_id=w.workflow_id
+         WHERE c.run_id=? AND c.call_id=? AND w.tenant_id=? AND w.subject_id=? AND w.session_id=?`,
+          [runId, callId, tenantId, subjectId, sessionId]
+        )
+      ).rows[0];
+      if (!row?.snapshot) return null;
+      const result = JSON.parse(String(row.snapshot));
+      if (row.resume_status === 'failed')
+        return {
+          result: {
+            status: 'needs_review',
+            previous: result,
+            graph: result.graph,
+            message: '交还后的续跑已停止：' + String(row.resume_error)
+          }
+        };
+      if (row.status !== 'completed' && !this.sessions.has(String(row.scope)))
+        return {
+          result: {
+            status: 'needs_review',
+            previous: result,
+            graph: result.graph,
+            message: '工作流已中断。已保存的节点不会重放，请先核对原网页记录。'
+          }
+        };
+      if (row.resume_status === 'running')
+        return {
+          graph: result.graph,
+          ...readRuntimeState(join(this.directory, String(row.workflow_id), 'runtime.sqlite'))
+        };
+      return { result };
+    }
     if (
       !live ||
       live.tenantId !== tenantId ||
@@ -210,21 +308,168 @@ export class KleinWorkflowHost {
       ...readRuntimeState(join(this.directory, live.workflowId, 'runtime.sqlite'))
     };
   }
-  handback(tenantId: string, subjectId: string, resourceId: string, fence: number) {
-    for (const row of this.pending.values())
+  async prepareHandback(tenantId: string, subjectId: string, resourceId: string, fence: number) {
+    const pending = this.pendingHandback(tenantId, subjectId, resourceId, fence);
+    if (!pending) return false;
+    await this.db.query(
+      "INSERT INTO klein_workflow_returns VALUES (?,?,?,?,'prepared',NULL) ON CONFLICT DO NOTHING",
+      [newEntityId(), pending[0], resourceId, fence]
+    );
+    return true;
+  }
+  async isHandbackPrepared(tenantId: string, subjectId: string, resourceId: string, fence: number) {
+    const pending = this.pendingHandback(tenantId, subjectId, resourceId, fence);
+    if (!pending) return false;
+    const result = await this.db.query(
+      "SELECT id FROM klein_workflow_returns WHERE scope=? AND resource_id=? AND fence=? AND status='prepared'",
+      [pending[0], resourceId, fence]
+    );
+    return result.rows.length === 1;
+  }
+  private pendingHandback(tenantId: string, subjectId: string, resourceId: string, fence: number) {
+    return [...this.pending].find(
+      ([, row]) =>
+        row.tenantId === tenantId &&
+        row.subjectId === subjectId &&
+        row.resourceId === resourceId &&
+        row.fence <= fence
+    );
+  }
+  async handback(
+    tenantId: string,
+    subjectId: string,
+    resourceId: string,
+    fence: number,
+    execute = false
+  ) {
+    for (const [scope, row] of this.pending)
       if (
         row.tenantId === tenantId &&
         row.subjectId === subjectId &&
         row.resourceId === resourceId &&
         fence > row.fence
       ) {
+        let id: string | undefined;
+        if (execute) {
+          const [_, claimed] = await this.db.transaction([
+            {
+              sql: `UPDATE klein_mcp_workflows SET returned_fence=?,resume_status='queued'
+                    WHERE scope=? AND EXISTS (
+                      SELECT 1 FROM klein_workflow_returns
+                      WHERE scope=? AND resource_id=? AND fence=? AND status='prepared'
+                    )`,
+              params: [fence, scope, scope, resourceId, fence - 1]
+            },
+            {
+              sql: `UPDATE klein_workflow_returns SET status='queued'
+                    WHERE scope=? AND resource_id=? AND fence=? AND status='prepared' RETURNING id`,
+              params: [scope, resourceId, fence - 1]
+            }
+          ]);
+          const receipt = claimed?.rows[0];
+          if (!receipt) continue;
+          id = String(receipt.id);
+        } else {
+          await this.db.query(
+            'UPDATE klein_mcp_workflows SET returned_fence=?,resume_status=NULL WHERE scope=?',
+            [fence, scope]
+          );
+        }
         row.returnedFence = fence;
+        if (id && row.resume && !this.resuming.has(scope)) {
+          this.resuming.add(scope);
+          const resume = row.resume;
+          const task = (async () => {
+            await this.db.query(
+              "UPDATE klein_mcp_workflows SET resume_status='running' WHERE scope=?",
+              [scope]
+            );
+            try {
+              const receipt = await resume();
+              await this.db.query(
+                "UPDATE klein_workflow_returns SET status='settled',receipt=? WHERE id=?",
+                [JSON.stringify(receipt), id]
+              );
+              await this.db.query(
+                "UPDATE klein_mcp_workflows SET resume_status='settled' WHERE scope=?",
+                [scope]
+              );
+            } catch (error) {
+              await this.db.query(
+                "UPDATE klein_workflow_returns SET status='failed',receipt=? WHERE id=?",
+                [
+                  JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+                  id
+                ]
+              );
+              await this.db.query(
+                "UPDATE klein_mcp_workflows SET resume_status='failed',resume_error=? WHERE scope=?",
+                [error instanceof Error ? error.message : String(error), scope]
+              );
+            }
+          })().finally(() => this.resuming.delete(scope));
+          this.returns.add(task);
+          void task.finally(() => this.returns.delete(task)).catch(() => {});
+        }
         return {
           sessionId: row.sessionId,
           installationId: row.installationId,
           controlVersion: row.controlVersion
         };
       }
+  }
+  private readonly resuming = new Set<string>();
+  private readonly returns = new Set<Promise<void>>();
+  async locateWaitingForm(
+    tenantId: string,
+    subjectId: string,
+    sessionId: string,
+    resourceId: string,
+    nodeId: string,
+    handoffId: string
+  ): Promise<boolean> {
+    if (this.advancing.has(resourceId)) return false;
+    for (const [scope, row] of this.pending) {
+      const form = row.form;
+      if (
+        row.tenantId !== tenantId ||
+        row.subjectId !== subjectId ||
+        row.sessionId !== sessionId ||
+        row.resourceId !== resourceId ||
+        row.returnedFence !== undefined ||
+        form?.nodeId !== nodeId ||
+        form.handoffId !== handoffId
+      )
+        continue;
+      const page = this.sessions.get(scope)?.page;
+      if (!page || page.isClosed() || page.url() !== form.url) return false;
+      const document = await form.document;
+      if (
+        document === undefined ||
+        this.pending.get(scope) !== row ||
+        row.returnedFence !== undefined ||
+        this.advancing.has(resourceId)
+      )
+        return false;
+      // Only reveal the live handoff form. The package supplies the selector and the
+      // running workflow supplies the exact page, including any resolved route parameters.
+      return page
+        .evaluate(
+          ({ selector, url, document }) => {
+            if (globalThis.location.href !== url || globalThis.performance.timeOrigin !== document)
+              return false;
+            const elements = [...globalThis.document.querySelectorAll(selector)].filter(
+              (element) => element.getClientRects().length > 0
+            );
+            if (elements.length !== 1) return false;
+            elements[0]!.scrollIntoView({ block: 'start', inline: 'nearest' });
+            return true;
+          },
+          { selector: form.selector, url: form.url, document }
+        )
+        .catch(() => false);
+    }
+    return false;
   }
   private readonly pageOwners = new WeakMap<Page, string>();
   private readonly busy = new Set<string>();
@@ -233,9 +478,40 @@ export class KleinWorkflowHost {
     private readonly directory: string
   ) {}
   async initialize() {
-    await this.db.migrate('klein-mcp-workflows', 1, [
+    const version = Number(
+      (
+        await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'klein-mcp-workflows'
+        ])
+      ).rows[0]?.version ?? 0
+    );
+    if (version < 1)
+      await this.db.migrate('klein-mcp-workflows', 1, [
+        {
+          sql: 'CREATE TABLE klein_mcp_workflows (scope TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, query_digest TEXT NOT NULL, status TEXT NOT NULL, snapshot TEXT, waiting_fence INTEGER)'
+        }
+      ]);
+    if (version < 2)
+      await this.db.migrate('klein-mcp-workflows', 2, [
+        ...[
+          'owner_scope TEXT',
+          'tenant_id TEXT',
+          'subject_id TEXT',
+          'session_id TEXT',
+          'returned_fence INTEGER',
+          'resume_status TEXT',
+          'resume_error TEXT'
+        ].map((column) => ({
+          sql: 'ALTER TABLE klein_mcp_workflows ADD COLUMN ' + column
+        })),
+        { sql: 'CREATE INDEX klein_workflow_owner ON klein_mcp_workflows(owner_scope)' },
+        {
+          sql: 'CREATE TABLE klein_workflow_calls (run_id TEXT NOT NULL, call_id TEXT NOT NULL, workflow_id TEXT NOT NULL, PRIMARY KEY(run_id,call_id))'
+        }
+      ]);
+    await this.db.migrate('klein-workflow-returns', 1, [
       {
-        sql: 'CREATE TABLE klein_mcp_workflows (scope TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, query_digest TEXT NOT NULL, status TEXT NOT NULL, snapshot TEXT, waiting_fence INTEGER)'
+        sql: 'CREATE TABLE klein_workflow_returns (id TEXT PRIMARY KEY, scope TEXT NOT NULL, resource_id TEXT NOT NULL, fence INTEGER NOT NULL, status TEXT NOT NULL, receipt TEXT, UNIQUE(scope,resource_id,fence))'
       }
     ]);
   }
@@ -282,11 +558,25 @@ export class KleinWorkflowHost {
       const start: Start = (await import(pathToFileURL(join(path, 'runtime/driver.mjs')).href))
         .openWorkflow;
       return {
-        run: async (call: PluginEngineCall, page: Page, check: () => Promise<void>) => {
+        run: async (
+          call: PluginEngineCall,
+          page: Page,
+          check: () => Promise<void>,
+          resume?: () => Promise<unknown>
+        ) => {
           const args = request.parse(call.arguments),
             bind = call.browserBinding,
             session = call.invocation.sessionId;
           if (!bind || !session) throw Error('klein_workflow_binding_required');
+          const ownerScope = sha(
+            JSON.stringify([
+              call.invocation.principal.tenantId,
+              call.invocation.principal.subjectId,
+              call.installationId,
+              call.invocation.tool?.plugin?.packageDigest,
+              session
+            ])
+          );
           const scope = sha(
             JSON.stringify([
               call.invocation.principal.tenantId,
@@ -309,6 +599,21 @@ export class KleinWorkflowHost {
             const row = (
               await this.db.query('SELECT * FROM klein_mcp_workflows WHERE scope=?', [scope])
             ).rows[0];
+            const unfinished =
+              !row &&
+              (
+                await this.db.query(
+                  "SELECT snapshot FROM klein_mcp_workflows WHERE owner_scope=? AND status!='completed' LIMIT 1",
+                  [ownerScope]
+                )
+              ).rows[0];
+            if (unfinished)
+              return {
+                status: 'needs_review',
+                graph: { nodes },
+                message: '此会话已有未完成的工作流。请核对原网页记录，不能换标签重新提交。',
+                previous: unfinished.snapshot ? JSON.parse(String(unfinished.snapshot)) : null
+              };
             const current = this.sessions.get(scope);
             const queryDigest =
               args.action === 'start'
@@ -359,6 +664,20 @@ export class KleinWorkflowHost {
               this.sessions.set(scope, active);
               owned.add(scope);
             }
+            await this.db.query(
+              'UPDATE klein_mcp_workflows SET owner_scope=?,tenant_id=?,subject_id=?,session_id=? WHERE scope=?',
+              [
+                ownerScope,
+                call.invocation.principal.tenantId,
+                call.invocation.principal.subjectId,
+                session,
+                scope
+              ]
+            );
+            await this.db.query(
+              'INSERT INTO klein_workflow_calls VALUES (?,?,?) ON CONFLICT DO NOTHING',
+              [call.invocation.runId, call.invocation.callId, active.workflowId]
+            );
             if (active.page !== page) throw Error('klein_workflow_page_changed');
             const returnedFence = this.pending.get(scope)?.returnedFence;
             if (
@@ -391,7 +710,26 @@ export class KleinWorkflowHost {
                 this.advancing.delete(bind.resourceId);
             });
             const state = await active.driver.advance(args, check);
-            const result = { ...state, resourceId: bind.resourceId, graph: { nodes } };
+            const result = {
+              ...state,
+              workflowId: active.workflowId,
+              resourceId: bind.resourceId,
+              graph: { nodes }
+            };
+            const handoff = state.status === 'waiting_user' ? state.handoff : null;
+            const selector = handoff ? graph.content.bindings.nodes[handoff.node]?.form : undefined;
+            const form =
+              handoff && typeof selector === 'string'
+                ? {
+                    handoffId: handoff.id,
+                    nodeId: handoff.node,
+                    selector,
+                    url: page.url(),
+                    document: page
+                      .evaluate(() => globalThis.performance.timeOrigin)
+                      .catch(() => undefined)
+                  }
+                : undefined;
             await this.db.query(
               'UPDATE klein_mcp_workflows SET status=?,snapshot=?,waiting_fence=? WHERE scope=?',
               [
@@ -401,7 +739,7 @@ export class KleinWorkflowHost {
                 scope
               ]
             );
-            if (state.status === 'waiting_user' && call.invocation.tool?.plugin)
+            if (state.status === 'waiting_user' && call.invocation.tool?.plugin) {
               this.pending.set(scope, {
                 tenantId: call.invocation.principal.tenantId,
                 subjectId: call.invocation.principal.subjectId,
@@ -409,9 +747,11 @@ export class KleinWorkflowHost {
                 installationId: call.installationId,
                 controlVersion: call.invocation.tool.plugin.installationControlVersion,
                 resourceId: bind.resourceId,
-                fence: bind.fence
+                fence: bind.fence,
+                ...(resume ? { resume } : {}),
+                ...(form ? { form } : {})
               });
-            else this.pending.delete(scope);
+            } else this.pending.delete(scope);
             if (state.status === 'completed') {
               await active.driver.dispose();
               this.pageOwners.delete(active.page);
@@ -437,6 +777,7 @@ export class KleinWorkflowHost {
           }
         },
         dispose: async () => {
+          await Promise.allSettled([...this.returns]);
           for (const key of owned) {
             const active = this.sessions.get(key);
             if (active) {

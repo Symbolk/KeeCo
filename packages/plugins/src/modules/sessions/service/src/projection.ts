@@ -10,6 +10,7 @@
  */
 
 import { staleProcessCheckpoint } from './process-event-integrity.js';
+import { blindToPluginLifecycle, stalePluginLifecycle } from './plugin-lifecycle.js';
 import { SessionError } from './domain.js';
 import type { SessionItemKind, SessionItemView } from '@keeco/contracts';
 import type {
@@ -61,7 +62,8 @@ export function foldProjectedItem(
     previous &&
     (fold.throughSeq <= previous.throughSeq ||
       staleExternalSnapshot(previous.payload, incoming) ||
-      staleProcessCheckpoint(previous.payload, incoming))
+      staleProcessCheckpoint(previous.payload, incoming) ||
+      stalePluginLifecycle(previous.payload, incoming))
   )
     return null;
   return {
@@ -76,7 +78,10 @@ export function foldProjectedItem(
           ...previous.payload,
           ...incoming,
           firstSeq: previous.payload.firstSeq ?? String(previous.throughSeq),
-          timelineAt: previous.payload.timelineAt ?? incoming.timelineAt
+          timelineAt: previous.payload.timelineAt ?? incoming.timelineAt,
+          ...(blindToPluginLifecycle(previous.payload, incoming)
+            ? { conversation: previous.payload.conversation }
+            : {})
         }
       : { ...incoming, firstSeq: String(fold.throughSeq) }
   };
@@ -194,6 +199,8 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'call.updated': 'call',
   'skill.applied': 'call',
   'plugin.applied': 'call',
+  // A plugin's lifecycle updates the row its adoption fact created.
+  'plugin.lifecycle': 'call',
   'graph.sealed': 'call',
   'knowledge.retrieved': 'call',
   // Branch adoption is a readable content decision, one line per branch.

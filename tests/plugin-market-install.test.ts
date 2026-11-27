@@ -198,6 +198,10 @@ it.each(['dsh', 'keeco'])(
       });
       expect(result.status).toBe('imported');
       if (result.status !== 'imported') throw new Error(JSON.stringify(result.findings));
+      expect(result.revision.acquisition).toEqual({
+        channel: 'market',
+        source: origin + '/index.json'
+      });
       expect(releasePluginDeclaration(result.revision)).toMatchObject(
         format === 'keeco'
           ? declaration

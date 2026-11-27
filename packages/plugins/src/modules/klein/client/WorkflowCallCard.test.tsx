@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
 import WorkflowCallCard from './WorkflowCallCard';
 import type { SessionCallOwner } from '@keeco/client-ui';
 
 const api = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api/client', () => ({ apiQuery: api }));
+const command = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api/client', () => ({ apiQuery: api, apiCommand: command }));
 
 const graph = {
   nodes: [
@@ -52,14 +53,19 @@ const show = (value: SessionCallOwner) => {
     </ConfigProvider>
   );
 };
-const card = () => screen.getByRole('region', { name: '工作流图' }).closest('section')!;
+const card = () => screen.getByRole('dialog', { name: '执行步骤' });
+
+beforeEach(() => {
+  api.mockResolvedValue({ progress: null });
+});
 
 afterEach(() => {
   cleanup();
   api.mockReset();
+  command.mockReset();
 });
 
-it('stays open on the node that waits and names the missing fields', async () => {
+it('opens the waiting steps from a compact capsule and names the missing fields', async () => {
   show(
     owner({
       result: {
@@ -70,25 +76,90 @@ it('stays open on the node that waits and names the missing fields', async () =>
       }
     })
   );
-  // jsdom does not measure the canvas; viewport sizing is checked in the browser.
-  const graphRegion = await screen.findByRole('region', { name: '工作流图' });
-  expect(within(graphRegion).getByText('cycle')).toBeTruthy();
-  expect(card().textContent).toContain('等待你在原网页填写');
+  fireEvent.click(await screen.findByRole('button', { name: /执行步骤/ }));
+  const stepList = await screen.findByRole('list', { name: '节点状态' });
+  expect(within(stepList).getByText('cycle')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /执行步骤/ }).textContent).toContain(
+    '等待你在原网页填写'
+  );
   expect(card().textContent).toContain('还缺：description');
-  expect(api).not.toHaveBeenCalled();
-  // The text alternative remains available to assistive technology.
-  const list = within(card()).getByRole('list', { name: '节点状态' });
-  const states = within(list)
+  expect(screen.queryByRole('region', { name: '工作流图' })).toBeNull();
+  expect(api).toHaveBeenCalledWith(
+    '/api/v1/runs/run-1/calls/call%3Ac1/progress',
+    expect.any(Object)
+  );
+  const states = within(stepList)
     .getAllByRole('listitem')
-    .map((item) => [item.querySelector('strong')!.textContent, item.textContent]);
+    .map((item) => [
+      item.querySelector('.sess-plan-text')!.textContent,
+      item.getAttribute('data-state')
+    ]);
   expect(states).toEqual([
-    ['context', 'contextplane.identity已完成'],
-    ['project', 'projectplane.project.create已完成'],
-    ['cycle', 'cycleplane.cycle.create等待原网页接管']
+    ['context', 'completed'],
+    ['project', 'completed'],
+    ['cycle', 'waiting_user']
   ]);
 });
 
-it('folds a finished run to one line until asked for the graph', async () => {
+it('shows the host return receipt without submitting another conversation message', async () => {
+  api.mockResolvedValue({
+    progress: {
+      result: {
+        status: 'completed',
+        graph,
+        steps: steps.map((step) => ({ ...step, status: 'completed' }))
+      }
+    }
+  });
+  show(
+    owner({
+      result: {
+        status: 'waiting_user',
+        graph,
+        steps,
+        handoff: { node: 'cycle', missing: ['description'] }
+      }
+    })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /执行步骤/ }).textContent).toContain('已完成 3/3')
+  );
+  expect(command).not.toHaveBeenCalled();
+});
+
+it('locates the waiting form in the original browser tab from its waiting step', async () => {
+  const openBrowserResource = vi.fn().mockResolvedValue(undefined);
+  command.mockResolvedValueOnce({ located: false });
+  show(
+    owner({
+      openBrowserResource,
+      result: {
+        status: 'waiting_user',
+        resourceId: 'resource',
+        graph,
+        steps,
+        handoff: { id: 'handoff', node: 'cycle', missing: ['description'] }
+      }
+    })
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /执行步骤/ }));
+  const graphRegion = await screen.findByRole('list', { name: '节点状态' });
+  // Reading a step does not take over the browser.
+  fireEvent.click(within(graphRegion).getByText('project', { selector: '.sess-plan-text' }));
+  expect(openBrowserResource).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '定位原网页表单' })).toBeNull();
+  fireEvent.click(within(graphRegion).getByRole('button', { name: /cycle/ }));
+  fireEvent.click(within(card()).getByRole('button', { name: '定位原网页表单' }));
+  expect(openBrowserResource).toHaveBeenCalledExactlyOnceWith('resource');
+  expect(await screen.findByText('表单当前不可定位，请在已打开的网页中核对。')).toBeTruthy();
+  expect(command).toHaveBeenCalledExactlyOnceWith('/api/v1/interactions/resource/workflow-form', {
+    sessionId: 'session',
+    nodeId: 'cycle',
+    handoffId: 'handoff'
+  });
+});
+
+it('folds a finished run to one line until asked for the steps', async () => {
   show(
     owner({
       result: {
@@ -100,10 +171,13 @@ it('folds a finished run to one line until asked for the graph', async () => {
   );
   const toggle = await screen.findByRole('button', { expanded: false });
   expect(toggle.textContent).toContain('已完成 3/3');
-  expect(screen.queryByRole('region', { name: '工作流图' })).toBeNull();
+  expect(screen.queryByRole('list', { name: '节点状态' })).toBeNull();
   fireEvent.click(toggle);
-  expect(await screen.findByRole('region', { name: '工作流图' })).toBeTruthy();
+  expect(await screen.findByRole('list', { name: '节点状态' })).toBeTruthy();
   expect(screen.getByRole('button', { expanded: true })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(toggle);
 });
 
 it('reads the live state of a running call', async () => {
@@ -116,16 +190,17 @@ it('reads the live state of a running call', async () => {
     }
   });
   const mounted = show(owner({ status: 'running' }));
-  const graphRegion = await screen.findByRole('region', { name: '工作流图' });
+  fireEvent.click(await screen.findByRole('button', { name: /执行步骤/ }));
+  const graphRegion = await screen.findByRole('list', { name: '节点状态' });
   await waitFor(() => expect(api).toHaveBeenCalledOnce());
   expect(api.mock.calls[0]![0]).toBe('/api/v1/runs/run-1/calls/call%3Ac1/progress');
   expect(
     within(graphRegion)
-      .getByText('project')
-      .closest('.sess-workflow-step')!
+      .getByText('project', { selector: '.sess-plan-text' })
+      .closest('li')!
       .getAttribute('data-state')
   ).toBe('running');
-  expect(card().textContent).toContain('执行中');
+  expect(screen.getByRole('button', { name: /执行步骤/ }).textContent).toContain('执行中');
   api.mockResolvedValueOnce({
     progress: {
       graph,
@@ -143,7 +218,7 @@ it('leaves the ordinary call row visible until the host has a graph to report', 
   show(owner({ status: 'running' }));
   await waitFor(() => expect(api).toHaveBeenCalledOnce());
   expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.queryByRole('region', { name: '工作流图' })).toBeNull();
+  expect(screen.queryByRole('list', { name: '节点状态' })).toBeNull();
 });
 
 it('renders nothing for a call that is not a workflow', () => {

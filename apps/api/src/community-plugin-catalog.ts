@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   capabilitySubmission,
   CommunityError,
+  CommunityIdentityUntrusted,
   directoryQuery,
   type LinkeeCommunity
 } from '@keeco/plugins/linkee-community';
@@ -14,6 +15,11 @@ export type ResolveCommunity = (request: FastifyRequest) => Promise<CommunityAcc
 export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: ResolveCommunity) {
   app.register(async (routes) => {
     routes.setErrorHandler((cause: Error, request, reply) => {
+      if (cause instanceof CommunityIdentityUntrusted)
+        return reply.code(cause.status).send({
+          error: { code: 'community_identity_untrusted', message: cause.message },
+          settingsUrl: cause.settingsUrl
+        });
       if (cause instanceof CommunityError)
         return reply
           .code(cause.status)

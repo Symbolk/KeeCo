@@ -18,12 +18,12 @@
         "from": {
           "type": "string",
           "format": "date-time",
-          "description": "起始时间（含）。"
+          "description": "起始时间（含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）。"
         },
         "to": {
           "type": "string",
           "format": "date-time",
-          "description": "结束时间（不含）；必须晚于 from，且跨度不超过 31 天。"
+          "description": "结束时间（不含），ISO 8601，支持 UTC（Z）或时区偏移（+08:00）；必须晚于 from，且跨度不超过 31 天。"
         }
       },
       "required": ["calendarId", "from", "to"],
@@ -202,7 +202,365 @@
           "pattern": "^[A-Za-z0-9_-]+$"
         }
       },
-      "required": ["folderToken"],
+      "additionalProperties": false
+    },
+    "drive-list-files": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "folderToken": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "云盘文件夹 token 或 /drive/folder/ 链接；省略时列出根目录"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sheets-read-range": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        },
+        "range": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
+        }
+      },
+      "required": ["spreadsheetToken", "range"],
+      "additionalProperties": false
+    },
+    "sheets-cells-get": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        },
+        "range": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "读取范围，工作表部分必须是 sheet_id，例如 74670c!A1:B2；sheet_id 从 list-sheets 获取"
+        },
+        "include": {
+          "description": "要读取的内容，省略时同时读取值和公式",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["values", "formulas"]
+          }
+        }
+      },
+      "required": ["spreadsheetToken", "range"],
+      "additionalProperties": false
+    },
+    "sheets-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "spreadsheetToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书电子表格 token 或 /sheets/ 链接"
+        }
+      },
+      "required": ["spreadsheetToken"],
+      "additionalProperties": false
+    },
+    "base-read-records": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        },
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "数据表 ID，从 table-list 获取"
+        }
+      },
+      "required": ["appToken", "tableId"],
+      "additionalProperties": false
+    },
+    "base-table-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        }
+      },
+      "required": ["appToken"],
+      "additionalProperties": false
+    },
+    "base-field-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "appToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书多维表格 app_token 或 /base/ 链接"
+        },
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "数据表 ID，从 table-list 获取"
+        }
+      },
+      "required": ["appToken", "tableId"],
+      "additionalProperties": false
+    },
+    "task-read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskGuid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "任务 GUID，先调用 get-my-tasks 或 search 获取，再传入本参数，例如 \"task123\""
+        }
+      },
+      "required": ["taskGuid"],
+      "additionalProperties": false
+    },
+    "task-get-my-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "按任务摘要过滤，支持部分匹配"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回"
+        },
+        "createdFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看此时间之后创建的任务"
+        },
+        "dueFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之后的任务"
+        },
+        "dueTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之前的任务"
+        }
+      },
+      "additionalProperties": false
+    },
+    "task-get-related-tasks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成，省略时两者都返回"
+        }
+      },
+      "additionalProperties": false
+    },
+    "task-search": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "搜索关键词"
+        },
+        "creatorIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "创建人 open_id 列表"
+        },
+        "assigneeIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "负责人 open_id 列表"
+        },
+        "followerIds": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "关注人 open_id 列表"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "true 只看已完成，false 只看未完成"
+        },
+        "dueFrom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之后的任务"
+        },
+        "dueTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "只看截止时间在此之前的任务"
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "task-tasklists-list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "minutes-read-transcript": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "minuteToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书妙记 token 或 /minutes/ 链接，例如 \"obcnlun9e14l7r498rr111b7\" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7"
+        }
+      },
+      "required": ["minuteToken"],
+      "additionalProperties": false
+    },
+    "minutes-search": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "搜索关键词",
+          "type": "string",
+          "maxLength": 200
+        },
+        "ownerIds": {
+          "description": "所有者 open_id 列表",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "participantIds": {
+          "description": "参与者 open_id 列表",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "startTime": {
+          "description": "创建时间起点，ISO 8601，支持时区偏移，例如 2026-11-01T00:00:00+08:00",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "endTime": {
+          "description": "创建时间终点，ISO 8601，支持时区偏移，例如 2026-11-28T23:59:59+08:00",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "additionalProperties": false
+    },
+    "minutes-detail": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "minuteToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书妙记 token 或 /minutes/ 链接，例如 \"obcnlun9e14l7r498rr111b7\" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7"
+        }
+      },
+      "required": ["minuteToken"],
+      "additionalProperties": false
+    },
+    "minutes-artifacts": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "minuteToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书妙记 token 或 /minutes/ 链接，例如 \"obcnlun9e14l7r498rr111b7\" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7"
+        },
+        "summary": {
+          "description": "是否返回 AI 总结",
+          "type": "boolean"
+        },
+        "todo": {
+          "description": "是否返回待办",
+          "type": "boolean"
+        },
+        "chapter": {
+          "description": "是否返回章节",
+          "type": "boolean"
+        },
+        "keyword": {
+          "description": "是否返回关键词",
+          "type": "boolean"
+        },
+        "transcript": {
+          "description": "是否返回逐字稿",
+          "type": "boolean"
+        }
+      },
+      "required": ["minuteToken"],
+      "additionalProperties": false
+    },
+    "whiteboard-input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "whiteboardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书画板 token 或 /board/ 链接"
+        }
+      },
+      "required": ["whiteboardId"],
       "additionalProperties": false
     },
     "read-sheet-range": {
@@ -430,7 +788,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书 /wiki/ 链接或节点 token"
+          "description": "飞书 /wiki/ 链接或节点 token；space ID 不是节点 token，请先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token"
         }
       },
       "required": ["nodeToken"],
@@ -450,7 +808,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书 /wiki/ 链接或节点 token"
+          "description": "飞书 /wiki/ 链接或节点 token；space ID 不是节点 token，请先用 list-wiki-spaces 获取 space_id，再用 list-wiki-nodes 获取节点 token"
         },
         "pageToken": {
           "type": "string",

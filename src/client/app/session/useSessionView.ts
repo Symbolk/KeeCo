@@ -14,7 +14,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
  *   frame from the previous session can bleed into the new one.
  */
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
@@ -38,6 +38,7 @@ import {
 import type {
   SessionForkOriginView,
   SessionAttachmentRef,
+  SessionItemView,
   SessionPluginSelection,
   SessionStreamEnvelope,
   SessionTargetAnnotationMark
@@ -45,11 +46,28 @@ import type {
 import { seedSessionPreferences } from './sessionDraft';
 import { sessionReturnPath } from './sessionReturnPath';
 import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
+import { isDesktopHome } from '../desktop/isDesktopHome';
+import { HomeSessionOpeningContext } from './HomeSessionOpening';
 import { observeProductTasks } from './productTaskObservations';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 
 const TIMELINE_PAGE_SIZE = 40;
+const HISTORY_SCAN_PAGE_SIZE = 200;
 const EMPTY_INHERITED_MESSAGES: SessionForkOriginView['messages'] = [];
+
+// Keep the sender's text on screen across the home-to-session navigation.
+// The destination replaces it with the authorized snapshot and stream.
+let firstMessageHandoff: { actor: string; sessionId: string; text: string } | undefined;
+
+function historyReply(item: SessionItemView) {
+  if (item.kind !== 'agent_message') return undefined;
+  const payload = item.payload as { text?: string; phase?: string; runId?: string } | null;
+  return typeof payload?.text === 'string' &&
+    payload.text.trim() &&
+    (payload.phase === undefined || payload.phase === 'final_answer')
+    ? payload
+    : undefined;
+}
 
 export interface SessionSubmitInput {
   reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
@@ -106,6 +124,7 @@ export interface UseSessionViewResult {
   submit: (input: SessionSubmitInput) => Promise<SessionSubmitResult>;
   submitting: boolean;
   pendingFirstMessage?: string | undefined;
+  acceptedFirstMessage?: string | undefined;
   controlError?: string;
   stop: () => Promise<void>;
   pause: () => Promise<void>;
@@ -124,6 +143,7 @@ export interface UseSessionViewResult {
   loadOlder: () => Promise<void>;
   hasOlder: boolean;
   loadingOlder: boolean;
+  olderHistoryFailed: boolean;
   inheritedMessages: SessionForkOriginView['messages'];
   showForkOrigin: boolean;
 }
@@ -165,6 +185,10 @@ export function useSessionView(
   }, [currentEntryActor]);
   const navigate = useNavigate();
   const location = useLocation();
+  const home = isDesktopHome(location);
+  const opening = useContext(HomeSessionOpeningContext);
+  const beginOpening = opening?.begin;
+  const completeOpening = opening?.complete;
   const [pendingSend, setPendingSend] = useState<{
     identity: string;
     sessionId: string | null;
@@ -186,6 +210,19 @@ export function useSessionView(
   const submitting =
     !!pendingSend && pendingSend.identity === identity && pendingSend.sessionId === sessionId;
   const pendingFirstMessage = submitting && !sessionId ? pendingSend.text : undefined;
+  const handoff =
+    !remoteSession &&
+    firstMessageHandoff?.sessionId === sessionId &&
+    firstMessageHandoff.actor === currentEntryActor
+      ? firstMessageHandoff
+      : undefined;
+  const handoffLoaded = state.status === 'ready' && state.session?.id === sessionId;
+  const handoffFailed = state.status === 'error' || state.connection === 'revoked';
+  const acceptedFirstMessage = !handoffLoaded && !handoffFailed ? handoff?.text : undefined;
+  useEffect(() => {
+    if (handoff && handoff === firstMessageHandoff && (handoffLoaded || handoffFailed))
+      firstMessageHandoff = undefined;
+  }, [handoff, handoffLoaded, handoffFailed]);
   const activeIdentity = useRef(identity);
   activeIdentity.current = identity;
 
@@ -202,6 +239,7 @@ export function useSessionView(
   const originBefore = useRef(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderHistoryFailed, setOlderHistoryFailed] = useState(false);
   const olderLoad = useRef<AbortController | null>(null);
   const itemsLoad = useRef<AbortController | null>(null);
   /** Bumped by every tail page that names an item; a delta read started
@@ -237,9 +275,11 @@ export function useSessionView(
     setShowForkOrigin(false);
     setHasOlder(false);
     setLoadingOlder(false);
+    setOlderHistoryFailed(false);
     setStreamScope(undefined);
     dispatch({ type: 'connection', value: 'revoked' });
-  }, []);
+    if (activeSession.current && !embeddedRef.current) completeOpening?.(activeSession.current);
+  }, [completeOpening]);
 
   const applyTailEnvelope = useCallback((envelope: SessionStreamEnvelope) => {
     if (
@@ -295,6 +335,7 @@ export function useSessionView(
     const controller = new AbortController();
     const load = { sessionId, controller };
     const epoch = accessEpoch.current;
+    const openingSnapshot = !initialSnapshotReady.current;
     loadingRef.current = load;
     const current = () =>
       !controller.signal.aborted &&
@@ -305,6 +346,22 @@ export function useSessionView(
     dispatch({ type: 'loadStarted' });
     try {
       const factsAtStart = sessionFactEvents.current;
+      const readPage = (replace: boolean, after?: number) =>
+        getSessionItems(sessionId, {
+          conversation: true,
+          limit: replace ? TIMELINE_PAGE_SIZE : 200,
+          ...(replace ? { before: Number.MAX_SAFE_INTEGER } : { after }),
+          signal: controller.signal
+        });
+      // Both endpoints authorize the read. Start the tail immediately on open,
+      // then match its policy to the detail before publishing either snapshot.
+      const firstPage =
+        watermark.current === undefined
+          ? Promise.resolve(readPage(true)).then(
+              (page) => ({ page }),
+              (error: unknown) => ({ error })
+            )
+          : undefined;
       const detail = await getSessionDetail(sessionId, controller.signal);
       if (!current()) return;
       // An explicit refresh may restore access after a previous refusal closed the stream.
@@ -326,20 +383,19 @@ export function useSessionView(
         olderLoad.current?.abort();
         olderLoad.current = null;
         setLoadingOlder(false);
+        setOlderHistoryFailed(false);
         setInheritedMessages([]);
       }
-      const items: import('./types').SessionItemView[] = [];
+      const items: SessionItemView[] = [];
       let conversationEvents: import('@keeco/contracts').SessionConversationEvent[] | undefined;
       let after = watermark.current;
       let nextWatermark = after;
       let snapshotCursor: string | undefined;
+      const prefetched = firstPage ? await firstPage : undefined;
+      if (!current()) return;
+      if (prefetched && 'error' in prefetched) throw prefetched.error;
       for (;;) {
-        const page = await getSessionItems(sessionId, {
-          conversation: true,
-          limit: replace ? TIMELINE_PAGE_SIZE : 200,
-          ...(replace ? { before: Number.MAX_SAFE_INTEGER } : { after }),
-          signal: controller.signal
-        });
+        const page = prefetched ? prefetched.page : await readPage(replace, after);
         if (!current()) return;
         if (
           page.policyRevision !== undefined &&
@@ -410,10 +466,12 @@ export function useSessionView(
       const buffered = initialEnvelopes.current;
       initialEnvelopes.current = [];
       for (const envelope of buffered) applyTailEnvelope(envelope);
+      if (openingSnapshot && !embeddedRef.current) completeOpening?.(sessionId);
     } catch (error) {
       if (!current()) return;
       const message = error instanceof ApiError ? error.message : '会话加载失败，请稍后重试';
       dispatch({ type: 'loadFailed', message });
+      if (openingSnapshot && !embeddedRef.current) completeOpening?.(sessionId);
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
         revokeAccess();
       }
@@ -441,8 +499,9 @@ export function useSessionView(
           void loadDetail();
         }
       }
+      controller.abort();
     }
-  }, [sessionId, userId, identity, applyTailEnvelope, revokeAccess]);
+  }, [sessionId, userId, identity, applyTailEnvelope, revokeAccess, completeOpening]);
 
   useEffect(() => {
     accessEpoch.current += 1;
@@ -451,6 +510,7 @@ export function useSessionView(
     window.clearTimeout(loadRetryTimer.current);
     loadRetryTimer.current = undefined;
     loadRetryAttempt.current = 0;
+    reloadRequested.current = false;
     loadingRef.current?.controller.abort();
     loadingRef.current = null;
     cursorRef.current = undefined;
@@ -462,16 +522,13 @@ export function useSessionView(
     // Subscribe alongside the initial read. Authorized frames stay buffered until
     // the snapshot is ready, including the first (non-replayable) text fragment.
     setStreamScope(sessionId ? `${identity}:${sessionId}` : undefined);
-    olderLoad.current?.abort();
-    olderLoad.current = null;
-    itemsLoad.current?.abort();
-    itemsLoad.current = null;
     setInheritedMessages([]);
     setShowForkOrigin(false);
     nativeHasOlder.current = false;
     originBefore.current = 0;
     setHasOlder(false);
     setLoadingOlder(false);
+    setOlderHistoryFailed(false);
     setControlError(undefined);
     dispatch({ type: 'reset' });
     if (sessionId) void loadDetail();
@@ -480,6 +537,10 @@ export function useSessionView(
       loadRetryTimer.current = undefined;
       loadingRef.current?.controller.abort();
       loadingRef.current = null;
+      olderLoad.current?.abort();
+      olderLoad.current = null;
+      itemsLoad.current?.abort();
+      itemsLoad.current = null;
     };
   }, [identity, sessionId, loadDetail]);
 
@@ -556,62 +617,113 @@ export function useSessionView(
   }, [state.needsResync, state.itemsBehind, state.status, sessionId, loadDetail, loadItems]);
 
   const loadOlder = useCallback(async () => {
-    if (!sessionId || olderLoad.current || !hasOlder) return;
+    if (!sessionId || olderLoad.current || !hasOlder || accessRevoked.current) return;
     const controller = new AbortController();
     olderLoad.current = controller;
     setLoadingOlder(true);
-    const before = oldest.current;
+    setOlderHistoryFailed(false);
+    let before = oldest.current;
+    let hasNativeOlder = nativeHasOlder.current;
+    const inheritedBefore = originBefore.current;
     const policy = loadedPolicy.current;
+    const current = () =>
+      !controller.signal.aborted &&
+      activeSession.current === sessionId &&
+      activeIdentity.current === identity;
     try {
-      const page = nativeHasOlder.current
-        ? await getSessionItems(sessionId, {
-            conversation: true,
-            before,
-            limit: TIMELINE_PAGE_SIZE,
-            signal: controller.signal
-          })
-        : { items: [], before, hasMore: false, policyRevision: policy };
-      const remaining = TIMELINE_PAGE_SIZE - page.items.length;
+      const items = new Map<string, SessionItemView>();
+      const conversationEvents: import('@keeco/contracts').SessionConversationEvent[] = [];
+      const knownReplies = new Set(
+        Object.values(stateRef.current.items).flatMap((item) => {
+          const reply = historyReply(item);
+          return reply?.runId ? [reply.runId] : [];
+        })
+      );
+      let foundEarlierMessage = false;
+      let limit = TIMELINE_PAGE_SIZE;
+      // A window can contain only steps from an already visible turn. Keep
+      // reading under the same request until there is another message or the start.
+      while (hasNativeOlder && !foundEarlierMessage) {
+        const page = await getSessionItems(sessionId, {
+          conversation: true,
+          before,
+          limit,
+          signal: controller.signal
+        });
+        if (!current()) return;
+        if (
+          policy !== loadedPolicy.current ||
+          (page.policyRevision !== undefined && page.policyRevision !== policy)
+        ) {
+          await loadDetail();
+          return;
+        }
+        if (
+          page.hasMore &&
+          (before === undefined || page.before === undefined || page.before >= before)
+        ) {
+          setOlderHistoryFailed(true);
+          return;
+        }
+        for (const item of page.items) {
+          const known = items.get(item.itemId);
+          if (!known || item.revision > known.revision) items.set(item.itemId, item);
+          if (stateRef.current.items[item.itemId]) continue;
+          const reply = historyReply(item);
+          const status = (item.payload as { status?: string } | null)?.status;
+          if (
+            (item.kind === 'user_message' && status !== 'queued' && status !== 'withdrawn') ||
+            (reply && (!reply.runId || !knownReplies.has(reply.runId)))
+          )
+            foundEarlierMessage = true;
+        }
+        if (page.conversationEvents) conversationEvents.push(...page.conversationEvents);
+        before = page.before;
+        hasNativeOlder = page.hasMore === true;
+        limit = HISTORY_SCAN_PAGE_SIZE;
+      }
+      const originLimit = foundEarlierMessage
+        ? TIMELINE_PAGE_SIZE - items.size
+        : TIMELINE_PAGE_SIZE;
       const inherited =
-        !page.hasMore && remaining > 0 && originBefore.current > 0
+        !hasNativeOlder && originLimit > 0 && inheritedBefore > 0
           ? await getSessionForkOrigin(sessionId, {
-              before: originBefore.current,
-              limit: remaining,
+              before: inheritedBefore,
+              limit: originLimit,
               signal: controller.signal
             })
           : undefined;
-      if (
-        controller.signal.aborted ||
-        activeSession.current !== sessionId ||
-        activeIdentity.current !== identity
-      )
-        return;
+      if (!current()) return;
       if (
         policy !== loadedPolicy.current ||
-        (page.policyRevision !== undefined && page.policyRevision !== policy) ||
         (inherited !== undefined && inherited.policyRevision !== policy)
       ) {
         await loadDetail();
         return;
       }
-      oldest.current = page.before;
-      nativeHasOlder.current = page.hasMore === true;
+      if (inherited && inherited.before >= inheritedBefore) {
+        setOlderHistoryFailed(true);
+        return;
+      }
+      oldest.current = before;
+      nativeHasOlder.current = hasNativeOlder;
       if (inherited) {
         originBefore.current = inherited.before;
         setInheritedMessages((previous) => [...inherited.messages, ...previous]);
       }
-      setShowForkOrigin(!page.hasMore);
-      setHasOlder(nativeHasOlder.current || originBefore.current > 0);
-      setControlError(undefined);
+      setShowForkOrigin(!hasNativeOlder);
+      setHasOlder(hasNativeOlder || originBefore.current > 0);
       dispatch({
         type: 'olderItemsLoaded',
-        items: page.items,
-        conversationEvents: 'conversationEvents' in page ? page.conversationEvents : undefined
+        items: [...items.values()].sort(
+          (a, b) => Number(a.throughCursor) - Number(b.throughCursor)
+        ),
+        conversationEvents: conversationEvents.length ? conversationEvents : undefined
       });
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (current()) {
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
-        else setControlError('旧消息加载失败，请重试。');
+        else setOlderHistoryFailed(true);
       }
     } finally {
       if (olderLoad.current === controller) {
@@ -938,6 +1050,10 @@ export function useSessionView(
           query.delete('project');
           query.delete('prompt');
           const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
+          if (result.disposition === 'scheduled' && actor === entryActor.current && home) {
+            if (beginOpening) beginOpening(result.sessionId, text);
+            else firstMessageHandoff = { actor, sessionId: result.sessionId, text };
+          }
           await navigate(
             `/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`,
             {
@@ -980,6 +1096,8 @@ export function useSessionView(
       userId,
       identity,
       navigate,
+      home,
+      beginOpening,
       location.search,
       location.state,
       loadDetail,
@@ -1220,6 +1338,7 @@ export function useSessionView(
       submit,
       submitting,
       pendingFirstMessage,
+      acceptedFirstMessage,
       controlError,
       stop,
       pause,
@@ -1234,6 +1353,7 @@ export function useSessionView(
       loadOlder,
       hasOlder,
       loadingOlder,
+      olderHistoryFailed,
       inheritedMessages:
         state.connection === 'revoked' || state.needsResync
           ? EMPTY_INHERITED_MESSAGES
@@ -1247,6 +1367,7 @@ export function useSessionView(
       submit,
       submitting,
       pendingFirstMessage,
+      acceptedFirstMessage,
       controlError,
       stop,
       pause,
@@ -1263,6 +1384,7 @@ export function useSessionView(
       loadOlder,
       hasOlder,
       loadingOlder,
+      olderHistoryFailed,
       inheritedMessages,
       showForkOrigin
     ]

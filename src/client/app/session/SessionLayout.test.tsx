@@ -818,41 +818,73 @@ describe('hardware route back (real browser history authority)', () => {
   });
 });
 
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+}
+
+it('widens the history column with the viewport until the reader chooses a width', async () => {
+  appearance.compact = false;
+  const previous = window.innerWidth;
+  setViewportWidth(1920);
+  try {
+    render(<Fixture initialEntry="/session/one" />);
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    expect(history.style.width).toBe('422px');
+    setViewportWidth(1600);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('352px');
+    setViewportWidth(2560);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('440px');
+  } finally {
+    setViewportWidth(previous);
+  }
+});
+
 it('resizes the history column in both directions and restores the default width', async () => {
   appearance.compact = false;
+  const previous = window.innerWidth;
+  setViewportWidth(1024);
   localStorage.setItem('keeco.session.history-width', '300');
-  render(<Fixture initialEntry="/session/one" />);
-  const history = await screen.findByRole('navigation', { name: '会话历史' });
-  expect(history.style.width).toBe('300px');
-  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
-  vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
-  vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
-    width: 1200
-  } as DOMRect);
-  fireEvent.keyDown(separator, { key: 'ArrowRight' });
-  expect(history.style.width).toBe('324px');
-  fireEvent.keyDown(separator, { key: 'ArrowLeft' });
-  expect(history.style.width).toBe('300px');
-  fireEvent.keyDown(separator, { key: 'Home' });
-  expect(history.style.width).toBe('200px');
-  fireEvent.keyDown(separator, { key: 'End' });
-  expect(history.style.width).toBe('520px');
-  Object.assign(separator, {
-    setPointerCapture: vi.fn(),
-    hasPointerCapture: () => true,
-    releasePointerCapture: vi.fn()
-  });
-  vi.stubGlobal('PointerEvent', MouseEvent);
-  fireEvent.pointerDown(separator, { button: 0, clientX: 400 });
-  fireEvent.pointerMove(separator, { clientX: 500 });
-  expect(history.style.width).toBe('400px');
-  fireEvent.pointerMove(separator, { clientX: 2000 });
-  expect(history.style.width).toBe('520px');
-  fireEvent.pointerUp(separator);
-  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
-  fireEvent.doubleClick(separator);
-  expect(history.style.width).toBe('280px');
-  expect(localStorage.getItem('keeco.session.history-width')).toBe('280');
+  try {
+    render(<Fixture initialEntry="/session/one" />);
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    expect(history.style.width).toBe('300px');
+    const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+    vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
+    vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
+      width: 1200
+    } as DOMRect);
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(history.style.width).toBe('324px');
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(history.style.width).toBe('300px');
+    fireEvent.keyDown(separator, { key: 'Home' });
+    expect(history.style.width).toBe('200px');
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(history.style.width).toBe('520px');
+    Object.assign(separator, {
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+      releasePointerCapture: vi.fn()
+    });
+    vi.stubGlobal('PointerEvent', MouseEvent);
+    fireEvent.pointerDown(separator, { button: 0, clientX: 400 });
+    fireEvent.pointerMove(separator, { clientX: 500 });
+    expect(history.style.width).toBe('400px');
+    fireEvent.pointerMove(separator, { clientX: 2000 });
+    expect(history.style.width).toBe('520px');
+    fireEvent.pointerUp(separator);
+    expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+    fireEvent.doubleClick(separator);
+    expect(history.style.width).toBe('280px');
+    expect(localStorage.getItem('keeco.session.history-width')).toBeNull();
+    setViewportWidth(1600);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('352px');
+  } finally {
+    setViewportWidth(previous);
+  }
 });
 
 it('keeps the legacy resident session in ordinary history without a separate creation shortcut', async () => {

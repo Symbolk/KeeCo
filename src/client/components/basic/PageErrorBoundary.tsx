@@ -15,6 +15,7 @@ interface PageErrorBoundaryProps {
   resetKey?: string;
   /** Use the host's failure notice when the page and shell share one. */
   collectLoadFailures?: boolean;
+  onError?: (() => void) | undefined;
 }
 
 interface PageErrorBoundaryState {
@@ -48,6 +49,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
     // production telemetry hook could forward this further.
     console.error('PageErrorBoundary caught a render error', error, info.componentStack);
     reportFrontendError(error, 'page_boundary');
+    this.props.onError?.();
   }
 
   componentDidUpdate(previous: PageErrorBoundaryProps): void {

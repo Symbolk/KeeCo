@@ -968,7 +968,7 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
   });
-  it('loads history near the top without a button or concurrent duplicate requests', async () => {
+  it('prefetches history only while scrolling toward the top, without duplicate requests', async () => {
     let finish!: () => void;
     const loadOlder = vi.fn(
       () =>
@@ -985,6 +985,9 @@ describe('SessionTimeline', () => {
       clientHeight: { value: 400, configurable: true }
     });
     expect(screen.queryByRole('button', { name: /加载.*消息/ })).toBeNull();
+    expect(loadOlder).not.toHaveBeenCalled();
+    scroll.scrollTop = 120;
+    fireEvent.scroll(scroll);
     expect(loadOlder).not.toHaveBeenCalled();
     scroll.scrollTop = 241;
     fireEvent.scroll(scroll);
@@ -1007,7 +1010,7 @@ describe('SessionTimeline', () => {
     expect(loadOlder).toHaveBeenCalledTimes(1);
   });
 
-  it('loads and retries at the top on upward trackpad input without a scroll event', async () => {
+  it('loads at the top on upward trackpad input and offers a local retry on failure', async () => {
     let finish!: () => void;
     const onLoadOlder = vi.fn(
       () =>
@@ -1036,8 +1039,12 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
     expect(scroll.scrollTop).toBe(0);
     await act(async () => finish());
-    // A handled failure can leave the same page and position; another gesture retries.
+    view.rerender(<SessionTimeline {...props} olderHistoryFailed />);
     fireEvent.wheel(scroll, { deltaY: -0.5 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status').textContent).toBe('历史消息加载失败');
+    expect(screen.getByText('当前内容')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
     await act(async () => finish());
     view.rerender(<SessionTimeline {...props} loadingOlder />);
@@ -1045,6 +1052,44 @@ describe('SessionTimeline', () => {
     view.rerender(<SessionTimeline {...props} hasOlder={false} />);
     fireEvent.wheel(scroll, { deltaY: -1 });
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores momentum from the same trackpad gesture after the earlier page returns', async () => {
+    const onLoadOlder = vi.fn().mockResolvedValue(undefined);
+    const state = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    render(
+      <SessionTimeline
+        state={state}
+        draft={false}
+        hasOlder
+        onLoadOlder={onLoadOlder}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 300;
+    fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY: -10 });
+    scroll.scrollTop = 230;
+    await act(async () => fireEvent.scroll(scroll));
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(1040);
+    fireEvent.wheel(scroll, { deltaY: -10 });
+    scroll.scrollTop = 0;
+    fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY: -2 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(1400);
+    await act(async () => fireEvent.wheel(scroll, { deltaY: -12 }));
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
   });
 
   it('preserves the reading anchor when history arrives alongside a growing reply', () => {

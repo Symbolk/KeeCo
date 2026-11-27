@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Activity, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   matchRoutes,
@@ -21,6 +21,7 @@ import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences'
 import { normalizeManagementPathname, resolveManagementRoute } from '../../shared/menu/resolve';
 import DesktopHome from '../desktop/DesktopHome';
 import SessionLayout from '../session/SessionLayout';
+import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -100,6 +101,28 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
       recordHomeUsage(recentScope, [{ kind: 'application', id: openApplication }]);
   }, [recentScope, openApplication]);
   const homeActive = current.id === 'home' || current.id === 'session';
+  const [opening, setOpening] = useState<{
+    sourceKey: string;
+    sessionId: string;
+    text: string;
+  }>();
+  const openingDestination =
+    opening && current.id === 'session' && location.pathname === `/session/${opening.sessionId}`
+      ? opening
+      : undefined;
+  const openingFromHome = opening && current.id === 'home' && opening.sourceKey === location.key;
+  if (opening && !openingFromHome && !openingDestination) setOpening(undefined);
+  const beginOpening = useCallback(
+    (sessionId: string, text: string) => setOpening({ sourceKey: location.key, sessionId, text }),
+    [location.key]
+  );
+  const completeOpening = useCallback((sessionId: string) => {
+    setOpening((pending) => (pending?.sessionId === sessionId ? undefined : pending));
+  }, []);
+  const homeSessionOpening = useMemo(
+    () => ({ begin: beginOpening, complete: completeOpening }),
+    [beginOpening, completeOpening]
+  );
   const [surfaces, setSurfaces] = useState<Surface[]>(() =>
     current.id === 'home' ? [current] : [{ id: 'home', location: homeLocation }, current]
   );
@@ -153,19 +176,32 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
           />
         }
       >
-        {surfaces.map((surface) => (
-          <SurfacePanel
-            key={surface.id}
-            surface={surface}
-            active={surface.id === current.id}
-            routes={routes}
-            activateApplication={activateApplication}
-            onWarning={(warning) => {
-              if (warning) warnings.current.set(surface.id, warning);
-              else warnings.current.delete(surface.id);
-            }}
-          />
-        ))}
+        <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
+          {surfaces.map((surface) => (
+            <SurfacePanel
+              key={surface.id}
+              surface={surface}
+              active={surface.id === current.id}
+              visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
+              openingText={
+                surface.id === 'home' && (openingFromHome || openingDestination)
+                  ? opening?.text
+                  : undefined
+              }
+              onOpenFailed={
+                surface.id === 'session' && openingDestination
+                  ? () => completeOpening(openingDestination.sessionId)
+                  : undefined
+              }
+              routes={routes}
+              activateApplication={activateApplication}
+              onWarning={(warning) => {
+                if (warning) warnings.current.set(surface.id, warning);
+                else warnings.current.delete(surface.id);
+              }}
+            />
+          ))}
+        </HomeSessionOpeningContext.Provider>
       </SessionLayout>
     </LocalFoldersProvider>
   );
@@ -174,12 +210,18 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 function SurfacePanel({
   surface,
   active,
+  visible,
+  openingText,
+  onOpenFailed,
   routes,
   activateApplication,
   onWarning
 }: {
   surface: Surface;
   active: boolean;
+  visible: boolean;
+  openingText?: string | undefined;
+  onOpenFailed?: (() => void) | undefined;
   routes: RouteObject[];
   activateApplication: (id: string, fallback: string) => void;
   onWarning: (warning: string | undefined) => void;
@@ -195,6 +237,7 @@ function SurfacePanel({
       <div className="unified-surface-content">
         <PageErrorBoundary
           resetKey={surface.location.key}
+          onError={onOpenFailed}
           collectLoadFailures={!home && surface.id !== 'session'}
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
@@ -208,7 +251,7 @@ function SurfacePanel({
             }
           >
             {home ? (
-              <DesktopHome unified />
+              <DesktopHome unified openingText={openingText} />
             ) : (
               <RouteContent routes={routes} location={surface.location} />
             )}
@@ -220,17 +263,17 @@ function SurfacePanel({
   return (
     <section
       className="unified-surface"
-      hidden={!active}
+      hidden={!visible}
       aria-label={home ? interfaceCopy('会话') : surface.application?.name}
     >
-      <Activity mode={active ? 'visible' : 'hidden'}>
+      <Activity mode={active || visible ? 'visible' : 'hidden'}>
         <DesktopWindowProvider
           value={{
             embedded: true,
             navigationProvided: true,
             capabilityNavigationProvided: !compactViewport,
             titlebarElement,
-            foreground: active,
+            foreground: visible,
             activateApplication,
             setCloseWarning: onWarning,
             preservesDestination: (pathname, search) =>

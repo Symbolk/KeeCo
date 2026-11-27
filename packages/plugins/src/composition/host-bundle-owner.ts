@@ -393,11 +393,23 @@ export async function initializeHostBundle(
     }
     return recoverSystemStop(service, actor, bundle, installed.installation, options);
   }
+  // A reinstall after an uninstall still meets the package's earlier revision
+  // history. Name the observed head so a rebuilt bundle supersedes it instead of
+  // colliding with the "head changed" guard, and scope the key to that head so a
+  // repeat request stays idempotent.
+  const head =
+    (
+      await service
+        .listRevisions(actor)
+        .then((revisions) =>
+          revisions.filter((revision) => revision.packageKey === bundle.supply.packageKey)
+        )
+    )[0]?.digest ?? null;
   const revision = await service.importPackage(
     actor,
     bundle.supply,
-    `host:${bundle.supply.digest}`,
-    null,
+    `host:${head ?? 'new'}:${bundle.supply.digest}`,
+    head,
     undefined,
     { channel: 'builtin' }
   );

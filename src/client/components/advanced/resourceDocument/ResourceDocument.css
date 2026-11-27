@@ -25,6 +25,14 @@
   --ifm-font-color-secondary: var(--keeco-color-text-secondary);
   --ifm-link-color: var(--keeco-color-primary);
   --ifm-link-hover-color: var(--keeco-color-primary-hover);
+  /* Markdown headings follow the app's 20/16 title scale, not docs-site defaults. */
+  --ifm-h1-font-size: var(--keeco-font-display, 24px);
+  --ifm-h2-font-size: var(--keeco-font-title, 20px);
+  --ifm-h3-font-size: var(--keeco-font-section, 16px);
+  --ifm-h4-font-size: var(--keeco-font-content, 15px);
+  --ifm-h5-font-size: var(--keeco-font-body, 14px);
+  --ifm-h6-font-size: var(--keeco-font-label, 13px);
+  --ifm-heading-line-height: 1.4;
 }
 .resource-document-layout {
   min-width: 0;
@@ -55,6 +63,16 @@
 }
 .resource-document .markdown {
   min-width: 0;
+}
+/* The generated theme pins these on the heading elements; keep the app scale. */
+.resource-document .markdown h1:first-child {
+  --ifm-h1-font-size: var(--keeco-font-display, 24px);
+}
+.resource-document .markdown > h2 {
+  --ifm-h2-font-size: var(--keeco-font-title, 20px);
+}
+.resource-document .markdown > h3 {
+  --ifm-h3-font-size: var(--keeco-font-section, 16px);
 }
 .theme-dark .resource-document {
   --ifm-background-color: transparent;
@@ -115,9 +133,6 @@
 }
 @media (max-width: 560px) {
   .resource-document {
-    --ifm-h1-font-size: 1.75rem;
-    --ifm-h2-font-size: 1.5rem;
-    --ifm-h3-font-size: 1.25rem;
     --ifm-pre-padding: 12px;
     --ifm-list-left-padding: 1.5rem;
   }

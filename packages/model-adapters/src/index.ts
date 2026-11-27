@@ -1,4 +1,5 @@
 export { applyOutputAllowance, resolveOutputAllowance } from './providers/output-budget.js';
+export { sanitizeOpenAiToolName } from './providers/transcript.js';
 export {
   fetchAnthropicOutputCapacity,
   resolveAnthropicRequestLimit

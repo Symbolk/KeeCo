@@ -166,7 +166,11 @@ describe('native Feishu calendar', () => {
       clis: {}
     });
     expect([...new Set(tools.map((tool) => tool.connector?.connectorId))].sort()).toEqual([
+      'feishu-base',
       'feishu-calendar',
+      'feishu-drive',
+      'feishu-sheets',
+      'feishu-task',
       'feishu-workspace'
     ]);
     expect(tools.map((tool) => tool.capability)).toContain(
@@ -175,6 +179,21 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-workspace.append-paragraphs'
     );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-drive.list-files');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-sheets.read-sheet-range'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-sheets.cells-get');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-sheets.list-sheets');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-base.read-base-records'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-base.table-list');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-base.field-list');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.read-task');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.get-my-tasks');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.search');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.list-tasklists');
     for (const tool of tools) {
       const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
       expect(target.describeCapability(tool.capability)).toMatchObject({
@@ -275,6 +294,51 @@ describe('native Feishu calendar', () => {
       '/open-apis/calendar/v4/calendars/calendar%40feishu.cn/events/instance_view'
     );
     expect(url.searchParams.get('start_time')).toBe('1793404800');
+  });
+
+  it('accepts a timezone offset and converts it to the same epoch', async () => {
+    const f = await fixture();
+    f.state.respond = async () => Response.json({ code: 0, data: { items: [] } });
+    await f.connector.invoke(
+      'read-events',
+      {
+        ...window,
+        from: '2026-10-31T08:00:00+08:00',
+        to: '2026-11-01T08:00:00+08:00'
+      },
+      f.exec
+    );
+    const url = new URL(f.sent[0]!.url);
+    expect(url.searchParams.get('start_time')).toBe('1793404800');
+    expect(url.searchParams.get('end_time')).toBe('1793491200');
+  });
+
+  it('reports an invalid time as an input error instead of an authorization failure', async () => {
+    const f = await fixture();
+    await expect(
+      f.connector.invoke('read-events', { ...window, from: '2026-10-31' }, f.exec)
+    ).rejects.toMatchObject({
+      code: 'feishu_invalid_input',
+      message: expect.stringContaining('时间')
+    });
+    expect(f.sent).toEqual([]);
+  });
+
+  it('maps a missing-scope business code', async () => {
+    const f = await fixture();
+    f.state.respond = async () =>
+      Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 });
+    await expect(f.connector.invoke('read-events', window, f.exec)).rejects.toMatchObject({
+      code: 'feishu_scope_missing'
+    });
+  });
+
+  it('maps a not-found business code', async () => {
+    const f = await fixture();
+    f.state.respond = async () => Response.json({ code: 981003, msg: 'not found' });
+    await expect(f.connector.invoke('read-events', window, f.exec)).rejects.toMatchObject({
+      code: 'feishu_calendar_not_found'
+    });
   });
 
   it.each([

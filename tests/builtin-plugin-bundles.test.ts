@@ -104,6 +104,42 @@ it('preserves the permission plugin stop and uninstall across provisioning and a
   }
 });
 
+it('reinstalls a rebuilt bundle by superseding its earlier revision head', async () => {
+  const actor = {
+    tenantId: newEntityId(),
+    subjectId: newEntityId(),
+    subjectKind: 'user' as const
+  };
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  const original = await readHostBundle('permission-control');
+  const rebuilt = {
+    ...original,
+    supply: toBundlePackageSupply([
+      ...original.supply.files,
+      { path: 'release-note.txt', content: new TextEncoder().encode('rebuilt') }
+    ])
+  };
+  expect(rebuilt.supply.digest).not.toBe(original.supply.digest);
+
+  const installed = await initializeHostBundle(service, actor, original, { enabled: false });
+  await service.revoke(actor, installed.id, installed.controlVersion, 'uninstall');
+  const options = { enabled: false, reinstallKey: 'rebuilt-reinstall' };
+  const reinstalled = await initializeHostBundle(service, actor, rebuilt, options);
+
+  expect(reinstalled.id).not.toBe(installed.id);
+  expect(reinstalled.packageId).not.toBe(installed.packageId);
+  expect(reinstalled.observedState).toBe('installed_disabled');
+  expect(
+    (await service.listRevisions(actor))
+      .filter((revision) => revision.packageKey === original.supply.packageKey)
+      .map((revision) => revision.digest)
+  ).toEqual([rebuilt.supply.digest, original.supply.digest]);
+  expect(await initializeHostBundle(service, actor, rebuilt, options)).toEqual(reinstalled);
+});
+
 it('recovers a pre-index installation from identical bundle bytes without changing its identity or intent', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-host-index-'));
   const db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
@@ -438,7 +474,12 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
             JSON.stringify({
               ...bundle.supply.originalManifest,
               name: '@keeco/bundle-klein',
-              keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+              keeco: {
+                runtime: {
+                  schemaVersion: 1,
+                  bundle: { patch: ['keeco.v1alpha1.generated.patch.json'] }
+                }
+              }
             })
           )
         },
@@ -714,7 +755,12 @@ it.each(['@keeco/bundle-feishu', '@keeco/feishu'])(
                 JSON.stringify({
                   ...bundle.supply.originalManifest,
                   name: previousName,
-                  keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+                  keeco: {
+                    runtime: {
+                      schemaVersion: 1,
+                      bundle: { patch: ['keeco.v1alpha1.generated.patch.json'] }
+                    }
+                  }
                 })
               )
             }

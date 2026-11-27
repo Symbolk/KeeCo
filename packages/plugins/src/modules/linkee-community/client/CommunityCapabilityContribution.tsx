@@ -1,10 +1,12 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { Button, Drawer, Form, Input, Select } from '@keeco/components/basic';
+import { linkeeCommunitySubmissionUrl, linkeePublicationStatementVersion } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { communityPath } from './connection';
+import { CommunityPublishConsent } from './CommunityPublishConsent';
 
 export type CapabilityContribution = {
   name: string;
@@ -20,38 +22,79 @@ type Props = {
   /** The linked community account that submits. Another account needs to look at the submission again. */
   publisherId: string;
   attribution: string;
+  submissionsUrl?: string | undefined;
   onClose(): void;
   /** The community refused the submission: the connection may have changed. */
   onError?(): void;
   /** What the work already says about itself. */
   defaults?: Partial<CapabilityContribution>;
+  sourceId?: string;
+  review?: ReactNode;
 };
 
-function Submission({ kind, publisherId, attribution, onError, defaults }: Props) {
-  const [receipt, setReceipt] = useState('');
-  const [form] = Form.useForm();
+function Submission({
+  kind,
+  publisherId,
+  attribution,
+  submissionsUrl,
+  onError,
+  defaults,
+  sourceId,
+  review
+}: Props) {
+  const client = useQueryClient();
   const publish = useMutation({
     mutationFn: (fields: Record<string, unknown>) =>
-      apiCommand<{ id: string; reviewStatus: string }>(communityPath + '/contributions', {
-        ...fields,
-        expectedPublisherId: publisherId,
-        kind: kind === 'agents' ? 'agent' : 'plugin'
-      }),
-    onError: () => onError?.(),
-    onSuccess: (result) => {
-      setReceipt(result.id);
-      form.resetFields();
-    }
+      apiCommand<{ id: string; reviewStatus: string; isListed?: boolean }>(
+        communityPath + '/contributions',
+        {
+          ...fields,
+          expectedPublisherId: publisherId,
+          ...(sourceId ? { sourceId } : {}),
+          authorization: { agreed: true, statementVersion: linkeePublicationStatementVersion },
+          kind: kind === 'agents' ? 'agent' : 'plugin'
+        }
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['linkee-work-review'] }),
+    onError: () => onError?.()
   });
-  return receipt ? (
-    <StatusNotice as="p" tone="success" role="status">
-      {copy('提交成功，等待社区审核')} · {receipt}
-    </StatusNotice>
-  ) : (
+  const receipt = publish.data;
+  if (receipt) {
+    if (review) return null;
+    const status = receipt.reviewStatus;
+    return (
+      <>
+        <StatusNotice as="p" tone={status === 'rejected' ? 'warning' : 'success'} role="status">
+          {copy(
+            status === 'pending'
+              ? '提交成功，等待社区审核'
+              : status === 'approved' && receipt.isListed
+                ? '已发布到社区'
+                : status === 'rejected'
+                  ? '社区审核未通过'
+                  : '投稿已提交'
+          )}{' '}
+          · {receipt.id}
+        </StatusNotice>
+        {submissionsUrl && (
+          <Button
+            href={linkeeCommunitySubmissionUrl(submissionsUrl, receipt.id)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {copy('查看社区投稿')}
+          </Button>
+        )}
+      </>
+    );
+  }
+  return (
     <Form
-      form={form}
       layout="vertical"
-      onFinish={(fields) => publish.mutate(fields)}
+      disabled={publish.isPending}
+      onFinish={({ consent, ...fields }) => {
+        if (consent === true) publish.mutate(fields);
+      }}
       initialValues={{
         version: '1.0.0',
         protocol: kind === 'agents' ? 'agent' : 'native',
@@ -89,9 +132,27 @@ function Submission({ kind, publisherId, attribution, onError, defaults }: Props
       <p>
         {copy('公开投稿署名')} · {attribution}
       </p>
+      <Form.Item
+        name="consent"
+        rules={[
+          {
+            validator: (_, value: unknown) =>
+              value === true
+                ? Promise.resolve()
+                : Promise.reject(new Error(copy('请先同意内容授权声明')))
+          }
+        ]}
+      >
+        <CommunityPublishConsent />
+      </Form.Item>
       <Button type="primary" htmlType="submit" loading={publish.isPending}>
         {copy('提交社区审核')}
       </Button>
+      {submissionsUrl && (
+        <Button href={submissionsUrl} target="_blank" rel="noreferrer">
+          {copy('查看社区投稿')}
+        </Button>
+      )}
       {publish.isError && (
         <StatusNotice as="p" tone="error" role="alert">
           {publish.error.message}
@@ -103,14 +164,10 @@ function Submission({ kind, publisherId, attribution, onError, defaults }: Props
 
 /** An agent or a plugin offered to the community for review, signed by the account that submits it. */
 export function CommunityCapabilityContribution({ open, ...props }: Props & { open: boolean }) {
-  // Every opening is a submission of its own.
-  const [session, setSession] = useState(0);
-  useEffect(() => {
-    if (open) setSession((current) => current + 1);
-  }, [open]);
   return (
     <Drawer open={open} overlaySize="standard" title={copy('向社区投稿')} onClose={props.onClose}>
-      <Submission key={session} {...props} />
+      {open && props.review}
+      {open && <Submission key={JSON.stringify([props.kind, props.publisherId])} {...props} />}
     </Drawer>
   );
 }

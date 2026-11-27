@@ -3,6 +3,7 @@ import { SkillHubError } from './hub-contracts.js';
 import type { SkillArtifactAccess } from './instruction.js';
 import type { SkillService } from './service.js';
 import { parseDocument, stringify } from 'yaml';
+import { localizedText } from '@keeco/contracts';
 
 /** Preserve instruction body and every asset byte; only package metadata changes on publication. */
 export async function exportCommunitySkill(input: {
@@ -68,10 +69,13 @@ export async function exportCommunitySkill(input: {
   if (parsed?.errors.length || parsed?.warnings.length)
     throw new SkillHubError('hub_entry_invalid', 'Invalid skill frontmatter.');
   const metadata: unknown = parsed?.toJS({ maxAliasCount: 32 });
+  const name = localizedText(skill.name);
+  const description = localizedText(skill.description) || name;
+  const summary = description.replace(/\s+/g, ' ').trim().slice(0, 300);
   const entry = `---\n${stringify({
     ...(metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}),
     name: input.slug.replaceAll('.', '-').replaceAll('_', '-'),
-    description: skill.description || skill.name,
+    description,
     version: input.version,
     ...(skill.i18n ? { i18n: skill.i18n } : {})
   })}---\n${match ? match[2] : document.text}`;
@@ -79,5 +83,13 @@ export async function exportCommunitySkill(input: {
   if (bytes.length > 64 * 1024 || total + bytes.length > 16 * 1024 * 1024)
     throw new SkillHubError('hub_package_too_large', 'Export exceeds the skill package limits.');
   files.unshift({ path: 'SKILL.md', contentBase64: bytes.toString('base64') });
-  return { skill, revision, files, entryContentDigest: sha256Digest(bytes) };
+  return {
+    skill,
+    revision,
+    files,
+    name,
+    summary,
+    description,
+    entryContentDigest: sha256Digest(bytes)
+  };
 }

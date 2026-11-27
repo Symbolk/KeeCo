@@ -6,6 +6,7 @@ import {
   type StandardState
 } from './standard-types.js';
 import type { Pool, PoolClient } from 'pg';
+import { pgExecutor } from '@keeco/storage';
 import type { InstallationPatch, PluginPlatformStore } from './port.js';
 import {
   PluginPlatformError,
@@ -183,6 +184,22 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
         'owner_unavailable',
         'Standard lifecycle transitions require two database connections'
       );
+    // A caller coordinating a publication already holds a transaction client.
+    // Keep the transition lock on that client so owner IO can borrow the second.
+    const transaction = pgExecutor(this.pool);
+    if ('release' in transaction) {
+      const claim = await transaction.query<{ locked: boolean }>(
+        `SELECT pg_try_advisory_xact_lock(hashtextextended(
+          jsonb_build_array('standard-release', $1::text, $2::text)::text, 0)) AS locked`,
+        [tenantId, installationId]
+      );
+      if (claim.rows[0]?.locked !== true)
+        throw new StandardPluginError(
+          'operation_pending',
+          'Transition is owned by another process'
+        );
+      return run();
+    }
     const client = await this.pool.connect();
     let locked = false;
     try {

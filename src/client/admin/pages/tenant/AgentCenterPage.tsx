@@ -7,10 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
 import { useAgents } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
-import {
-  useAgentReleaseCatalog,
-  useTenantAgentGrants
-} from '@keeco/plugins/agents/client/hooks/catalog';
+import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
 import { DataProTable, ListToolbar, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
@@ -32,6 +29,7 @@ import {
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentStudioAccess';
 import './AgentGovernancePages.css';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
+import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 
 const { Text } = Typography;
 
@@ -110,19 +108,6 @@ export default function AgentCenterPage() {
 
   const agentsQuery = useAgents();
   const grantsQuery = useTenantAgentGrants();
-  const releases = useAgentReleaseCatalog();
-  const latestReleases = useMemo(() => {
-    const latest = new Map<string, NonNullable<typeof releases.data>[number]>();
-    for (const release of releases.data ?? []) {
-      const previous = latest.get(release.agentId);
-      if (
-        release.status === 'published' &&
-        (!previous || release.publishedAt > previous.publishedAt)
-      )
-        latest.set(release.agentId, release);
-    }
-    return latest;
-  }, [releases.data]);
   const [createOpen, setCreateOpen] = useState(false);
   const [grantAgentId, setGrantAgentId] = useState<string>();
   const [keyword, setKeyword] = useState('');
@@ -198,14 +183,12 @@ export default function AgentCenterPage() {
           if (!agent.releaseStatus || agent.releaseStatus === 'not_released') {
             return <span>未发布</span>;
           }
-          if (releases.isLoading || releases.error) {
-            return <Text type="secondary">{releases.error ? '读取失败' : '加载中…'}</Text>;
-          }
-          const current = latestReleases.get(agent.id);
           return (
             <div className="agent-catalog-stack">
               <span>{presentCatalogRelease(agent.releaseStatus)}</span>
-              <span>{current ? formatActivityDateTime(current.publishedAt) : '时间未返回'}</span>
+              {agent.releaseStatus !== 'revoked' && agent.publishedAt && (
+                <span>{formatActivityDateTime(agent.publishedAt)}</span>
+              )}
             </div>
           );
         }
@@ -257,16 +240,7 @@ export default function AgentCenterPage() {
         }
       }
     ],
-    [
-      grantsQuery.data,
-      grantsQuery.error,
-      grantsQuery.isLoading,
-      releases.isLoading,
-      releases.error,
-      latestReleases,
-      navigate,
-      tenantId
-    ]
+    [grantsQuery.data, grantsQuery.error, grantsQuery.isLoading, navigate, tenantId]
   );
 
   return (
@@ -283,11 +257,10 @@ export default function AgentCenterPage() {
         className="agent-directory-toolbar"
         actions={
           <>
+            <EnterpriseCreatorReviewEntry kind="agent" tenantId={tenantId} />
             <Button
               variant="outlined"
-              onClick={() =>
-                void Promise.all([agentsQuery.refetch(), grantsQuery.refetch(), releases.refetch()])
-              }
+              onClick={() => void Promise.all([agentsQuery.refetch(), grantsQuery.refetch()])}
             >
               刷新
             </Button>
@@ -325,6 +298,7 @@ export default function AgentCenterPage() {
           options={[
             { value: 'all', label: '全部发布状态' },
             { value: 'not_released', label: '未发布' },
+            { value: 'revoked', label: '已撤销' },
             { value: 'stable', label: '正式版已发布' },
             { value: 'beta', label: '测试版已发布' },
             { value: 'canary', label: '灰度版已发布' }

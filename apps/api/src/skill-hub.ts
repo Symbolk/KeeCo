@@ -1,4 +1,5 @@
 import { CommunityError } from '@keeco/plugins/linkee-community';
+import { linkeePublicationStatementVersion } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -357,6 +358,39 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   });
 
   // ---- acquisitions ----
+  app.get('/api/v1/skills/hub/contributions', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      const ownerId = actor?.accountId ?? actor?.ownerId;
+      const input = z.strictObject({ skillId: z.uuid() }).safeParse(request.query);
+      if (!input.success) return fail(reply, 'hub_invalid_request', '技能编号无效。', 400);
+      if (!actor || !ownerId || !options.contributions)
+        return fail(reply, 'hub_forbidden', '无法读取投稿。', 403);
+      const linked = await options.community?.(request);
+      if (!linked) return { review: null };
+      const connection = await linked.service.status(linked.actor, false);
+      if (!connection.account || connection.reconnectRequired) return { review: null };
+      const prior = await options.contributions.store.get(
+        actor.tenantId,
+        ownerId,
+        'community',
+        input.data.skillId,
+        connection.account.id
+      );
+      return {
+        review: prior
+          ? await linked.service.readSubmission(
+              linked.actor,
+              prior.remoteAssetId,
+              prior.version,
+              connection.account.id
+            )
+          : null
+      };
+    } catch (error) {
+      return sendHubError(error, reply);
+    }
+  });
   app.post('/api/v1/skills/hub/contributions', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
@@ -384,9 +418,16 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           version: z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/),
           changelog: z.string().max(8000),
           compatibility: hubCompatibilitySchema,
+          tags: z.array(z.string().trim().min(1).max(32)).min(1).max(12).optional(),
           forkOfSkillId: z.string().uuid().optional(),
           forkOfVersion: z.string().max(128).optional(),
           expectedPublisherId: z.uuid().optional(),
+          authorization: z
+            .strictObject({
+              agreed: z.literal(true),
+              statementVersion: z.literal(linkeePublicationStatementVersion)
+            })
+            .optional(),
           confirm: z.boolean().default(false)
         })
         .safeParse(request.body);
@@ -396,6 +437,8 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       if (input.sourceKey === 'community' && input.token)
         return fail(reply, 'community_authorization_required', '请通过灵玑社区授权后投稿。', 403);
       const linked = input.sourceKey === 'community' ? await options.community?.(request) : null;
+      if (linked && input.confirm && !input.tags)
+        return fail(reply, 'hub_invalid_request', '请至少添加一个社区标签。', 400);
       if (!input.token && !linked)
         return fail(reply, 'community_not_connected', '请先启用灵玑社区并关联账号。', 403);
       if (linked || actor.ownerId) {
@@ -435,6 +478,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         token: _token,
         confirm: _confirm,
         expectedPublisherId: _publisher,
+        authorization: _authorization,
         ...requestFields
       } = input;
       const requestDigest = sha256Digest(JSON.stringify(requestFields));
@@ -446,11 +490,21 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         prior?.version === input.version &&
         prior.requestDigest &&
         prior.requestDigest !== requestDigest
-      )
-        throw new SkillHubError(
-          'hub_source_conflict',
-          'This version was already submitted with different content.'
-        );
+      ) {
+        const previous =
+          linked &&
+          (await linked.service.readSubmission(
+            linked.actor,
+            prior.remoteAssetId,
+            prior.version,
+            identity.user.id
+          ));
+        if (!previous || previous.reviewStatus !== 'rejected')
+          throw new SkillHubError(
+            'hub_source_conflict',
+            'This version was already submitted with different content.'
+          );
+      }
       const acquisition = await (
         linked ? acquisitionsFor(actor.tenantId) : requireAcquisitions(actor.tenantId)
       )?.acquisitionOfSkill(actor.tenantId, input.skillId);
@@ -521,13 +575,15 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         publishSource: 'community',
         slug,
         version: input.version,
-        name: exported.skill.name,
-        summary: exported.skill.description || exported.skill.name,
-        description: exported.skill.description || exported.skill.name,
+        name: exported.name,
+        summary: exported.summary,
+        description: exported.description,
         i18n: exported.skill.i18n,
         compatibility: input.compatibility,
         changelog: input.changelog,
         files: exported.files,
+        ...(input.tags ? { catalogMetadata: { tags: input.tags } } : {}),
+        ...(input.authorization ? { authorization: input.authorization } : {}),
         ...(forkOfSkillId ? { forkOfSkillId, forkOfVersion } : {})
       };
       const idempotencyKey = sha256Digest(

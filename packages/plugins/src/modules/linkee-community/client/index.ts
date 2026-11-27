@@ -8,3 +8,4 @@ export {
   type Connection
 } from './connection';
 export { CommunityCapabilityContribution } from './CommunityCapabilityContribution';
+export { CommunityPublishConsent } from './CommunityPublishConsent';

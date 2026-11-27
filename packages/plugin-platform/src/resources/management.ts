@@ -71,6 +71,7 @@ export interface AppStoreManagementAdapters {
   };
   /** Live source authority for every locked graph node, also consumed by preparation/use. */
   source?: {
+    isAgentPublicationRevoked?(itemId: string, versionId: string): Promise<boolean>;
     revalidate(
       owner: AppStoreOwner,
       graph: readonly { itemId: string; versionId: string }[]
@@ -145,7 +146,7 @@ export class AppStoreManagementService {
         continue;
       if (!item.head.versionId) continue;
       const version = await this.catalog.getVersion(owner, item.id, item.head.versionId);
-      if (!version || version.revokedAt) continue;
+      if (!version || !(await this.isCatalogVersionAvailable(item, version))) continue;
       const presentation = await this.catalogPresentation(owner, item, version);
       if (presentation.catalogListed === false && input.kind !== 'agent' && input.kind !== 'skill')
         continue;
@@ -173,6 +174,14 @@ export class AppStoreManagementService {
     }
     return result;
   }
+  private async isCatalogVersionAvailable(item: AppStoreItem, version: AppStoreVersion) {
+    if (version.revokedAt) return false;
+    return (
+      item.kind !== 'agent' ||
+      !(await this.adapters.source?.isAgentPublicationRevoked?.(item.id, version.id))
+    );
+  }
+
   /** Browse presentation does not rewrite immutable descriptions or retire existing grants. */
   private async catalogPresentation(
     owner: AppStoreOwner,
@@ -296,7 +305,12 @@ export class AppStoreManagementService {
       if (!plan || plan.versionId === item.head.versionId) continue;
       const current = await this.catalog.getVersion(owner, item.id, plan.versionId);
       const candidate = await this.catalog.getVersion(owner, item.id, item.head.versionId);
-      if (!current || !candidate || candidate.revokedAt || candidate.createdAt < current.createdAt)
+      if (
+        !current ||
+        !candidate ||
+        candidate.createdAt < current.createdAt ||
+        !(await this.isCatalogVersionAvailable(item, candidate))
+      )
         continue;
       const presentation = await this.catalogPresentation(owner, item, candidate);
       if (presentation.catalogListed === false || presentation.application?.position === 'builtin')
@@ -309,7 +323,8 @@ export class AppStoreManagementService {
     const item = await this.catalog.getItem(owner, id);
     if (!item?.head.versionId) throw new AppStoreError('app_store_not_found');
     const version = await this.catalog.getVersion(owner, id, item.head.versionId);
-    if (!version || version.revokedAt) throw new AppStoreError('app_store_not_found');
+    if (!version || !(await this.isCatalogVersionAvailable(item, version)))
+      throw new AppStoreError('app_store_not_found');
     return this.detailVersion(
       owner,
       item,

@@ -349,7 +349,8 @@ import { loginEventWriter } from './login-events.js';
 import {
   cloudOperationProfile,
   managementCookieName,
-  managementRequestContext
+  managementRequestContext,
+  sameOrigin
 } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
@@ -794,6 +795,11 @@ import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
+import {
+  coordinateReviewedAgentRelease,
+  registerEnterpriseCreatorReviews
+} from './enterprise-creator-reviews.js';
+import { creatorReviewDevicePath } from './creator-review-device-transfer.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
 import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
@@ -802,7 +808,11 @@ import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
-import { mayUseAgentCardRelease, readAgentGrants } from './agent-release-grants.js';
+import {
+  mayUseAgentCardRelease,
+  readAgentGrants,
+  readAgentPublicationStatuses
+} from './agent-release-grants.js';
 import {
   AgentRuntimeSessionStore,
   AgentRuntimeTrigger,
@@ -1502,6 +1512,7 @@ async function buildAppCore(
     '/api/self/v1/maas',
     '/api/self/v1/runtime',
     '/api/self/v1/agent-center',
+    '/api/self/v1/creator-reviews',
     '/api/runtime',
     '/api/self/v1/plugins',
     '/api/self/v1/agent-attachments',
@@ -6736,9 +6747,13 @@ async function buildAppCore(
       return;
     if (
       request.method === 'POST' &&
-      [...DEVICE_RESOURCE_PATHS, ...COMPANION_CLOUD_GOAL_PATHS, ...CLOUD_PEER_SESSION_PATHS].some(
-        (path) => path === pathname
-      )
+      [
+        ...DEVICE_RESOURCE_PATHS,
+        ...COMPANION_CLOUD_GOAL_PATHS,
+        ...CLOUD_PEER_SESSION_PATHS,
+        creatorReviewDevicePath + '/list',
+        creatorReviewDevicePath + '/submit'
+      ].some((path) => path === pathname)
     )
       return;
     // G4 claim material consume (ruling a01-ruling-a02-g4-g5 §一): the
@@ -12145,6 +12160,12 @@ async function buildAppCore(
     if (agentPlatform) {
       registerAgentPlatformRoutes(app, {
         ...(modelPins ? { modelPins } : {}),
+        ...(pool
+          ? {
+              publicationStatuses: (tenantId, agentIds) =>
+                readAgentPublicationStatuses(pool, tenantId, agentIds)
+            }
+          : {}),
         service: agentPlatform,
         creationPrincipalOf: agentAuthoringPrincipal,
         resolveActor: (request) => {
@@ -12158,10 +12179,55 @@ async function buildAppCore(
         }
       });
     }
+    if (pool && skills && agentPlatform && agentLifecycle && managementSessionService) {
+      registerEnterpriseCreatorReviews(app, {
+        pool,
+        databaseSchema: dbSchema,
+        ...(deviceTrust ? { devices: deviceTrust } : {}),
+        skills,
+        agents: agentPlatform,
+        lifecycle: agentLifecycle,
+        artifacts,
+        plugins: standardPlugins,
+        community: () => runtime.context.get('linkeeCommunity'),
+        ...(artifacts ? { skillArtifacts: artifactsSkillAccess(artifacts) } : {}),
+        authorize: (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+      });
+    }
     if (agentLifecycle) {
       registerAgentLifecycleRoutes(app, {
         lifecycle: agentLifecycle,
         admission: agentAdmission,
+        coordinateReviewedPublication: (actor, agentId, revisionId, enterprise, publish) =>
+          pool
+            ? coordinateReviewedAgentRelease(
+                pool,
+                dbSchema,
+                actor,
+                agentId,
+                revisionId,
+                enterprise,
+                publish
+              )
+            : publish(),
+        authorizeEnterprisePublication: async (request, actor, agentId) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          if (
+            !sameOrigin(request) ||
+            !scope?.tenantId ||
+            scope.tenantId !== actor.tenantId ||
+            scope.userId !== actor.userId ||
+            (request.query as { enterpriseId?: unknown }).enterpriseId !== scope.tenantId
+          )
+            return false;
+          const agent = await agentPlatformStore?.getAgent(actor.tenantId, agentId);
+          return !!agent && authorizeAgentAuthoring(actor, agent);
+        },
+        authorizeStoreRevocation: async (actor, agentId) => {
+          const agent = await agentPlatformStore?.getAgent(actor.tenantId, agentId);
+          return !!agent && authorizeAgentAuthoring(actor, agent);
+        },
         ...(agentStoreSource && agentPlatformStore
           ? {
               publish: agentStorePublisher(

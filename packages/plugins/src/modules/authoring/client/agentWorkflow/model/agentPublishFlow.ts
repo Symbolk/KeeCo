@@ -52,6 +52,7 @@ interface ExecuteAgentPublishFlowOptions {
   releaseNotes: string;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
   channel?: CreateAgentReleaseRequest['channel'];
+  publicationTarget?: CreateAgentReleaseRequest['publicationTarget'];
   rolloutConstraints?: string[];
   source?: StartAgentConstructionRequest['source'];
   pluginProviderSelections?: PluginProviderSelection[];
@@ -91,6 +92,7 @@ export async function executeAgentPublishFlow({
   releaseNotes,
   i18n,
   channel = 'stable',
+  publicationTarget,
   rolloutConstraints = [],
   source = { kind: 'native', version: 'native/v1', native: {} },
   pluginProviderSelections = [],
@@ -119,6 +121,7 @@ export async function executeAgentPublishFlow({
   return client.createRelease(agentId, {
     revisionId: admission.revision!.id,
     channel,
+    ...(publicationTarget ? { publicationTarget } : {}),
     releaseNotes: releaseNotes.trim(),
     i18n,
     rolloutConstraints,
@@ -148,7 +151,7 @@ export async function executeAgentPersonalUseFlow({
   onConstructionRun
 }: Omit<
   ExecuteAgentPublishFlowOptions,
-  'releaseNotes' | 'channel' | 'rolloutConstraints'
+  'releaseNotes' | 'channel' | 'rolloutConstraints' | 'publicationTarget'
 >): Promise<AgentPersonalUseActivation> {
   if (!client.activatePersonalUse)
     throw new Error('用于会话流程需要提供 activatePersonalUse 客户端方法。');
@@ -233,12 +236,16 @@ async function admitDraftRevision({
 
   onProgress?.({ stage: 'validating', title: '正在检查发布条件' });
   await client.resolveCandidatePlugins(agentId, candidateId, pluginProviderSelections);
-  await client.startValidation(agentId, candidateId);
+  const evidence = await client.startValidation(agentId, candidateId);
   const admission = await client.requestAdmission(agentId, candidateId);
   if (admission.decision.outcome !== 'approved' || !admission.revision?.id) {
+    const finding = evidence
+      .filter(({ result }) => result !== 'passed')
+      .flatMap(({ findings }) => findings)
+      .find(({ message }) => message.trim());
     throw new AgentPublishFlowError(
       'admission_denied',
-      '当前配置未通过发布检查，请根据检查结果调整后重试。'
+      finding?.message || '当前配置未通过发布检查，请根据检查结果调整后重试。'
     );
   }
   return { admission: admission as AgentAdmissionResult & { revision: { id: string } } };

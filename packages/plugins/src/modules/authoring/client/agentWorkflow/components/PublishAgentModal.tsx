@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import {
@@ -28,6 +29,7 @@ interface PublishAgentModalProps {
   agentName: string;
   memoryEnabled: boolean;
   sandboxEnabled: boolean;
+  enterprise?: boolean;
   onClose: () => void;
   /**
    * T7 用于会话: activates the caller's OWN private use configuration — a
@@ -47,6 +49,7 @@ export function PublishAgentModal({
   agentName,
   memoryEnabled,
   sandboxEnabled,
+  enterprise = false,
   onClose,
   onPublish,
   onUsePersonal
@@ -121,7 +124,11 @@ export function PublishAgentModal({
         <Result
           status="success"
           title={interfaceCopy('发布完成')}
-          subTitle={interfaceCopy('商店可见范围保持原设置。')}
+          subTitle={
+            enterprise
+              ? interfaceCopy('可在「版本与发布」中调整成员使用范围。')
+              : interfaceCopy('商店可见范围保持原设置。')
+          }
           extra={
             <>
               {onUsePersonal ? (
@@ -213,5 +220,7 @@ export function PublishAgentModal({
 
 function presentPublishError(error: unknown) {
   if (error instanceof AgentPublishFlowError) return error.message;
+  if (error instanceof ApiError && apiProblemCode(error) === 'agent_release_revoked')
+    return interfaceCopy('此版本已撤销，请更新配置并发布新版本。');
   return '请稍后重试；当前已发布版本不会受到影响。';
 }

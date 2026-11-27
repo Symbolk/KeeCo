@@ -41,7 +41,11 @@ export function CommunityAccount({
         {status.account ? status.account.username : copy('关联社区账号')}
       </Button>
       {allowed && category === 'skills' && (
-        <SkillCommunityContribution attribution={status.attribution} />
+        <SkillCommunityContribution
+          key={JSON.stringify([status.account?.id, status.settingsUrl])}
+          attribution={status.attribution}
+          submissionsUrl={status.submissionsUrl}
+        />
       )}
       {allowed && (category === 'plugins' || category === 'agents') && (
         <Button onClick={() => setPublisherId(status.account?.id)}>{copy('向社区投稿')}</Button>
@@ -63,9 +67,11 @@ export function CommunityAccount({
       </Drawer>
       {category === 'plugins' || category === 'agents' ? (
         <CommunityCapabilityContribution
+          key={status.settingsUrl}
           kind={category}
           publisherId={publisherId ?? ''}
           attribution={status.attribution}
+          submissionsUrl={status.submissionsUrl}
           open={!!publisherId && publisherId === status.account?.id && allowed}
           onClose={() => setPublisherId(undefined)}
           onError={reload}

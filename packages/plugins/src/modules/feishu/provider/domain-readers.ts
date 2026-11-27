@@ -69,10 +69,10 @@ function feishuApiError(code: number, message?: string): ConnectorInvokeError {
       'feishu_scope_missing',
       '飞书账号未授予云盘读取权限，请在插件详情中重新授权云盘访问权限。'
     );
-  if (code === 981004)
+  if (code === 981004 || code === 2091005)
     return new ConnectorInvokeError(
       'feishu_permission_denied',
-      '飞书拒绝了读取请求，当前账号没有该文件夹的访问权限。'
+      '飞书拒绝了读取请求，当前账号没有该资源的访问权限。'
     );
   if (rateLimitCodes.has(code))
     return new ConnectorInvokeError('feishu_rate_limited', '飞书请求过于频繁，请稍后重试。');

@@ -169,8 +169,10 @@ describe('native Feishu calendar', () => {
       'feishu-base',
       'feishu-calendar',
       'feishu-drive',
+      'feishu-minutes',
       'feishu-sheets',
       'feishu-task',
+      'feishu-whiteboard',
       'feishu-workspace'
     ]);
     expect(tools.map((tool) => tool.capability)).toContain(
@@ -194,6 +196,18 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.get-my-tasks');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.search');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.list-tasklists');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-minutes.read-transcript'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.search');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.detail');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.artifacts');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-whiteboard.read-nodes'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-whiteboard.export-source'
+    );
     for (const tool of tools) {
       const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
       expect(target.describeCapability(tool.capability)).toMatchObject({

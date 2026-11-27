@@ -225,6 +225,21 @@ spec:
           dataClasses:
             - personal-read
             - enterprise-read
+        minutes:minutes.search:read:
+          title: 搜索妙记
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        minutes:minutes.basic:read:
+          title: 读取妙记基础信息
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        minutes:minutes.artifacts:read:
+          title: 读取妙记产物
+          dataClasses:
+            - personal-read
+            - enterprise-read
         board:whiteboard:node:read:
           title: 读取画板
           dataClasses:
@@ -540,6 +555,60 @@ spec:
             title: List tasklists
             description: List the Feishu tasklists visible to the connected account.
             requirements: Connect a Feishu user account and grant Tasklist read access.
+    feishu-minutes.read-transcript:
+      order: 29
+      requirements: 连接个人飞书账号，并授权妙记转写读取。
+      metadata:
+        i18n:
+          en:
+            title: Read a Minutes transcript
+            description: Read the transcript of a Feishu Minutes recording, with speaker and timestamp.
+            requirements: Connect a Feishu user account and grant Minutes transcript access.
+    feishu-minutes.search:
+      order: 34
+      requirements: 连接个人飞书账号，并授权妙记搜索。
+      metadata:
+        i18n:
+          en:
+            title: Search Minutes
+            description: Search Feishu Minutes by keyword, owner, participant and creation time.
+            requirements: Connect a Feishu user account and grant Minutes search access.
+    feishu-minutes.detail:
+      order: 35
+      requirements: 连接个人飞书账号，并授权妙记基础信息读取。
+      metadata:
+        i18n:
+          en:
+            title: Read Minutes detail
+            description: Read a Feishu Minutes title and its linked note id.
+            requirements: Connect a Feishu user account and grant Minutes basic read access.
+    feishu-minutes.artifacts:
+      order: 36
+      requirements: 连接个人飞书账号，并授权妙记产物读取。
+      metadata:
+        i18n:
+          en:
+            title: Read Minutes artifacts
+            description: Read Feishu Minutes artifacts such as summary, todos, chapters, keywords and transcript.
+            requirements: Connect a Feishu user account and grant Minutes artifacts read access.
+    feishu-whiteboard.read-nodes:
+      order: 30
+      requirements: 连接个人飞书账号，并授权画板读取。
+      metadata:
+        i18n:
+          en:
+            title: Read whiteboard nodes
+            description: Read the raw node structure of a Feishu whiteboard.
+            requirements: Connect a Feishu user account and grant whiteboard read access.
+    feishu-whiteboard.export-source:
+      order: 33
+      requirements: 连接个人飞书账号，并授权画板读取。
+      metadata:
+        i18n:
+          en:
+            title: Extract whiteboard diagram source
+            description: Extract the Mermaid or PlantUML source from a Feishu whiteboard.
+            requirements: Connect a Feishu user account and grant whiteboard read access.
   operationGroups:
     calendar:
       order: 1
@@ -669,6 +738,32 @@ spec:
         - feishu-task.get-related-tasks
         - feishu-task.search
         - feishu-task.list-tasklists
+    minutes:
+      order: 11
+      title: 妙记
+      description: 搜索飞书妙记，读取转写、基础信息和 AI 产物。
+      metadata:
+        i18n:
+          en:
+            title: Minutes
+            description: Search Feishu Minutes and read transcripts, basic info and AI artifacts.
+      operations:
+        - feishu-minutes.read-transcript
+        - feishu-minutes.search
+        - feishu-minutes.detail
+        - feishu-minutes.artifacts
+    whiteboard:
+      order: 12
+      title: 画板
+      description: 读取飞书画板的节点和图表源码。
+      metadata:
+        i18n:
+          en:
+            title: Whiteboard
+            description: Read Feishu whiteboard nodes and diagram source.
+      operations:
+        - feishu-whiteboard.read-nodes
+        - feishu-whiteboard.export-source
   operations:
     calendar.list-calendars:
       kind: application
@@ -955,7 +1050,7 @@ spec:
       entry: keeco-feishu
       version: 1.0.0
       title: 查看文档段落
-      description: 分页查看文档块 ID 和可编辑段落的原文。
+      description: 分页查看文档块 ID、可编辑段落的原文，以及嵌入画板的 boardToken。
       connector: feishu-workspace
       operation: list-document-blocks
       effect: none
@@ -1413,6 +1508,138 @@ spec:
           scopeAlternatives:
             task:tasklist:read:
               - task:tasklist:read
+    feishu-minutes.read-transcript:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书妙记转写
+      description: 读取飞书妙记的转写内容，包含发言人和时间戳。
+      connector: feishu-minutes
+      operation: read-transcript
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-read-transcript
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: read-transcript
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.transcript:export:
+              - minutes:minutes.transcript:export
+    feishu-minutes.search:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 搜索飞书妙记
+      description: 按关键词、所有者、参与者和创建时间搜索妙记。
+      connector: feishu-minutes
+      operation: search
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-search
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: search
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.search:read:
+              - minutes:minutes.search:read
+    feishu-minutes.detail:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书妙记基础信息
+      description: 读取妙记标题和关联的智能纪要 ID。
+      connector: feishu-minutes
+      operation: detail
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-detail
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: detail
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.basic:read:
+              - minutes:minutes.basic:read
+    feishu-minutes.artifacts:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书妙记产物
+      description: 读取妙记的总结、待办、章节、关键词和逐字稿，不指定时返回全部产物。
+      connector: feishu-minutes
+      operation: artifacts
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-artifacts
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: artifacts
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.artifacts:read:
+              - minutes:minutes.artifacts:read
+    feishu-whiteboard.read-nodes:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书画板节点
+      description: 读取画板的原始节点结构。
+      connector: feishu-whiteboard
+      operation: read-nodes
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/whiteboard-input
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: read-nodes
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
+    feishu-whiteboard.export-source:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 提取飞书画板图表源码
+      description: 提取画板中的 Mermaid 或 PlantUML 源码。
+      connector: feishu-whiteboard
+      operation: export-source
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/whiteboard-input
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: export-source
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
     feishu-documents-personal.read-document:
       kind: connector
       entry: keeco-feishu

@@ -101,7 +101,7 @@ describe('NativeDialogPresenter', () => {
     const first = fakeOwner();
     const second = fakeOwner();
     const createOwner = vi
-      .fn<[], DialogOwnerWindow>()
+      .fn<() => DialogOwnerWindow>()
       .mockReturnValueOnce(first.owner)
       .mockReturnValueOnce(second.owner);
     const instance = new NativeDialogPresenter({ mainWindow: () => null, createOwner });

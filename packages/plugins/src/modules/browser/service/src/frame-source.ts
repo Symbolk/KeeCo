@@ -209,6 +209,11 @@ export class BrowserFrameSource {
     }
   }
 
+  private needsIdleGuard(resourceId: string): boolean {
+    const cast = this.casts.get(resourceId);
+    return !cast || (cast.attaching && this.deps.viewerDemand?.viewerCount(resourceId) === 0);
+  }
+
   private updateGuardTimer(): void {
     if (this.stopped || (!this.deps.useGuard && this.pendingRevocations.size === 0)) {
       if (this.guardTimer) {
@@ -227,7 +232,11 @@ export class BrowserFrameSource {
     }
     if (this.deps.useGuard) {
       for (const id of this.liveSessions) {
-        if (this.casts.has(id) || this.guardInFlight.has(id) || this.pendingRevocations.has(id)) {
+        if (
+          !this.needsIdleGuard(id) ||
+          this.guardInFlight.has(id) ||
+          this.pendingRevocations.has(id)
+        ) {
           continue;
         }
         const last = this.unwatchedGuardCheckedAt.get(id) ?? 0;
@@ -280,7 +289,7 @@ export class BrowserFrameSource {
     if (
       this.stopped ||
       !this.deps.useGuard ||
-      this.casts.has(resourceId) ||
+      !this.needsIdleGuard(resourceId) ||
       !this.liveSessions.has(resourceId) ||
       this.guardInFlight.has(resourceId)
     ) {
@@ -351,7 +360,6 @@ export class BrowserFrameSource {
         })()
       );
     }
-    this.trackTeardown(this.detach(resourceId));
     void this.runRevocationSweep(resourceId, code);
     this.updateGuardTimer();
   }
@@ -442,6 +450,7 @@ export class BrowserFrameSource {
           }
         } else {
           this.scheduleIdleStop(resourceId);
+          this.updateGuardTimer();
         }
       });
     }
@@ -633,7 +642,7 @@ export class BrowserFrameSource {
   }
 
   private detach(resourceId: string): Promise<void> {
-    return this.trackTeardown(this.runTransition(resourceId, () => this.detachNow(resourceId)));
+    return this.runTransition(resourceId, () => this.detachNow(resourceId));
   }
 
   private async detachNow(resourceId: string): Promise<void> {
@@ -642,9 +651,13 @@ export class BrowserFrameSource {
     if (!entry) return;
     this.casts.delete(resourceId);
     this.updateGuardTimer();
-    await entry.handle.stop().catch(() => undefined);
-    // Drain any in-flight capture/attachment write before another cast can reuse frameSessionId.
-    await this.drainCastChain(resourceId, entry);
+    // Wait for active cleanup at shutdown, without joining transitions queued behind an attach.
+    await this.trackTeardown(
+      (async () => {
+        await entry.handle.stop().catch(() => undefined);
+        await this.drainCastChain(resourceId, entry);
+      })()
+    );
   }
 
   private onCapture(resourceId: string, entry: ResourceCast, capture: ScreencastCapture): void {

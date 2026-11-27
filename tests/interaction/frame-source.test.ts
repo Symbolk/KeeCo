@@ -1113,12 +1113,13 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
     expect(hub.ring(resourceId)?.latest()).toBeUndefined();
     releaseAttach({ stop: async () => undefined });
 
-    // Start a fresh session with a never-resolving attach and verify stop() does not hang.
+    // A session can end while its initial provider attach is still unresolved.
     blockGuard = false;
     captureCb = undefined;
     for (const l of listeners) l({ resourceId: resourceId2, kind: 'started' });
     hub.register(s1, resourceId2);
     await until(() => captureCb !== undefined);
+    for (const listener of listeners) listener({ resourceId: resourceId2, kind: 'stopped' });
     await Promise.race([
       source.stop(),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('stop timed out')), 500))

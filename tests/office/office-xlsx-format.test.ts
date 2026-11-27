@@ -2565,7 +2565,7 @@ describe('XLSX worksheet structure edits', () => {
         { sheetId: 's6', name: 'Summary' }
       ]
     });
-    expect(String(inspected.sheetStructureReason)).toContain('删除');
+    expect(String(inspected.sheetStructureReason)).toContain('复制');
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
     expect(inspectedSheets[0]!.renameBlocked).toBeUndefined();
 
@@ -2624,9 +2624,10 @@ describe('XLSX worksheet structure edits', () => {
     }
     expect(archive.names()).toEqual(before.names());
 
-    // Delete still needs those objects' lifecycle and keeps saying so.
+    // Delete is per sheet now: the chart on Summary still names the renamed
+    // sheet, so deleting it keeps being refused, with the chart as the reason.
     expect(() => engine.apply(result.document, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /charts/
+      /chart/
     );
   });
 
@@ -2719,10 +2720,95 @@ describe('XLSX worksheet structure edits', () => {
     for (const sheet of inspectedSheets) {
       expect(sheet.renameBlocked).toBe(true);
       expect(String(sheet.renameReason)).toContain('保护');
+      expect(sheet.deleteBlocked).toBe(true);
+      expect(String(sheet.deleteReason)).toContain('保护');
     }
     expect(() =>
       engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
     ).toThrow(/protected/);
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /protected/
+    );
+  });
+
+  test('reports per-sheet delete capability with the exact blocker', () => {
+    const engine = new XlsxFormatEngine();
+    const source = structuredWorkbook();
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    // Data owns nothing, but the chart title and series on Summary name it;
+    // the external `[1]Data` reference belongs to another workbook and never
+    // blocks. The chart is the blocker, reported before the pivot source.
+    expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
+    expect(String(inspectedSheets[0]!.deleteReason)).toContain('图表');
+    // Summary owns the drawing (chart) and the table part through its own
+    // worksheet relationships, so deleting it needs their lifecycle.
+    expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
+    expect(String(inspectedSheets[1]!.deleteReason)).toContain('对象');
+    // Duplicate keeps the whole-workbook lock, with a reason about duplicate
+    // only — delete no longer appears in it.
+    expect(inspected.sheetStructureEditable).toBe(false);
+    expect(String(inspected.sheetStructureReason)).not.toContain('删除');
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /chart/
+    );
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
+      /related parts/
+    );
+  });
+
+  test('deletes a worksheet unrelated to the charts, tables and pivots', () => {
+    const engine = new XlsxFormatEngine();
+    // Rewire every chart and pivot source onto Summary, leaving Data plain:
+    // the objects stay in the workbook but none of them owns or names Data,
+    // so deleting it no longer needs the whole workbook to be locked. The
+    // external `[1]Data` chart reference stays — it is another workbook's
+    // own Data sheet.
+    const original = new OoxmlPackage(structuredWorkbook());
+    const source = original.replaceParts({
+      'xl/charts/chart1.xml': bytes(
+        new TextDecoder()
+          .decode(original.part('xl/charts/chart1.xml'))
+          .replace('Data!$A$1', 'Summary!$A$1')
+          .replace('Data!$B$2:$B$5', 'Summary!$B$2:$B$5')
+      ),
+      'xl/pivotCache/pivotCacheDefinition1.xml': bytes(
+        new TextDecoder()
+          .decode(original.part('xl/pivotCache/pivotCacheDefinition1.xml'))
+          .replace('sheet="Data"', 'sheet="Summary"')
+      )
+    });
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      statistics: { sheets: 1 },
+      sheets: [{ sheetId: 's6', name: 'Summary' }]
+    });
+    const archive = new OoxmlPackage(result.document);
+    // The objects survive untouched — object identity, formulas and caches
+    // belong to Summary now and the next open recalculates the dependents.
+    for (const part of [
+      'xl/charts/chart1.xml',
+      'xl/tables/table1.xml',
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      'xl/worksheets/_rels/sheet1.xml.rels'
+    ]) {
+      expect(archive.part(part)).toEqual(new OoxmlPackage(source).part(part));
+    }
+    // The local defined name follows the deleted sheet to #REF! while the
+    // external one (another workbook's Data) stays verbatim.
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(workbook).toContain('<definedName name="ExternalTotal">[1]Data!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="NamedTotal">#REF!$A$1</definedName>');
+    // The survivor still owns its drawing and table, so it stays
+    // undeletable while duplicate keeps the whole-workbook lock.
+    const after = engine.inspect(result.document).metadata;
+    expect(after.sheetStructureEditable).toBe(false);
+    expect((after.sheets as Array<Record<string, unknown>>)[0]!.deleteBlocked).toBe(true);
   });
 
   test('rejects a rename atomically when a chart formula cannot be rewritten', () => {
@@ -2853,11 +2939,15 @@ describe('XLSX worksheet structure edits', () => {
       )
     });
     // A rename follows the chart's formulas, so the chart no longer locks it;
-    // deleting a chart-bearing sheet still needs the object lifecycle.
+    // deleting a chart-bearing sheet is a per-sheet decision: an unrelated
+    // orphan chart part blocks nothing, and this single-sheet workbook refuses
+    // the delete because the last visible worksheet must remain.
     expect(
       engine.apply(charted, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }]).metadata
     ).toMatchObject({ sheets: [{ name: 'Other' }] });
-    expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/charts/);
+    expect(() => engine.apply(charted, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /visible worksheet/
+    );
     const protectedBook = fixture(
       `<worksheet xmlns="${SHEET}"><sheetProtection sheet="1"/><sheetData/></worksheet>`
     );

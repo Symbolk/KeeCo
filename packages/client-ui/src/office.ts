@@ -201,6 +201,11 @@ export interface XlsxSheet {
    * why, so the sheet menu can state it instead of failing silently. */
   renameBlocked?: boolean;
   renameReason?: string;
+  /** True when this tab cannot be deleted (it owns objects another part
+   * depends on, another tab's chart or pivot cache names it, or protection
+   * applies); the reason explains the exact blocker. */
+  deleteBlocked?: boolean;
+  deleteReason?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   defaultRowHeight?: number;
@@ -280,6 +285,8 @@ export interface OfficeInspectResult {
   editable?: boolean;
   readOnlyReason?: string;
   readOnlyCode?: string;
+  /** Whether any sheet can be duplicated (the objects' lifecycle locks it);
+   * sheet deletion is per sheet — blockers live on each sheet. */
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
   sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';

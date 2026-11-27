@@ -68,6 +68,11 @@ interface WatchState {
   verifyInFlight: boolean;
 }
 
+export interface FrameViewerChange {
+  readonly resourceId: string;
+  readonly viewers: number;
+}
+
 /**
  * Per-resource frame rings + push fan-out. The frame source (single writer
  * per resource, the capture runner) ingests here; sessions pre-register per
@@ -78,6 +83,28 @@ interface WatchState {
 export class FrameHub {
   private readonly rings = new Map<string, FrameRing>();
   private readonly listeners = new Map<string, Set<ViewLaneSession>>();
+  private readonly viewerListeners = new Set<(event: FrameViewerChange) => void>();
+
+  viewerCount(resourceId: string): number {
+    return this.listeners.get(resourceId)?.size ?? 0;
+  }
+
+  onViewerChange(listener: (event: FrameViewerChange) => void): () => void {
+    this.viewerListeners.add(listener);
+    return () => {
+      this.viewerListeners.delete(listener);
+    };
+  }
+
+  private emitViewerChange(resourceId: string, viewers: number): void {
+    for (const listener of [...this.viewerListeners]) {
+      try {
+        listener({ resourceId, viewers });
+      } catch {
+        /* isolate viewer-listener errors from lane registration */
+      }
+    }
+  }
 
   /** Ingest one frame from the source; notifies admitted viewers. */
   ingest(resourceId: string, frame: Omit<ScreenFrame, 'frameId'>, pixels?: Uint8Array): number {
@@ -110,14 +137,18 @@ export class FrameHub {
       set = new Set();
       this.listeners.set(resourceId, set);
     }
+    const before = set.size;
     set.add(session);
+    if (set.size !== before) this.emitViewerChange(resourceId, set.size);
   }
 
   unregister(session: ViewLaneSession, resourceId: string): void {
     const set = this.listeners.get(resourceId);
     if (!set) return;
-    set.delete(session);
-    if (set.size === 0) this.listeners.delete(resourceId);
+    const removed = set.delete(session);
+    const remaining = set.size;
+    if (remaining === 0) this.listeners.delete(resourceId);
+    if (removed) this.emitViewerChange(resourceId, remaining);
   }
 }
 

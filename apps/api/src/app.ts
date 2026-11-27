@@ -11352,6 +11352,7 @@ async function buildAppCore(
           // 1s throttle = bounded staleness of continued production.
           useGuard: (input) => browserUsePlugin.service.resourceUseGuard(input),
           guardRecheckIntervalMs: 1_000,
+          viewerDemand: interactionHub,
           onUnauthorized: (resourceId, code) => {
             void closeUnauthorizedResource(resourceId, code).catch((error) => {
               app.log.warn(

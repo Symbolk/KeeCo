@@ -9,7 +9,14 @@ import type {
   ScreencastHandle,
   SessionChange
 } from '@keeco/browser-use-playwright';
-import { FrameHub, type ScreenFrame } from '@keeco/interaction-view';
+import {
+  FrameHub,
+  ViewGateway,
+  ViewLaneSession,
+  type ControlChannel,
+  type LaneSink,
+  type ScreenFrame
+} from '@keeco/interaction-view';
 import {
   createArtifactOwnedAttachmentPort,
   type InteractionIdentityDirectory
@@ -182,6 +189,8 @@ interface Harness {
 
 async function harness(options?: {
   hub?: FrameHub;
+  viewerDemand?: Pick<FrameHub, 'viewerCount' | 'onViewerChange'>;
+  idleStopDelayMs?: number;
   minFrameIntervalMs?: number;
   identity?: InteractionIdentityDirectory;
   useGuard?: (input: {
@@ -203,6 +212,10 @@ async function harness(options?: {
       store,
       provider,
       attachments: port,
+      ...(options?.viewerDemand ? { viewerDemand: options.viewerDemand } : {}),
+      ...(options?.idleStopDelayMs === undefined
+        ? {}
+        : { idleStopDelayMs: options.idleStopDelayMs }),
       ...(options?.minFrameIntervalMs === undefined
         ? {}
         : { minFrameIntervalMs: options.minFrameIntervalMs }),
@@ -649,6 +662,100 @@ describe('BrowserFrameSource — continued-production use re-verification', () =
     down = false;
     h.provider.deliver(resourceId, captureOf(140, 140, 800, 600));
     await until(() => h.ingested.length === 2);
+    await h.source.stop();
+  });
+});
+
+describe('BrowserFrameSource — viewer-demand gating', () => {
+  function dummySession(hub: FrameHub): ViewLaneSession {
+    const sink: LaneSink = { send: () => undefined, close: () => undefined };
+    return new ViewLaneSession({
+      gateway: new ViewGateway(),
+      control: {} as ControlChannel,
+      hub,
+      fenceOf: async () => 1,
+      subjectId: ACCOUNT,
+      sink
+    });
+  }
+
+  it('defers screencast attach until viewer registers, detaches after idle grace, and re-attaches cleanly', async () => {
+    const hub = new FrameHub();
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 40,
+      minFrameIntervalMs: 0
+    });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.provider.attached).toEqual([]);
+
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => h.provider.attached.length === 1);
+    h.provider.deliver(resourceId, captureOf(100, 100, 800, 600));
+    await until(() => hub.ring(resourceId)?.latest()?.frameId === 1);
+    expect(hub.ring(resourceId)?.latest()?.frameRef).toBe(`cdp:${resourceId}:1`);
+
+    // Transient re-watch within grace window keeps the cast alive without detaching.
+    hub.unregister(s1, resourceId);
+    hub.register(s1, resourceId);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(h.provider.stoppedCasts).toEqual([]);
+    expect(h.provider.attached).toHaveLength(1);
+
+    // Leaving with no viewer detaches after idleStopDelayMs.
+    hub.unregister(s1, resourceId);
+    await until(() => h.provider.stoppedCasts.includes(resourceId));
+
+    // Reconnecting attaches again with monotonic frameRef sequence.
+    hub.register(s1, resourceId);
+    await until(() => h.provider.attached.length === 2);
+    h.provider.deliver(resourceId, captureOf(120, 120, 800, 600));
+    await until(() => hub.ring(resourceId)?.latest()?.frameId === 2);
+    expect(hub.ring(resourceId)?.latest()?.frameRef).toBe(`cdp:${resourceId}:2`);
+
+    await h.source.stop();
+  });
+
+  it('does not re-attach a revoked or stopped session when a viewer connects', async () => {
+    const hub = new FrameHub();
+    let allowed = true;
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 10,
+      minFrameIntervalMs: 0,
+      guardRecheckIntervalMs: 0,
+      useGuard: async () => (allowed ? { allowed: true } : { refused: { code: 'revoked' } })
+    });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => h.provider.attached.length === 1);
+
+    allowed = false;
+    h.provider.deliver(resourceId, captureOf(100, 100, 800, 600));
+    await until(() => h.provider.stoppedCasts.includes(resourceId));
+    hub.unregister(s1, resourceId);
+    hub.register(s1, resourceId);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.provider.attached).toHaveLength(1);
+
+    const idleStopped = await seedResource(h.store);
+    h.provider.sessions.add(idleStopped);
+    h.provider.emit({ resourceId: idleStopped, kind: 'started' });
+    h.provider.sessions.delete(idleStopped);
+    h.provider.emit({ resourceId: idleStopped, kind: 'stopped' });
+    hub.register(s1, idleStopped);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(h.provider.attached).not.toContain(idleStopped);
+
     await h.source.stop();
   });
 });

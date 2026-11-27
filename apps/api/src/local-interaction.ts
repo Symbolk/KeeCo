@@ -45,7 +45,14 @@ export function mountLocalInteraction(
   const human = new BrowserHumanPort({ store, provider, useGuard: guard });
   const control = new ControlChannel(store, human, human);
   const frames = new BrowserFrameSource(
-    { store, provider, attachments, useGuard: guard, guardRecheckIntervalMs: 1000 },
+    {
+      store,
+      provider,
+      attachments,
+      useGuard: guard,
+      guardRecheckIntervalMs: 1000,
+      viewerDemand: hub
+    },
     hub
   );
   const binding = async (id: string) => {

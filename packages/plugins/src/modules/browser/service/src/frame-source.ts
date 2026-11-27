@@ -62,6 +62,14 @@ export interface BrowserFrameSourceDeps {
    */
   readonly onDropped?: (reason: string) => void;
   /**
+   * Optional viewer demand source (`FrameHub`). When provided, CDP screencast
+   * attaches only while at least one viewer is watching the resource, and
+   * detaches after `idleStopDelayMs` once the last viewer leaves.
+   */
+  readonly viewerDemand?: Pick<FrameHub, 'viewerCount' | 'onViewerChange'>;
+  /** Grace period before stopping an active cast after the last viewer disconnects. */
+  readonly idleStopDelayMs?: number;
+  /**
    * Enterprise use-boundary for CONTINUED production (2026-10-16 revocation
    * gap): admission-time checks guard browser.open, but an ESTABLISHED cast
    * keeps capturing until someone looks. Each resource's frames re-verify
@@ -114,18 +122,66 @@ const MAX_MOTION_FRAME_BYTES = 512 * 1024;
 const ATTACH_RETRY_LIMIT = 4;
 const ATTACH_RETRY_DELAY_MS = 500;
 
+interface SessionCastMeta {
+  frameSessionId: string;
+  sequence: number;
+  liveAttachmentIds: string[];
+}
+
 export class BrowserFrameSource {
   private readonly casts = new Map<string, ResourceCast>();
+  private readonly liveSessions = new Set<string>();
+  private readonly sessionMeta = new Map<string, SessionCastMeta>();
+  private readonly idleStopTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeViewers: (() => void) | null = null;
   private readonly guardRecheckIntervalMs: number;
+  private readonly idleStopDelayMs: number;
 
   constructor(
     private readonly deps: BrowserFrameSourceDeps,
     /** FrameHub.ingest — the single sink ingested frames reach. */
     private readonly sink:
-      Pick<FrameHub, 'ingest'> | ((resourceId: string, frame: Omit<ScreenFrame, 'frameId'>) => void)
+      | Pick<FrameHub, 'ingest' | 'ring'>
+      | ((resourceId: string, frame: Omit<ScreenFrame, 'frameId'>) => void)
   ) {
     this.guardRecheckIntervalMs = deps.guardRecheckIntervalMs ?? 1_000;
+    this.idleStopDelayMs = Math.max(0, deps.idleStopDelayMs ?? 2_000);
+  }
+
+  private clearIdleStopTimer(resourceId: string): void {
+    const timer = this.idleStopTimers.get(resourceId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.idleStopTimers.delete(resourceId);
+  }
+
+  private startCast(resourceId: string): void {
+    // attach() handles its own failures (retry, honest drop) — but never
+    // let ANY rejection escape the lifecycle listener: an unhandled
+    // rejection here crashes the host process (2026-10-16 revocation
+    // acceptance run 6: Page.startScreencast raced a page navigation).
+    void this.attach(resourceId).catch((error: unknown) => {
+      this.deps.onDropped?.(
+        'attach-error:' + resourceId + ':' + String(error instanceof Error ? error.message : error)
+      );
+    });
+  }
+
+  private scheduleIdleStop(resourceId: string): void {
+    if (!this.casts.has(resourceId) || this.idleStopTimers.has(resourceId)) return;
+    if (this.idleStopDelayMs === 0) {
+      void this.detach(resourceId).catch(() => undefined);
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.idleStopTimers.delete(resourceId);
+      if ((this.deps.viewerDemand?.viewerCount(resourceId) ?? 0) === 0) {
+        void this.detach(resourceId).catch(() => undefined);
+      }
+    }, this.idleStopDelayMs);
+    timer.unref?.();
+    this.idleStopTimers.set(resourceId, timer);
   }
 
   /**
@@ -136,41 +192,71 @@ export class BrowserFrameSource {
   start(): void {
     if (this.unsubscribe) return;
     this.unsubscribe = this.deps.provider.onSessionChange((change) => {
-      // attach() handles its own failures (retry, honest drop) — but never
-      // let ANY rejection escape the lifecycle listener: an unhandled
-      // rejection here crashes the host process (2026-10-16 revocation
-      // acceptance run 6: Page.startScreencast raced a page navigation).
-      if (change.kind === 'started')
-        void this.attach(change.resourceId).catch((error: unknown) => {
-          this.deps.onDropped?.(
-            'attach-error:' +
-              change.resourceId +
-              ':' +
-              String(error instanceof Error ? error.message : error)
-          );
-        });
-      else void this.detach(change.resourceId).catch(() => undefined);
+      if (change.kind === 'started') {
+        this.liveSessions.add(change.resourceId);
+        this.clearIdleStopTimer(change.resourceId);
+        if (!this.deps.viewerDemand || this.deps.viewerDemand.viewerCount(change.resourceId) > 0) {
+          this.startCast(change.resourceId);
+        }
+      } else {
+        this.liveSessions.delete(change.resourceId);
+        this.clearIdleStopTimer(change.resourceId);
+        this.sessionMeta.delete(change.resourceId);
+        void this.detach(change.resourceId).catch(() => undefined);
+      }
     });
+    if (this.deps.viewerDemand) {
+      this.unsubscribeViewers = this.deps.viewerDemand.onViewerChange(({ resourceId, viewers }) => {
+        if (viewers > 0) {
+          this.clearIdleStopTimer(resourceId);
+          if (!this.liveSessions.has(resourceId)) return;
+          const existing = this.casts.get(resourceId);
+          if (existing) {
+            if (typeof this.sink !== 'function' && !this.sink.ring(resourceId)?.latest()) {
+              delete existing.lastCaptureKey;
+              void existing.handle.refresh?.().catch(() => undefined);
+            } else {
+              void existing.handle.refresh?.(true).catch(() => undefined);
+            }
+          } else {
+            this.startCast(resourceId);
+          }
+        } else {
+          this.scheduleIdleStop(resourceId);
+        }
+      });
+    }
   }
 
   /** Stop every cast (process shutdown); the provider disposes its sessions. */
   async stop(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeViewers?.();
+    this.unsubscribeViewers = null;
+    for (const timer of this.idleStopTimers.values()) clearTimeout(timer);
+    this.idleStopTimers.clear();
+    this.liveSessions.clear();
+    this.sessionMeta.clear();
     await Promise.allSettled([...this.casts.keys()].map((resourceId) => this.detach(resourceId)));
   }
 
   private async attach(resourceId: string): Promise<void> {
     if (this.casts.has(resourceId)) return;
+    let meta = this.sessionMeta.get(resourceId);
+    if (!meta) {
+      meta = { frameSessionId: newEntityId(), sequence: 0, liveAttachmentIds: [] };
+      this.sessionMeta.set(resourceId, meta);
+    }
     const entry: ResourceCast = {
       handle: { stop: async () => undefined },
       chain: Promise.resolve(),
       processing: false,
       lastIngestedAt: 0,
       lastGuardCheckedAt: 0,
-      frameSessionId: newEntityId(),
-      sequence: 0,
-      liveAttachmentIds: []
+      frameSessionId: meta.frameSessionId,
+      sequence: meta.sequence,
+      liveAttachmentIds: meta.liveAttachmentIds
     };
     // Reserve the slot BEFORE the async attach so a rapid started→stopped
     // sequence cannot leak a second cast for the same resource.
@@ -209,12 +295,22 @@ export class BrowserFrameSource {
       this.deps.onDropped?.('attach-no-live-session:' + resourceId);
       return;
     }
-    if (this.casts.get(resourceId) !== entry) {
-      // A stop raced the attach; do not leave a live cast untracked.
+    if (
+      this.casts.get(resourceId) !== entry ||
+      !this.liveSessions.has(resourceId) ||
+      (this.deps.viewerDemand &&
+        this.deps.viewerDemand.viewerCount(resourceId) === 0 &&
+        this.idleStopDelayMs === 0)
+    ) {
+      // A stop (or immediate zero-grace viewer disconnect) raced the attach.
+      if (this.casts.get(resourceId) === entry) this.casts.delete(resourceId);
       await handle.stop();
       return;
     }
     entry.handle = handle;
+    if (this.deps.viewerDemand && this.deps.viewerDemand.viewerCount(resourceId) === 0) {
+      this.scheduleIdleStop(resourceId);
+    }
   }
 
   private async detach(resourceId: string): Promise<void> {
@@ -296,6 +392,9 @@ export class BrowserFrameSource {
           // cut by the fence, and future negotiations refuse at viewFacts —
           // revocation is not allowed to live on as "owner history".
           this.deps.onDropped?.('use-unauthorized:' + resourceId + ':' + verdict.refused.code);
+          this.liveSessions.delete(resourceId);
+          this.clearIdleStopTimer(resourceId);
+          this.sessionMeta.delete(resourceId);
           void this.detach(resourceId);
           this.deps.onUnauthorized?.(resourceId, verdict.refused.code);
           return;
@@ -341,6 +440,11 @@ export class BrowserFrameSource {
       entry.sequence += 1;
       entry.lastIngestedAt = Date.now();
       entry.lastCaptureKey = captureKey;
+      const meta = this.sessionMeta.get(resourceId);
+      if (meta) {
+        meta.sequence = entry.sequence;
+        meta.liveAttachmentIds = entry.liveAttachmentIds;
+      }
       const surfaceRevision = revision;
       const frame: Omit<ScreenFrame, 'frameId'> = {
         revision: surfaceRevision ?? 1,
@@ -411,6 +515,8 @@ export class BrowserFrameSource {
     window.push(written.attachmentId);
     const reaped = window.splice(0, Math.max(0, window.length - REAP_WINDOW));
     entry.liveAttachmentIds = window;
+    const meta = this.sessionMeta.get(resourceId);
+    if (meta) meta.liveAttachmentIds = window;
     if (reaped.length > 0 && this.deps.attachments.remove) {
       for (const attachmentId of reaped) {
         await this.deps.attachments.remove({ attachmentId, ownerSubjectId }).catch(() => undefined);

@@ -514,3 +514,42 @@ it('retains the latest static frame on control transfer but purges it on stop/re
   hub.fenceMoved('surface', true);
   expect(hub.ring('surface')?.hasDataRef('att-frame-1')).toBe(false);
 });
+
+it('tracks viewerCount and emits onViewerChange across unique register/unregister transitions', () => {
+  const hub = new FrameHub();
+  const changes: Array<{ resourceId: string; viewers: number }> = [];
+  const off = hub.onViewerChange((event) => changes.push(event));
+  const s1 = new ViewLaneSession({
+    gateway: new ViewGateway(),
+    control: {} as ControlChannel,
+    hub,
+    fenceOf: async () => 1,
+    subjectId: ACCOUNT_A,
+    sink: new RecordingSink()
+  });
+  const s2 = new ViewLaneSession({
+    gateway: new ViewGateway(),
+    control: {} as ControlChannel,
+    hub,
+    fenceOf: async () => 1,
+    subjectId: ACCOUNT_B,
+    sink: new RecordingSink()
+  });
+
+  expect(hub.viewerCount('res-1')).toBe(0);
+  hub.register(s1, 'res-1');
+  hub.register(s1, 'res-1'); // idempotent
+  hub.register(s2, 'res-1');
+  expect(hub.viewerCount('res-1')).toBe(2);
+  hub.unregister(s1, 'res-1');
+  hub.unregister(s1, 'res-1'); // idempotent
+  hub.unregister(s2, 'res-1');
+  expect(hub.viewerCount('res-1')).toBe(0);
+  expect(changes).toEqual([
+    { resourceId: 'res-1', viewers: 1 },
+    { resourceId: 'res-1', viewers: 2 },
+    { resourceId: 'res-1', viewers: 1 },
+    { resourceId: 'res-1', viewers: 0 }
+  ]);
+  off();
+});

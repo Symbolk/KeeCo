@@ -1,3 +1,8 @@
+import {
+  checkCatchupEdit,
+  checkOnceZoneEdit,
+  checkRescheduleAfterEdit
+} from './helpers/automation-edit-catchup.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -246,6 +251,53 @@ describePg('automation durable owner-scoped work', () => {
     ]);
     expect(await store.get(actor, once.id)).toMatchObject({ enabled: false, nextDueAt: null });
     expect(await store.listRuns(actor, once.id)).toHaveLength(1);
+  });
+
+  it('keeps the catch-up cursor when an unrelated field is edited', async () => {
+    const task = await store.write(actor, command);
+    expect(task.nextDueAt).toBe('2026-09-22T01:00:00.000Z');
+    // Three days of downtime: the dispatcher has not caught up before the user edits.
+    now = new Date('2026-09-25T00:00:00Z');
+    const renamed = await store.write(actor, { name: 'Renamed', patchFields: ['name'] }, task.id);
+    expect(renamed.nextDueAt).toBe('2026-09-22T01:00:00.000Z');
+    for (let pass = 0; pass < 4; pass++) await store.materializeDue();
+    expect((await store.listRuns(actor, task.id)).map((run) => run.scheduledAt).sort()).toEqual([
+      '2026-09-22T01:00:00.000Z',
+      '2026-09-23T01:00:00.000Z',
+      '2026-09-24T01:00:00.000Z'
+    ]);
+  });
+
+  it('re-anchors the cursor when the schedule itself changes', async () => {
+    const task = await store.write(actor, command);
+    now = new Date('2026-09-25T00:00:00Z');
+    const moved = await store.write(
+      actor,
+      {
+        schedule: { kind: 'daily', time: '10:00', timezone: 'Asia/Shanghai' },
+        patchFields: ['schedule']
+      },
+      task.id
+    );
+    expect(moved.nextDueAt).toBe('2026-09-25T02:00:00.000Z');
+  });
+
+  it('freezes overdue execution inputs across edits and receipt retries', async () => {
+    await checkCatchupEdit(store, actor, (value) => {
+      now = new Date(value);
+    });
+  });
+
+  it('keeps an overdue one-shot when only its display timezone changes', async () => {
+    await checkOnceZoneEdit(store, actor, (value) => {
+      now = new Date(value);
+    });
+  });
+
+  it('drops obsolete catch-up inputs when a new schedule fires inside their interval', async () => {
+    await checkRescheduleAfterEdit(store, actor, (value) => {
+      now = new Date(value);
+    });
   });
 
   it('rolls back occurrence creation if schedule advancement fails', async () => {

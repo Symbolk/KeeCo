@@ -1,3 +1,4 @@
+import { planScheduleEdit, shouldStopRuns } from './schedule-edit.js';
 import type { AutomationStore } from './store-port.js';
 import { newEntityId } from '@keeco/ids';
 import { pgTransaction } from '@keeco/storage';
@@ -233,8 +234,7 @@ export class PgAutomationStore implements AutomationStore {
       if (current) assertAutomationDefinition(current, command.expectedDefinitionDigest);
       const definition = applyCommand(command, current);
       const now = this.now();
-      const next = definition.enabled ? nextOccurrence(definition.schedule, now) : null;
-      // Exhausted one-shots are valid definitions, but no longer enabled.
+      const { next, reset, snapshot } = planScheduleEdit(current, definition, now);
       definition.enabled =
         definition.enabled && (next !== null || definition.schedule.kind === 'change');
       const definitionHash = definitionDigest(actor, definition);
@@ -259,13 +259,22 @@ export class PgAutomationStore implements AutomationStore {
                 now
               ]
             );
-        if (!definition.enabled) await this.skipUnclaimed(client, task, now, 'task_paused');
+        if (current && reset)
+          await client.query('DELETE FROM automation_catchup_inputs WHERE task_id=$1', [task]);
+        if (snapshot)
+          await client.query(
+            'INSERT INTO automation_catchup_inputs(task_id,through_at,input) VALUES($1,$2,$3) ON CONFLICT(task_id,through_at) DO NOTHING',
+            [task, snapshot.through, JSON.stringify(snapshot.input)]
+          );
+        const saved = taskOf(result.rows[0]!);
+        if (shouldStopRuns(saved, command))
+          await this.skipUnclaimed(client, task, now, 'task_paused');
         if (key)
           await client.query(
             'INSERT INTO automation_write_receipts(tenant_id,owner_user_id,idempotency_key,request_digest,task_id) VALUES($1,$2,$3,$4,$5)',
             [actor.tenantId, actor.userId, key, requestDigest, task]
           );
-        return taskOf(result.rows[0]!);
+        return saved;
       };
       return guard ? guard(commit) : commit();
     });
@@ -339,6 +348,7 @@ export class PgAutomationStore implements AutomationStore {
         'UPDATE automation_tasks SET deleted_at=$2,updated_at=$2,enabled=false,next_due_at=NULL,version=version+1 WHERE id=$1',
         [taskId, now]
       );
+      await client.query('DELETE FROM automation_catchup_inputs WHERE task_id=$1', [taskId]);
       await this.skipUnclaimed(client, taskId, now, 'task_deleted');
     });
   }
@@ -380,6 +390,12 @@ export class PgAutomationStore implements AutomationStore {
         const task = taskOf(row);
         const scheduled = row.next_due_at!;
         const next = nextOccurrence(task.schedule, scheduled);
+        const snapshot = (
+          await client.query<{ through_at: Date; input: TaskDefinition }>(
+            'SELECT through_at,input FROM automation_catchup_inputs WHERE task_id=$1 AND through_at>=$2 ORDER BY through_at LIMIT 1',
+            [task.id, scheduled]
+          )
+        ).rows[0];
         await client.query(
           `INSERT INTO automation_runs(id,tenant_id,owner_user_id,task_id,status,scheduled_at,input,available_at,created_at)
            VALUES($1,$2,$3,$4,'pending',$5,$6,$7,$7)`,
@@ -389,7 +405,7 @@ export class PgAutomationStore implements AutomationStore {
             task.ownerUserId,
             task.id,
             scheduled,
-            JSON.stringify(definitionOf(task)),
+            JSON.stringify(snapshot?.input ?? definitionOf(task)),
             now
           ]
         );
@@ -397,6 +413,11 @@ export class PgAutomationStore implements AutomationStore {
           `UPDATE automation_tasks SET next_due_at=$2,last_run_at=$3,enabled=$4,updated_at=$5,version=version+1 WHERE id=$1`,
           [task.id, next, scheduled, next !== null, now]
         );
+        if (snapshot && (!next || next > snapshot.through_at))
+          await client.query(
+            'DELETE FROM automation_catchup_inputs WHERE task_id=$1 AND through_at=$2',
+            [task.id, snapshot.through_at]
+          );
       }
       return due.rowCount ?? 0;
     });

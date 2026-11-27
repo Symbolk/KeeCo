@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Modal, Tooltip } from '@keeco/components/basic';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import type { CallFile } from '../callFilePresentation';
 
 export default function ToolFileLink({
@@ -24,6 +25,7 @@ export default function ToolFileLink({
   const [open, setOpen] = useState(false);
   const id = useId();
   const office = useOfficePreview();
+  const project = useProjectOpen();
   const path = hint ?? file.path;
   const text = label ?? file.name;
   if (file.reportId)
@@ -56,6 +58,12 @@ export default function ToolFileLink({
               onOpenArtifact(file.resourceId, file.versionRef);
             } else if (file.documentId && office.officeWorkspaceAvailable) {
               office.openOfficePreview({ documentId: file.documentId, name: file.name });
+            } else if (
+              file.projectChangePath &&
+              project?.sessionProjectId &&
+              project.openProjectChange
+            ) {
+              project.openProjectChange(project.sessionProjectId, file.projectChangePath);
             } else {
               setOpen(true);
             }

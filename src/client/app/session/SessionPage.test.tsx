@@ -17,6 +17,7 @@ import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
+import RunTree from './RunTree';
 import type { SessionLayoutContext } from './SessionLayout';
 import type { UseSessionViewResult } from './useSessionView';
 
@@ -38,11 +39,21 @@ const mocks = vi.hoisted(() => ({
   recentHistory: undefined as SessionLayoutContext['recentHistory'],
   canCloseTab: vi.fn(),
   getProject: vi.fn(),
+  getProjectWorkspace: vi.fn(),
   compact: false
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
-  getProject: mocks.getProject
+  getProject: mocks.getProject,
+  getProjectWorkspace: mocks.getProjectWorkspace
+}));
+vi.mock('@keeco/plugins/projects/client/workspace/ProjectGitWorkspace', async (original) => ({
+  ...(await original<
+    typeof import('@keeco/plugins/projects/client/workspace/ProjectGitWorkspace')
+  >()),
+  ProjectGitWorkspace: ({ focus }: { focus?: { path: string; staged: boolean } }) => (
+    <output aria-label="Git 文件">{JSON.stringify(focus)}</output>
+  )
 }));
 vi.mock('react', async (original) => {
   const react = await original<typeof import('react')>();
@@ -160,9 +171,14 @@ vi.mock('./SessionTimeline', () => ({
   }) => (
     <>
       <p>既有正文</p>
-      {mocks.view.state.itemOrder.map((id: string) => (
-        <div key={id}>{renderInteraction?.(id)}</div>
-      ))}
+      {mocks.view.state.itemOrder.map((id: string) => {
+        const item = mocks.view.state.items[id];
+        return (
+          <div key={id}>
+            {id === 'project-file-call' && item ? <RunTree item={item} /> : renderInteraction?.(id)}
+          </div>
+        );
+      })}
       {onRestore ? <button onClick={() => onRestore(2)}>回到此检查点</button> : null}
       {tail}
     </>
@@ -192,6 +208,7 @@ beforeEach(() => {
   mocks.optimizationsLoaded = true;
   mocks.canCloseTab.mockResolvedValue(true);
   mocks.getProject.mockReset();
+  mocks.getProjectWorkspace.mockReset();
   mocks.getProject.mockResolvedValue({ project: { id: 'project-one', lifecycle: 'active' } });
   mocks.creations = [];
   mocks.optimizations = [];
@@ -235,6 +252,76 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
+
+it.each([
+  { tool: 'project.files.edit', entries: [' M src/index.ts'], tab: '项目变更', staged: false },
+  { tool: 'project.files.write', entries: ['M  src/index.ts'], tab: '项目变更', staged: true },
+  {
+    tool: 'project.files.remove_node',
+    entries: [' D src/index.ts'],
+    kind: 'file',
+    tab: '项目变更',
+    staged: false
+  },
+  { tool: 'project.files.remove_node', entries: [], kind: 'directory', tab: null },
+  { tool: 'project.files.edit', entries: [], tab: 'index.ts' },
+  { tool: 'project.files.read', entries: [' M src/index.ts'], tab: null }
+])(
+  'opens the appropriate view from a $tool row with Git entries $entries',
+  async ({ tool, entries, tab, staged, kind }) => {
+    const itemId = 'project-file-call';
+    const path = 'src/index.ts';
+    mocks.view.state.session!.projectId = 'project-one';
+    mocks.view.state.items[itemId] = {
+      itemId,
+      sessionId: 'session-one',
+      kind: 'call',
+      parentItemId: null,
+      revision: 1,
+      throughCursor: 'cursor',
+      audience: 'members',
+      payload: {
+        tool,
+        status: 'succeeded',
+        receipt: {
+          parameters: { path },
+          output: {
+            isError: false,
+            value: kind
+              ? { path, kind }
+              : tool === 'project.files.read'
+                ? { path }
+                : { file: { path } }
+          }
+        }
+      }
+    };
+    mocks.view.state.itemOrder = [itemId];
+    mocks.getProjectWorkspace.mockResolvedValue({
+      state: null,
+      status: {
+        branch: 'main',
+        dirtyFiles: entries.length,
+        entries,
+        entriesTruncated: false,
+        exitCode: 0
+      }
+    });
+    open();
+    fireEvent.click(screen.getByRole('link', { name: /index\.ts/ }));
+    if (!tab) {
+      expect(await screen.findByRole('dialog', { name: 'index.ts' })).toBeTruthy();
+      expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
+      return;
+    }
+    expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
+      'true'
+    );
+    expect(mocks.getProjectWorkspace).toHaveBeenCalledWith('project-one', expect.any(AbortSignal));
+    if (staged !== undefined)
+      expect(screen.getByLabelText('Git 文件').textContent).toBe(JSON.stringify({ path, staged }));
+  }
+);
 
 it('summarizes the running checklist and the members above the composer', async () => {
   const entry = (itemId: string, kind: string, payload: unknown) => ({

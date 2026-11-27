@@ -492,7 +492,10 @@ function SessionPageContent() {
   const workspaceGuards = useWorkspaceGuards();
   const pendingProjectChange = useRef<AbortController | null>(null);
   const currentProjectId = session.state.session?.projectId;
-  useEffect(() => () => pendingProjectChange.current?.abort(), [openTab, currentProjectId]);
+  useEffect(
+    () => () => pendingProjectChange.current?.abort(),
+    [openTab, sessionId, currentProjectId]
+  );
   const projectOpen = useMemo(() => {
     const openProjectFile = (id: string, path: string, options?: { preview?: boolean }) => {
       pendingProjectChange.current?.abort();
@@ -527,6 +530,7 @@ function SessionPageContent() {
       });
     };
     return {
+      ...(!remoteSession && currentProjectId ? { sessionProjectId: currentProjectId } : {}),
       openProjectFile,
       openProjectChange: (projectId: string, path: string) => {
         pendingProjectChange.current?.abort();
@@ -609,7 +613,13 @@ function SessionPageContent() {
             .map((tab) => tab.key)
         )
     };
-  }, [openTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]);
+  }, [
+    openTab,
+    currentProjectId,
+    remoteSession,
+    workspaceGuards.canReplacePreview,
+    workspaceGuards.canClose
+  ]);
   const setProjectFilesOpener = layout?.setProjectFilesOpener;
   useEffect(() => {
     setProjectFilesOpener?.((id, name) =>

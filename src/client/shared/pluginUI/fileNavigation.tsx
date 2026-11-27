@@ -7,6 +7,7 @@ const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<b
   null
 );
 export interface ProjectFileHost {
+  sessionProjectId?: string;
   openProjectReference?: (projectId: string, materialId: string, title: string) => void;
   openProjectFiles?: (projectId: string) => void;
   openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;

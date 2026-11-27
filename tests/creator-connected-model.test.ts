@@ -82,6 +82,22 @@ it(
       expect(body.responseFormat).toBe('json_object');
       expect(body.instructions.join(' ')).toContain('KeeCo-Creation');
       const prompt = JSON.parse(body.transcript[0].content);
+      if (prompt.kind === 'Plugin') {
+        expect(prompt.example.agent).toBeUndefined();
+        candidateCalls++;
+        return Response.json({
+          response: {
+            content: JSON.stringify({
+              files: [
+                {
+                  path: 'keeco.yaml',
+                  text: 'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata:\n  name: connected-package\n  version: 1.0.0\nspec: {}\n'
+                }
+              ]
+            })
+          }
+        });
+      }
       const optimize = prompt.skill === 'Skill/optimize-skill';
       if (optimize)
         expect(prompt.files).toContainEqual(expect.objectContaining({ path: 'keeco.yaml' }));
@@ -203,6 +219,37 @@ it(
       const publish = (review: KeeCoCreationCandidate): Promise<KeeCoCreationRelease> =>
         call('POST', session + '/candidates/' + review.id + '/publish', { digest: review.digest });
 
+      const unavailableAgent = await call(
+        'POST',
+        session + '/candidates',
+        { kind: 'Agent', brief: 'Create an assistant using my connected model.', baseId: null },
+        409
+      );
+      expect(unavailableAgent.error.message).toContain('本地模型');
+      expect(candidateCalls).toBe(0);
+      expect((await call('GET', session + '/candidate')).candidate).toBeNull();
+
+      const plugin = await call('POST', session + '/candidates', {
+        kind: 'Plugin',
+        brief: 'Create an empty plugin package.',
+        baseId: null
+      });
+      const unavailableMember = await call(
+        'POST',
+        session + '/candidates',
+        {
+          kind: 'Plugin',
+          brief: 'Add an assistant to the package.',
+          baseId: null,
+          previousId: plugin.id,
+          memberTarget: { mode: 'create', parentKey: 'Plugin/connected-package', kind: 'Agent' }
+        },
+        409
+      );
+      expect(unavailableMember.error.message).toContain('本地模型');
+      expect(candidateCalls).toBe(1);
+      expect((await call('GET', session + '/candidate')).candidate.id).toBe(plugin.id);
+
       const saved: KeeCoCreationCandidate = await generate(
         'Create connected-echo at version 1.0.0. The skill repeats supplied text.',
         null
@@ -225,7 +272,7 @@ it(
       expect(released.revisionId).not.toBe(release.revisionId);
       report.results = [saved, improved].map(({ version, digest }) => ({ version, digest }));
       expect(candidateCalls).toBeGreaterThanOrEqual(2);
-      if (!real) expect(candidateCalls).toBe(2);
+      if (!real) expect(candidateCalls).toBe(3);
       const currentDb = host.runtime.context.sqliteDatabase;
       const currentSealer = new SecretsAccessOutboundSealer(host.secrets!);
       const currentLinks = new SqliteAccountConnections(currentDb, currentSealer);

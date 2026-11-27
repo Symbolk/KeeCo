@@ -176,9 +176,12 @@ export async function openLocalAuthoring(options: {
         const binding = isConnectedModel(identifier)
           ? null
           : await resolveAuthorizedModelById(options.catalog, policy, actor, identifier);
+        // Connection models can generate text, but Agent releases require a local model revision.
+        if (!binding && targetKind === 'Agent' && mode === 'create')
+          throw Error('创建智能体需要可固定版本的本地模型。请在能力中心添加模型并设为默认后重试。');
         const example: { agent?: unknown; workflow?: unknown } = {};
-        if (kind === 'Agent' || kind === 'Plugin') {
-          const pin = binding && (await options.agents.models.capture(actor, binding.model.id));
+        if (binding && (kind === 'Agent' || kind === 'Plugin')) {
+          const pin = await options.agents.models.capture(actor, binding.model.id);
           example.agent = creatorAgentSpec({
             key: 'my-agent',
             content: {
@@ -190,13 +193,11 @@ export async function openLocalAuthoring(options: {
               sandbox: false
             },
             resources: {
-              ...(pin && {
-                model: {
-                  id: pin.modelId,
-                  catalogId: pin.catalogId,
-                  revisionDigest: pin.revisionDigest
-                }
-              }),
+              model: {
+                id: pin.modelId,
+                catalogId: pin.catalogId,
+                revisionDigest: pin.revisionDigest
+              },
               skills: [],
               plugins: []
             },

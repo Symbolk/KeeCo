@@ -1,10 +1,12 @@
 import { assetLocalization, localizedAssetField, type KeeCoCreationKind } from '@keeco/contracts';
 import { creatorDigest } from '@keeco/creator-runtime';
+import { compileGraphSource } from '@keeco/agent-runtime/graph';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
   canonicalizeSpec,
   canonicalizeWorkflowSpec,
+  isGraphAgentSpec,
   parseAgentSpec,
   parseWorkflowSpec,
   NATIVE_ARTIFACT_DEPENDENCY
@@ -245,6 +247,15 @@ export function keecoCreationPublisher(options: {
     fingerprint,
     validate(candidate) {
       const { asset, resource } = candidate.root;
+      // Use the publication compiler before review, including Agents inside plugin packages.
+      for (const part of candidate.assembly.parts.values()) {
+        if (part.asset.kind !== 'Agent' || !('definition' in part.asset)) continue;
+        const spec = parseAgentSpec(part.asset.definition);
+        if (!isGraphAgentSpec(spec)) continue;
+        const compiled = compileGraphSource(spec);
+        if (!compiled.ok)
+          throw Error(compiled.diagnostics.map(({ message }) => message).join('; '));
+      }
       if (candidate.kind === 'Plugin') return;
       if (
         candidate.assembly.parts.size !== 1 ||

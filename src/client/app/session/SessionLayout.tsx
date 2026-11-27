@@ -57,6 +57,22 @@ import {
   type ActiveSessionActivity
 } from './SessionActivityIndicator';
 
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  const element =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!element) return false;
+  if (element.closest('[role="dialog"], [role="menu"], input, textarea, select')) return true;
+  if (element instanceof HTMLElement && element.isContentEditable) return true;
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const value = node.getAttribute('contenteditable');
+    if (value === null) continue;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'false') return false;
+    if (normalized === '' || normalized === 'true' || normalized === 'plaintext-only') return true;
+  }
+  return false;
+}
+
 export interface SessionLayoutContext {
   setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
   openProjectFiles?: (id: string, name: string) => void;
@@ -242,10 +258,8 @@ function SessionLayoutHost({
       if (
         event.defaultPrevented ||
         event.isComposing ||
-        (event.target instanceof Element &&
-          event.target.closest(
-            '[role="dialog"], [role="menu"], input, textarea, select, [contenteditable="true"]'
-          ))
+        event.keyCode === 229 ||
+        isEditableShortcutTarget(event.target)
       )
         return;
       if (event.key.toLowerCase() === 'k' && !event.metaKey && !event.ctrlKey && !event.altKey) {

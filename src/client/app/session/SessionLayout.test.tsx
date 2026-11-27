@@ -376,6 +376,56 @@ it('opens a fresh conversation on plain K from the sidebar surface, not from inp
   await waitFor(() => expect(locationProbe.where).toBe('/session'));
   expect(locationProbe.state).toBeNull();
 });
+it('ignores plain K inside plaintext-only and bare contenteditable surfaces while allowing contenteditable="false"', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  const locationProbe = { where: '/session/one' };
+  function EditableSurface() {
+    const location = useLocation();
+    locationProbe.where = location.pathname;
+    return (
+      <div>
+        <div contentEditable="plaintext-only" suppressContentEditableWarning>
+          <span data-testid="plaintext-child">word paragraph</span>
+        </div>
+        <div
+          data-testid="bare-editable"
+          ref={(node) => {
+            node?.setAttribute('contenteditable', '');
+          }}
+        >
+          bare editable
+        </div>
+        <div data-testid="non-editable" contentEditable={false}>
+          read only
+        </div>
+      </div>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout />}>
+          <Route path="/session" element={<EditableSurface />} />
+          <Route path="/session/:id" element={<EditableSurface />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByRole('link', { name: '测试会话' });
+
+  fireEvent.keyDown(screen.getByTestId('plaintext-child'), { key: 'k' });
+  expect(locationProbe.where).toBe('/session/one');
+
+  fireEvent.keyDown(screen.getByTestId('plaintext-child'), { key: 'K' });
+  expect(locationProbe.where).toBe('/session/one');
+
+  fireEvent.keyDown(screen.getByTestId('bare-editable'), { key: 'k' });
+  expect(locationProbe.where).toBe('/session/one');
+
+  fireEvent.keyDown(screen.getByTestId('non-editable'), { key: 'k' });
+  await waitFor(() => expect(locationProbe.where).toBe('/session'));
+});
 it('keeps plain K working in the unified shell while its navigation owns Ctrl+K', async () => {
   appearance.style = 'web';
   appearance.compact = false;

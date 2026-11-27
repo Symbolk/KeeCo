@@ -255,7 +255,10 @@ function resolveNumberingLevel(num: XmlElement, abstract: XmlElement, ilvl: numb
     kind: value(child(level, 'numFmt')) || value(baseLevel && child(baseLevel, 'numFmt')),
     pattern: value(child(level, 'lvlText')) || value(baseLevel && child(baseLevel, 'lvlText')),
     start: Number.isInteger(parsedStart) ? parsedStart : 1,
-    isLegal: Boolean(legalNode && !['0', 'false'].includes(value(legalNode)))
+    // `w:isLgl` is an OOXML OnOff: a bare element turns legal numbering on, while
+    // `off`/`0`/`false` turn it explicitly off. Missing `off` here would force a
+    // document that disabled it back to decimal parent numbers.
+    isLegal: Boolean(legalNode && !['0', 'false', 'off'].includes(value(legalNode)))
   };
 }
 

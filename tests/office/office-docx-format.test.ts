@@ -1523,3 +1523,38 @@ test('resolves multilevel list placeholders per referenced level, lvlOverride de
     '一百零一、'
   ]);
 });
+
+test('treats w:isLgl="off" as legal numbering disabled, keeping the parent level format', () => {
+  const engine = new DocxFormatEngine();
+  const numberingRel =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
+  const paragraph = (numId: number, ilvl: number, text: string) =>
+    `<w:p><w:pPr><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  // Both levels are upperLetter. Legal numbering would force the referenced parent
+  // level to decimal ("1.A"); `w:isLgl w:val="off"` turns that off, so the parent
+  // keeps its own upperLetter format and the label reads "A.A".
+  const numberingXml = `<w:numbering xmlns:w="${WORD}">
+    <w:abstractNum w:abstractNumId="1">
+      <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/><w:lvlText w:val="%1."/></w:lvl>
+      <w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/><w:isLgl w:val="off"/><w:lvlText w:val="%1.%2"/></w:lvl>
+    </w:abstractNum>
+    <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+  </w:numbering>`;
+  const source = zipFromParts({
+    '[Content_Types].xml': contentTypes(),
+    'word/_rels/document.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${numberingRel}" Target="numbering.xml"/></Relationships>`
+    ),
+    'word/numbering.xml': bytes(numberingXml),
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body>${[paragraph(1, 0, 'a'), paragraph(1, 1, 'b')].join(
+        ''
+      )}</w:body></w:document>`
+    )
+  });
+  const blocks = engine.inspect(source).metadata['blocks'] as Array<{
+    text: string;
+    list?: { label: string; level: number; format: string };
+  }>;
+  expect(blocks.map((block) => block.list?.label)).toEqual(['A.', 'A.A']);
+});

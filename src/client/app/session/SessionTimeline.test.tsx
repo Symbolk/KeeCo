@@ -1,3 +1,4 @@
+import type { SessionModelRetry } from '@keeco/contracts';
 import { projectSessionFixture } from '../../shared/test/session-process';
 import { projectSessionProcess } from '@keeco/session/process-projection';
 import { createApplicationUI } from '../plugins/runtime';
@@ -4077,4 +4078,64 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   expect(href2).toContain('keep=yes');
   expect(href2).not.toContain('comparison=1');
   expect(href2).toContain('highlightItem=input%3Areq');
+});
+
+it('shows the current model retry and reason, then removes it when the retry clears', () => {
+  const model = { runId: 'r1', tool: 'model.generate', status: 'running' };
+  const props = { draft: false, onSurfaceApplied: vi.fn() };
+  let state = stateWith([item('model', 'call', model)], { liveRun: { id: 'r1' } });
+  const view = render(<SessionTimeline {...props} state={state} />);
+  const update = (chunkIndex: number, modelRetry: SessionModelRetry | null) => {
+    state = sessionViewReducer(state, {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r1',
+          itemId: 'model-retry:r1:attempt',
+          anchorItemId: 'model',
+          streamEpoch: 'attempt',
+          attemptId: 'attempt',
+          chunkIndex,
+          modelRetry,
+          delta: ''
+        }
+      }
+    });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+  };
+  const service: SessionModelRetry = {
+    attempt: 1,
+    maxRetries: 10,
+    reason: 'provider_service_unavailable'
+  };
+  update(0, service);
+  expect(screen.getByText('正在重试 1/10 · 模型服务暂时不可用').getAttribute('role')).toBe(
+    'status'
+  );
+  update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
+  const capsule = view.container.querySelector('.sess-model-retry');
+  expect(view.container.querySelectorAll('.sess-model-retry')).toHaveLength(1);
+  expect(capsule?.textContent).toBe('正在重试 3/10 · 模型服务限流');
+  expect(
+    capsule?.querySelector('.sess-live-elapsed, .sess-live-model, .sess-live-tokens')
+  ).toBeNull();
+  expect(screen.queryByText('正在思考')).toBeNull();
+
+  state = sessionViewReducer(state, { type: 'connection', value: 'offline' });
+  view.rerender(<SessionTimeline {...props} state={state} />);
+  expect(screen.queryByText(/正在重试/)).toBeNull();
+  update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
+  expect(screen.getByText('正在重试 3/10 · 模型服务限流')).toBeTruthy();
+
+  update(3, null);
+  update(1, { ...service, attempt: 2 });
+  expect(screen.queryByText(/正在重试/)).toBeNull();
+  expect(screen.getByText('正在思考')).toBeTruthy();
+
+  update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
+  expect(screen.getByText('正在重试 4/10 · 模型服务额度不足')).toBeTruthy();
+  update(5, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
+  expect(screen.getByText('正在重试 10/10 · 模型服务暂时不可用')).toBeTruthy();
 });

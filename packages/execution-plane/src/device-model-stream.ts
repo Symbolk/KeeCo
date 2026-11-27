@@ -50,6 +50,7 @@ const publicCodes = new Set([
   'provider_permission_denied',
   'provider_rate_limited',
   'provider_service_unavailable',
+  'provider_quota_exceeded',
   'provider_subscription_invalid',
   'provider_context_exceeded',
   'provider_invalid_response',
@@ -162,8 +163,8 @@ export async function readDeviceModelResponse(
       }
       if (!response.ok) {
         const envelope = z.object({ error: z.object({ code: z.string() }) }).safeParse(parsed);
-        const code = deviceModelErrorCode(envelope.success ? envelope.data.error : undefined);
-        throw terminalModelFailure(code);
+        if (!envelope.success) throw new Error('connected_model_unavailable');
+        throw terminalModelFailure(deviceModelErrorCode(envelope.data.error));
       }
       return parsed;
     }

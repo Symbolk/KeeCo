@@ -94,6 +94,8 @@ export interface RunOrchestratorOptions {
 export interface SettlementContext {
   readonly writerFence: string;
   readonly controlFailure?: string;
+  readonly failureCode?: string;
+  readonly failureRetryCount?: number;
 }
 
 /**
@@ -408,7 +410,15 @@ export class AgentRunOrchestrator {
           await armed.callback(runId, {
             writerFence: armed.run.ownership.writerFence,
             ...(end?.type === 'turn/end' && end.data.reason.kind === 'error'
-              ? { controlFailure: end.data.reason.error.message }
+              ? {
+                  controlFailure: end.data.reason.error.message,
+                  ...(end.data.reason.error.code === 'UNKNOWN'
+                    ? {}
+                    : { failureCode: end.data.reason.error.code }),
+                  ...(end.data.reason.error.retryCount === undefined
+                    ? {}
+                    : { failureRetryCount: end.data.reason.error.retryCount })
+                }
               : end?.type === 'turn/end' && end.data.reason.kind === 'max-tokens'
                 ? { controlFailure: 'provider_truncated' }
                 : end?.type === 'turn/end' && end.data.reason.kind === 'blocked'

@@ -217,7 +217,10 @@ export function createPersonalLocalBridgedRunRouter(
   const settlement: RunSettlementCallback = async (runId, context) => {
     const verdict = await options.ledger.settleBridgedRun(runId, {
       output: null,
-      failureCode: 'bridge_settled_failed',
+      failureCode: context.failureCode ?? 'bridge_settled_failed',
+      ...(context.failureRetryCount === undefined
+        ? {}
+        : { failureRetryCount: context.failureRetryCount }),
       ...(context.controlFailure ? { failureMessage: context.controlFailure } : {}),
       forceFailure: !!context.controlFailure,
       writerFence: context.writerFence

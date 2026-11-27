@@ -189,6 +189,30 @@ export function TurnLiveStatus({
 }): JSX.Element {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  if (live.kind === 'model-retry') {
+    const { attempt, maxRetries, reason } = live.progress;
+    const labels: Record<typeof reason, string> = {
+      provider_rate_limited: '模型服务限流',
+      provider_quota_exceeded: '模型服务额度不足',
+      provider_service_unavailable: '模型服务暂时不可用',
+      connected_model_unavailable: '模型服务暂时不可用',
+      provider_timeout: '模型请求超时',
+      provider_unreachable: '无法连接模型服务',
+      provider_stream_interrupted: '模型输出中断'
+    };
+    return (
+      <div className="sess-live sess-model-retry" data-task-status="running">
+        <span className="sess-live-dot" aria-hidden />
+        <span className="sess-live-label" role="status">
+          {interfaceCopy('正在重试 {{v0}}/{{v1}} · {{v2}}', {
+            v0: attempt,
+            v1: maxRetries,
+            v2: interfaceCopy(labels[reason])
+          })}
+        </span>
+      </div>
+    );
+  }
   const status = liveTaskStatus(live);
   const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
     items,

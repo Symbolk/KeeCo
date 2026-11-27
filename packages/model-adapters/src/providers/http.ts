@@ -168,10 +168,26 @@ function rejectedOutputMaximum(error: unknown, envelope: unknown): number | unde
 export async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
   // Inspect only bounded structured codes. Upstream messages can echo account
   // IDs, credentials or prompts; never propagate them into public run history.
-  if (response.status === 400 || response.status === 403 || response.status === 502) {
+  if ([400, 402, 403, 429, 502].includes(response.status)) {
     try {
       const parsed: unknown = JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192)));
       const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
+      if (error && typeof error === 'object') {
+        const code = 'code' in error ? error.code : undefined;
+        const type = 'type' in error ? error.type : undefined;
+        if (
+          code === 'insufficient_quota' ||
+          code === 'billing_hard_limit_reached' ||
+          code === 'monthly_quota_exceeded' ||
+          code === 'provider_quota_exceeded' ||
+          type === 'insufficient_quota'
+        )
+          return new ProviderHttpError(
+            'provider_quota_exceeded',
+            response.status,
+            '模型服务额度不足。'
+          );
+      }
       if (response.status === 400) {
         const maximum = rejectedOutputMaximum(error, parsed);
         if (maximum !== undefined) return new ProviderOutputLimitError(maximum);

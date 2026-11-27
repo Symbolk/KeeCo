@@ -235,6 +235,7 @@ export interface SessionEventsPageView {
 }
 
 export interface SessionPreviewFrameView {
+  modelRetry?: import('@keeco/contracts').SessionModelRetry | null;
   processRole?: 'progress' | 'control';
   /** `tool`: raw JSON arguments of a tool call the model is still writing. */
   contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';

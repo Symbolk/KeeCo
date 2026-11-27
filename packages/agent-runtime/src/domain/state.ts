@@ -148,7 +148,7 @@ export interface RunRecord {
     history?: AcceptedRunHistory | null;
   };
   output: string | null;
-  failure: { code: string; message: string } | null;
+  failure: { code: string; message: string; retryCount?: number } | null;
   budget: RunBudget;
   usage: {
     callsCreated: number;

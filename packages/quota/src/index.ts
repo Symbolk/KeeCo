@@ -143,7 +143,7 @@ export class QuotaExceededError extends Error {
   readonly code = 'quota_exceeded' as const;
   readonly httpStatus = 429;
   readonly retryAfterMs: number;
-  constructor(subject: string, retryAfterMs: number) {
+  constructor(readonly subject: string, retryAfterMs: number) {
     super(`quota exceeded for ${subject}; retry in ${retryAfterMs}ms`);
     this.name = 'QuotaExceededError';
     this.retryAfterMs = retryAfterMs;

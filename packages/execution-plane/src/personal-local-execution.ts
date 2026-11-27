@@ -376,6 +376,7 @@ export function createPersonalLocalSessionPreviewPort(
             chunkIndex: frame.chunkIndex,
             ...(frame.contentKind !== undefined ? { contentKind: frame.contentKind } : {}),
             ...(frame.toolName ? { toolName: frame.toolName.slice(0, 200) } : {}),
+            ...(frame.modelRetry !== undefined ? { modelRetry: frame.modelRetry } : {}),
             delta: frame.delta
           });
         } catch {

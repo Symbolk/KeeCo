@@ -53,7 +53,7 @@ import {
   confirmedContextOverflow,
   type NativeContextOverflow
 } from './context-overflow.js';
-import { isProviderHttpError } from '@keeco/agent-runtime';
+import { isProviderHttpError, ModelAuthorityError } from '@keeco/agent-runtime';
 import { goalRoundInstruction, taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import {
   currentRuntimeCatalog,
@@ -69,7 +69,7 @@ import {
   replayBlocks,
   type StreamResult
 } from './native-model-receipt.js';
-import { toolReviewApprovalPrefix } from '@keeco/contracts';
+import { toolReviewApprovalPrefix, type SessionModelRetry } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
@@ -121,6 +121,7 @@ import {
   isAgentLoopRequest,
   preparedInputEntryProtocol,
   LlmDispatchBlockedError,
+  LlmError,
   LlmInputRefreshRequired,
   adapterFailureCause,
   lastAssistantStreamChunk
@@ -154,6 +155,10 @@ import {
 
 const sealedModelInputs = new WeakMap<GenerateOptions, ModelDispatchInput>();
 const modelEntryGates = new WeakMap<GenerateOptions, () => Promise<void>>();
+const modelRetryPublishers = new WeakMap<
+  GenerateOptions,
+  (progress: SessionModelRetry | null) => void
+>();
 interface NativeInputContinuation {
   runId: string;
   callId: string;
@@ -167,6 +172,13 @@ const inputContinuations = new WeakMap<object, NativeInputContinuation>();
 
 export async function enterNativeModelInput(options: GenerateOptions): Promise<void> {
   await modelEntryGates.get(requestSourceOf(options))?.();
+}
+
+export function publishNativeModelRetry(
+  options: GenerateOptions,
+  progress: SessionModelRetry | null
+): void {
+  modelRetryPublishers.get(requestSourceOf(options))?.(progress);
 }
 
 function modelInputOf(options: GenerateOptions): ModelDispatchInput {
@@ -316,9 +328,13 @@ export interface SessionPreviewPort {
     readonly chunkIndex: number;
     readonly contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
     readonly toolName?: string;
+    readonly modelRetry?: SessionModelRetry | null;
     readonly delta: string;
   }): void;
 }
+
+/** False means the committed receipt produces no conversation message. */
+export type ModelReceiptProjector = (runId: string, callId: string) => Promise<boolean | void>;
 
 /** Refusal detail for {@link QueuedRunClaimError} (F02.1). Programmatic. */
 export interface QueuedRunClaimErrorDetail {
@@ -3280,6 +3296,14 @@ function attachDurableDispatch(
             if (recovery) throw recovery;
           }
         }
+        if (
+          receipt.outcome === 'failed' &&
+          result.finish?.kind === 'error' &&
+          result.finish.failure.code !== 'UNKNOWN'
+        ) {
+          const { failure } = result.finish;
+          throw new LlmError(failure.message, failure.code, failure);
+        }
         if (receipt.outcome === 'failed' || receipt.outcome === 'external-unknown')
           throw new Error(receipt.reason ?? 'replayed dispatch failure');
         yield { type: 'finish', reason: result.finish ?? ({ kind: 'stop' } as FinishReason) };
@@ -3389,6 +3413,28 @@ function attachDurableDispatch(
         }
         drafts.clear();
       };
+      let retryActive = false;
+      let retryEndsWithRun = false;
+      let retryChunkIndex = 0;
+      const publishRetry = (progress: SessionModelRetry | null) => {
+        if (!preview || (progress === null ? !retryActive : hold.lost)) return;
+        retryActive = progress !== null;
+        try {
+          preview.publish({
+            runId: ownership.runId,
+            itemId: `model-retry:${ownership.runId}:${attemptId}`,
+            anchorItemId: `native-call:${ownership.runId}:${callId}`,
+            attemptId,
+            streamEpoch: attemptId,
+            chunkIndex: retryChunkIndex++,
+            modelRetry: progress,
+            delta: ''
+          });
+        } catch {
+          /* Preview transport never controls execution. */
+        }
+      };
+      if (preview && !internalReview) modelRetryPublishers.set(options, publishRetry);
       try {
         const stream = await next();
         for await (const chunk of stream) {
@@ -3443,6 +3489,10 @@ function attachDurableDispatch(
                   ? chunk.reason.failure.message
                   : `dispatch ${callId} failed (${chunk.reason.kind})`;
               const cause = adapterFailureCause(chunk);
+              const failure =
+                cause instanceof ModelAuthorityError
+                  ? { ...chunk.reason.failure, code: cause.code }
+                  : chunk.reason.failure;
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
@@ -3461,7 +3511,7 @@ function attachDurableDispatch(
                   : undefined;
               const failedResult = {
                 ...assembler.result(),
-                finish: chunk.reason,
+                finish: { ...chunk.reason, failure },
                 ...(contextOverflow ? { contextOverflow } : {})
               };
               receiptAttempted = true;
@@ -3481,6 +3531,11 @@ function attachDurableDispatch(
                 const recovery = overflowRecovery(reason);
                 if (recovery) throw recovery;
               }
+              // The call receipt can reach the timeline before the run's
+              // failure. Keep the last retry visible until that settlement.
+              retryEndsWithRun = chunk.reason.kind === 'error' && !options.signal?.aborted;
+              if (chunk.reason.kind === 'error' && failure.code !== 'UNKNOWN')
+                throw new LlmError(reason, failure.code, failure);
               throw new Error(reason);
             }
             // R04.4: the receipt commits BEFORE the loop consumes the final
@@ -3494,6 +3549,7 @@ function attachDurableDispatch(
               record,
               receiptOf('succeeded', settled, undefined, settled.usage, assembler.receiptBlocks())
             );
+            publishRetry(null);
             receiptRecorded = true;
             // A tool-produced question/approval must not overtake the public
             // reply that issued it. Projection failure retains the receipt and
@@ -3721,6 +3777,8 @@ function attachDurableDispatch(
         }
         throw error;
       } finally {
+        if (!retryEndsWithRun) publishRetry(null);
+        modelRetryPublishers.delete(options);
         // A canceled consumer closes an async generator with return(), which
         // bypasses catch. Preserve that interrupted dispatch's receipt before
         // releasing the writer, including usage already observed in-stream.

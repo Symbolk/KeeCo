@@ -1,6 +1,6 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
-import type { ConnectionInteractionView } from '@keeco/contracts';
+import type { ConnectionInteractionView, SessionModelRetry } from '@keeco/contracts';
 import { record } from './callPresentation';
 import {
   previewText,
@@ -37,6 +37,7 @@ export interface ProcessEntry {
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
   | { kind: 'connection' }
+  | { kind: 'model-retry'; progress: SessionModelRetry }
   | { kind: 'approval'; item: SessionItemView }
   | { kind: 'decision'; item: SessionItemView }
   | { kind: 'question'; item: SessionItemView }
@@ -382,6 +383,20 @@ export function presentationEntries(
     )
   );
   const questions = new Set(openQuestions(state, ordered).map((item) => item.itemId));
+  const retriesByRun = new Map<string, SessionModelRetry>();
+  if (state.connection === 'live') {
+    for (const preview of Object.values(state.previews)) {
+      if (!preview.modelRetry?.progress || !preview.runId) continue;
+      const anchor = preview.anchorItemId ? snapshot.byId.get(preview.anchorItemId) : undefined;
+      if (
+        anchor &&
+        anchor.process.status !== 'failed' &&
+        (anchor.process.status === 'unknown' || TERMINAL.includes(anchor.process.status))
+      )
+        continue;
+      retriesByRun.set(preview.runId, preview.modelRetry.progress);
+    }
+  }
   for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
     const runIds = [
       ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))
@@ -410,6 +425,10 @@ export function presentationEntries(
     // A question continuation shares the visible turn, but its predecessor's
     // result is historical prose, not the current run's final answer.
     const currentRunId = runIds.at(-1);
+    const currentRunSettled = controls.some(
+      (node) => node.process.runId === currentRunId && TERMINAL.includes(node.process.status)
+    );
+    const retry = currentRunId && !currentRunSettled ? retriesByRun.get(currentRunId) : undefined;
     const finalIds = new Set(
       controls.flatMap((node) =>
         node.process.runId === currentRunId && node.process.resultItemId
@@ -452,6 +471,7 @@ export function presentationEntries(
         continue;
       }
       if (p.visibility === 'trajectory') continue;
+      if (retry && p.kind === 'model' && p.runId === currentRunId) continue;
       if (
         item?.kind === 'call' &&
         p.parentItemId &&
@@ -524,7 +544,10 @@ export function presentationEntries(
       !!pendingQuestion ||
       !!resuming ||
       (!settled &&
-        (!!waiting || liveNodes.length > 0 || (!!liveRunId && runIds.includes(liveRunId))));
+        (!!retry ||
+          !!waiting ||
+          liveNodes.length > 0 ||
+          (!!liveRunId && runIds.includes(liveRunId))));
     const failureNotice =
       !turn.running &&
       failureKinds?.size &&
@@ -575,15 +598,17 @@ export function presentationEntries(
                   kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
                   item: waiting.item
                 }
-              : live?.transient
-                ? state.previews[live.key]?.tool
-                  ? { kind: 'draft', itemId: live.key }
-                  : live.process.summary
-                    ? { kind: 'reply', itemId: live.key }
-                    : { kind: 'thinking' }
-                : live?.item?.kind === 'call' && live.process.kind !== 'model'
-                  ? { kind: 'call', item: live.item }
-                  : { kind: 'thinking' };
+              : retry
+                ? { kind: 'model-retry', progress: retry }
+                : live?.transient
+                  ? state.previews[live.key]?.tool
+                    ? { kind: 'draft', itemId: live.key }
+                    : live.process.summary
+                      ? { kind: 'reply', itemId: live.key }
+                      : { kind: 'thinking' }
+                  : live?.item?.kind === 'call' && live.process.kind !== 'model'
+                    ? { kind: 'call', item: live.item }
+                    : { kind: 'thinking' };
     }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)

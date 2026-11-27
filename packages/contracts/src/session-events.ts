@@ -59,6 +59,23 @@ export const sessionEventSchema = z.strictObject({
 });
 export type SessionEvent = z.infer<typeof sessionEventSchema>;
 
+export const sessionModelRetrySchema = z
+  .strictObject({
+    attempt: z.number().int().positive(),
+    maxRetries: z.number().int().positive(),
+    reason: z.enum([
+      'provider_timeout',
+      'provider_unreachable',
+      'provider_stream_interrupted',
+      'provider_rate_limited',
+      'provider_quota_exceeded',
+      'provider_service_unavailable',
+      'connected_model_unavailable'
+    ])
+  })
+  .refine(({ attempt, maxRetries }) => attempt <= maxRetries);
+export type SessionModelRetry = z.infer<typeof sessionModelRetrySchema>;
+
 /**
  * Transient preview frame: droppable, deduplicated by
  * item/attempt/epoch/chunkIndex, corrected by the committed item.
@@ -79,6 +96,8 @@ export const sessionPreviewFrameSchema = z.strictObject({
   toolName: z.string().min(1).max(200).optional(),
   /** Producer-owned placement; runtime controls do not become chat drafts. */
   processRole: z.enum(['progress', 'control']).optional(),
+  /** Latest model retry status; null clears the indicator for this dispatch. */
+  modelRetry: sessionModelRetrySchema.nullable().optional(),
   delta: z.string().max(8192)
 });
 export type SessionPreviewFrame = z.infer<typeof sessionPreviewFrameSchema>;

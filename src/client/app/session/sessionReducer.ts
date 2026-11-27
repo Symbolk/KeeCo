@@ -1,4 +1,4 @@
-import type { SessionConversationEvent } from '@keeco/contracts';
+import type { SessionConversationEvent, SessionModelRetry } from '@keeco/contracts';
 /**
  * 统一 Session — SessionViewStore: one pure reducer over the session facts
  * (US10; contract §12 / UX §9).
@@ -27,6 +27,7 @@ export type SessionConnectionState = 'connecting' | 'live' | 'offline' | 'revoke
 
 /** Droppable streaming buffer for one item; committed items correct it. */
 export interface SessionPreviewState {
+  modelRetry?: { progress: SessionModelRetry | null; chunkIndex: number };
   processRole?: 'progress' | 'control';
   runId?: string;
   anchorItemId?: string;
@@ -335,7 +336,18 @@ export function sessionViewReducer(
           }
         : state.connection === action.value
           ? state
-          : { ...state, connection: action.value };
+          : {
+              ...state,
+              connection: action.value,
+              previews:
+                action.value === 'offline'
+                  ? Object.fromEntries(
+                      Object.entries(state.previews).filter(
+                        ([, preview]) => preview.modelRetry === undefined
+                      )
+                    )
+                  : state.previews
+            };
     case 'resynced':
       return !state.needsResync && state.resyncReason === undefined
         ? state
@@ -411,6 +423,26 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       if (state.items[frame.itemId]) return state;
       const current = state.previews[frame.itemId];
       if (current?.supersededEpochs?.includes(frame.streamEpoch)) return state;
+      if (frame.modelRetry !== undefined) {
+        // Retry frames replace the current status, including an explicit clear.
+        if ((current?.modelRetry?.chunkIndex ?? -1) >= frame.chunkIndex) return state;
+        return {
+          ...state,
+          connection: 'live',
+          previews: {
+            ...state.previews,
+            [frame.itemId]: {
+              processRole: 'control',
+              modelRetry: { progress: frame.modelRetry, chunkIndex: frame.chunkIndex },
+              runId: frame.runId,
+              ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
+              streamEpoch: frame.streamEpoch,
+              attemptId: frame.attemptId,
+              chunks: {}
+            }
+          }
+        };
+      }
       // A frame from an old epoch never appends after a final item; a new
       // epoch resets the buffer (dedup by chunkIndex within the epoch).
       const chunks =

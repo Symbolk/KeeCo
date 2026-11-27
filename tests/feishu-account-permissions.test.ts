@@ -5,7 +5,8 @@ const pkg = {
   publicActions: [
     { id: 'feishu-minutes.read-transcript', title: '读取飞书妙记转写', description: '读取转写' },
     { id: 'feishu-minutes.search', title: '搜索飞书妙记', description: '搜索妙记' },
-    { id: 'feishu-minutes.detail', title: '读取飞书妙记详情', description: '读取详情' }
+    { id: 'feishu-minutes.detail', title: '读取飞书妙记基础信息', description: '读取基础信息' },
+    { id: 'feishu-minutes.artifacts', title: '读取飞书妙记产物', description: '读取产物' }
   ],
   capabilityGroups: [
     {
@@ -13,7 +14,8 @@ const pkg = {
       capabilities: [
         'feishu-minutes.read-transcript',
         'feishu-minutes.search',
-        'feishu-minutes.detail'
+        'feishu-minutes.detail',
+        'feishu-minutes.artifacts'
       ]
     }
   ],
@@ -44,7 +46,17 @@ const pkg = {
         {
           connection: 'feishu',
           identities: ['user'],
-          scopeAlternatives: [['minutes:minutes.basic:read', 'minutes:minutes.artifacts:read']]
+          scopeAlternatives: [['minutes:minutes.basic:read']]
+        }
+      ]
+    },
+    {
+      id: 'feishu-minutes.artifacts',
+      permissions: [
+        {
+          connection: 'feishu',
+          identities: ['user'],
+          scopeAlternatives: [['minutes:minutes.artifacts:read']]
         }
       ]
     }
@@ -59,12 +71,14 @@ describe('Feishu account permission groups', () => {
     expect(minutes?.entries.map((entry) => entry.id)).toEqual([
       'feishu-minutes.read-transcript',
       'feishu-minutes.search',
-      'feishu-minutes.detail'
+      'feishu-minutes.detail',
+      'feishu-minutes.artifacts'
     ]);
     expect(minutes?.entries.flatMap((entry) => entry.scopes)).toEqual([
       ['minutes:minutes.transcript:export'],
       ['minutes:minutes.search:read'],
-      ['minutes:minutes.basic:read', 'minutes:minutes.artifacts:read']
+      ['minutes:minutes.basic:read'],
+      ['minutes:minutes.artifacts:read']
     ]);
   });
 });

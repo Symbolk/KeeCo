@@ -201,6 +201,7 @@ describe('native Feishu calendar', () => {
     );
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.search');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.detail');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.artifacts');
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-whiteboard.read-nodes'
     );

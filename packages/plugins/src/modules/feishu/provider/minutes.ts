@@ -10,8 +10,18 @@ import { feishuDomainOperations, type FeishuDomainTransport } from './domain-pro
 import { feishuDomainTransport } from './domain-readers.js';
 import { reference } from './workspace.js';
 
-const minuteToken = z.string().min(1).max(4096).describe('飞书妙记 token 或 /minutes/ 链接');
-const isoTime = z.string().min(1).max(64).describe('ISO 8601 时间');
+const minuteToken = z
+  .string()
+  .min(1)
+  .max(4096)
+  .describe(
+    '飞书妙记 token 或 /minutes/ 链接，例如 "obcnlun9e14l7r498rr111b7" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7'
+  );
+const isoTime = z
+  .string()
+  .min(1)
+  .max(64)
+  .describe('ISO 8601 时间，支持时区偏移，例如 2026-11-01T00:00:00+08:00');
 
 const minuteInput = z.object({ minuteToken }).strict();
 
@@ -20,12 +30,16 @@ const searchInput = z
     query: z.string().max(200).optional().describe('搜索关键词'),
     ownerIds: z.array(z.string().min(1)).max(20).optional().describe('所有者 open_id 列表'),
     participantIds: z.array(z.string().min(1)).max(20).optional().describe('参与者 open_id 列表'),
-    startTime: isoTime.optional().describe('创建时间起点'),
-    endTime: isoTime.optional().describe('创建时间终点')
+    startTime: isoTime
+      .optional()
+      .describe('创建时间起点，ISO 8601，支持时区偏移，例如 2026-11-01T00:00:00+08:00'),
+    endTime: isoTime
+      .optional()
+      .describe('创建时间终点，ISO 8601，支持时区偏移，例如 2026-11-28T23:59:59+08:00')
   })
   .strict();
 
-const detailInput = z
+const artifactsInput = z
   .object({
     minuteToken,
     summary: z.boolean().optional().describe('是否返回 AI 总结'),
@@ -104,8 +118,8 @@ async function searchAll(
 }
 
 /** Chat-facing Minutes reads. The domain reader stays application-only; this
- * connector exposes transcript, search and detail reads through the user
- * OAuth lane. */
+ * connector exposes transcript, search, detail and artifact reads through the
+ * user OAuth lane. */
 export function createFeishuMinutesConnector(): ConnectorDefinition {
   return {
     id: 'feishu-minutes',
@@ -140,17 +154,28 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
       },
       {
         id: 'detail',
-        title: '读取飞书妙记详情',
+        title: '读取飞书妙记基础信息',
         version: '1.0.0',
         effect: 'none',
         requiredScopes: [],
-        requiredScopeAlternatives: [
-          ['minutes:minutes.basic:read', 'minutes:minutes.artifacts:read']
-        ],
+        requiredScopeAlternatives: [['minutes:minutes.basic:read']],
         resourceType: 'feishu.minute',
         dataClasses: ['personal-read'],
         credentialIdentities: ['user'],
-        inputSchema: z.toJSONSchema(detailInput),
+        inputSchema: z.toJSONSchema(minuteInput),
+        timeoutMs: 60_000
+      },
+      {
+        id: 'artifacts',
+        title: '读取飞书妙记产物',
+        version: '1.0.0',
+        effect: 'none',
+        requiredScopes: [],
+        requiredScopeAlternatives: [['minutes:minutes.artifacts:read']],
+        resourceType: 'feishu.minute',
+        dataClasses: ['personal-read'],
+        credentialIdentities: ['user'],
+        inputSchema: z.toJSONSchema(artifactsInput),
         timeoutMs: 60_000
       }
     ],
@@ -174,44 +199,52 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
             ...(Object.keys(filter).length ? { filter } : {}),
             sorter: 'create_time_desc'
           });
-          return {
-            items: await searchAll(feishuDomainTransport(exec), body)
-          };
+          return { items: await searchAll(feishuDomainTransport(exec), body) };
         }
 
         if (operation === 'detail') {
-          const parsed = detailInput.safeParse(input);
+          const parsed = minuteInput.safeParse(input);
           if (!parsed.success)
             throw new ConnectorInvokeError(
               'feishu_invalid_input',
               '请提供有效的飞书妙记 token 或 /minutes/ 链接。'
             );
           const id = reference(parsed.data.minuteToken, 'minutes');
-          const transport = feishuDomainTransport(exec);
-          const basic = minuteBasic.parse(await transport.json(`minutes/v1/minutes/${part(id)}`));
-          const wantsArtifacts =
-            parsed.data.summary ||
-            parsed.data.todo ||
-            parsed.data.chapter ||
-            parsed.data.keyword ||
-            parsed.data.transcript;
-          const result: Record<string, unknown> = {
+          const basic = minuteBasic.parse(
+            await feishuDomainTransport(exec).json(`minutes/v1/minutes/${part(id)}`)
+          );
+          return {
             minuteToken: id,
             title: basic.title ?? '',
             noteId: basic.note_id ?? null
           };
-          if (wantsArtifacts) {
-            const artifacts = artifactEnvelope.parse(
-              await transport.json(`minutes/v1/minutes/${part(id)}/artifacts`)
+        }
+
+        if (operation === 'artifacts') {
+          const parsed = artifactsInput.safeParse(input);
+          if (!parsed.success)
+            throw new ConnectorInvokeError(
+              'feishu_invalid_input',
+              '请提供有效的飞书妙记 token 或 /minutes/ 链接。'
             );
-            const selected: Record<string, unknown> = {};
-            if (parsed.data.summary) selected.summary = artifacts.summary ?? '';
-            if (parsed.data.todo) selected.todos = artifacts.minute_todos ?? [];
-            if (parsed.data.chapter) selected.chapters = artifacts.minute_chapters ?? [];
-            if (parsed.data.keyword) selected.keywords = artifacts.keywords ?? [];
-            if (parsed.data.transcript) selected.transcript = artifacts.transcript ?? '';
-            result.artifacts = selected;
-          }
+          const id = reference(parsed.data.minuteToken, 'minutes');
+          const artifacts = artifactEnvelope.parse(
+            await feishuDomainTransport(exec).json(`minutes/v1/minutes/${part(id)}/artifacts`)
+          );
+          // No flag means all artifacts, so the model does not need to know the
+          // exact flag names to read a whole minute.
+          const all =
+            !parsed.data.summary &&
+            !parsed.data.todo &&
+            !parsed.data.chapter &&
+            !parsed.data.keyword &&
+            !parsed.data.transcript;
+          const result: Record<string, unknown> = { minuteToken: id };
+          if (all || parsed.data.summary) result.summary = artifacts.summary ?? '';
+          if (all || parsed.data.todo) result.todos = artifacts.minute_todos ?? [];
+          if (all || parsed.data.chapter) result.chapters = artifacts.minute_chapters ?? [];
+          if (all || parsed.data.keyword) result.keywords = artifacts.keywords ?? [];
+          if (all || parsed.data.transcript) result.transcript = artifacts.transcript ?? '';
           return result;
         }
 

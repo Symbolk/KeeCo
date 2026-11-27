@@ -453,7 +453,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书妙记 token 或 /minutes/ 链接"
+          "description": "飞书妙记 token 或 /minutes/ 链接，例如 \"obcnlun9e14l7r498rr111b7\" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7"
         }
       },
       "required": ["minuteToken"],
@@ -487,13 +487,13 @@
           }
         },
         "startTime": {
-          "description": "创建时间起点",
+          "description": "创建时间起点，ISO 8601，支持时区偏移，例如 2026-11-01T00:00:00+08:00",
           "type": "string",
           "minLength": 1,
           "maxLength": 64
         },
         "endTime": {
-          "description": "创建时间终点",
+          "description": "创建时间终点，ISO 8601，支持时区偏移，例如 2026-11-28T23:59:59+08:00",
           "type": "string",
           "minLength": 1,
           "maxLength": 64
@@ -509,7 +509,21 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "description": "飞书妙记 token 或 /minutes/ 链接"
+          "description": "飞书妙记 token 或 /minutes/ 链接，例如 \"obcnlun9e14l7r498rr111b7\" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7"
+        }
+      },
+      "required": ["minuteToken"],
+      "additionalProperties": false
+    },
+    "minutes-artifacts": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "minuteToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "飞书妙记 token 或 /minutes/ 链接，例如 \"obcnlun9e14l7r498rr111b7\" 或 https://xxx.feishu.cn/minutes/obcnlun9e14l7r498rr111b7"
         },
         "summary": {
           "description": "是否返回 AI 总结",

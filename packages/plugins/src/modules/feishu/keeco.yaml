@@ -575,13 +575,22 @@ spec:
             requirements: Connect a Feishu user account and grant Minutes search access.
     feishu-minutes.detail:
       order: 35
-      requirements: 连接个人飞书账号，并授权妙记基础信息和产物读取。
+      requirements: 连接个人飞书账号，并授权妙记基础信息读取。
       metadata:
         i18n:
           en:
             title: Read Minutes detail
-            description: Read a Feishu Minutes title and selected artifacts such as summary, todos, chapters, keywords and transcript.
-            requirements: Connect a Feishu user account and grant Minutes detail access.
+            description: Read a Feishu Minutes title and its linked note id.
+            requirements: Connect a Feishu user account and grant Minutes basic read access.
+    feishu-minutes.artifacts:
+      order: 36
+      requirements: 连接个人飞书账号，并授权妙记产物读取。
+      metadata:
+        i18n:
+          en:
+            title: Read Minutes artifacts
+            description: Read Feishu Minutes artifacts such as summary, todos, chapters, keywords and transcript.
+            requirements: Connect a Feishu user account and grant Minutes artifacts read access.
     feishu-whiteboard.read-nodes:
       order: 30
       requirements: 连接个人飞书账号，并授权画板读取。
@@ -742,6 +751,7 @@ spec:
         - feishu-minutes.read-transcript
         - feishu-minutes.search
         - feishu-minutes.detail
+        - feishu-minutes.artifacts
     whiteboard:
       order: 12
       title: 画板
@@ -1546,8 +1556,8 @@ spec:
       kind: connector
       entry: keeco-feishu
       version: 1.0.0
-      title: 读取飞书妙记详情
-      description: 读取妙记标题，并按需返回总结、待办、章节、关键词和逐字稿。
+      title: 读取飞书妙记基础信息
+      description: 读取妙记标题和关联的智能纪要 ID。
       connector: feishu-minutes
       operation: detail
       effect: none
@@ -1564,6 +1574,27 @@ spec:
           scopeAlternatives:
             minutes:minutes.basic:read:
               - minutes:minutes.basic:read
+    feishu-minutes.artifacts:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取飞书妙记产物
+      description: 读取妙记的总结、待办、章节、关键词和逐字稿，不指定时返回全部产物。
+      connector: feishu-minutes
+      operation: artifacts
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/minutes-artifacts
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: artifacts
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            minutes:minutes.artifacts:read:
               - minutes:minutes.artifacts:read
     feishu-whiteboard.read-nodes:
       kind: connector

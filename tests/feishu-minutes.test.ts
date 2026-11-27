@@ -127,11 +127,26 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
     expect(f.send).toHaveBeenCalledTimes(2);
   });
 
-  it('reads the minute title and requested artifacts', async () => {
+  it('reads only the basic minute info with detail', async () => {
     const f = fixture((req) => {
       const url = new URL(req.url);
-      if (url.pathname.endsWith(`/minutes/${minuteToken}`))
-        return Response.json({ code: 0, data: { title: 'Weekly sync', note_id: 'note123' } });
+      expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}`);
+      return Response.json({
+        code: 0,
+        data: { title: 'Weekly sync', note_id: 'note123' }
+      });
+    });
+    await expect(f.invoke('detail', { minuteToken })).resolves.toEqual({
+      minuteToken,
+      title: 'Weekly sync',
+      noteId: 'note123'
+    });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the requested artifacts with artifacts', async () => {
+    const f = fixture((req) => {
+      const url = new URL(req.url);
       expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}/artifacts`);
       return Response.json({
         code: 0,
@@ -145,7 +160,7 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
       });
     });
     await expect(
-      f.invoke('detail', {
+      f.invoke('artifacts', {
         minuteToken,
         summary: true,
         todo: true,
@@ -155,30 +170,31 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
       })
     ).resolves.toEqual({
       minuteToken,
-      title: 'Weekly sync',
-      noteId: 'note123',
-      artifacts: {
-        summary: 'Summary',
-        todos: [{ text: 'Follow up' }],
-        chapters: [{ title: 'Intro' }],
-        keywords: ['budget'],
-        transcript: 'speaker: hello'
-      }
+      summary: 'Summary',
+      todos: [{ text: 'Follow up' }],
+      chapters: [{ title: 'Intro' }],
+      keywords: ['budget'],
+      transcript: 'speaker: hello'
     });
   });
 
-  it('skips the artifact request when no artifact is requested', async () => {
+  it('returns all artifacts when no artifact flag is set', async () => {
     const f = fixture((req) => {
       const url = new URL(req.url);
-      expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}`);
-      return Response.json({ code: 0, data: { title: 'Weekly sync' } });
+      expect(url.pathname).toBe(`/open-apis/minutes/v1/minutes/${minuteToken}/artifacts`);
+      return Response.json({
+        code: 0,
+        data: { summary: 'Summary', keywords: ['budget'] }
+      });
     });
-    await expect(f.invoke('detail', { minuteToken })).resolves.toEqual({
+    await expect(f.invoke('artifacts', { minuteToken })).resolves.toEqual({
       minuteToken,
-      title: 'Weekly sync',
-      noteId: null
+      summary: 'Summary',
+      todos: [],
+      chapters: [],
+      keywords: ['budget'],
+      transcript: ''
     });
-    expect(f.send).toHaveBeenCalledTimes(1);
   });
 
   it('advertises the transcript scope', () => {
@@ -188,5 +204,11 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
       required: ['minuteToken']
     });
     expect(operation?.requiredScopeAlternatives).toEqual([['minutes:minutes.transcript:export']]);
+    expect(
+      connector.operations.find((entry) => entry.id === 'detail')?.requiredScopeAlternatives
+    ).toEqual([['minutes:minutes.basic:read']]);
+    expect(
+      connector.operations.find((entry) => entry.id === 'artifacts')?.requiredScopeAlternatives
+    ).toEqual([['minutes:minutes.artifacts:read']]);
   });
 });

@@ -3009,12 +3009,84 @@ function rewriteDrawingSheetReferences(
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
+/** The characters a URI fragment cannot carry literally, so a producer that
+ * escapes its link targets escapes exactly these — in upper or lower case hex.
+ * A sheet reference's quotes, `!` and non-ASCII characters stay as written
+ * (that is how Excel and LibreOffice spell the same jump) unless the target
+ * escapes non-ASCII as UTF-8 too, which `encodeURIComponent` reproduces. */
+const FRAGMENT_LITERAL_ESCAPE = /[\u0020"<>\\^`{|}%]|\p{Cc}/gu;
+
+const percentEscape = (char: string, lowerCase: boolean): string => {
+  const hex = char.charCodeAt(0).toString(16).padStart(2, '0');
+  return `%${lowerCase ? hex.toLowerCase() : hex.toUpperCase()}`;
+};
+
+const lowerCaseEscapes = (encoded: string): string =>
+  encoded.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
+
+const FRAGMENT_ENCODERS: ReadonlyArray<(text: string) => string> = [
+  (text) => text.replace(FRAGMENT_LITERAL_ESCAPE, (char) => percentEscape(char, false)),
+  (text) => text.replace(FRAGMENT_LITERAL_ESCAPE, (char) => percentEscape(char, true)),
+  encodeURIComponent,
+  (text) => lowerCaseEscapes(encodeURIComponent(text))
+];
+
+/** An escaped `#` fragment target, with the encoder that reproduces the raw
+ * spelling byte for byte so a rewrite goes back in the style the file already
+ * used. `undefined` means the target carries no escape at all, or its `%` is a
+ * literal character of a sheet name such as `50%Off`, which `decodeURIComponent`
+ * rejects. `'opaque'` means it is escaped in a style no encoder here reproduces:
+ * rewriting it would respell the rest of the target, so the rename is refused
+ * instead of leaving a jump that drifts from the `location` beside it. */
+function escapedFragmentTarget(
+  body: string
+): { text: string; encode: (value: string) => string } | 'opaque' | undefined {
+  if (!body.includes('%')) return undefined;
+  let text: string;
+  try {
+    text = decodeURIComponent(body);
+  } catch {
+    return undefined;
+  }
+  for (const encode of FRAGMENT_ENCODERS) if (encode(text) === body) return { text, encode };
+  return 'opaque';
+}
+
+/** Worksheets that an opaque escaped fragment still addresses, read with the
+ * same token rules as every other reference: `OtherData!A1` is not a reference
+ * to `Data`, and prose is not a reference at all. */
+function opaqueFragmentReferences(source: Uint8Array, catalog: SheetEntry[]): Set<string> {
+  const addressed = new Set<string>();
+  const root = parseXml(source);
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return addressed;
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const target = attr(relationship, 'Target');
+    if (!target?.startsWith('#')) continue;
+    const body = target.slice(1);
+    if (escapedFragmentTarget(body) !== 'opaque') continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(body);
+    } catch {
+      continue;
+    }
+    rewriteFormulaSheetReferences(decoded, (token) => {
+      const match = catalog.find((sheet) => sameSheetName(token, sheet.name));
+      if (match) addressed.add(match.name);
+      return '\u0001';
+    });
+  }
+  return addressed;
+}
+
 /** Internal hyperlink targets are also written as `#` fragments of a
  * relationship target — `Target="#'Q1 Data'!A1" TargetMode="External"` is how
  * LibreOffice stores a jump to another worksheet, and how Excel stores a shape
  * link. The fragment addresses this workbook, so it follows the rename; every
  * other external target (a file, a URL, another workbook's sheets) stays
- * verbatim. */
+ * verbatim. A target that escapes the reference is decoded first and written
+ * back in its own escape style, because the scanner reads references the way
+ * Excel spells them and would otherwise miss the escaped name entirely. */
 function rewriteRelationshipFragmentSheetReferences(
   source: Uint8Array,
   resolve: SheetReferenceResolver
@@ -3034,11 +3106,22 @@ function rewriteRelationshipFragmentSheetReferences(
         'Relationship hyperlink target exceeds the safe edit limit.'
       );
     const rewritten = rewriteFormulaSheetReferences(body, resolve);
-    if (rewritten === body) continue;
+    if (rewritten !== body) {
+      patches.push({
+        start: target.valueStart,
+        end: target.valueEnd,
+        bytes: encoder.encode(xmlAttribute(`#${rewritten}`))
+      });
+      continue;
+    }
+    const escaped = escapedFragmentTarget(body);
+    if (escaped === undefined || escaped === 'opaque') continue;
+    const decoded = rewriteFormulaSheetReferences(escaped.text, resolve);
+    if (decoded === escaped.text) continue;
     patches.push({
       start: target.valueStart,
       end: target.valueEnd,
-      bytes: encoder.encode(xmlAttribute(`#${rewritten}`))
+      bytes: encoder.encode(xmlAttribute(`#${escaped.encode(decoded)}`))
     });
   }
   return patches.length === 0 ? source : applyBytePatches(source, patches);
@@ -3212,9 +3295,21 @@ function unsupportedSheetReferences(
     'i'
   );
   for (const name of archive.names()) {
+    if (maintained.has(name) || renameNeutralPart(name)) continue;
     // Relationship parts are maintained too: a `#` fragment in them is an
     // internal hyperlink target and is rewritten with the sheet it addresses.
-    if (maintained.has(name) || name.endsWith('.rels') || renameNeutralPart(name)) continue;
+    // Only a fragment escaped in a style no encoder reproduces stays behind,
+    // and it must not be left pointing at the old name while the `location`
+    // beside it follows the rename.
+    if (name.endsWith('.rels')) {
+      const source = archive.part(name);
+      const raw = new TextDecoder().decode(source);
+      if (!raw.includes('%') || !raw.includes('#')) continue;
+      for (const sheetName of opaqueFragmentReferences(source, catalog))
+        if (!reasons.has(sheetName))
+          reasons.set(sheetName, `内部超链接目标（${name}）的转义写法无法安全改写，仍引用该工作表`);
+      continue;
+    }
     // Parse before matching: both the prefilter and the formula scanner must
     // see decoded entities in text and attributes, just as Excel does. Scan
     // values separately so XML attribute delimiters are not formula quotes and

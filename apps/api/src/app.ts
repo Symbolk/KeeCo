@@ -11353,14 +11353,14 @@ async function buildAppCore(
           useGuard: (input) => browserUsePlugin.service.resourceUseGuard(input),
           guardRecheckIntervalMs: 1_000,
           viewerDemand: interactionHub,
-          onUnauthorized: (resourceId, code) => {
-            void closeUnauthorizedResource(resourceId, code).catch((error) => {
+          onUnauthorized: (resourceId, code) =>
+            closeUnauthorizedResource(resourceId, code).catch((error) => {
               app.log.warn(
                 `authorization revocation sweep for ${resourceId} failed: ` +
                   `${error instanceof Error ? error.message : String(error)}`
               );
-            });
-          },
+              throw error;
+            }),
           onDropped: (reason) => {
             const bucket = reason.split(':')[0]!;
             const last = frameDropLastLogged.get(bucket) ?? 0;

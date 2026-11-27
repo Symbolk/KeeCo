@@ -237,9 +237,9 @@ export class ViewLaneSession {
       this.deps.sink.send(result);
       return;
     }
-    // Re-watch on the same resource replaces the previous watch state (fresh
-    // subscriber, fresh credit) — the gateway already ruled on the ticket.
-    this.dropWatch(message.resourceId);
+    // Re-watch on the same resource resets watch state and credit in place so
+    // an unchanged viewer stays registered on FrameHub without a 1->0->1 flicker.
+    const alreadyWatching = this.watches.has(message.resourceId);
     const state: WatchState = {
       resourceId: message.resourceId,
       credit: new SubscriberCredit(),
@@ -247,7 +247,9 @@ export class ViewLaneSession {
       verifyInFlight: false
     };
     this.watches.set(message.resourceId, state);
-    this.deps.hub.register(this, message.resourceId);
+    if (!alreadyWatching) {
+      this.deps.hub.register(this, message.resourceId);
+    }
     this.deps.sink.send({
       wireVersion: VIEW_WIRE_VERSION,
       lane: 'watch_result',

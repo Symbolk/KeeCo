@@ -863,4 +863,180 @@ describe('BrowserFrameSource — viewer-demand gating', () => {
 
     await h.source.stop();
   });
+
+  it('keeps cast alive when a viewer rejoins during an in-flight attach while idle detach was queued', async () => {
+    const hub = new FrameHub();
+    const listeners = new Set<(c: SessionChange) => void>();
+    const stops: string[] = [];
+    let releaseAttach!: (h: { stop: () => Promise<void> }) => void;
+    let capturedCb!: (c: ScreencastCapture) => void;
+    let attachCalls = 0;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            attachCalls += 1;
+            capturedCb = cb;
+            return new Promise((resolve) => {
+              releaseAttach = resolve;
+            });
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => ({ attachmentId: newEntityId() })
+        } as never,
+        viewerDemand: hub,
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    const v1 = dummySession(hub);
+    const v2 = dummySession(hub);
+    hub.register(v1, resourceId);
+    await until(() => attachCalls === 1);
+    // Viewer leaves while attach is still in flight (queues detachIfIdle), then viewer 2 joins before attach settles.
+    hub.unregister(v1, resourceId);
+    hub.register(v2, resourceId);
+
+    releaseAttach({
+      stop: async () => {
+        stops.push('stopped');
+      }
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stops).toEqual([]);
+    capturedCb(captureOf(100, 100, 800, 600));
+    await until(() => hub.ring(resourceId)?.latest() !== null);
+    await source.stop();
+  });
+
+  it('isolates slow guard checks per resource and retries failed revocation sweeps', async () => {
+    const hub = new FrameHub();
+    const revoked: string[] = [];
+    let rejectFirstSweep = true;
+    let sweepCalls = 0;
+    const h = await harness({
+      hub,
+      viewerDemand: hub,
+      idleStopDelayMs: 10,
+      minFrameIntervalMs: 0,
+      guardRecheckIntervalMs: 20,
+      useGuard: async ({ resourceId }) => {
+        if (resourceId === slowRes) {
+          return new Promise(() => undefined);
+        }
+        return { refused: { code: 'member_removed' } };
+      },
+      onUnauthorized: async (resourceId) => {
+        sweepCalls += 1;
+        if (rejectFirstSweep) {
+          rejectFirstSweep = false;
+          throw new Error('transient sweep error');
+        }
+        revoked.push(resourceId);
+      }
+    });
+    const slowRes = await seedResource(h.store);
+    const fastRes = await seedResource(h.store);
+    h.provider.sessions.add(slowRes);
+    h.provider.sessions.add(fastRes);
+    h.provider.emit({ resourceId: slowRes, kind: 'started' });
+    h.provider.emit({ resourceId: fastRes, kind: 'started' });
+
+    await until(() => revoked.includes(fastRes));
+    expect(sweepCalls).toBeGreaterThanOrEqual(2);
+    expect(revoked).toEqual([fastRes]);
+    await h.source.stop();
+  });
+
+  it('drains abandoned attach write before replacement attach runs when zero-grace disconnect races startScreencast', async () => {
+    const hub = new FrameHub();
+    const listeners = new Set<(c: SessionChange) => void>();
+    const events: string[] = [];
+    let releaseFirstAttach!: (h: { stop: () => Promise<void> }) => void;
+    let releaseWrite!: () => void;
+    let attachCount = 0;
+
+    const store = new InMemoryInteractionStore();
+    const resourceId = await seedResource(store);
+
+    const source = new BrowserFrameSource(
+      {
+        store,
+        provider: {
+          onSessionChange: (l) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          surfaceRevision: () => 1,
+          startScreencast: async (_id: string, cb: (c: ScreencastCapture) => void) => {
+            attachCount += 1;
+            const n = attachCount;
+            events.push(`start-${n}`);
+            if (n === 1) {
+              // Trigger a capture BEFORE startScreencast resolves so entry.chain has a pending write on late abort.
+              cb(captureOf(100, 100, 800, 600));
+              return new Promise((resolve) => {
+                releaseFirstAttach = resolve;
+              });
+            }
+            return { stop: async () => undefined };
+          }
+        } as unknown as ScreencastCapableProvider,
+        attachments: {
+          write: async () => {
+            events.push('write-start');
+            await new Promise<void>((resolve) => {
+              releaseWrite = resolve;
+            });
+            events.push('write-end');
+            return { attachmentId: 'reused-att' };
+          },
+          remove: async () => {
+            events.push('remove-att');
+          }
+        } as never,
+        viewerDemand: hub,
+        idleStopDelayMs: 0,
+        minFrameIntervalMs: 0
+      },
+      hub
+    );
+    source.start();
+    for (const l of listeners) l({ resourceId, kind: 'started' });
+
+    const s1 = dummySession(hub);
+    hub.register(s1, resourceId);
+    await until(() => events.includes('write-start'));
+    // Disconnect while startScreencast is still pending; then let first attach resolve with late handle.
+    hub.unregister(s1, resourceId);
+    releaseFirstAttach({
+      stop: async () => {
+        events.push('stop-1');
+      }
+    });
+    await until(() => events.includes('stop-1'));
+    // Now rejoin with another viewer — second attach must wait until abandoned write/remove finishes.
+    hub.register(s1, resourceId);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(attachCount).toBe(1);
+    releaseWrite();
+    await until(() => attachCount === 2 && events.includes('remove-att'));
+    expect(events.indexOf('remove-att')).toBeLessThan(events.indexOf('start-2'));
+    await source.stop();
+  });
 });

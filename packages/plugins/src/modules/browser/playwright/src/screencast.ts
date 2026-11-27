@@ -71,6 +71,8 @@ export interface ScreencastOptions {
   readonly maxHeight?: number;
   /** True while driver input is active (including inputs started before attach). */
   readonly inputActive?: () => boolean;
+  /** Track the raw CDP screenshot barrier across screencast stop/rebind. */
+  readonly onScreenshotPending?: (promise: Promise<void>) => void;
 }
 
 interface ScreencastFrameParams {
@@ -206,6 +208,7 @@ export async function startScreencast(
           lastPublishedAt = Date.now();
         }
       });
+    options.onScreenshotPending?.(capture);
     snapshot = Promise.race([capture, documentGone]).finally(() => {
       snapshot = undefined;
       abandonSnapshot = undefined;

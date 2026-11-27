@@ -121,7 +121,11 @@ function ProjectManagement() {
             <ContentState
               tone="error"
               title={catalog.error || interfaceCopy('项目暂不可用，请重试。')}
-              actions={<Button onClick={catalog.retry}>{interfaceCopy('重试')}</Button>}
+              actions={
+                <Button type="primary" onClick={catalog.retry}>
+                  {interfaceCopy('重试')}
+                </Button>
+              }
             />
           ) : !shown.length ? (
             <ContentState

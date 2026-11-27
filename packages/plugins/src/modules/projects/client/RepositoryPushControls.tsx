@@ -372,6 +372,7 @@ export function RepositoryPushControls({
       {(submitted || unresolved) &&
         (!observed || ['pending', 'unknown'].includes(observed.status)) && (
           <Button
+            variant="outlined"
             disabled={busy}
             loading={busy}
             onClick={() => void verify((submitted ?? unresolved)!.commandKey)}
@@ -449,6 +450,7 @@ export function RepositoryPushControls({
               {['pending', 'unknown'].includes(item.status) &&
                 item.commandKey !== submitted?.commandKey && (
                   <Button
+                    type="text"
                     disabled={busy}
                     aria-label={interfaceCopy('核验 {{v0}} {{v1}}', {
                       v0: item.branch,

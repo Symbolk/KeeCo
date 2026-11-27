@@ -10,6 +10,7 @@ export interface ProjectFileHost {
   openProjectReference?: (projectId: string, materialId: string, title: string) => void;
   openProjectFiles?: (projectId: string) => void;
   openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;
+  openProjectChange?: (projectId: string, path: string) => void;
   openGit: (projectId: string) => void;
   openEnvironment?: (projectId: string) => void;
   openRepositoryComparison?: (reference: RepositoryComparisonReference) => void;

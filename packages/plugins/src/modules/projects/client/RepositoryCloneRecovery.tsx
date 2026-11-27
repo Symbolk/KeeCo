@@ -79,6 +79,7 @@ export function RepositoryCloneRecovery({
   return (
     <>
       <Button
+        variant="outlined"
         onClick={() => {
           setOpen(true);
           setReview(undefined);

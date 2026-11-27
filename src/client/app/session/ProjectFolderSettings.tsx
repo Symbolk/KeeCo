@@ -108,11 +108,13 @@ export function ProjectFolderSettings({
           }
           actions={
             canChange ? (
-              <Button disabled={busy} onClick={() => void choose()}>
+              <Button type="primary" disabled={busy} onClick={() => void choose()}>
                 {interfaceCopy('关联文件夹')}
               </Button>
             ) : (
-              <Button onClick={onBrowse}>{interfaceCopy('浏览项目文件')}</Button>
+              <Button variant="outlined" onClick={onBrowse}>
+                {interfaceCopy('浏览项目文件')}
+              </Button>
             )
           }
         />
@@ -134,15 +136,18 @@ export function ProjectFolderSettings({
           </div>
           <div className="sess-project-folder-actions">
             {project.localFolder ? (
-              <Button onClick={onBrowse}>{interfaceCopy('浏览文件')}</Button>
+              <Button variant="outlined" onClick={onBrowse}>
+                {interfaceCopy('浏览文件')}
+              </Button>
             ) : null}
             {canChange ? (
-              <Button disabled={busy} onClick={() => void choose()}>
+              <Button variant="outlined" disabled={busy} onClick={() => void choose()}>
                 {project.localFolder ? interfaceCopy('更换文件夹') : interfaceCopy('关联文件夹')}
               </Button>
             ) : null}
             {canChange && project.localFolder ? (
               <ConfirmActionButton
+                variant="outlined"
                 disabled={busy}
                 confirmTitle="取消关联文件夹？"
                 confirmContent="后续会话和文件操作将不再使用此目录，原文件夹及其中的文件会保留。"

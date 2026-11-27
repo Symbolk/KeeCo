@@ -168,6 +168,8 @@ it('does not resubmit the same uncertain commit after local recovery storage is 
   expect(screen.queryByRole('button', { name: '确认推送' })).toBeNull();
   expect(apiCommand).not.toHaveBeenCalled();
   expect(screen.getByText('推送结果未确认')).toBeTruthy();
+  const verifyRecord = await screen.findByRole('button', { name: '核验 feature/editor aaaaaaaa' });
+  expect(verifyRecord.classList.contains('ant-btn-variant-text')).toBe(true);
 });
 it('invalidates a review when the target branch is edited', async () => {
   show();

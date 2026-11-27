@@ -25,16 +25,34 @@ export function liveSessionActivity(run: unknown): SessionActivityState | null {
   if (run.status === 'waiting') return 'waiting';
   return null;
 }
-const ActivityContext = createContext<ReadonlyMap<string, SessionActivityState>>(new Map());
+interface SessionActivity {
+  projectId: string | null;
+  activity: SessionActivityState;
+}
+const ActivityContext = createContext<ReadonlyMap<string, SessionActivity>>(new Map());
+const ProjectActivityContext = createContext<ReadonlyMap<string, SessionActivityState>>(new Map());
+const activityPriority: Record<SessionActivityState, number> = {
+  queued: 1,
+  running: 2,
+  waiting: 3
+};
+
+function higherPriorityActivity(
+  activity: SessionActivityState,
+  current: SessionActivityState | undefined
+): SessionActivityState {
+  return !current || activityPriority[activity] > activityPriority[current] ? activity : current;
+}
 
 function sameActivityMap(
-  left: ReadonlyMap<string, SessionActivityState>,
-  right: ReadonlyMap<string, SessionActivityState>
+  left: ReadonlyMap<string, SessionActivity>,
+  right: ReadonlyMap<string, SessionActivity>
 ): boolean {
   if (left === right) return true;
   if (left.size !== right.size) return false;
-  for (const [id, state] of left) {
-    if (right.get(id) !== state) return false;
+  for (const [id, session] of left) {
+    const other = right.get(id);
+    if (other?.activity !== session.activity || other.projectId !== session.projectId) return false;
   }
   return true;
 }
@@ -49,7 +67,7 @@ export function SessionActivityProvider({
   enabled: boolean;
   children: ReactNode;
 }) {
-  const [roster, setRoster] = useState<ReadonlyMap<string, SessionActivityState>>(new Map());
+  const [roster, setRoster] = useState<ReadonlyMap<string, SessionActivity>>(new Map());
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
@@ -65,7 +83,7 @@ export function SessionActivityProvider({
       activeController = passController;
       refreshAfterFlight = false;
       try {
-        const next = new Map<string, SessionActivityState>();
+        const next = new Map<string, SessionActivity>();
         let cursor: string | undefined;
         do {
           if (cancelled || passController.signal.aborted || isHidden()) return;
@@ -79,7 +97,7 @@ export function SessionActivityProvider({
             return;
           for (const session of page.sessions) {
             const activity = liveSessionActivity(session.liveRun);
-            if (activity) next.set(session.id, activity);
+            if (activity) next.set(session.id, { projectId: session.projectId ?? null, activity });
           }
           cursor = page.nextCursor;
         } while (cursor && !cancelled && !passController.signal.aborted && !isHidden());
@@ -124,27 +142,62 @@ export function SessionActivityProvider({
   }, [enabled]);
   const activeId = active?.id;
   const activeState = active?.activity;
-  const previousActivities = useRef<ReadonlyMap<string, SessionActivityState>>(new Map());
+  const activeProjectId = active?.projectId;
+  const previousActivities = useRef<ReadonlyMap<string, SessionActivity>>(new Map());
   const activities = useMemo(() => {
     const next = new Map(enabled ? roster : []);
-    if (enabled && activeId && activeState) next.set(activeId, activeState);
-    else if (activeId && activeState !== undefined) next.delete(activeId);
+    if (enabled && activeId && activeState) {
+      const projectId =
+        activeProjectId === undefined ? (next.get(activeId)?.projectId ?? null) : activeProjectId;
+      next.set(activeId, { projectId, activity: activeState });
+    } else if (activeId && activeState !== undefined) next.delete(activeId);
     if (sameActivityMap(previousActivities.current, next)) return previousActivities.current;
     return next;
-  }, [enabled, roster, activeId, activeState]);
+  }, [enabled, roster, activeId, activeState, activeProjectId]);
   useLayoutEffect(() => {
     previousActivities.current = activities;
   }, [activities]);
-  return <ActivityContext.Provider value={activities}>{children}</ActivityContext.Provider>;
+  const projects = useMemo(() => {
+    const next = new Map<string, SessionActivityState>();
+    for (const { projectId, activity } of activities.values()) {
+      if (projectId) next.set(projectId, higherPriorityActivity(activity, next.get(projectId)));
+    }
+    return next;
+  }, [activities]);
+  return (
+    <ActivityContext.Provider value={activities}>
+      <ProjectActivityContext.Provider value={projects}>{children}</ProjectActivityContext.Provider>
+    </ActivityContext.Provider>
+  );
+}
+
+export function useProjectActivity(projectIds: readonly string[]) {
+  const projects = useContext(ProjectActivityContext);
+  let activity: SessionActivityState | undefined;
+  for (const projectId of projectIds) {
+    const candidate = projects.get(projectId);
+    if (candidate) activity = higherPriorityActivity(candidate, activity);
+  }
+  return activity;
 }
 
 export function SessionActivityIndicator({ sessionId }: { sessionId: string }) {
-  const activity = useContext(ActivityContext).get(sessionId);
-  if (!activity) return null;
+  const activity = useContext(ActivityContext).get(sessionId)?.activity;
+  return activity ? <ActivityIndicator activity={activity} /> : null;
+}
+
+export function ActivityIndicator({
+  activity,
+  id
+}: {
+  activity: SessionActivityState;
+  id?: string;
+}) {
   const Icon = activity === 'running' ? Loader2 : activity === 'waiting' ? CircleHelp : Clock3;
   const label = productStatusPresentation('task', activity).label;
   return (
     <span
+      id={id}
       className="sess-list-activity"
       data-state={activity}
       role="img"

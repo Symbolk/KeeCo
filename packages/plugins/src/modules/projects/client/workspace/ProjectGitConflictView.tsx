@@ -125,6 +125,7 @@ export function ProjectGitConflictView({
           {interfaceCopy('重新读取')}
         </Button>
         <Button
+          variant="outlined"
           icon={<FilePenLine size={15} />}
           disabled={busy || !host || !review || review.working.state === 'absent'}
           onClick={() => host?.openProjectFile(projectId, path, { preview: false })}
@@ -132,7 +133,8 @@ export function ProjectGitConflictView({
           {interfaceCopy('编辑结果')}
         </Button>
         <Button
-          color="primary"
+          type="primary"
+          danger={review?.working.state === 'absent'}
           icon={<Check size={15} />}
           loading={busy}
           disabled={!review?.canResolve || (review.hasMarkers && !markers)}

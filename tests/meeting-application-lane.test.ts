@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { meetingApplicationLaneGuards } from '../packages/execution-plane/src/meeting-application-lane.js';
+import { meetingApplicationLaneGuards } from '@keeco/plugins/meeting';
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of closes.splice(0).reverse()) await close();
@@ -91,7 +91,7 @@ async function world() {
 }
 it('proves original accepted meeting token and permits its digest writes and late inputId reconciliation', async () => {
   const w = await world();
-  const guards = await meetingApplicationLaneGuards(w.db, w.run, 'session.meeting.update');
+  const guards = await meetingApplicationLaneGuards(w.db, w.run, 'meeting.notes.update');
   expect(guards?.length).toBeGreaterThan(0);
   await w.db.withCommitGuard(guards!, async () => {
     await w.db.query(
@@ -100,7 +100,7 @@ it('proves original accepted meeting token and permits its digest writes and lat
     );
     await w.db.query('SELECT 1');
   });
-  expect(await meetingApplicationLaneGuards(w.db, w.run, 'session.meeting.update')).not.toBeNull();
+  expect(await meetingApplicationLaneGuards(w.db, w.run, 'meeting.notes.update')).not.toBeNull();
 });
 it('checks the historic research account mapping again in the commit guard', async () => {
   const w = await world();
@@ -144,14 +144,14 @@ it('checks the historic research account mapping again in the commit guard', asy
       }
     }
   };
-  const guards = await meetingApplicationLaneGuards(w.db, run, 'session.meeting.read');
+  const guards = await meetingApplicationLaneGuards(w.db, run, 'meeting.transcript.read');
   expect(guards).not.toBeNull();
   await w.db.withCommitGuard(guards!, () => w.db.query('SELECT 1'));
   await w.db.query('DELETE FROM host_owner_legacy_accounts');
   await expect(
     w.db.withCommitGuard(guards!, () => w.db.query('UPDATE session_meeting_sources SET position=2'))
   ).rejects.toThrow();
-  expect(await meetingApplicationLaneGuards(w.db, run, 'session.meeting.read')).toBeNull();
+  expect(await meetingApplicationLaneGuards(w.db, run, 'meeting.transcript.read')).toBeNull();
 });
 it.each(['token', 'owner', 'input', 'sequence', 'service', 'mode', 'capability'] as const)(
   'refuses changed original %s proof',
@@ -173,14 +173,14 @@ it.each(['token', 'owner', 'input', 'sequence', 'service', 'mode', 'capability']
       await meetingApplicationLaneGuards(
         w.db,
         w.run,
-        change === 'capability' ? 'files.read' : 'session.meeting.update'
+        change === 'capability' ? 'files.read' : 'meeting.notes.update'
       )
     ).toBeNull();
   }
 );
 it('retains original token predicates at the final SQLite query', async () => {
   const w = await world();
-  const guards = await meetingApplicationLaneGuards(w.db, w.run, 'session.meeting.update');
+  const guards = await meetingApplicationLaneGuards(w.db, w.run, 'meeting.notes.update');
   expect(guards).not.toBeNull();
   await w.db.query("UPDATE session_meetings SET body=json_set(body,'$.task.submissionToken',?)", [
     newEntityId()

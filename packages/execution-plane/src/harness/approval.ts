@@ -21,8 +21,7 @@ export function createRunToolApprovalPolicy(
         | 'recordToolDecision'
         | 'recordDelegation'
         | 'denialReason'
-        | 'officeTaskAllows'
-        | 'matchesTaskGrant'
+        | 'taskCoversOperation'
       >
     >,
   policy?: typeof permissionControl

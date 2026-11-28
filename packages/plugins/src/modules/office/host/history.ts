@@ -1,3 +1,4 @@
+import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
 import { isDeepStrictEqual } from 'node:util';
 import {
   historyContentDigest,
@@ -43,7 +44,7 @@ export const isOfficeCommittedReceiptOperation = (
   (OFFICE_COMMITTED_RECEIPT_OPERATIONS as readonly string[]).includes(value);
 
 export const isOfficeCommittedTool = (tool: string): boolean =>
-  tool === 'session.office' ||
+  isRecordedOfficeUseTool(tool) ||
   (tool.startsWith('office.') && isOfficeCommittedReceiptOperation(tool.slice(7)));
 
 export function officeReceipt(
@@ -55,14 +56,13 @@ export function officeReceipt(
     const recordedInvocation: unknown = JSON.parse(evidence.arguments);
     if (!record(recordedInvocation)) return null;
     if (
-      evidence.tool !== 'session.office' &&
+      !isRecordedOfficeUseTool(evidence.tool) &&
       Object.keys(recordedInvocation).some((key) => key !== 'arguments')
     )
       return null;
-    const invocation =
-      evidence.tool === 'session.office'
-        ? recordedInvocation
-        : { operation: evidence.tool.slice(7), arguments: recordedInvocation.arguments };
+    const invocation = isRecordedOfficeUseTool(evidence.tool)
+      ? recordedInvocation
+      : { operation: evidence.tool.slice(7), arguments: recordedInvocation.arguments };
     if (
       !record(body) ||
       body.outcome !== 'succeeded' ||
@@ -265,7 +265,7 @@ export function createOfficeEvidenceAuthorizer(
     const principal = run.input.principal;
     if (
       principal?.subject.kind !== 'user' ||
-      !run.binding?.tools.some((tool) => tool.capability === 'session.office')
+      !run.binding?.tools.some((tool) => isRecordedOfficeUseTool(tool.capability))
     )
       return evidence.map(() => 'unsupported');
     const scopes = await authorize({

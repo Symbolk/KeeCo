@@ -24,6 +24,7 @@ const builtinSkills: Readonly<Record<string, readonly string[]>> = {
   coding: ['coding-requirements', 'coding-development', 'coding-git', 'coding-review']
 };
 const documentationCache = new Map<string, PluginDocumentationFile[]>();
+const usageCache = new Map<string, PluginDocumentationFile[]>();
 
 export function bundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
   if (packageKey === 'automation-skills' || packageKey === 'automation-creator')
@@ -76,6 +77,53 @@ function buildBundledPluginDocumentation(key: string): PluginDocumentationFile[]
         ];
   const englishBase =
     key === 'automation' ? '../../../packages/plugins/documentation/automation/' : base;
+  return readDocumentation(
+    base,
+    files,
+    englishBase,
+    sharedGuide && metadata ? { ...metadata, key } : undefined
+  );
+}
+
+/** Only guides written for the plugin user belong in session details. */
+export function bundledPluginUsageDocumentation(key: string): PluginDocumentationFile[] {
+  const cached = usageCache.get(key);
+  if (cached) return structuredClone(cached);
+  const files = buildPluginUsageDocumentation(key);
+  if (files.length) usageCache.set(key, files);
+  return structuredClone(files);
+}
+
+function buildPluginUsageDocumentation(key: string): PluginDocumentationFile[] {
+  const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
+  if (name)
+    return readDocumentation(`../../../packages/plugins/src/modules/authoring/${name}/`, [
+      { path: 'README.md', title: '使用说明' },
+      { path: `skills/${name}/references/workflow.md`, title: '工作流程与结果解读' },
+      { path: `skills/${name}/references/limits.md`, title: '权限、预算与限制' },
+      { path: 'configuration.md', title: '任务设置' }
+    ]);
+  if (key === 'meeting' || key === 'coding')
+    return readDocumentation(`../../../packages/plugins/src/modules/${key}/`, [
+      { path: 'docs/overview.md', title: '使用说明' }
+    ]);
+  if (key === 'automation' || key === 'automation-creator' || key === 'automation-skills')
+    return readDocumentation('../../../packages/plugins/documentation/automation/', [
+      { path: 'usage.md', title: '使用说明' }
+    ]);
+  if (key === 'text-tools')
+    return readDocumentation('../../../packages/plugins/documentation/text-tools/', [
+      { path: 'usage.md', title: '使用说明' }
+    ]);
+  return [];
+}
+
+function readDocumentation(
+  base: string,
+  files: readonly { path: string; title: string }[],
+  englishBase = base,
+  template?: { key: string; name: string; summary: string }
+): PluginDocumentationFile[] {
   const entries = files.flatMap((file) => {
     const englishPath = 'en/' + file.path;
     const englishUrl = new URL(englishBase + englishPath, import.meta.url);
@@ -90,16 +138,15 @@ function buildBundledPluginDocumentation(key: string): PluginDocumentationFile[]
     const source = readFileSync(
       new URL((language === 'en' ? englishBase : base) + path, import.meta.url)
     );
-    const bytes =
-      sharedGuide && metadata
-        ? Buffer.from(
-            source
-              .toString('utf8')
-              .replace('{{name}}', metadata.name)
-              .replace('{{summary}}', metadata.summary)
-              .replace('{{key}}', key)
-          )
-        : source;
+    const bytes = template
+      ? Buffer.from(
+          source
+            .toString('utf8')
+            .replace('{{name}}', template.name)
+            .replace('{{summary}}', template.summary)
+            .replace('{{key}}', template.key)
+        )
+      : source;
     if (bytes.byteLength > 128 * 1024) throw new Error('bundled_plugin_documentation_too_large');
     return {
       path,
@@ -115,6 +162,8 @@ function buildBundledPluginDocumentation(key: string): PluginDocumentationFile[]
               (
                 {
                   插件说明: 'Overview',
+                  使用说明: 'User guide',
+                  任务设置: 'Task settings',
                   技能指令: 'Skill instructions',
                   工作流程与结果解读: 'Workflow and results',
                   '权限、预算与限制': 'Permissions, budgets and limits',

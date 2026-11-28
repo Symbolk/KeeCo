@@ -10,6 +10,7 @@ import {
   type ToolCapability
 } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
+import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 
 /** Host-registered session tools with the same durable dispatch fence as desktop tools. */
@@ -17,16 +18,20 @@ export class PortableSessionTools implements ExecutionTarget {
   readonly id = 'session-tools';
   readonly kind = 'local-trusted' as const;
   readonly trusted = true;
+  private readonly tools: readonly BuiltinToolContribution[];
   constructor(
     private readonly store: RunStore,
-    private readonly tools: readonly BuiltinToolContribution[],
+    tools: readonly BuiltinToolContribution[],
     private readonly authorize: (
       run: RunRecord,
       tool: string,
       args: Record<string, unknown>,
       callId: string
     ) => Promise<void>
-  ) {}
+  ) {
+    for (const tool of tools) assertSessionToolNamespace(tool.id);
+    this.tools = [...tools];
+  }
   canExecute(id: string) {
     return this.tools.some((tool) => tool.id === id);
   }
@@ -41,6 +46,7 @@ export class PortableSessionTools implements ExecutionTarget {
           inputSchema: z.toJSONSchema(tool.schema, { io: 'input' }),
           ...(tool.display ? { display: migrateToolDisplay(tool.display) } : {}),
           ...(tool.activity ? { activity: tool.activity } : {}),
+          ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
           ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
           ...(tool.executionTimeoutMs ? { executionTimeoutMs: tool.executionTimeoutMs } : {}),
           run: async () => {

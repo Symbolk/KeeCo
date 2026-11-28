@@ -877,10 +877,15 @@ describe('native tools use durable intent and receipt under the held writer', ()
               id: toolId,
               description: 'Question fixture',
               schema: { type: 'object', properties: {} },
-              sideEffect: 'idempotent'
+              sideEffect: 'idempotent',
+              sessionRole: 'humanInput'
             }
           ],
-          runFor: async () => ({ id: 'tool-run' }) as never,
+          runFor: async () =>
+            ({
+              id: 'tool-run',
+              binding: { tools: [{ capability: 'session.question', sessionRole: 'humanInput' }] }
+            }) as never,
           invoke: async () => {
             questions += 1;
             return { questionId: 'durable-question', awaitingHuman: true };

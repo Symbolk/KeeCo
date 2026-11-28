@@ -1,4 +1,5 @@
 import type { Context } from '@keeco/cordis';
+import { pluginContractOf, pluginEntryOf } from '@keeco/contracts';
 import type { BuiltinToolContribution } from './types.js';
 
 /** Bind handlers and their registrations to the same Cordis fiber. */
@@ -40,8 +41,20 @@ export function ownBuiltinTools(
     await Promise.allSettled([...jobs]);
     if (failures.length) throw new AggregateError(failures, 'builtin_tool_cleanup_failed');
   });
+  const declaration = pluginContractOf(ctx.fiber);
+  const entry = pluginEntryOf(ctx.fiber)?.options.id;
+  const activities = new Map(
+    declaration?.specVersion === '1.1'
+      ? declaration.capabilities.flatMap((capability) =>
+          capability.entry === entry && capability.activity
+            ? [[capability.id, capability.activity] as const]
+            : []
+        )
+      : []
+  );
   return tools.map((tool) => ({
     ...tool,
+    ...(activities.has(tool.id) ? { activity: activities.get(tool.id)! } : {}),
     lifecycle,
     async run(args, run, signal, dispatch) {
       if (!active) throw new Error('builtin_plugin_disposed');

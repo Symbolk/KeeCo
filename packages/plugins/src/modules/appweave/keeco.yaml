@@ -5,7 +5,7 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   documentation:
-    - path: guides/appweave.md
+    - path: docs/overview.md
       title: 织语使用指南
       i18n:
         en:

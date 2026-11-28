@@ -23,23 +23,21 @@ const documentWrite = {
   }
 };
 it('confirms text writes only to the document created by this isolated turn', () => {
-  expect(codingDocumentApprovalAllowed('session.office', documentWrite, 'created-document')).toBe(
-    true
-  );
-  expect(codingDocumentApprovalAllowed('session.office', documentWrite, undefined)).toBe(false);
-  expect(codingDocumentApprovalAllowed('session.office', documentWrite, 'another-document')).toBe(
+  expect(codingDocumentApprovalAllowed('office.use', documentWrite, 'created-document')).toBe(true);
+  expect(codingDocumentApprovalAllowed('office.use', documentWrite, undefined)).toBe(false);
+  expect(codingDocumentApprovalAllowed('office.use', documentWrite, 'another-document')).toBe(
     false
   );
   expect(
     codingDocumentApprovalAllowed(
-      'session.office',
+      'office.use',
       { ...documentWrite, operation: 'export' },
       'created-document'
     )
   ).toBe(false);
   expect(
     codingDocumentApprovalAllowed(
-      'session.office',
+      'office.use',
       {
         ...documentWrite,
         arguments: {
@@ -93,7 +91,7 @@ it.each([
     { path: '../ranges.mjs', expectedVersion: 1, oldString: 'before', newString: 'after' }
   ],
   ['project.files.remove', { path: 'ranges.mjs', expectedVersion: 1 }],
-  ['session.office', { operation: 'create', arguments: { title: 'arbitrary' } }],
+  ['office.use', { operation: 'create', arguments: { title: 'arbitrary' } }],
   ['project.environment.prepare', { expectedDigest: 'arbitrary' }]
 ])('leaves operations outside the scenario pending: %s %j', (capability, input) => {
   expect(codingApprovalAllowed(capability as string, input, scope)).toBe(false);

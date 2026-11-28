@@ -1,9 +1,20 @@
-import type { RunRecord, ModelContentPart } from '@keeco/agent-runtime';
+import {
+  executionValueDigest,
+  type RunRecord,
+  type RunStore,
+  type ModelContentPart
+} from '@keeco/agent-runtime';
 import type { DocumentAttachments } from '@keeco/document';
-import type { NativeModelCall } from '@keeco/model-gateway';
-import { documentModelMediaReader, documentModelOutputWriter } from './model-media.js';
+import type {
+  ModelMediaReader,
+  ModelOutputWriter,
+  NativeModelCall,
+  VideoGateway
+} from '@keeco/model-gateway';
+import type { NativeToolDispatchReference } from '@keeco/contracts';
+import { modelOperationIds } from './tool-contract.js';
 
-export interface SessionMediaRequest {
+export interface ModelMediaRequest {
   model: string;
   protocol:
     | 'openai.images.generations'
@@ -23,18 +34,43 @@ export interface SessionMediaRequest {
   }>;
 }
 
-/** Host entry for normal agents: exact operation routing, owned input files, durable output files. */
-export function createSessionMediaOperations(
+/** Verify the sealed native dispatch before an attachment-backed model call. */
+export async function requireBoundModelMediaCall(
+  store: Pick<RunStore, 'getRun' | 'readNativeToolDispatch' | 'revalidateSessionRun'>,
+  run: RunRecord,
+  input: ModelMediaRequest,
+  dispatch: { callId: string; native?: NativeToolDispatchReference } | undefined
+) {
+  const native = dispatch?.native;
+  if (!native || native.runId !== run.id || native.callId !== `tool:${dispatch?.callId}`)
+    throw new Error('file_media_dispatch_invalid');
+  const live = await store.getRun(run.id);
+  const observed = await store.readNativeToolDispatch?.(native);
+  if (
+    !live?.binding ||
+    live.status !== 'running' ||
+    live.barrier.active ||
+    live.binding.closureDigest !== run.binding?.closureDigest ||
+    live.leaseGeneration !== run.leaseGeneration ||
+    observed?.capabilityId !== modelOperationIds.media ||
+    executionValueDigest(observed.arguments) !== executionValueDigest(input) ||
+    (live.input.sessionContext && !(await store.revalidateSessionRun?.(live.id))?.ok)
+  )
+    throw new Error('file_media_dispatch_invalid');
+}
+
+/** Exact operation routing, owned input files, and durable output files. */
+export function createModelMediaOperation(
   call: NativeModelCall,
   attachments: DocumentAttachments,
-  validateInput?: (run: RunRecord, input: SessionMediaRequest) => Promise<void>,
-  video?: import('@keeco/model-gateway').VideoGateway
+  read: ModelMediaReader,
+  write: ModelOutputWriter,
+  validateInput?: (run: RunRecord, input: ModelMediaRequest) => Promise<void>,
+  video?: VideoGateway
 ) {
-  const read = documentModelMediaReader(attachments);
-  const write = documentModelOutputWriter(attachments);
   return async (
     run: RunRecord,
-    input: SessionMediaRequest,
+    input: ModelMediaRequest,
     signal?: AbortSignal
   ): Promise<Record<string, unknown>> => {
     await validateInput?.(run, input);

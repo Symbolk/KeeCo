@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button, Disclosure } from '@keeco/components/basic';
@@ -72,14 +73,13 @@ function VersionText({
   if (error)
     return (
       <StatusNotice as="div" tone="error" role="alert">
-        {error} <Button onClick={() => retry((value) => value + 1)}>{copy('重试')}</Button>
+        {error}{' '}
+        <Button variant="outlined" onClick={() => retry((value) => value + 1)}>
+          {copy('重试')}
+        </Button>
       </StatusNotice>
     );
-  const loading = (
-    <StatusNotice as="p" tone="loading" role="status">
-      {copy('正在读取附件…')}
-    </StatusNotice>
-  );
+  const loading = <ContentState busy title={copy('正在读取附件…')} />;
   return state ? (
     <Suspense fallback={loading}>
       <FileContentDiff

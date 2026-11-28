@@ -1,4 +1,5 @@
 import type { DriverTranscriptEntry, ModelContentPart, ModelResponse } from '@keeco/agent-protocol';
+import type { SessionToolRole } from '@keeco/contracts';
 // Deep import (not the Node barrel): the barrel installs Node crypto
 // defaults as a side effect, which is correct on Node but would put a
 // node:crypto import into Node-free closures (the mobile trusted bundle)
@@ -277,6 +278,7 @@ export interface ToolReceiptOutcome {
   toolCallId: string;
   succeeded: boolean;
   output: string;
+  sessionRole?: SessionToolRole;
 }
 
 /** Pure decision seam. All IO, authorization and commits stay in AgentRunService. */
@@ -441,7 +443,12 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     });
   }
   // An update batched with work reviews PREVIOUS receipts, not work in that same batch.
-  if (plan?.length && state.pendingTools.some((tool) => isPlanWorkTool(tool.name)))
+  if (
+    plan?.length &&
+    state.pendingTools.some((tool) =>
+      isPlanWorkTool(tool.name, byCall.get(tool.toolCallId)?.sessionRole)
+    )
+  )
     planReviewRequired = true;
   const next = {
     ...state,
@@ -456,20 +463,10 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
   // continuing work before the human has answered.
   for (const pending of state.pendingTools) {
     const outcome = byCall.get(pending.toolCallId);
-    if (pending.name !== 'session.question' || !outcome?.succeeded) continue;
+    if (outcome?.sessionRole !== 'humanInput' || !outcome.succeeded) continue;
     try {
-      const result = JSON.parse(outcome.output) as {
-        questionId?: unknown;
-        status?: unknown;
-        awaitingHuman?: unknown;
-      } | null;
-      if (
-        typeof result?.questionId === 'string' &&
-        result.questionId &&
-        result.status === 'asked' &&
-        result.awaitingHuman === true
-      )
-        return { ...next, phase: 'done', finalOutput: '' };
+      const result = JSON.parse(outcome.output) as { awaitingHuman?: unknown } | null;
+      if (result?.awaitingHuman === true) return { ...next, phase: 'done', finalOutput: '' };
     } catch {
       // An invalid or failed receipt cannot suspend the execution segment.
     }

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 export const keecoCreationPlugin = {
   entryId: 'keeco-creation',
   packageName: '@keeco/plugins/authoring',
@@ -12,6 +14,17 @@ export interface KeeCoCreationFile {
   path: string;
   text: string;
 }
+
+export const keecoCreationEdits = z
+  .array(
+    z.strictObject({
+      path: z.string().min(1).max(512),
+      find: z.string().min(1).max(250_000),
+      replace: z.string().max(250_000)
+    })
+  )
+  .min(1)
+  .max(64);
 
 export interface KeeCoCreationRelease {
   id: string;
@@ -34,6 +47,13 @@ export interface KeeCoCreationFileChange {
   after: string | null;
 }
 
+export interface KeeCoCreationAttempt {
+  durationMs: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  failure?: { stage: 'json' | 'shape' | 'edit' | 'validation'; message: string };
+}
+
 export interface KeeCoCreationCandidate {
   id: string;
   createdAt: string;
@@ -45,6 +65,8 @@ export interface KeeCoCreationCandidate {
   baseId: string | null;
   files: KeeCoCreationFile[];
   changes: KeeCoCreationFileChange[];
+  previousId?: string;
+  revisionChanges?: KeeCoCreationFileChange[];
   memberChange?: {
     mode: KeeCoCreationMemberTarget['mode'];
     memberKey: string;
@@ -55,4 +77,15 @@ export interface KeeCoCreationCandidate {
   dependencies: string[];
   permissions: string[];
   release: KeeCoCreationRelease | null;
+  /** Host receipts; absent for candidates created before receipt collection. */
+  generation?: {
+    durationMs: number;
+    modelCalls: number;
+    repairCount: number;
+    modelId?: string;
+    promptTokens?: number;
+    completionTokens?: number;
+    usageComplete: boolean;
+    attempts?: KeeCoCreationAttempt[];
+  };
 }

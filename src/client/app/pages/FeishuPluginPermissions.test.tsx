@@ -146,7 +146,7 @@ it('lets users inspect all published modules before connecting, without opening 
     ['电子表格', ['读取单元格']],
     ['多维表格', ['查看数据表记录']],
     ['任务', ['查看任务详情']],
-    ['妙记', ['阅读转写稿']],
+    ['妙记', ['读取飞书妙记转写', '搜索飞书妙记', '读取飞书妙记基础信息', '读取飞书妙记产物']],
     ['画板', ['查看画板内容']]
   ] as const;
   for (const [module, operations] of modules) {
@@ -215,7 +215,11 @@ it.each([
   ['电子表格', '读取单元格', 'sheets:spreadsheet:readonly'],
   ['多维表格', '查看数据表记录', 'base:record:retrieve'],
   ['任务', '查看任务详情', 'task:task:read'],
-  ['妙记', '阅读转写稿', 'minutes:minutes.transcript:export'],
+  [
+    '妙记',
+    '读取飞书妙记转写',
+    'minutes:minutes.transcript:export minutes:minutes.search:read minutes:minutes.basic:read minutes:minutes.artifacts:read'
+  ],
   ['画板', '查看画板内容', 'board:whiteboard:node:read']
 ])(
   'requests only the scope for %s / %s on an account with many existing grants',
@@ -234,7 +238,9 @@ it.each([
     expect(screen.queryByRole('switch', { name: /审批访问权限/ })).toBeNull();
     fireEvent.click(toggle);
     const request = await screen.findByRole('status');
-    expect(request.textContent?.trim()).toBe('user-1 ' + scope + ' offline_access');
+    expect(request.textContent?.trim().split(/\s+/).sort()).toEqual(
+      ('user-1 ' + scope + ' offline_access').split(' ').sort()
+    );
     expect(request.getAttribute('data-retain')).toBe('true');
   }
 );

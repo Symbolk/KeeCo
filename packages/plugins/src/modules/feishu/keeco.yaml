@@ -771,6 +771,7 @@ spec:
   operations:
     calendar.list-calendars:
       kind: application
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 查看日历列表
@@ -784,6 +785,7 @@ spec:
           action: agenda.events.read
     calendar.read-events:
       kind: application
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 查看日程
@@ -885,6 +887,7 @@ spec:
           action: orgSnapshotLoader
     feishu-calendar.list-calendars:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 2.0.0
       title: 查询已连接账号的日历
@@ -905,6 +908,7 @@ spec:
               - calendar:calendar:read
     feishu-calendar.read-events:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 2.0.0
       title: 查询已连接账号的日程
@@ -973,6 +977,7 @@ spec:
               - calendar:calendar
     feishu-application-calendar.list-calendars:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 列出应用可访问的日历
@@ -1000,6 +1005,7 @@ spec:
               - calendar:calendar
     feishu-application-calendar.read-events:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 读取应用可访问的日程
@@ -1027,6 +1033,7 @@ spec:
               - calendar:calendar
     feishu-workspace.read-document:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 阅读文档
@@ -1051,6 +1058,7 @@ spec:
               - docx:document
     feishu-workspace.list-document-blocks:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 查看文档段落
@@ -1148,6 +1156,7 @@ spec:
               - docx:document
     feishu-workspace.list-wiki-spaces:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.1.0
       title: 查看知识空间
@@ -1174,6 +1183,7 @@ spec:
               - wiki:wiki
     feishu-workspace.get-wiki-node:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 解析知识库链接
@@ -1200,6 +1210,7 @@ spec:
               - wiki:wiki
     feishu-workspace.list-wiki-nodes:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 浏览知识库目录
@@ -1226,6 +1237,7 @@ spec:
               - wiki:wiki
     feishu-drive.list-files:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 浏览云盘文件夹
@@ -1252,6 +1264,7 @@ spec:
               - drive:drive
     feishu-sheets.read-sheet-range:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 读取飞书电子表格范围
@@ -1308,6 +1321,7 @@ spec:
               - drive:drive
     feishu-sheets.list-sheets:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 列出飞书电子表格的子表
@@ -1336,6 +1350,7 @@ spec:
               - drive:drive
     feishu-base.read-base-records:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 读取飞书多维表格记录
@@ -1404,6 +1419,7 @@ spec:
               - base:field:read
     feishu-task.read-task:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 按 GUID 读取飞书任务详情
@@ -1426,6 +1442,7 @@ spec:
               - task:task:read
     feishu-task.get-my-tasks:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 列出分配给我的飞书任务
@@ -1448,6 +1465,7 @@ spec:
               - task:task:read
     feishu-task.get-related-tasks:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 列出与我相关的飞书任务
@@ -1470,6 +1488,7 @@ spec:
               - task:task:read
     feishu-task.search:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 搜索飞书任务
@@ -1492,6 +1511,7 @@ spec:
               - task:task:read
     feishu-task.list-tasklists:
       kind: connector
+      activity: resourceRead
       entry: keeco-feishu
       version: 1.0.0
       title: 列出飞书任务清单

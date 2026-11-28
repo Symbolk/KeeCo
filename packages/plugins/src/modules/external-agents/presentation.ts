@@ -1,5 +1,5 @@
 import type { RunRecord } from '@keeco/agent-runtime';
-import { externalAgentNames } from '@keeco/contracts';
+import { externalAgentNames, externalSessionActivityAction } from '@keeco/contracts';
 import type { SessionStore } from '../sessions/index.js';
 import type { StoredExternalActivity } from './store.js';
 
@@ -19,6 +19,7 @@ export async function projectExternalActivity(
     throw new Error('external_agent_presentation_scope');
   const value = activity.value;
   const provider = activity.provider ?? 'codex';
+  const toolActivity = externalSessionActivityAction(value.toolType);
   const type =
     value.kind === 'turn'
       ? 'external.turn.updated'
@@ -74,6 +75,7 @@ export async function projectExternalActivity(
         ...(value.kind === 'tool'
           ? {
               tool: `external.${provider}.${value.toolType ?? 'tool'}`,
+              ...(toolActivity ? { toolActivity } : {}),
               toolDisplay: {
                 provider: externalAgentNames[provider],
                 operation: value.title ?? '工具活动'

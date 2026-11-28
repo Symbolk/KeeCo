@@ -528,6 +528,13 @@ export interface OfficeTemplatePort {
 }
 
 export interface OfficeServiceOptions {
+  writeActivity?: {
+    before(
+      context: OfficeInvocationContext,
+      operation: Operation,
+      current: DocumentRevision
+    ): Promise<((next: DocumentRevision) => Promise<void>) | undefined>;
+  };
   /** Host-owned publication review. Sources and reviewer cannot be supplied by tool arguments. */
   reviewPublication?(
     context: OfficeInvocationContext,
@@ -1994,6 +2001,7 @@ export class OfficeService {
         async (tx) => {
           signal.throwIfAborted();
           const before = tx.current();
+          const stageWrite = await this.options.writeActivity?.before(context, operation, before);
           const editingContract =
             context.source === 'model' && before.format === 'docx' && mutation
               ? (await this.options.templates?.readUse?.(context.actor, documentId))
@@ -2014,6 +2022,15 @@ export class OfficeService {
           if (editingContract && tx.current().digest !== before.digest)
             assertWordTemplateStructure(before.content, tx.current().content);
           await assertCurrent();
+          if (
+            stageWrite &&
+            (operation !== 'create' || invocation.args.plan !== undefined) &&
+            operation !== 'startgeneration' &&
+            operation !== 'updateoutline'
+          ) {
+            const next = tx.current();
+            if (next.version > before.version) await stageWrite(next);
+          }
           return value;
         },
         signal

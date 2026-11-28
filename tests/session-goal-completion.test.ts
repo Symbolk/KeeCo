@@ -952,6 +952,18 @@ it('requires cited reads of the same attachment version to cover every page of a
     'goal_attachment_coverage_incomplete'
   );
   await expect(goalCompletionEvidence(report, evidence(2))).resolves.toHaveLength(2);
+  const renamedReader = async (callId: string) => ({
+    ...(await evidence(2)(callId)),
+    tool: 'example.read_material'
+  });
+  await expect(goalCompletionEvidence(report, renamedReader)).rejects.toThrow(
+    'goal_attachment_coverage_incomplete'
+  );
+  await expect(
+    goalCompletionEvidence(report, renamedReader, undefined, (tool) =>
+      tool === 'example.read_material' ? 'attachmentReader' : undefined
+    )
+  ).resolves.toHaveLength(2);
   const structured =
     (textExtraction: string, textTruncated = false) =>
     async (id: string) => {

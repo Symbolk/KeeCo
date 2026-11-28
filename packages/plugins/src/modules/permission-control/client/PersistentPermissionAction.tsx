@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -95,9 +96,7 @@ export function PersistentPermissionAction({
   if (!result || result.requestKey !== requestKey)
     return (
       <>
-        <StatusNotice as="p" tone="loading" className="sess-dock-scope" role="status">
-          {interfaceCopy('正在读取授权选项…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取授权选项…')} className="sess-dock-scope" />
         {decisions}
       </>
     );

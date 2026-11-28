@@ -14,6 +14,11 @@ import {
   sqliteOfficeTemplateCatalog,
   sqliteTemplateBlobs,
   OfficeServiceError,
+  openOfficeUseWrites,
+  createSqliteOfficeUseTool,
+  officeBuiltinTools,
+  type OfficeNativeAuthorizer,
+  type createOfficeUseTarget,
   type OfficeHost
 } from '@keeco/plugins/documents';
 import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
@@ -29,7 +34,6 @@ import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@ke
 import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
 import type { ApplicationInvocation } from '@keeco/files';
-import type { createSessionOfficeTarget } from '@keeco/execution-plane';
 
 /** User document import/create and project-picker discovery use the existing
  * Office plugin and File routes. This is persistence/attachment adaptation. */
@@ -43,6 +47,17 @@ export async function mountLocalDocumentFiles(input: {
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
   reviewPublication?: import('@keeco/plugins/documents').OfficeServiceOptions['reviewPublication'];
+  authorizeTool: OfficeNativeAuthorizer;
+  officeUse?: {
+    readRun(
+      actor: import('@keeco/document').DocumentActor,
+      runId: string
+    ): Promise<{ sessionId: string; status: import('@keeco/contracts').RunStatus } | null>;
+    canReadSession(
+      actor: import('@keeco/document').DocumentActor,
+      sessionId: string
+    ): Promise<boolean>;
+  };
   documentsAuthority: {
     input: import('@keeco/document').DocumentConsumerGuard;
     guard: NonNullable<import('@keeco/plugins/documents').OfficeServiceOptions['invocationGuard']>;
@@ -68,6 +83,10 @@ export async function mountLocalDocumentFiles(input: {
     return host;
   };
   const { app, context, db, documents } = input;
+  const officeUse = input.officeUse;
+  const writes = officeUse
+    ? await openOfficeUseWrites(db, documents, officeUse.readRun)
+    : undefined;
   const templates = await sqliteOfficeTemplateCatalog(
     db,
     sqliteTemplateBlobs(db),
@@ -79,6 +98,7 @@ export async function mountLocalDocumentFiles(input: {
     builtinTemplateManifest
   );
   const officeOptions = {
+    ...(writes ? { writeActivity: writes.activity } : {}),
     ...(input.reviewPublication ? { reviewPublication: input.reviewPublication } : {}),
     invocationGuard: input.documentsAuthority.guard,
     templates,
@@ -111,6 +131,22 @@ export async function mountLocalDocumentFiles(input: {
     })
   });
   registerOfficeTemplateRoutes(app, { office: () => officeLive() });
+  if (officeUse && writes) {
+    app.get<{ Params: { sessionId: string } }>(
+      '/api/v1/office/writes/:sessionId',
+      async (request, reply) => {
+        const actor = request.localActor;
+        if (!actor) return reply.code(401).send({ code: 'unauthorized' });
+        const { sessionId } = request.params;
+        if (!(await officeUse.canReadSession(actor, sessionId)))
+          return reply.code(404).send({ code: 'not_found' });
+        if (!officeLive()) return reply.code(503).send({ code: 'office_unavailable' });
+        return reply
+          .header('Cache-Control', 'no-store')
+          .send({ writes: await writes.list(actor, sessionId) });
+      }
+    );
+  }
   const reviewState = new SqliteDocumentCollaboration(db, documents);
   await reviewState.initialize();
   registerDocumentCollaborationRoutes(app, {
@@ -158,7 +194,7 @@ export async function mountLocalDocumentFiles(input: {
       return request.localActor;
     }
   });
-  const invoke: Parameters<typeof createSessionOfficeTarget>[0]['invoke'] = async (
+  const invoke: Parameters<typeof createOfficeUseTarget>[0]['invoke'] = async (
     input,
     operation,
     body,
@@ -242,7 +278,13 @@ export async function mountLocalDocumentFiles(input: {
       await db.query('SELECT id FROM office_templates LIMIT 0');
       return host.probe();
     },
-    invoke,
+    tools: [
+      ...officeBuiltinTools(
+        { invokeWithContext: (...args) => requireOffice().invokeWithContext(...args) },
+        input.authorizeTool
+      ),
+      createSqliteOfficeUseTool(db, invoke, input.authorizeTool)
+    ],
     extractAttachmentText,
     extractFileText,
     withCachedFileText,

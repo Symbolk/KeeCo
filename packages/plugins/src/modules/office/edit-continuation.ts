@@ -1,5 +1,5 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { ReviewScope } from '@keeco/plugins/documents';
+import type { ReviewScope } from '@keeco/office/portable';
 
 const record = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -42,7 +42,7 @@ export function continueOfficeEdits(
         if (call.runId !== runId || call.receipt?.outcome !== 'succeeded' || !record(call.intent))
           return [];
         let args: unknown = call.intent.arguments;
-        if (call.providerOrTool === 'session.office') {
+        if (call.providerOrTool === 'office.use') {
           if (!record(args) || args.operation !== 'transact') return [];
           args = args.arguments;
         } else if (call.providerOrTool === 'office.transact') {

@@ -24,6 +24,8 @@ export interface BuiltinToolContribution {
     available(): boolean;
   };
   readonly id: string;
+  readonly sessionDocumentReferences?: true;
+  readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   readonly description: string;
   readonly schema: z.ZodObject;
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';

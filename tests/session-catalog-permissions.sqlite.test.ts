@@ -122,7 +122,7 @@ it.each(['on_demand', 'on_risk'] as const)(
           offer: permissions.offer.bind(permissions),
           allows: permissions.allows.bind(permissions),
           definition: permissions.definition.bind(permissions),
-          matchesTaskGrant: permissions.matchesTaskGrant.bind(permissions)
+          taskCoversOperation: permissions.taskCoversOperation.bind(permissions)
         }
       );
       const nextCall = (

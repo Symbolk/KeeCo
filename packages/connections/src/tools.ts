@@ -1,5 +1,5 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
-import type { HostFacts } from '@keeco/contracts';
+import type { HostFacts, SessionActivityAction } from '@keeco/contracts';
 import type { ConnectorRegistry } from './registry.js';
 import { hostRequirementDenial } from './registry.js';
 
@@ -16,6 +16,7 @@ export interface ConnectorToolDescriptor {
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
   readonly title: string;
   readonly description?: string;
+  readonly activity?: SessionActivityAction;
   readonly inputSchema: Record<string, unknown>;
   readonly connectorId: string;
   readonly providerTitle: string;
@@ -40,6 +41,7 @@ export function connectorToolCapabilities(
         sideEffect: operation.effect,
         title: operation.title,
         description: operation.description ?? operation.title,
+        ...(operation.activity ? { activity: operation.activity } : {}),
         inputSchema: operation.inputSchema,
         connectorId: connector.id,
         providerTitle: provider.title,

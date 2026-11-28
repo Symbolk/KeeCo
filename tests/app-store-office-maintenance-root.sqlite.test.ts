@@ -20,15 +20,17 @@ import {
   SqliteCapabilityPermissionStorage,
   SqliteApplicationInvocation,
   createRunPrincipalReader,
-  localSessionOfficeTool,
   SessionEvidenceReader,
   SessionModelMessages,
   SqliteSessionMessageEvidenceSource,
   nativeSessionHistoryContext,
   officeRunEvidenceAuthorizer,
-  officeEvidenceAuthorizer,
-  createSqliteSessionOfficeAuthorizer
+  officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
+import {
+  createSqliteOfficeUseTool,
+  createSqliteOfficeUseAuthorizer
+} from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
@@ -40,7 +42,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 it.each([undefined, 'result', 'arguments'] as const)(
   'revalidates original Office revisions through the production maintenance reader (%s)',
   async (copyPart) => {
-    const capability = 'session.office';
+    const capability = 'office.use';
     const root = await mkdtemp(join(tmpdir(), 'keeco-office-maintenance-root-'));
     const key = randomBytes(32);
     const host = await startPersonalLocal(
@@ -200,7 +202,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = {
-        ...(capability === 'session.office' ? { operation: 'create' } : {}),
+        ...(capability === 'office.use' ? { operation: 'create' } : {}),
         arguments: { title: 'Native note', format: 'text' }
       };
       const permissions = new CapabilityPermissions(
@@ -280,8 +282,8 @@ it.each([undefined, 'result', 'arguments'] as const)(
       const authorize = async (...args: Parameters<SqliteApplicationInvocation['invocation']>) =>
         (await invocation.invocation(...args)).invocation;
       const tool =
-        capability === 'session.office'
-          ? localSessionOfficeTool(
+        capability === 'office.use'
+          ? createSqliteOfficeUseTool(
               db,
               (context, operation, body, key) =>
                 host.runtime.context.office.invokeWithContext(
@@ -414,7 +416,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         officeEvidenceAuthorizer(
           null,
           documentStore,
-          createSqliteSessionOfficeAuthorizer(db),
+          createSqliteOfficeUseAuthorizer(db),
           async (actor, _operation, validate, action) => {
             expect(actor).toEqual({ tenantId: owner.tenantId, userId: owner.userId });
             return permissions.withApplicationPolicy(owner.userId, 'documents.read', async () => {

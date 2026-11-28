@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { ReviewScope } from '@keeco/office';
-import { continueOfficeEdits } from '../packages/execution-plane/src/office-edit-continuation.js';
+import { continueOfficeEdits } from '../packages/plugins/src/modules/office/edit-continuation.js';
 
 const initial: ReviewScope = {
   documentId: 'doc',
@@ -15,7 +15,7 @@ function saved(base = 2, from = 'a', to = 'b'): CallCorrelationRecord {
     runId: 'run',
     callId: `write-${base}`,
     attemptId: 'attempt',
-    providerOrTool: 'session.office',
+    providerOrTool: 'office.use',
     intent: {
       schemaDigest: 'schema',
       sideEffect: 'idempotent',

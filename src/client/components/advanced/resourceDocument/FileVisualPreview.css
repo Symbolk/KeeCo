@@ -121,20 +121,6 @@
   max-width: none;
   max-height: none;
 }
-.file-visual-state {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: var(--keeco-space-3);
-  min-height: 240px;
-  padding: var(--keeco-space-6);
-  text-align: center;
-  color: var(--keeco-color-text-secondary);
-}
-.file-visual-state p {
-  max-width: 65ch;
-  overflow-wrap: anywhere;
-}
 .file-visual-markdown {
   width: 100%;
   box-sizing: border-box;

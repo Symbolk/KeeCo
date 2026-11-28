@@ -117,7 +117,7 @@ export interface BrowserDriverProvider extends Provider {
   navigate(
     binding: ResourceBinding,
     url: string,
-    options?: { timeoutMs?: number }
+    options?: { timeoutMs?: number; waitUntil?: 'commit' }
   ): Promise<{ url: string; revision: number }>;
   humanDrag?(
     action: HumanDragAction,
@@ -139,7 +139,14 @@ export interface BrowserDriverProvider extends Provider {
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope,
     budgetChars?: number
-  ): Promise<{ text: string; truncated: boolean; revision: number }>;
+  ): Promise<{
+    text: string;
+    truncated: boolean;
+    revision: number;
+    /** Page metadata; optional for older remote providers. */
+    title?: string;
+    url?: string;
+  }>;
   collectDeliveries(
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope

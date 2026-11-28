@@ -584,6 +584,17 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return result.path as string | null;
   }
 
+  async nativeBrowserAvailable(): Promise<boolean> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    return (
+      !!info && typeof info === 'object' && 'nativeBrowser' in info && info.nativeBrowser === true
+    );
+  }
+
+  nativeBrowserRequest(input: import('@keeco/contracts').NativeBrowserRequest): Promise<unknown> {
+    return this.transport.request('browser.native', { request: input }, 30_000);
+  }
+
   async userTerminalsAvailable(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
     return (

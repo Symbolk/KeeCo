@@ -12,6 +12,9 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 
 /** IPC channels the renderer is allowed to use. Nothing else is registered. */
 export const HOST_IPC = {
+  nativeBrowserPages: 'keeco-host:native-browser-pages',
+  nativeBrowserPagesChanged: 'keeco-host:native-browser-pages-changed',
+  nativeBrowserPresent: 'keeco-host:native-browser-present',
   acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
   releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
   getLanguage: 'keeco-host:get-language',
@@ -144,6 +147,7 @@ export interface PickFilesOptions {
 
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserDisplay;
   readonly localFiles?: DesktopLocalFiles;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
   onWindowActivity?(
@@ -202,6 +206,7 @@ export const CONTROL_FILE_TOKEN_PATTERN = /^fsel_[a-f0-9]{32}$/;
 export const CONTROL_OPS = [
   'hello',
   'host.info',
+  'browser.native',
   'network.resolveProxy',
   'vault.status',
   'vault.list',

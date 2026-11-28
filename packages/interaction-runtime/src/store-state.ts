@@ -999,4 +999,12 @@ export class InteractionState implements InteractionStore {
       });
     });
   }
+
+  listResourceSessions(ownerSubjectId: string, resourceId: string): Promise<string[]> {
+    return this.serialize(() =>
+      [...this.sessionLinks.values()]
+        .filter((link) => link.ownerSubjectId === ownerSubjectId && link.resourceId === resourceId)
+        .map((link) => link.sessionId)
+    );
+  }
 }

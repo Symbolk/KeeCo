@@ -17,6 +17,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/contracts": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/interaction-client": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",

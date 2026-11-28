@@ -151,6 +151,14 @@ it('opens the address directly without browsing other resource sessions', async 
   );
   expect(list).not.toHaveBeenCalled();
 });
+it('opens the workspace tab at the browser’s committed redirect address', async () => {
+  const url = 'https://example.org/redirected';
+  vi.spyOn(interactionsApi, 'launch').mockResolvedValue({ ...resource, url });
+  const open = vi.fn(() => true);
+  render(<BrowserTabStart onOpen={open} />);
+  submit();
+  await waitFor(() => expect(open).toHaveBeenCalledWith({ ...resource, url, title: url }));
+});
 it('closes the newly created browser when its originating tab has gone away', async () => {
   let complete!: (value: InteractionResourceSummary) => void;
   vi.spyOn(interactionsApi, 'launch').mockImplementation(

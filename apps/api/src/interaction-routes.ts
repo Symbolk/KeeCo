@@ -301,6 +301,15 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       return { apps: await options.apps() };
     });
 
+    routes.post('/api/v1/interactions/:resourceId/native-view', async (request) => {
+      const body = z
+        .strictObject({ controllerToken: z.string().min(1).max(128).optional() })
+        .parse(request.body);
+      return {
+        grant: await port(request).nativePresentation(resourceIdOf(request), body.controllerToken)
+      };
+    });
+
     routes.post('/api/v1/interactions/:resourceId/viewport', async (request) => {
       const { resourceId } = paramsSchema.parse(request.params);
       const body = z
@@ -343,6 +352,10 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
         resources: await port(request).listResources(query.kind, query.sessionId)
       };
     });
+
+    routes.get('/api/v1/interactions/browser-activity', async (request) => ({
+      resources: await port(request).browserActivity()
+    }));
 
     routes.get('/api/v1/interactions/:resourceId/state', async (request) =>
       port(request).stateFacts(resourceIdOf(request))

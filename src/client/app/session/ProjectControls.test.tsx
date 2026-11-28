@@ -109,7 +109,9 @@ it('opens a local folder project directly from the picker footer', async () => {
       expect.objectContaining({ selectionToken: 'host-selection', name: 'project' })
     )
   );
-  await waitFor(() => expect(onSelect).toHaveBeenCalledWith({ id: 'server-project', name: 'project' }));
+  await waitFor(() =>
+    expect(onSelect).toHaveBeenCalledWith({ id: 'server-project', name: 'project' })
+  );
 });
 
 it('does not create a folder project when the picker is canceled', async () => {
@@ -119,6 +121,30 @@ it('does not create a folder project when the picker is canceled', async () => {
   fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
   fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
   await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
+  expect(api.createFolder).not.toHaveBeenCalled();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it('shows why opening a local folder failed instead of failing silently', async () => {
+  api.createFolder.mockRejectedValueOnce(new Error('本机文件夹服务不可用'));
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('本机文件夹服务不可用');
+  expect(onSelect).not.toHaveBeenCalled();
+  // The button must return to its idle label so the user can retry.
+  expect(screen.getByRole('button', { name: '打开本地文件夹' })).toBeTruthy();
+});
+
+it('reports a failed native picker separately from a cancelled one', async () => {
+  api.choose.mockRejectedValueOnce(new Error('本机文件选择器不可用'));
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('本机文件选择器不可用');
   expect(api.createFolder).not.toHaveBeenCalled();
   expect(onSelect).not.toHaveBeenCalled();
 });

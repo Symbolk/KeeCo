@@ -395,6 +395,7 @@ export function ProjectPicker({
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);
+  const [folderOpenError, setFolderOpenError] = useState('');
   const [current, setCurrent] = useState<ProjectView>();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   useEffect(() => {
@@ -424,8 +425,10 @@ export function ProjectPicker({
   async function openFolderProject() {
     if (openingFolder) return;
     setOpeningFolder(true);
+    setFolderOpenError('');
     try {
       const { selection } = await chooseProjectFolder();
+      // A null selection is the user cancelling the native picker, not a failure.
       if (!selection) return;
       const { project } = await createFolderProject({
         name: selection.name.slice(0, 120),
@@ -435,8 +438,10 @@ export function ProjectPicker({
       });
       announceProjectsChanged();
       choose(project);
-    } catch {
-      // Silently ignore: the user cancelled the picker or the folder is invalid.
+    } catch (cause) {
+      // An unavailable host, an expired authorization or a failed create all
+      // leave the button unchanged; surface why so the user can recover.
+      setFolderOpenError(projectMessage(cause));
     } finally {
       setOpeningFolder(false);
     }
@@ -519,6 +524,11 @@ export function ProjectPicker({
                   <FolderOpen size={16} />
                   {openingFolder ? interfaceCopy('正在打开…') : interfaceCopy('打开本地文件夹')}
                 </ControlButton>
+              ) : null}
+              {folderOpenError ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {folderOpenError}
+                </StatusNotice>
               ) : null}
               {allowCreate && catalog.available ? (
                 <ControlButton

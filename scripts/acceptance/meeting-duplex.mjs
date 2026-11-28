@@ -286,7 +286,7 @@ try {
     }
     const reply = meetingModelReply(body);
     const nextCall = reply.tool_calls?.some(
-      (call) => call.function.name === 'session_meeting_next'
+      (call) => call.function.name === 'meeting_transcript_wait'
     );
     if (finishAfterThree && reply.page?.readThrough === 3 && nextCall) {
       finishAfterThree = false;
@@ -312,9 +312,9 @@ try {
   const grants = capabilities.filter((item) =>
     [
       'tools.load',
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update'
+      'meeting.transcript.read',
+      'meeting.transcript.wait',
+      'meeting.notes.update'
     ].includes(item.id)
   );
   assert.equal(grants.length, 4);
@@ -527,8 +527,8 @@ try {
     report.firstTaskLatencyMs = Date.now() - startedAt;
     assert.ok(report.firstTaskLatencyMs < 10000);
     await until(async () => (await api(path)).meeting.analysis === 'failed');
-    assert.ok(firstDefinitions.includes('session_meeting_next'));
-    assert.ok(firstDefinitions.includes('session_meeting_update'));
+    assert.ok(firstDefinitions.includes('meeting_transcript_wait'));
+    assert.ok(firstDefinitions.includes('meeting_notes_update'));
     await strip.getByRole('button', { name: '重试整理', exact: true }).waitFor();
     await strip.getByText('录音中', { exact: true }).waitFor();
     say('配置保存失败，原因还需要调查。');

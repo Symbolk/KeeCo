@@ -122,12 +122,12 @@ it('runs all four published skills, verifies full original evidence receipts and
         if (!last)
           call = {
             name: 'tools_load',
-            arguments: JSON.stringify({ names: ['session.meeting.read'] })
+            arguments: JSON.stringify({ names: ['meeting.transcript.read'] })
           };
         else if (page.section !== 'transcript')
-          call = { name: 'session_meeting_read', arguments: '{}' };
+          call = { name: 'meeting_transcript_read', arguments: '{}' };
         else if (page.next)
-          call = { name: 'session_meeting_read', arguments: JSON.stringify(page.next) };
+          call = { name: 'meeting_transcript_read', arguments: JSON.stringify(page.next) };
       }
     }
     const content = body.tools?.length

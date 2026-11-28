@@ -193,6 +193,9 @@
     overscroll-behavior: contain;
     padding: 8px 18px 12px;
   }
+  .mobile-session-home[data-opening-session] .mobile-home-list {
+    padding: 0;
+  }
   .mobile-home-list .sess-history-content,
   .mobile-home-list .sess-history-scroll {
     display: block;
@@ -225,9 +228,6 @@
     width: 21px;
     height: 21px;
     flex-shrink: 0;
-  }
-  .mobile-home-list .sess-project-toggle {
-    display: none;
   }
   .mobile-home-list .sess-project-hover-actions {
     opacity: 1;

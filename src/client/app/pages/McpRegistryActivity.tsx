@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { type ReactNode, useState } from 'react';
 import {
@@ -331,9 +332,7 @@ export function McpFrameworkDiscovery({
         </StatusNotice>
       )}
       {inventory.isPending ? (
-        <StatusNotice as="p" tone="loading" role="status" className="mcp-install-message">
-          {copy('正在检测本机客户端…')}
-        </StatusNotice>
+        <ContentState busy title={copy('正在检测本机客户端…')} className="mcp-install-message" />
       ) : (
         <div id="mcp-framework-cards">
           <div className="mcp-framework-grid">

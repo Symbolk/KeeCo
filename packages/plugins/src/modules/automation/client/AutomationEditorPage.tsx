@@ -321,7 +321,7 @@ export function AutomationEditorPage({
             ]}
           />
           {projects.isError && (
-            <Button type="link" onClick={() => void projects.refetch()}>
+            <Button variant="outlined" onClick={() => void projects.refetch()}>
               {interfaceCopy('项目列表读取失败，重试')}
             </Button>
           )}

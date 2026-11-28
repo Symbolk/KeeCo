@@ -1101,7 +1101,7 @@ async function verifyQuestionChain(request) {
     next.input.principal.subject.id !== original.input.principal.subject.id ||
     !next.binding.tools.some((tool) => tool.capability === 'memory.write') ||
     next.binding.tools.some((tool) =>
-      ['session.question', 'automation.create', 'session.office'].includes(tool.capability)
+      ['session.question', 'automation.create', 'office.use'].includes(tool.capability)
     )
   )
     throw Error('Prompt response did not resolve the authorized H2H conversation binding');

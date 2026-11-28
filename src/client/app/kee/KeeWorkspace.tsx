@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChevronLeft, LockKeyhole, MessageSquare, X } from 'lucide-react';
 import { z } from 'zod';
 import { keePublicIdentity, keeTargetSchema } from '@keeco/contracts';
@@ -242,12 +241,7 @@ export default function KeeWorkspace() {
   }, [compact, overview, section]);
   const memory = memoryId ? sessions[sources.findIndex((s) => s.id === memoryId)] : undefined;
   const incomplete = !events.isSuccess || !chat.isSuccess || sessions.some((q) => !q.isSuccess);
-  if (status === 'loading')
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        正在读取…
-      </StatusNotice>
-    );
+  if (status === 'loading') return <ContentState busy title={'正在读取…'} />;
   if (!user) return <ContentState title="请登录后查看 Kee" />;
   if (!enabled || !user.ownerId)
     return (
@@ -262,12 +256,7 @@ export default function KeeWorkspace() {
         </div>
       </main>
     );
-  if (homeSource.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        正在打开 Kee…
-      </StatusNotice>
-    );
+  if (homeSource.isPending) return <ContentState busy title={'正在打开 Kee…'} />;
   if (homeSource.isError) return <ReadError retry={() => void homeSource.refetch()} />;
   if (homeSource.data.source)
     return (
@@ -324,9 +313,7 @@ export default function KeeWorkspace() {
               )
           )}
           {(events.isPending || chat.isPending || sessions.some((q) => q.isPending)) && (
-            <StatusNotice as="p" tone="loading" role="status">
-              正在读取工作记录…
-            </StatusNotice>
+            <ContentState busy title={'正在读取工作记录…'} />
           )}
           {view === 'activity' && !memoryId ? (
             <KeeConnections

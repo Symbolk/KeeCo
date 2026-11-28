@@ -1,7 +1,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-import { structuredFeedback } from './feedback-lint.mjs';
+import { structuredFeedback, contentLoading } from './feedback-lint.mjs';
 
 export default tseslint.config(
   {
@@ -48,8 +48,12 @@ export default tseslint.config(
       '**/components/basic/StatusNotice.tsx',
       '**/*.test.tsx'
     ],
-    plugins: { keeco: { rules: { 'structured-feedback': structuredFeedback } } },
-    rules: { 'keeco/structured-feedback': 'error' }
+    plugins: {
+      keeco: {
+        rules: { 'structured-feedback': structuredFeedback, 'content-loading': contentLoading }
+      }
+    },
+    rules: { 'keeco/structured-feedback': 'error', 'keeco/content-loading': 'error' }
   },
   {
     files: ['**/*.{js,mjs,cjs}'],

@@ -21,7 +21,6 @@
   min-height: calc(var(--keeco-space-8) + var(--keeco-space-4));
   justify-content: flex-start;
   gap: var(--keeco-space-3);
-  padding: var(--keeco-space-3);
   text-align: start;
 }
 

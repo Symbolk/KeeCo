@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
@@ -212,9 +213,7 @@ export function PersonalWelcomeFlow({
           {interfaceCopy('登录并继续')}
         </Button>
       ) : modelState === 'loading' ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在检查默认模型…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在检查默认模型…')} />
       ) : (
         <>
           {modelState === 'error' && (

@@ -128,7 +128,11 @@ function NotificationList({
         layout="fill"
         tone="error"
         title={interfaceCopy('通知加载失败')}
-        actions={<Button onClick={onRetry}>{interfaceCopy('重试')}</Button>}
+        actions={
+          <Button type="primary" onClick={onRetry}>
+            {interfaceCopy('重试')}
+          </Button>
+        }
       />
     );
   if (items.length === 0)

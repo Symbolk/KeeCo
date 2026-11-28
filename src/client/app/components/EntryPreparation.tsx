@@ -1,6 +1,7 @@
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Modal } from '@keeco/components/basic';
-import { ArrowRight, FolderClock, LoaderCircle, MessageCircle, RotateCcw } from 'lucide-react';
+import { ArrowRight, FolderClock, MessageCircle, RotateCcw } from 'lucide-react';
 import type { EntryPreparationAction, EntryPreparationState } from '../hooks/useEntryPreparation';
 import './EntryPreparation.css';
 
@@ -98,11 +99,7 @@ export function EntryPreparation({
         </section>
       ) : (
         <div className="entry-preparation-status" role="status">
-          {failed ? (
-            <MessageCircle size={21} />
-          ) : (
-            <LoaderCircle size={21} className="entry-preparation-spinner" />
-          )}
+          {failed ? <MessageCircle size={21} /> : <LoadingLogo size={21} />}
           <div>
             <strong>
               {admitting

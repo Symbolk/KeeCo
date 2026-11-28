@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
@@ -87,12 +88,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         </PluginConnectionMessage>
       </PluginConnectionSection>
     );
-  if (query.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取连接…')}
-      </StatusNotice>
-    );
+  if (query.isPending) return <ContentState busy title={interfaceCopy('正在读取连接…')} />;
   if (query.isError)
     return (
       <Alert

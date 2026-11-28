@@ -1,20 +1,11 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import {
-  Alert,
-  App,
-  Button,
-  Form,
-  Input,
-  Modal,
-  Select,
-  Space,
-  Spin
-} from '@keeco/components/basic';
+import { Alert, App, Button, Form, Input, Modal, Select, Space } from '@keeco/components/basic';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -224,7 +215,7 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
       )}
       {query.isPending ? (
         <div className="resource-loading">
-          <Spin tip="加载资源…" />
+          <ContentState busy title="加载资源…" />
         </div>
       ) : kind === 'artifact' ? (
         <CollaborationArtifactWorkspace

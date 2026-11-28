@@ -68,7 +68,7 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         title={interfaceCopy('历史记录不可读取，或你已没有访问权限。')}
         actions={
           <>
-            <Button type="text" onClick={() => void record.refetch()}>
+            <Button type="primary" onClick={() => void record.refetch()}>
               {interfaceCopy('重试')}
             </Button>
             <Link to={back}>{interfaceCopy('返回历史事项')}</Link>

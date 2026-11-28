@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PersonalModelSettings } from './PersonalModelSettings';
@@ -11,7 +12,7 @@ import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
 import { useAccountConnection } from './ProfileUnifiedConnection';
-import { Alert, App, Button, Skeleton, Spin } from '@keeco/components/basic';
+import { Alert, App, Button, Skeleton } from '@keeco/components/basic';
 import { ProfilePageHeader } from './ProfilePageHeader';
 import {
   Activity,
@@ -526,7 +527,7 @@ function ProfileAccountPage() {
           onRetry={usageDetailQuery.refetch}
         />
       ) : usageDetailQuery.isLoading && !usageDetailQuery.data ? (
-        <Spin aria-label="正在读取模型明细" />
+        <ContentState busy title="正在读取模型明细" />
       ) : billingDetailRows.length > 0 ? (
         <table className="profile-model-table" aria-label={interfaceCopy('本结算周期模型明细')}>
           <thead>

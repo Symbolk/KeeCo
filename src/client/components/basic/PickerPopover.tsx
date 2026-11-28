@@ -7,7 +7,7 @@ export function PickerPopover({
   overlaySize = 'compact',
   ...props
 }: Omit<PopoverProps, 'styles' | 'classNames' | 'overlayStyle' | 'overlayInnerStyle'> & {
-  overlaySize?: 'compact' | 'standard';
+  overlaySize?: 'compact' | 'standard' | 'wide';
 }) {
   return (
     <Popover

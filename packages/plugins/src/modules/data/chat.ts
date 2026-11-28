@@ -103,6 +103,7 @@ export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSch
         summary: declaration.permissions?.find((p) => p.id === id)?.description ?? cap.description
       },
       sideEffect: cap.effect,
+      activity: cap.activity ?? 'tool',
       description: cap.description,
       inputSchema: cap.input,
       run: async () => {

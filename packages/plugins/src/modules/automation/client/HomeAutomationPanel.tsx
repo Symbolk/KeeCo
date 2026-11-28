@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { HomePanelOwner } from '@keeco/client-ui';
 import { Button } from '@keeco/components/basic';
@@ -27,11 +28,7 @@ export function HomeAutomationPanel({ active }: HomePanelOwner) {
   const rest = items.length - shown.length;
   return (
     <div className="home-automation">
-      {tasks.isLoading && (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在加载…')}
-        </StatusNotice>
-      )}
+      {tasks.isLoading && <ContentState busy title={interfaceCopy('正在加载…')} />}
       {tasks.error && (
         <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('自动化任务读取失败')}

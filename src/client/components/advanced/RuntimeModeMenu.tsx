@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '../basic';
@@ -107,9 +108,7 @@ export function RuntimeModeMenu({
         {control.active ? interfaceCopy(' · 当前运行：{{v0}}', { v0: control.active.name }) : ''}
       </p>
       {control.loading && !control.catalog ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在加载执行机制…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在加载执行机制…')} />
       ) : null}
       {control.error ? (
         <StatusNotice as="p" tone="error" role="alert">

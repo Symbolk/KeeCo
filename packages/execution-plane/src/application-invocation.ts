@@ -1,5 +1,5 @@
 import { goalOperationGuards } from './goal-operation-guard.js';
-import { meetingApplicationLaneGuards } from './meeting-application-lane.js';
+import { applicationLaneGuards } from './application-lane-guards.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { createHash } from 'node:crypto';
 import { executionValueDigest, type RunRecord, type SqliteRunStore } from '@keeco/agent-runtime';
@@ -124,11 +124,8 @@ export class SqliteApplicationInvocation {
         principal,
         context,
         withCommitGuard: async <T>(action: () => Promise<T>) => {
-          const guards: SqliteStatement[] = await this.runs.nativeUseGuards(
-            reference,
-            capability.startsWith('session.meeting.')
-              ? (live) => meetingApplicationLaneGuards(this.db, live, capability)
-              : undefined
+          const guards: SqliteStatement[] = await this.runs.nativeUseGuards(reference, (live) =>
+            applicationLaneGuards(this.db, live, capability)
           );
           guards.push(
             ...goalOperationGuards(

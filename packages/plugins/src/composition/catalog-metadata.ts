@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import {
   localizedAsset,
   localizedAssetTags,
+  parseResourceIcon,
   pluginDeclarationDisplay,
   tagListForLanguage,
   type PluginCatalogTags
@@ -15,6 +16,7 @@ export interface CatalogCopy {
   name: string;
   summary: string;
   tags: string[];
+  icon?: string;
   /** English name and summary, when the manifest declares them. */
   english?: readonly [string, string];
   /** English tag labels in the same order as `tags`, when the manifest declares them. */
@@ -87,13 +89,20 @@ const aliases = [
   ['memory', 'src/modules/memory/keeco.yaml']
 ] as const;
 
-function copyOf(metadata: Parameters<typeof manifestResourceDisplay>[0]): CatalogCopy {
+function copyOf(metadata: Parameters<typeof manifestResourceDisplay>[0], url: URL): CatalogCopy {
   const display = manifestResourceDisplay(metadata);
   const english = localizedAsset(display, 'en');
+  const ref = parseResourceIcon(display.icon);
+  const icon =
+    ref &&
+    ('src' in ref
+      ? ref.src
+      : `data:${ref.mediaType};base64,${readFileSync(new URL(ref.path, url)).toString('base64')}`);
   return {
     name: display.name,
     summary: display.description,
     tags: localizedAssetTags(display, 'zh-CN').map((tag) => tag.label),
+    ...(icon ? { icon } : {}),
     ...(englishTags(localizedAssetTags(display, 'en').map((tag) => tag.label)) ?? {}),
     ...(englishCopy(english.name, english.description) ?? {})
   };
@@ -104,9 +113,10 @@ for (const url of manifests) {
   const { resources } = parseManifest(readFileSync(url, 'utf8'));
   for (const resource of resources.values())
     if (resource.kind === 'Plugin')
-      moduleCatalog.set(resource.metadata.name, copyOf(resource.metadata));
+      moduleCatalog.set(resource.metadata.name, copyOf(resource.metadata, url));
 }
 for (const [key, path] of aliases) {
-  const manifest = parseManifest(readFileSync(new URL(path, packageRoot), 'utf8'));
-  moduleCatalog.set(key, copyOf(manifest.resources.get(manifest.root)!.metadata));
+  const url = new URL(path, packageRoot);
+  const manifest = parseManifest(readFileSync(url, 'utf8'));
+  moduleCatalog.set(key, copyOf(manifest.resources.get(manifest.root)!.metadata, url));
 }

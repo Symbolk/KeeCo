@@ -718,7 +718,12 @@ it('reports a busy MCP listener independently of installation and retries the sa
       const response = await fetch(listener, { signal: AbortSignal.timeout(2_000) });
       expect(response.ok).toBe(false);
     };
-    expect(retry.json().server).toMatchObject({ state: 'running' });
+    // The address reported is the listener's, back on the port it was told to use. The engine
+    // behind it listens elsewhere, and reports that under its own name.
+    const running = retry.json().server;
+    expect(running).toMatchObject({ state: 'running', origin: 'http://127.0.0.1:' + address.port });
+    expect(running.engineOrigin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(running.engineOrigin).not.toBe(running.origin);
     await checkListener();
     const controls = '/api/v1/runtime-plugins/controls';
     const engine = (await f.get(controls))

@@ -31,7 +31,6 @@ export {
   type PersonalLocalSessionLoopOptions
 } from './personal-local-session-execution.js';
 export { createAgentRunSessionExecutionPort } from './session-run-port.js';
-export { createMeetingTaskPort } from './meeting-task.js';
 export { PortableSessionTools } from './portable-session-tools.js';
 export { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 // The ONE US06 live-delta → preview-frame mapping (session-messages.ts is
@@ -106,8 +105,3 @@ export {
 } from './local-connected-speech.js';
 
 export { PortableDocumentHostAttachments } from './document-attachment-owner.js';
-
-export {
-  createSqliteSessionOfficeAuthorizer,
-  localSessionOfficeTool
-} from './sqlite-session-office.js';

@@ -14,11 +14,7 @@ import {
   ScriptedModelAdapter,
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
-import {
-  buildExecutionBinding,
-  historyContentDigest,
-  modelSemanticDigest
-} from '@keeco/agent-runtime';
+import { buildExecutionBinding, modelSemanticDigest } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { foldInputProcessing } from '@keeco/harness';
@@ -503,16 +499,8 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 )
               ).toMatchObject({
                 isError: true,
-                read: {
-                  tool: 'agent.result',
-                  callId: 'tool:confirmed-tool',
-                  part: 'failure',
-                  expectedDigest: historyContentDigest(
-                    failed.data.message.content
-                      .map((block) => (block.type === 'text' ? block.text : ''))
-                      .join('')
-                  )
-                }
+                read: null,
+                failureContent: failed.data.message.content
               });
               expect(await store.readToolEvidence(runId, 'tool:confirmed-tool')).toBeNull();
             }
@@ -590,7 +578,8 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 )
               ).toMatchObject({
                 isError: true,
-                read: { tool: 'agent.result', callId: 'tool:confirmed-tool', part: 'failure' }
+                read: null,
+                failureContent: [{ type: 'text', text: 'Error: Fixture tool failed' }]
               });
               expect(await store.readNativeToolFailure(runId, 'tool:confirmed-tool')).toMatchObject(
                 {
@@ -1295,14 +1284,17 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               expect(inputs.every((row) => !row.processedAt)).toBe(true);
               return;
             }
-            expect(result).toMatchObject({
+            expect(result, JSON.stringify(result)).toMatchObject({
               kind: 'done',
               settlement: {
                 settled: true,
                 outcome: failedReceipt || truncatedOutput ? 'failed' : 'succeeded'
               }
             });
-            expect(inputs.every((row) => row.processedAt)).toBe(true);
+            if (failedReceipt) {
+              expect(inputs).toHaveLength(1);
+              expect(inputs[0]!.processedAt).toBeUndefined();
+            } else expect(inputs.every((row) => row.processedAt)).toBe(true);
             expect((await store.getRun(runId))?.status).toBe(
               failedReceipt || truncatedOutput ? 'failed' : 'succeeded'
             );
@@ -1334,7 +1326,9 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
                 [`session:${runId}`]
               )
             ).rows.map((row) => row.event);
-            expect(foldInputProcessing(events).unresolved.size).toBe(0);
+            expect([...foldInputProcessing(events).unresolved.keys()]).toEqual(
+              failedReceipt ? ['original'] : []
+            );
             if (modelConsumed) {
               expect(events.filter((event) => event.type === 'assistant/message')).toHaveLength(
                 modelAdditional ? 2 : 1

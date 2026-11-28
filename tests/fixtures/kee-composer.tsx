@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Sparkles } from 'lucide-react';
 import {
   AgentComposer,
   AgentComposerInput,
   AgentComposerToolbar,
   AgentComposerAction
 } from '../../src/client/components/advanced/AgentComposer';
+import { AgentInputComposer } from '../../src/client/components/advanced/AgentInputComposer';
 import { Disclosure } from '../../src/client/components/basic/Disclosure';
 import { createComponentThemeStyle } from '../../src/client/components/basic/themeStyle';
 import { useCompactViewport } from '../../src/client/shared/hooks/useCompactViewport';
@@ -13,7 +15,8 @@ import { defaultThemePackageId, themePackagePalette } from '../../src/client/sha
 import '../../src/client/components/advanced/AgentInputComposer.css';
 import '../../src/client/app/kee/keeWorkspace.css';
 
-const mode = new URLSearchParams(location.search).get('mode') === 'dark' ? 'dark' : 'light';
+const params = new URLSearchParams(location.search);
+const mode = params.get('mode') === 'dark' ? 'dark' : 'light';
 const themeStyle = createComponentThemeStyle(
   themePackagePalette(defaultThemePackageId, mode),
   mode
@@ -28,6 +31,33 @@ document.documentElement.style.setProperty(
 function Fixture() {
   const [value, setValue] = useState('');
   const mobile = useCompactViewport();
+  if (params.has('add-menu'))
+    return (
+      <div style={{ width: 'min(640px, 90%)', margin: '150px auto 0' }}>
+        <AgentInputComposer
+          actionLayout="single"
+          inputAriaLabel="message"
+          value={value}
+          onValueChange={setValue}
+          onSubmit={() => {}}
+          onFilesSelected={() => {}}
+          capabilities={[
+            {
+              id: 'skill',
+              label: '技能',
+              description: '',
+              icon: Sparkles,
+              onToggle: () => {},
+              items: Array.from({ length: 34 }, (_, index) => ({
+                id: String(index),
+                name: '示例技能 ' + (index + 1),
+                selected: false
+              }))
+            }
+          ]}
+        />
+      </div>
+    );
   return (
     <main className="kee-home">
       <button id="outside" type="button">

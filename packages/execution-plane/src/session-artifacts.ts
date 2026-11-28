@@ -6,7 +6,7 @@ import type {
   SessionResourceStore,
   SessionResources
 } from '@keeco/plugins/sessions';
-import { SESSION_OFFICE_CAPABILITY } from './collaboration-office.js';
+import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/documents';
 
 /**
@@ -36,7 +36,7 @@ const DIRECT_OFFICE_OPERATIONS = new Map<string, string>(
   OFFICE_OPERATIONS.map((operation) => [`office.${operation}`, operation])
 );
 const OFFICE_CAPABILITIES = [
-  SESSION_OFFICE_CAPABILITY,
+  OFFICE_USE_CAPABILITY,
   `plugin.${OFFICE_PLUGIN_KEY}`,
   ...DIRECT_OFFICE_OPERATIONS.keys()
 ];
@@ -369,7 +369,7 @@ export class SessionArtifacts {
         const binding = (call.binding ?? null) as ExecutionBinding | null;
         const tool = binding?.tools.find((value) => value.capability === call.capabilityId);
         const nativeOffice =
-          call.capabilityId === SESSION_OFFICE_CAPABILITY ||
+          call.capabilityId === OFFICE_USE_CAPABILITY ||
           DIRECT_OFFICE_OPERATIONS.get(call.capabilityId) === call.operation;
         if (
           !binding ||

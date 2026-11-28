@@ -14,7 +14,7 @@ import { PgAutomationStore } from '@keeco/automation';
 import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
-import { PgWorkflowRuntime } from '../packages/execution-plane/dist/harness/workflow-runtime.js';
+import { PgWorkflowRuntime } from '../packages/execution-plane/src/harness/workflow-runtime.js';
 import {
   OutboundDispatcher,
   OutboundService,

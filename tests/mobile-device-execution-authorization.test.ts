@@ -149,11 +149,11 @@ it('requires the real application authority and refuses an undeclared run even w
     expect(permissions.applicationPolicyKey('computer.observe')).toBe(`application:${itemId}`);
     expect(declarations.policyFor(newEntityId(), itemId)).toBeNull();
     expect(declarations.policyFor(owner.ownerId, itemId)?.capabilities).toEqual([
-      'computer.query',
-      'computer.open',
-      'computer.observe',
       'computer.act',
-      'computer.close'
+      'computer.close',
+      'computer.observe',
+      'computer.open',
+      'computer.query'
     ]);
     await expect(
       permissions.assertApplicationCall(

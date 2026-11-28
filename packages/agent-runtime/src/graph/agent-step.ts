@@ -85,7 +85,8 @@ export type AgentStepDecision =
 export function nextAgentStepDecision(
   transcript: readonly DriverTranscriptEntry[],
   calls: readonly CallRecord[],
-  steers: readonly AgentStepSteer[] = []
+  steers: readonly AgentStepSteer[] = [],
+  humanInputTools: readonly string[] = []
 ): AgentStepDecision {
   let state = { ...defaultAgentDriver.initialize(''), transcript: [...transcript] };
   let sequence = 0;
@@ -250,6 +251,7 @@ export function nextAgentStepDecision(
         outcomes.push({
           toolCallId: tool.toolCallId,
           succeeded: call.status === 'succeeded',
+          ...(humanInputTools.includes(tool.name) ? { sessionRole: 'humanInput' as const } : {}),
           output: JSON.stringify(call.status === 'succeeded' ? call.result : call.error)
         });
         sequence++;

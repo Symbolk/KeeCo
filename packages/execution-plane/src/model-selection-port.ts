@@ -1,4 +1,5 @@
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
+import type { SessionModelRoute } from '@keeco/contracts';
 import type {
   ModelSelectionInput,
   ModelSelectionResult,
@@ -16,8 +17,15 @@ export interface ModelSelectionRequest {
   readonly requireMatchingParameterProfile?: boolean;
   readonly idempotencyKey: string;
 }
+export type SessionModelSelection = ModelSelectionResult & {
+  readonly modelRoute?: SessionModelRoute;
+};
+
 export interface SessionModelSelectionPort {
-  select(request: ModelSelectionRequest, signal: AbortSignal): Promise<ModelSelectionResult | null>;
+  select(
+    request: ModelSelectionRequest,
+    signal: AbortSignal
+  ): Promise<SessionModelSelection | null>;
 }
 
 async function cancellable<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {

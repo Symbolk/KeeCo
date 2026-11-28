@@ -32,8 +32,8 @@ const toolType = (v: unknown) =>
     Write: 'fileChange',
     Edit: 'fileChange',
     Read: 'fileRead',
-    Grep: 'webSearch',
-    Glob: 'fileRead'
+    Grep: 'fileFind',
+    Glob: 'fileFind'
   })[str(v)] ?? 'tool';
 const status = (v: unknown): Activity['status'] | undefined =>
   ({

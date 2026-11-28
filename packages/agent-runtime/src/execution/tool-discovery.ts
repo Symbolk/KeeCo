@@ -2,7 +2,11 @@ import type { DriverState } from '../domain/driver.js';
 import type { ModelToolSpec } from './model.js';
 
 /** Visibility is a projection of the sealed tools, never an execution grant. */
-export function discoveredModelTools(tools: ModelToolSpec[], state: DriverState): ModelToolSpec[] {
+export function discoveredModelTools(
+  tools: ModelToolSpec[],
+  state: DriverState,
+  initiallyVisible: readonly string[]
+): ModelToolSpec[] {
   if (!state.toolDiscovery) return tools;
   if (state.toolDiscovery !== 'catalog-v2') throw new Error('tool_discovery_protocol_retired');
   const byName = new Map(tools.map((tool) => [tool.id, tool]));
@@ -14,7 +18,7 @@ export function discoveredModelTools(tools: ModelToolSpec[], state: DriverState)
     'catalog.search',
     'agent.result',
     'agent.plan',
-    'session.question'
+    ...initiallyVisible
   ]);
   for (const name of state.discoveredTools ?? []) names.add(name);
   for (const entry of state.transcript)

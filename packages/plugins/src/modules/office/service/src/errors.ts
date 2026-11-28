@@ -7,6 +7,7 @@ export type OfficeErrorCode =
   | 'invalid_request' // ErrInvalid; kernel operationInvalid/commandInvalid/textPreconditionFailed
   | 'not_found' // ErrNotFound
   | 'version_conflict' // ErrConflict
+  | 'document_write_locked'
   | 'identity_conflict' // Existing saved documents must not be silently merged.
   | 'idempotency_conflict' // ErrIdempotency
   | 'review_scope_denied' // ErrReviewScope

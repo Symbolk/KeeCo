@@ -58,6 +58,7 @@ import {
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
 export async function mountLocalBuiltinTools(input: {
+  nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   db: SqliteDatabase;
   context: Context;
@@ -585,6 +586,7 @@ export async function mountLocalBuiltinTools(input: {
         nodeId: String(hostRow.id),
         authorityDomain: config.browserUse?.authorityDomain ?? 'personal-local'
       },
+      ...(input.nativeBrowser ? { nativeBrowser: input.nativeBrowser } : {}),
       launch: { headless: config.browserUse?.headless ?? true },
       devServices: config.browserUse?.devServices ?? [],
       capacity: { maxLive: config.browserUse?.maxLiveResourcesPerNode ?? 3 }

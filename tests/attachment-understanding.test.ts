@@ -10,6 +10,50 @@ const content = Buffer.from('test bytes');
 const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
 const attachment = { id: 'owned', name: 'source.pdf', mediaType: 'application/pdf', content };
 
+it.each(['text/plain; charset=utf-8', 'application/json'])(
+  'rereads %s by verified byte digest with bounded text coverage',
+  async (mediaType) => {
+    const bytes = Buffer.from('订购 105 件，实收 101 件。');
+    const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+    const readAttachment = vi.fn(async () => ({
+      ...attachment,
+      mediaType,
+      name: '到货单.txt',
+      content: bytes
+    }));
+    const office = { understandAttachment: vi.fn(), renderAttachmentPages: vi.fn() };
+    const read = createSessionAttachmentReader({ read: readAttachment } as never, office);
+    const run = {
+      input: { principal: { tenantId: 't', subject: { kind: 'user', id: 'owner' } } }
+    } as never;
+    const request = { attachmentId: 'owned', digest, mode: 'structure' as const };
+    expect(await read(run, request)).toMatchObject({
+      text: bytes.toString(),
+      coverage: 'complete',
+      contentDigest: digest
+    });
+    const first = await read(run, { ...request, target: { maxCharacters: 8 } });
+    expect(first).toMatchObject({
+      text: bytes.toString().slice(0, 8),
+      coverage: 'partial',
+      nextOffset: 8
+    });
+    const last = await read(run, { ...request, target: { offset: first.nextOffset } });
+    expect(String(first.text) + String(last.text)).toBe(bytes.toString());
+    expect(last).not.toHaveProperty('nextOffset');
+    await expect(read(run, { ...request, digest: 'stale' })).rejects.toThrow(
+      'attachment_version_changed'
+    );
+    await expect(read(run, { ...request, target: { offset: 999 } })).rejects.toThrow(
+      'attachment_text_offset_out_of_range'
+    );
+    await expect(read(run, { ...request, target: { maxCharacters: 100000 } })).rejects.toThrow();
+    expect(readAttachment).toHaveBeenCalledWith({ tenantId: 't', userId: 'owner' }, 'owned');
+    expect(office.understandAttachment).not.toHaveBeenCalled();
+    expect(office.renderAttachmentPages).not.toHaveBeenCalled();
+  }
+);
+
 describe('attachment preparation uses native media and Document structure', () => {
   it.each(['image/png', 'audio/mpeg', 'audio/pcm;rate=24000', 'video/mp4'])(
     'does not require a text parser for %s',

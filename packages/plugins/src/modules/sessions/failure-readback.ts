@@ -1,12 +1,13 @@
+import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
+import { isRecordedMeetingTool } from '../meeting/tool-contract.js';
 /** Shared with automatic tool-result projections. Resource-owned and derived
  * receipts cannot be treated as ordinary Run-scoped output. */
 export function toolEvidenceOwner(
   tool: string
 ): 'run' | 'office' | 'memory' | 'meeting' | 'readback' {
-  if (tool === 'session.office') return 'office';
+  if (isRecordedOfficeUseTool(tool)) return 'office';
   if (tool === 'memory.read') return 'memory';
-  if (['session.meeting.read', 'session.meeting.next', 'session.meeting.update'].includes(tool))
-    return 'meeting';
+  if (isRecordedMeetingTool(tool)) return 'meeting';
   if (['agent.result', 'session.evidence.read'].includes(tool)) return 'readback';
   return 'run';
 }

@@ -1,4 +1,4 @@
-import { packetizeDeviceModelConversation } from '@keeco/contracts';
+import { packetizeDeviceModelConversation, PROVIDER_MODEL_CAPABILITIES } from '@keeco/contracts';
 import { generateWithEmptyCompletionRetry } from '@keeco/model-adapters';
 import { verifyConnectionInstance } from './device-authorization.js';
 import { assetI18nSchema } from '@keeco/contracts';
@@ -62,6 +62,12 @@ export const connectedResourceSchema = z.object({
   pricing: z.record(z.string(), z.unknown()).nullable().optional(),
   modelTypes: z.array(z.string()).optional(),
   modelFeatures: z.array(z.string()).optional(),
+  providerCapabilities: z
+    .array(z.string())
+    .transform((capabilities) =>
+      PROVIDER_MODEL_CAPABILITIES.filter((capability) => capabilities.includes(capability))
+    )
+    .optional(),
   protocolCapabilities: z.unknown().optional()
 });
 export type ConnectedResource = z.infer<typeof connectedResourceSchema>;
@@ -559,6 +565,16 @@ export class LocalConnectedModels {
       providerName: localizedText(model.providerName ?? undefined) || model.source.name,
       modelTypes: model.modelTypes ?? ['text'],
       modelFeatures: (model.modelFeatures ?? []).filter((feature) => feature === 'tools'),
+      ...(model.providerCapabilities?.length
+        ? {
+            providerCapabilities: model.providerCapabilities.filter(
+              (capability) =>
+                capability === 'text-input' ||
+                capability === 'text-output' ||
+                capability === 'tools'
+            )
+          }
+        : {}),
       // This transport currently carries text/tool turns; provider generation
       // controls are not advertised until their sealed protocol is supported.
       protocolCapabilities: {},

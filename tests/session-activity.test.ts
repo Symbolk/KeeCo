@@ -220,7 +220,7 @@ it('normalizes native and historical Office receipts to shared file activity', (
   const value = { documentId, sourceName: '开源创新实验场.pptx', version: 3 };
   for (const [tool, parameters, action] of [
     ['office.transact', {}, 'fileWrite'],
-    ['session.office', { operation: 'transact', arguments: { documentId } }, 'fileWrite'],
+    ['office.use', { operation: 'transact', arguments: { documentId } }, 'fileWrite'],
     ['plugin.keeco-office', { operation: 'render', arguments: { documentId } }, 'fileRead']
   ] as const) {
     const activity = deriveSessionActivity(
@@ -232,7 +232,7 @@ it('normalizes native and historical Office receipts to shared file activity', (
   }
   const proposal = deriveSessionActivity(
     {
-      tool: 'session.office',
+      tool: 'office.use',
       status: 'succeeded',
       receipt: {
         parameters: { operation: 'transact', arguments: { documentId } },

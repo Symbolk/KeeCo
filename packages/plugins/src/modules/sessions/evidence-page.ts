@@ -35,9 +35,7 @@ export function recordedEvidenceParameters(parameters: Record<string, unknown>, 
     'part' in receipt &&
     receipt.part === 'result' &&
     'tool' in receipt &&
-    ['office.listtemplates', 'office.listthemes', 'session.office'].includes(
-      String(receipt.tool)
-    ) &&
+    ['office.listtemplates', 'office.listthemes', 'office.use'].includes(String(receipt.tool)) &&
     'offset' in receipt &&
     typeof receipt.offset === 'number' &&
     'nextOffset' in receipt &&

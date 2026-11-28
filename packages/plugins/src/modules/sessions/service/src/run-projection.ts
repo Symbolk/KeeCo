@@ -1,5 +1,6 @@
 import type { SessionAdmissionStore } from './admission.js';
-import type { SessionStore } from './ports.js';
+import type { AppendEventInput, SessionStore } from './ports.js';
+import { sessionModelRouteSchema } from '@keeco/contracts';
 import { inputEventIdentity } from './input-event-identity.js';
 
 /**
@@ -24,7 +25,11 @@ export interface RunSettlementFacts {
   /** Authoritative adoption evidence when available. An empty list means
    * queued inputs did not reach model processing, even if delivery was ACKed. */
   readonly adoptedSteerInputIds?: readonly string[];
-  readonly failure?: { readonly code: string; readonly message: string } | null;
+  readonly failure?: {
+    readonly code: string;
+    readonly message: string;
+    readonly retryCount?: number;
+  } | null;
 }
 
 export interface RunStartFacts {
@@ -86,7 +91,7 @@ export class SessionRunProjection {
       // hydrate the full row only for the inputs this run actually claimed.
       const input = (await this.admission.getInput(scope, sessionId, listed.id)) ?? listed;
       const eventId = `input:${input.id}:delivered`;
-      await this.store.appendEvents(scope, sessionId, [
+      const events: AppendEventInput[] = [
         {
           eventId,
           type: 'input.delivered',
@@ -96,7 +101,34 @@ export class SessionRunProjection {
           payload: { ...inputEventIdentity(input), runId },
           occurredAt: now
         }
-      ]);
+      ];
+      const modelRoute = sessionModelRouteSchema.safeParse(
+        (input.authorityCeiling as { modelRoute?: unknown } | null)?.modelRoute
+      );
+      if (modelRoute.success) {
+        // A retry can deliver the same task again. Its routing choice belongs to
+        // the original input and has a single stable item and event identity.
+        const routeEventId = `model-route:${input.id}`;
+        events.push({
+          eventId: routeEventId,
+          type: 'model.routing.applied',
+          source: { kind: 'run', id: runId, eventId: routeEventId },
+          actor: PROJECTION_ACTOR,
+          itemId: routeEventId,
+          payload: {
+            runId,
+            sourceInputSeq: input.inputSeq,
+            status: 'succeeded',
+            title: '自动选用',
+            modelRoute: modelRoute.data,
+            // A fast run can settle before the first read. Keep this step at
+            // the start of its task even when calls were projected earlier.
+            timelineAt: input.createdAt.toISOString()
+          },
+          occurredAt: now
+        });
+      }
+      await this.store.appendEvents(scope, sessionId, events);
     }
   }
 

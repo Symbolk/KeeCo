@@ -26,3 +26,8 @@ export {
   AGENT_RECOVERY_DECISION
 } from './runtime/decision-protocol.js';
 export type { HumanDecisionProvider, DecisionPolicy } from './runtime/decision.js';
+export {
+  TOOL_EXECUTION_DECISION,
+  toolReviewEventSeq,
+  toolReviewModelRequest
+} from './runtime/tool-decision-protocol.js';

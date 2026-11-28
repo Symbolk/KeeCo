@@ -6,18 +6,16 @@ import {
   withCapabilityApprovalPolicy,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
-import { createSqliteSessionOfficeAuthorizer } from './local-session-office.js';
+import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 
 /** Approval follows the same current revision and persisted Session provenance on both stores. */
-export function createSqliteSessionApprovalPolicy(
+export function sqliteSessionOwnershipPolicy(
   db: SqliteDatabase,
   runs: RunStore,
-  _documents: DocumentStore,
-  sessionOwnedTools?: () => readonly string[],
-  permissions?: CapabilityPermissions
+  sessionOwnedTools?: () => readonly string[]
 ) {
-  const authorize = createSqliteSessionOfficeAuthorizer(db);
-  const base = createSessionApprovalPolicy({
+  const authorize = createSqliteOfficeUseAuthorizer(db);
+  return createSessionApprovalPolicy({
     ...(sessionOwnedTools ? { sessionOwnedTools } : {}),
     async selectedEditAuthorized({ runId, tenantId, documentId, baseVersion, baseDigest }) {
       const run = await runs.getRun(runId);
@@ -42,5 +40,15 @@ export function createSqliteSessionApprovalPolicy(
       );
     }
   });
+}
+
+export function createSqliteSessionApprovalPolicy(
+  db: SqliteDatabase,
+  runs: RunStore,
+  _documents: DocumentStore,
+  sessionOwnedTools?: () => readonly string[],
+  permissions?: CapabilityPermissions
+) {
+  const base = sqliteSessionOwnershipPolicy(db, runs, sessionOwnedTools);
   return permissions ? withCapabilityApprovalPolicy(base, runs, permissions) : base;
 }

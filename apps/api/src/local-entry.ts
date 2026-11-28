@@ -1,3 +1,11 @@
+import {
+  createModelMediaOperation,
+  modelToolContributions,
+  requireBoundModelMediaCall,
+  type ModelToolOwners
+} from '@keeco/plugins/model-routing';
+import { sessionHumanInputTool } from '@keeco/plugins/interactions';
+import { sessionAttachmentReader } from '@keeco/plugins/sessions';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 import { SqliteWorkspaceSearch } from './workspace-search-sqlite.js';
 import { coreFilePermissions } from './core-file-permissions.js';
@@ -13,7 +21,8 @@ import { SqliteEgressAuditStore } from '@keeco/connections';
 import {
   PeerSessionBindingSchema,
   isKnowledgeSubscription,
-  localizedAssetField
+  localizedAssetField,
+  sessionPluginSelectionKey
 } from '@keeco/contracts';
 import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
@@ -28,7 +37,6 @@ import {
   createCreatorNativeProvenanceReader,
   createGovernedVideoGateway,
   createRunPrincipalReader,
-  createSessionMeetingTaskTools,
   memoryCallPlugin,
   prepareAttachmentInput,
   resolveSessionConnectors,
@@ -196,7 +204,6 @@ import { registerManagementApplication } from './management-application.js';
 import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { managementRequestContext } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
-import { createMeetingTaskPort } from './meeting-task.js';
 import { browsableMemoryLibraries, memoryLibraryUIBindings } from './memory-library-content.js';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
@@ -312,8 +319,6 @@ import {
   createPersonalLocalSubmissionResolver,
   createRunToolApprovalPolicy,
   createSessionAgentResolver,
-  createSessionMediaOperations,
-  createSessionMeetingEvidenceReader,
   createSessionModelReceiptProjector,
   createSessionSteerDelivery,
   createSqliteLedgerNativeRunResolver,
@@ -373,7 +378,6 @@ import {
   ProviderCredentialResolver,
   ProviderProbe,
   createAssemblyModelCapacity,
-  createEmbeddingClient,
   createMeteredModelClient,
   resolveNativeBinding,
   validateNativeBinding
@@ -433,7 +437,6 @@ import {
   createPersonalContactsPlugin,
   personalContactTools
 } from '@keeco/plugins/directory';
-import { officeBuiltinTools } from '@keeco/plugins/documents';
 import { createEnterpriseLinkPlugin } from '@keeco/plugins/enterprise-link';
 import {
   DesktopExternalAgentDiscovery,
@@ -454,7 +457,14 @@ import {
   createMeetingPlugin,
   createSqliteMeetingStore,
   isMeetingContextSection,
-  meetingProjection
+  meetingProjection,
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools,
+  createMeetingTaskPort,
+  meetingServiceToolScope,
+  meetingToolContributions,
+  meetingRunEvidence,
+  type MeetingToolOwners
 } from '@keeco/plugins/meeting';
 import {
   createMemoryContextPlugin,
@@ -543,6 +553,7 @@ import {
 } from '@keeco/storage/local';
 import { computeCostMicros, resolvePricingAt } from '@keeco/usage';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { hostname, homedir as terminalHomeDirectory, userInfo } from 'node:os';
 import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
@@ -589,10 +600,12 @@ import { registerConnectorRoutes } from './connectors.js';
 import { registerCordisAdmission } from './cordis-admission.js';
 import { cordisInventory } from './cordis-inventory.js';
 import { WebsiteAdmissionError, registerNativeCapability } from './cordis-native-services.js';
+import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { withSessionExecutions } from './cordis-plugin-views.js';
 import {
   resolveSealedSessionModule,
-  resolveSessionPluginComposition
+  resolveSessionPluginComposition,
+  withSessionPluginProducts
 } from './cordis-session-binding.js';
 import { readCatalogOnce } from './catalog-read-once.js';
 import { dataSourceDependencies, hasDataSourceDependencies } from './data-dependencies.js';
@@ -670,7 +683,10 @@ import { localPluginPolicy } from './local-plugin-policy.js';
 import { LOCAL_UNAVAILABLE_FEATURES, registerLocalProductRoutes } from './local-product-routes.js';
 import { localProjectContextSource } from './local-project-context.js';
 import { LocalRevisionTasks } from './local-revision-tasks.js';
-import { createSqliteSessionApprovalPolicy } from './local-session-approval.js';
+import {
+  createSqliteSessionApprovalPolicy,
+  sqliteSessionOwnershipPolicy
+} from './local-session-approval.js';
 import { openLocalSessionCapabilities } from './local-session-capabilities.js';
 import {
   createLocalRunCompaction,
@@ -679,9 +695,9 @@ import {
 } from './local-session-compaction.js';
 import { SqliteSessionMemoryStore } from './local-session-memory.js';
 import {
-  createSqliteSessionOfficeAuthorizer,
-  localSessionOfficeTool
-} from './local-session-office.js';
+  createSqliteOfficeUseAuthorizer,
+  verifySessionDocumentReferences
+} from '@keeco/plugins/documents';
 import {
   createLocalSkillService,
   createLocalSkillServices,
@@ -1005,6 +1021,8 @@ function localCapabilities(
  * class's private fields must not leak into the composition contract.
  */
 export type LocalHostKeyChannel = HostMasterKeyProvider & {
+  nativeBrowserAvailable?(): Promise<boolean>;
+  nativeBrowserRequest?(input: import('@keeco/contracts').NativeBrowserRequest): Promise<unknown>;
   deferHeavyMaintenance?(): Promise<boolean>;
   userTerminalsAvailable?(): Promise<boolean>;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
@@ -1680,6 +1698,9 @@ export async function startPersonalLocal(
   config: AppConfig,
   options: PersonalLocalOptions = {}
 ): Promise<PersonalLocalRuntime> {
+  // Background work rechecks the authority of durable runs. It must not
+  // inherit the SQLite commit guards of the request that wakes it.
+  const runInHostContext = AsyncLocalStorage.snapshot();
   if (selectApplicationStorage(config).engine !== 'sqlite')
     throw new Error('Trusted host requires its configured SQLite storage adapter');
   assertPersonalLocalConfig(config);
@@ -2145,6 +2166,8 @@ export async function startPersonalLocal(
   // A04 request 18 wake holder: filled after the pump and the bridge exist
   // (both compose later than the runtime options below) — until then a
   // durable admit simply waits the pump interval, same as before the seam.
+  let sessionLoop: ReturnType<typeof createPersonalLocalSessionLoop> | undefined;
+  const sessionKick = () => runInHostContext(() => sessionLoop?.kick());
   const submissionWake: { wake?: (runId: string) => void; settled?: () => void } = {};
   const workspacePlugins =
     options.admissionRuns && options.hostKey?.chooseProjectDirectory
@@ -5508,6 +5531,57 @@ export async function startPersonalLocal(
     Awaited<ReturnType<typeof mountLocalBuiltinTools>>['browserPages']['restore'] | undefined;
   const snapshotReadiness = () =>
     runtime.context.get('workspaceExecution') && runtime.context.get('codingSandbox')?.readiness;
+  // Register before restoring installed bundles so the installation owns the routing lifetime.
+  let localModelRouting: import('@keeco/execution-plane').SessionModelSelectionPort | undefined;
+  let localModelService: ModelCatalogService | undefined;
+  if (secrets) {
+    const catalog = runtime.context.personalLocalModelCatalog.catalog;
+    const credentials = new ProviderCredentialResolver(await secrets.box());
+    const modelService = new ModelCatalogService(
+      catalog,
+      credentials,
+      new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
+      new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
+      // B04 parity: a provider change hot-swaps the governed route set for
+      // subsequent dispatches (in-flight requests keep the registration
+      // they resolved, C08.12). The holder is unfilled on hosts without the
+      // A2 bridge — the catalog then serves reads/writes only, as before.
+      () => catalogRouteRefresh.refresh?.()
+    );
+    localModelService = modelService;
+    localModelRouting = await mountModelRouting({
+      composition: runtime.composition,
+      enabled: async () =>
+        pluginPlatform?.hostBundles?.lifetime('@keeco/plugins/model-routing').active === true,
+      app,
+      context: runtime.context,
+      store: await modelRoutingStore({ sqlite: database }),
+      actor: async (request) => {
+        const actor = request.localActor;
+        if (!actor?.ownerId) throw new Error('authentication_required');
+        return { ...actor, ownerId: actor.ownerId, admin: false };
+      },
+      executionActor: async (request) => {
+        const actor = await resolveActor();
+        if (
+          !actor?.ownerId ||
+          request.principal.subject.kind !== 'user' ||
+          request.principal.subject.id !== actor.userId ||
+          request.principal.tenantId !== actor.tenantId
+        )
+          throw new Error('authentication_required');
+        return { ...actor, ownerId: actor.ownerId, admin: false };
+      },
+      models: async (actor) => [
+        ...(await modelService.listModelsForUser(actor, 'execution', 'language')),
+        ...(await connectedModels.views(
+          { tenantId: actor.tenantId, userId: actor.userId! },
+          'language'
+        ))
+      ],
+      defaultModel: (actor) => connectedModels.defaultView(actor, modelService, catalog)
+    });
+  }
   const hostBundles = await Promise.all(
     (
       [
@@ -5525,6 +5599,7 @@ export async function startPersonalLocal(
         'enterprise-link',
         'device-link',
         'permission-control',
+        'model-routing',
         ...desktopAgents.map(({ definition }) => definition.provider),
         ...(options.hostProfile === 'mobile'
           ? []
@@ -5567,6 +5642,7 @@ export async function startPersonalLocal(
         );
       // First-time use of the bundled news sources starts with the user's Enable action.
       const enabled =
+        bundle.supply.packageKey !== '@keeco/plugins/model-routing' &&
         (bundle.supply.packageKey !== '@keeco/plugins/knowledge-subscription' ||
           !!config.knowledgeSubscription) &&
         acquirable;
@@ -5947,8 +6023,7 @@ export async function startPersonalLocal(
       authority: () => documentsPlugin,
       destination: '本机个人文档与模板',
       capabilities: applicationDomains.documents,
-      permission: (capability) =>
-        capability === 'session.office' ? 'documents.read' : applicationPolicyCapability(capability)
+      permission: applicationPolicyCapability
     });
     const todoScope = pluginPermissionScope({
       owner: () => owners.current(),
@@ -6098,6 +6173,13 @@ export async function startPersonalLocal(
         : null
     );
     localPermissions.attachApplications(applicationDeclarations);
+    localPermissions.bindSessionOwnership(
+      sqliteSessionOwnershipPolicy(
+        database,
+        runs.store,
+        () => localAuthoring?.sessionOwnedTools() ?? []
+      )
+    );
     localApplicationInvocation = new SqliteApplicationInvocation(
       database,
       runs.store,
@@ -6177,7 +6259,15 @@ export async function startPersonalLocal(
         required: true
       }
     ]);
+    const nativeBrowser =
+      options.hostKey?.nativeBrowserRequest && (await options.hostKey.nativeBrowserAvailable?.())
+        ? {
+            request: (input: import('@keeco/contracts').NativeBrowserRequest) =>
+              options.hostKey!.nativeBrowserRequest!(input)
+          }
+        : undefined;
     const localBuiltins = await mountLocalBuiltinTools({
+      ...(nativeBrowser ? { nativeBrowser } : {}),
       ...(projectApplicationGuard ? { projectApplication: projectApplicationGuard } : {}),
       ...(sessionApplicationGuard ? { sessionApplication: sessionApplicationGuard } : {}),
       documentAccess,
@@ -6711,6 +6801,32 @@ export async function startPersonalLocal(
     });
     localDocumentInput = documentsAuthority.input;
     const localDocuments = await mountLocalDocumentFiles({
+      authorizeTool: async (run, capability, args, native) => {
+        if (!localApplicationInvocation) throw new Error('documents_authority_required');
+        return (await localApplicationInvocation.invocation(run, capability, args, native))
+          .invocation;
+      },
+      officeUse: {
+        async readRun(actor, runId) {
+          const run = await runs.store.getRun(runId);
+          const sessionId = run?.input.sessionContext?.sessionId;
+          if (
+            !sessionId ||
+            run?.tenantId !== actor.tenantId ||
+            run.binding?.principal.subject.kind !== 'user' ||
+            run.binding.principal.subject.id !== actor.userId
+          )
+            return null;
+          return { sessionId, status: run.status };
+        },
+        async canReadSession(actor, sessionId) {
+          const [session, members] = await Promise.all([
+            sessions.store.getSession(actor, sessionId),
+            sessions.store.listMemberships(actor, sessionId)
+          ]);
+          return Boolean(session && readingPositionOf(session, members, 'human', actor.userId));
+        }
+      },
       reviewPublication: await createLocalOfficePublicationReview({
         db: database,
         runs: runs.store,
@@ -7016,7 +7132,7 @@ export async function startPersonalLocal(
         extract: localDocuments.extractFileText,
         wholeDocument: async (run) => {
           const principal = run.input.principal!;
-          const scopes = await createSqliteSessionOfficeAuthorizer(database)({
+          const scopes = await createSqliteOfficeUseAuthorizer(database)({
             runId: run.id,
             principal: {
               tenantId: run.tenantId,
@@ -7934,6 +8050,45 @@ export async function startPersonalLocal(
         artifacts,
         ...(await localModelGovernance(database))
       });
+    const meetingOwners: MeetingToolOwners = {
+      meetingTask: createSessionMeetingTaskTools(
+        localPermissions!,
+        () => requireNativeService('meeting'),
+        async (run, capability, input, native) => {
+          if (!localApplicationInvocation) throw new Error('meeting_authority_required');
+          return (await localApplicationInvocation.invocation(run, capability, input, native))
+            .invocation;
+        }
+      ),
+      meetingEvidence: createSessionMeetingEvidenceReader(
+        localPermissions!,
+        (actor, sessionId, query) => runtime.context.meeting.evidence(actor, sessionId, query)
+      )
+    };
+    const modelToolOwners: ModelToolOwners | null = modelOperations
+      ? {
+          call: modelOperations,
+          async media(run, input, signal, dispatch) {
+            const validate = () => requireBoundModelMediaCall(runs.store, run, input, dispatch);
+            return createModelMediaOperation(
+              modelOperations,
+              sessionAttachments,
+              documentModelMediaReader(sessionAttachments),
+              documentModelOutputWriter(sessionAttachments),
+              async () => {
+                await validate();
+                if (input.files?.length)
+                  await fileInput(
+                    { tenantId: run.tenantId, userId: run.input.principal!.subject.id },
+                    async () => undefined,
+                    validate
+                  );
+              },
+              localVideoGateway
+            )(run, input, signal);
+          }
+        }
+      : null;
     localTools = new NativeAgentTools({
       searchAssets: (actor, query) => localCatalog(actor, query),
       store: runs.store,
@@ -7948,7 +8103,7 @@ export async function startPersonalLocal(
         'agent.finish',
         'agent.result',
         'session.prompt',
-        'session.question',
+        sessionHumanInputTool.id,
         'session.targets',
         'session.delegation.events',
         'session.delegation.respond',
@@ -7963,19 +8118,14 @@ export async function startPersonalLocal(
         'session.resource.read',
         'session.resource.link',
         'session.title',
-        'session.attachment.read',
-        'session.meeting.read',
-        'session.meeting.next',
-        'session.meeting.update',
+        sessionAttachmentReader.id,
         'skill.read',
         'skill.list_installed',
         'skill-hub.search',
         'skill-hub.request_install',
         'memory.read',
         'memory.write',
-        'session.evidence.read',
-        'session.model.media',
-        'session.model.embed'
+        'session.evidence.read'
       ],
       memory: () => (runtime.context.get('memory')?.available ? localMemory!.provider : null),
       memoryCommands: () =>
@@ -8160,83 +8310,8 @@ export async function startPersonalLocal(
                   return delegationCommands.resolve(tenantId, sessionId, key);
                 }
               },
-              meetingTask: createSessionMeetingTaskTools(
-                localPermissions!,
-                () => requireNativeService('meeting'),
-                async (run, input, native) => {
-                  if (!localApplicationInvocation) throw new Error('meeting_authority_required');
-                  return (
-                    await localApplicationInvocation.invocation(
-                      run,
-                      'session.meeting.update',
-                      input,
-                      native
-                    )
-                  ).invocation;
-                }
-              ),
-              meetingEvidence: createSessionMeetingEvidenceReader(
-                localPermissions!,
-                (actor, sessionId, query) =>
-                  runtime.context.meeting.evidence(actor, sessionId, query)
-              ),
+              resourceRunEvidence: meetingRunEvidence(meetingOwners),
               titles: sessionTitles,
-              ...(modelOperations
-                ? {
-                    media: async (run, input, signal, dispatch) => {
-                      const native = dispatch?.native;
-                      const validate = async () => {
-                        const live = await runs.store.getRun(run.id);
-                        const observed =
-                          native && (await runs.store.readNativeToolDispatch(native));
-                        if (
-                          !native ||
-                          native.runId !== run.id ||
-                          native.callId !== `tool:${dispatch?.callId}` ||
-                          !live?.binding ||
-                          live.status !== 'running' ||
-                          live.barrier.active ||
-                          live.binding.closureDigest !== run.binding?.closureDigest ||
-                          live.leaseGeneration !== run.leaseGeneration ||
-                          !observed ||
-                          observed.capabilityId !== 'session.model.media' ||
-                          executionValueDigest(observed.arguments) !==
-                            executionValueDigest(input) ||
-                          (live.input.sessionContext &&
-                            !(await runs.store.revalidateSessionRun(live.id))?.ok)
-                        )
-                          throw new Error('file_media_dispatch_invalid');
-                      };
-                      return createSessionMediaOperations(
-                        modelOperations,
-                        sessionAttachments,
-                        async () => {
-                          await validate();
-                          if (input.files?.length)
-                            await fileInput(
-                              { tenantId: run.tenantId, userId: run.input.principal!.subject.id },
-                              async () => undefined,
-                              validate
-                            );
-                        },
-                        localVideoGateway
-                      )(run, input, signal);
-                    },
-                    embeddings: async (run, modelIdentifier, request) => {
-                      const principal = run.input.principal;
-                      if (!principal || principal.subject.kind !== 'user')
-                        throw new Error('embedding_user_required');
-                      return createEmbeddingClient(modelOperations, {
-                        tenantId: principal.tenantId,
-                        userId: principal.subject.id,
-                        ...(principal.accountAuthentication
-                          ? { accountAuthentication: principal.accountAuthentication }
-                          : {}),
-                        modelIdentifier
-                      }).embed(request);
-                    }
-                  }
-                : {}),
               ...(localSessionEvidence ? { evidence: localSessionEvidence } : {}),
               ...(sessionDocuments
                 ? {
@@ -8247,7 +8322,7 @@ export async function startPersonalLocal(
                       officeEvidenceAuthorizer(
                         null,
                         sessionDocuments,
-                        createSqliteSessionOfficeAuthorizer(database),
+                        createSqliteOfficeUseAuthorizer(database),
                         documentAccess,
                         runs.store,
                         sessionAttachments.metadata,
@@ -8267,6 +8342,8 @@ export async function startPersonalLocal(
           : null,
       contributions: [
         ...producerContributions,
+        ...meetingToolContributions(() => meetingOwners),
+        ...(modelToolOwners ? modelToolContributions(() => modelToolOwners) : []),
         ...agendaTools(
           () => runtime.context.get('meetingAgenda'),
           async (run, capability, input, _callId, native) => {
@@ -8312,25 +8389,12 @@ export async function startPersonalLocal(
         ...(runtime.context.peerFiles?.tools ?? []),
         ...(runtime.context.peerSync?.tools ?? []),
         ...(runtime.context.peerHandoff?.tools ?? []),
-        ...officeBuiltinTools(runtime.context.office, async (run, capability, input, native) => {
-          if (!localApplicationInvocation) throw new Error('documents_authority_required');
-          return (await localApplicationInvocation.invocation(run, capability, input, native))
-            .invocation;
-        }),
+        ...localDocuments.tools,
         ...whiteboardTools(
           () => runtime.context.get('whiteboard'),
           async (run, capability, input, _callId, native) => {
             if (!localApplicationInvocation) throw new Error('whiteboard_authority_required');
             return localApplicationInvocation.invocation(run, capability, input, native);
-          }
-        ),
-        localSessionOfficeTool(
-          database,
-          localDocuments.invoke,
-          async (run, capability, input, native) => {
-            if (!localApplicationInvocation) throw new Error('documents_authority_required');
-            return (await localApplicationInvocation.invocation(run, capability, input, native))
-              .invocation;
           }
         ),
         ...fileBuiltinTools(
@@ -8575,18 +8639,21 @@ export async function startPersonalLocal(
       },
       metadataOnly
     );
+    const products = new Map<string, CordisPluginDocument['product']>();
     for (const selection of bundleSelections) {
       const projected = await localBundles!.compose(principal, selection, metadataOnly);
       result.tools.push(...projected.tools);
       result.composition.push(...projected.composition);
+      if (projected.product) products.set(sessionPluginSelectionKey(selection), projected.product);
     }
     for (const selection of dataSelections) {
       if (!localData) throw new Error('Data plugin unavailable');
       const data = await localData.compose(principal, selection, metadataOnly);
       result.tools.push(...data.tools);
       result.composition.push(...data.composition);
+      products.set(sessionPluginSelectionKey(selection), data.product);
     }
-    return result;
+    return withSessionPluginProducts(result, products);
   };
   const workspaceSearch = new SqliteWorkspaceSearch(database, config.runtime.workspaceId);
   registerWorkspaceSearchRoutes(app, {
@@ -8656,16 +8723,6 @@ export async function startPersonalLocal(
   });
   registerSessionPluginRoutes(app, {
     catalog: null,
-    ...(localAuthoring
-      ? {
-          hideBundledPackages: [
-            'skill-creator',
-            'agent-creator',
-            'skill-optimizer',
-            'agent-optimizer'
-          ]
-        }
-      : {}),
     cordis: readLocalCordisCatalog,
     search: localCatalog,
     workspaceId: config.runtime.workspaceId,
@@ -8860,7 +8917,8 @@ export async function startPersonalLocal(
     // suffices (the API lane's Redis-relay subclass is cross-process only).
     const previewHub = new SessionPreviewHub();
     const loadLocalSessionComposition = (
-      binding: Parameters<typeof sessionPluginComposition>[0]
+      binding: Parameters<typeof sessionPluginComposition>[0],
+      lifecycle?: Parameters<typeof sessionPluginComposition>[5]
     ) => {
       // Every entry in one composition resolves against the same actor-scoped
       // catalog, and the projection is a full directory recompute per call.
@@ -8929,7 +8987,8 @@ export async function startPersonalLocal(
             throw new Error('Sealed Cordis module is unavailable');
           return registration;
         },
-        withLocalBindingCommitGuard
+        withLocalBindingCommitGuard,
+        lifecycle
       );
     };
     localGraphCompositions = new GraphSessionCompositions({
@@ -8963,7 +9022,7 @@ export async function startPersonalLocal(
         },
         currentActor: resolveActor,
         service: () => runs.agent(),
-        wake: () => (sessionLoop ?? executionPump)?.kick()
+        wake: () => runInHostContext(() => (sessionLoop ?? executionPump)?.kick())
       });
     }
 
@@ -8974,22 +9033,23 @@ export async function startPersonalLocal(
       ...(restoreBrowserPage ? { restoreBrowserPage } : {}),
       ...(localConnectionPreparation ? { preparation: localConnectionPreparation } : {}),
       maxConcurrentRuns: config.runtime.maxConcurrentAttempts,
-      onReleased: () => sessionLoop?.kick(),
-      onCapacityAvailable: () => sessionLoop?.kick(),
+      onReleased: sessionKick,
+      onCapacityAvailable: sessionKick,
       bootstrap: runtime.harness,
       ledger: sqliteRunLedger,
       sessionPlugins: loadLocalSessionComposition,
-      pluginLifecycle: ({ runId, sessionId, tenantId }) =>
+      pluginLifecycle: ({ runId, sessionId, sourceInputSeq, tenantId }) =>
         sessionId
           ? (update) => {
-              const { title, installationId, controlVersion } = update;
+              const { title, ...checkpoint } = update;
+              const { installationId, controlVersion } = checkpoint;
               void pluginLifecycle!
                 .write(
                   { tenantId },
                   sessionId,
                   runId,
-                  { installationId, controlVersion, title },
-                  update,
+                  { installationId, controlVersion, title, sourceInputSeq },
+                  checkpoint,
                   new Date()
                 )
                 .catch((err: unknown) =>
@@ -9030,10 +9090,9 @@ export async function startPersonalLocal(
                 await peerDelegation?.assertRun(input.runId, input.tenantId);
                 return createRunToolApprovalPolicy(
                   runs.store,
-                  createSqliteSessionApprovalPolicy(
+                  sqliteSessionOwnershipPolicy(
                     database,
                     runs.store,
-                    sessionDocuments!,
                     () => localAuthoring?.sessionOwnedTools() ?? []
                   ),
                   localPermissions
@@ -9227,14 +9286,15 @@ export async function startPersonalLocal(
   }
   // A durable admission wakes the session loop and asks the bridge to route
   // the run. A failed route is retried by the loop's adoption pass.
-  submissionWake.wake = (runId: string) => {
-    sessionLoop?.kick();
-    if (bridge !== undefined) {
-      void bridge.router.route(runId).catch((error: unknown) => {
-        app.log.warn(error, `personal-local bridge route after submit failed for ${runId}`);
-      });
-    }
-  };
+  submissionWake.wake = (runId) =>
+    runInHostContext(() => {
+      sessionLoop?.kick();
+      if (bridge !== undefined) {
+        void bridge.router.route(runId).catch((error: unknown) => {
+          app.log.warn(error, `personal-local bridge route after submit failed for ${runId}`);
+        });
+      }
+    });
   // E-CEIL (A02 slice 34): the identity domain is the single authority for
   // the actor's ceiling facts. The port is async while the shared session
   // routes resolve their actor synchronously by contract — so this entry
@@ -9303,7 +9363,7 @@ export async function startPersonalLocal(
           runs: runsLedger.store,
           reader: lineage.reader,
           documents: sessionDocuments,
-          sourceScopes: createSqliteSessionOfficeAuthorizer(database),
+          sourceScopes: createSqliteOfficeUseAuthorizer(database),
           documentAccess,
           attachmentMetadata: sessionAttachments.metadata,
           owner: () => owners.current(),
@@ -9357,7 +9417,7 @@ export async function startPersonalLocal(
               ? officeEvidenceAuthorizer(
                   null,
                   sessionDocuments,
-                  createSqliteSessionOfficeAuthorizer(database),
+                  createSqliteOfficeUseAuthorizer(database),
                   documentAccess,
                   runsLedger.store,
                   sessionAttachments.metadata,
@@ -9419,7 +9479,7 @@ export async function startPersonalLocal(
               officeEvidenceAuthorizer(
                 null,
                 sessionDocuments,
-                createSqliteSessionOfficeAuthorizer(database),
+                createSqliteOfficeUseAuthorizer(database),
                 documentAccess,
                 runsLedger.store,
                 sessionAttachments.metadata,
@@ -9637,7 +9697,7 @@ export async function startPersonalLocal(
           }
         };
       },
-      kickExecution: () => sessionLoop?.kick(),
+      kickExecution: sessionKick,
       routeRun: async (run) => (await bridge?.router.route(run.id)) ?? 'unrouted',
       ...(bridge ? { cancelBridgedRun: (id) => bridge.orchestrator.cancelBridgedRun(id) } : {}),
       bridgedApprovals: new SqliteRunToolApprovalPort(database),
@@ -9654,10 +9714,6 @@ export async function startPersonalLocal(
       ...(localPermissions ? { capabilityPermissions: localPermissions } : {})
     });
   }
-  let sessionLoop: ReturnType<typeof createPersonalLocalSessionLoop> | undefined;
-  const sessionKick = (): void => {
-    sessionLoop?.kick();
-  };
   submissionWake.settled = sessionKick;
   const localSteer = runsLedger
     ? createSessionSteerDelivery({
@@ -9671,7 +9727,6 @@ export async function startPersonalLocal(
         ...(bridge ? { bridge: bridge.orchestrator } : {})
       })
     : undefined;
-  let localModelRouting: import('@keeco/execution-plane').SessionModelSelectionPort | undefined;
   const lazySessionExecution: SessionExecutionPort | undefined =
     runsLedger === undefined
       ? undefined
@@ -9691,11 +9746,7 @@ export async function startPersonalLocal(
               h2h: companion,
               ...(localModelRouting
                 ? {
-                    modelSelection: {
-                      select: (request, signal) =>
-                        runtime.context.get('modelRouting')?.select(request, signal) ??
-                        Promise.resolve(null)
-                    }
+                    modelSelection: localModelRouting
                   }
                 : {}),
               ...(secrets
@@ -9750,6 +9801,11 @@ export async function startPersonalLocal(
               },
               workspaceId: config.runtime.workspaceId,
               // Seal exactly the tools provided by the mounted plugin owners.
+              serviceToolScope: meetingServiceToolScope,
+              documentReferenceTools:
+                localTools?.capabilities.filter(
+                  (id) => localTools?.describeCapability(id)?.sessionDocumentReferences
+                ) ?? [],
               // Producer tools enter a Run through the operations selected for this session.
               nativeTools: (localTools?.capabilities ?? []).filter(
                 (id) =>
@@ -9862,7 +9918,12 @@ export async function startPersonalLocal(
                       understandAttachment: attachmentParsing.understandAttachment
                     }
                   : {}),
-                ...(sessionDocuments ? { documents: sessionDocuments } : {})
+                ...(sessionDocuments
+                  ? {
+                      verifyDocumentReferences: (actor, references) =>
+                        verifySessionDocumentReferences(sessionDocuments!, actor, references)
+                    }
+                  : {})
               },
               ...(sessionMessages ? { messages: sessionMessages } : {})
             });
@@ -10662,18 +10723,7 @@ export async function startPersonalLocal(
   app.get('/api/center/v1/me', meHandler);
   if (secrets) {
     const catalog = runtime.context.personalLocalModelCatalog.catalog;
-    const credentials = new ProviderCredentialResolver(await secrets.box());
-    const modelService = new ModelCatalogService(
-      catalog,
-      credentials,
-      new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
-      new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]),
-      // B04 parity: a provider change hot-swaps the governed route set for
-      // subsequent dispatches (in-flight requests keep the registration
-      // they resolved, C08.12). The holder is unfilled on hosts without the
-      // A2 bridge — the catalog then serves reads/writes only, as before.
-      () => catalogRouteRefresh.refresh?.()
-    );
+    const modelService = localModelService!;
     companionModels = async (accountId, selection) => {
       const actor = await resolveActor();
       if (!actor || actor.ownerId !== accountId) return null;
@@ -10693,37 +10743,6 @@ export async function startPersonalLocal(
       ];
       return rows.some((row) => row.id === id || row.modelId === id) ? id : null;
     };
-    localModelRouting = await mountModelRouting({
-      composition: runtime.composition,
-      controls: runtimePluginControls,
-      app,
-      context: runtime.context,
-      store: await modelRoutingStore({ sqlite: database }),
-      actor: async (request) => {
-        const actor = request.localActor;
-        if (!actor?.ownerId) throw new Error('authentication_required');
-        return { ...actor, ownerId: actor.ownerId, admin: false };
-      },
-      executionActor: async (request) => {
-        const actor = await resolveActor();
-        if (
-          !actor?.ownerId ||
-          request.principal.subject.kind !== 'user' ||
-          request.principal.subject.id !== actor.userId ||
-          request.principal.tenantId !== actor.tenantId
-        )
-          throw new Error('authentication_required');
-        return { ...actor, ownerId: actor.ownerId, admin: false };
-      },
-      models: async (actor) => [
-        ...(await modelService.listModelsForUser(actor, 'execution', 'language')),
-        ...(await connectedModels.views(
-          { tenantId: actor.tenantId, userId: actor.userId! },
-          'language'
-        ))
-      ],
-      defaultModel: (actor) => connectedModels.defaultView(actor, modelService, catalog)
-    });
     registerRuntimeModeRoutes(app, {
       resolveActor: (request) => request.localActor,
       resolveReadiness: async (actor) =>

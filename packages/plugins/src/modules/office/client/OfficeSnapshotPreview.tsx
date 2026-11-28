@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useState } from 'react';
@@ -110,9 +111,7 @@ export function OfficeSnapshotPreview({
             </TextButton>
           </StatusNotice>
         ) : !view ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取这份快照…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取这份快照…')} />
         ) : (
           <OfficeSnapshotContent view={view} read={read} />
         ))}

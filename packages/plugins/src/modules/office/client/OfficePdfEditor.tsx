@@ -612,6 +612,7 @@ export default function OfficePdfEditor({
         {onReferenceSelection && !hasLocalSelection ? (
           <TextButton
             className="office-reference-page-action"
+            hoverStyle="outlined"
             autoInsertSpace={false}
             htmlType="button"
             disabled={
@@ -1021,7 +1022,7 @@ export default function OfficePdfEditor({
               autoInsertSpace={false}
               htmlType="submit"
               disabled={locked || !note.text.trim()}
-              type="text"
+              type="primary"
             >
               {interfaceCopy('完成批注')}
             </TextButton>

@@ -127,7 +127,9 @@ it('requires a selection, an editable sheet, and the matching sizing command', (
   expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
   expect(sheetResizeDisabled('autoHeight', true, false, ['setRowHeight'])).toBe(false);
   expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth'])).toBe(true);
-  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth', 'setRowHeight'])).toBe(false);
+  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth', 'setRowHeight'])).toBe(
+    false
+  );
   expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
 });

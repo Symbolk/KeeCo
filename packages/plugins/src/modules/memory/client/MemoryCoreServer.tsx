@@ -11,7 +11,7 @@ import {
   Share2,
   type LucideIcon
 } from 'lucide-react';
-import { Modal, StatusSteps, Switch } from '@keeco/components/basic';
+import { Button, Modal, StatusSteps, Switch } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   PluginAccountRow,
@@ -260,8 +260,7 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
       </PluginConnectionSection>
       <PluginConnectionSection title={copy('共享与连接')}>
         {local && state === 'running' && (
-          <button
-            type="button"
+          <Button
             className="memory-setting-card"
             aria-haspopup="dialog"
             onClick={() => setDialog({ kind: 'sharing' })}
@@ -272,10 +271,9 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
               detail={copy('按客户端设置记忆范围和读写权限。')}
             />
             <ChevronRight size={16} aria-hidden />
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
+        <Button
           className="memory-setting-card"
           aria-haspopup="dialog"
           onClick={() => setDialog({ kind: 'connections' })}
@@ -286,7 +284,7 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
             detail={copy('配置外部 LinkeeMem 服务的地址和凭据。')}
           />
           <ChevronRight size={16} aria-hidden />
-        </button>
+        </Button>
         {libraries.isError && (
           <LoadFailure title={copy('无法读取独立记忆库')} onRetry={libraries.refetch} />
         )}

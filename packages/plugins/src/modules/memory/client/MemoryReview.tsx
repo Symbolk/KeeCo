@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MemoryReview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -196,9 +197,7 @@ export function MemoryReview({
         <div className="memory-review-body">
           {label && <p className="memory-muted">{label}</p>}
           {busy && (mode !== 'history' || !history.length) ? (
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('正在读取记忆')}
-            </StatusNotice>
+            <ContentState busy title={interfaceCopy('正在读取记忆')} />
           ) : error && (mode !== 'history' || !history.length) ? (
             <StatusNotice as="p" tone="error" role="alert">
               {error}
@@ -236,9 +235,7 @@ export function MemoryReview({
                     </StatusNotice>
                   ) : null}
                   {versionLoading ? (
-                    <StatusNotice as="p" tone="loading" role="status">
-                      {interfaceCopy('正在读取版本内容')}
-                    </StatusNotice>
+                    <ContentState busy title={interfaceCopy('正在读取版本内容')} />
                   ) : versionError ? (
                     <StatusNotice as="p" tone="error" role="alert">
                       {versionError}

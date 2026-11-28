@@ -1,4 +1,4 @@
-import { linkeeMemConnection, memoryManagement } from '../public.js';
+import { linkeeMemConnection, linkeeMemWorkspaceSurface, memoryManagement } from '../public.js';
 import type { Plugin } from '@keeco/cordis';
 import type { MemoryUIHost } from './host';
 import type { SurfaceProps, UIContribution } from '@keeco/shared/pluginUI/index';
@@ -11,8 +11,7 @@ function workspaceContribution(librariesOnly: boolean): UIContribution {
     pluginKey: librariesOnly ? linkeeMemConnection.serverName : memoryManagement.key,
     version: memoryManagement.version,
     contractVersion: 1,
-    id: 'linkeemem.workspace',
-    slot: 'market.section',
+    ...linkeeMemWorkspaceSurface,
     load: async () => {
       const { default: Workspace } = await import('./LinkeeMemWorkspace');
       return () => <Workspace librariesOnly={librariesOnly} />;

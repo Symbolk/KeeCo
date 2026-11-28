@@ -124,7 +124,7 @@ export function MemoryConnectionPanel({
             </Button>
           ) : granted && !editing ? (
             <>
-              <Button disabled={busy} onClick={() => setEditing(true)}>
+              <Button variant="outlined" disabled={busy} onClick={() => setEditing(true)}>
                 {copy('编辑授权')}
               </Button>
               <Button type="primary" disabled={busy} onClick={() => void act('enable')}>

@@ -240,13 +240,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(offer).toMatchObject({
       key: 'memory',
       packageKey: 'linkeemem',
-      localizedTags: { 'zh-CN': ['共享记忆'], en: ['Shared memory'] },
-      contents: { skills: [{ key: 'linkeemem', instruction: expect.stringMatching(/\S/) }] },
+      localizedTags: { 'zh-CN': ['灵玑', '共享记忆'], en: ['LinkeeOS', 'Shared memory'] },
+      contents: { skills: [{ key: 'skill:linkeemem', instruction: expect.stringMatching(/\S/) }] },
       components: [
         {
           id: 'skill:linkeemem',
           kind: 'agent-skill',
-          displayName: { 'zh-CN': 'LinkeeMem 记忆使用指南', en: 'LinkeeMem memory guide' },
+          displayName: { 'zh-CN': '灵玑众忆记忆使用指南', en: 'LinkeeMem memory guide' },
           localizedTags: {
             'zh-CN': ['记忆召回', '技能提炼'],
             en: ['Memory recall', 'Skill capture']
@@ -255,7 +255,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
         {
           id: 'mcp:linkeemem',
           kind: 'mcp-server',
-          displayName: { 'zh-CN': 'LinkeeMem 记忆服务', en: 'LinkeeMem memory service' },
+          displayName: { 'zh-CN': '灵玑众忆记忆服务', en: 'LinkeeMem memory service' },
           localizedTags: { 'zh-CN': ['记忆读写', '团队记忆'], en: ['Memory access', 'Team memory'] }
         }
       ]

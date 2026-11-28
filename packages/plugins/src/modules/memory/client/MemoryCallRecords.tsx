@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { NotebookText } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -73,9 +74,7 @@ export default function MemoryCallRecords({
             </Button>
           </StatusNotice>
         ) : !record ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取记忆')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取记忆')} />
         ) : (
           <>
             {record.state !== 'entered' ? (

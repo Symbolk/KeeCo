@@ -205,7 +205,7 @@ export function MemoryDocument({
           tone="error"
           title={error}
           actions={
-            <ControlButton onClick={() => setRetry((v) => v + 1)}>
+            <ControlButton type="primary" onClick={() => setRetry((v) => v + 1)}>
               {interfaceCopy('重试')}
             </ControlButton>
           }

@@ -78,6 +78,7 @@ export type UnderlineStyle =
 
 /** Format-specific inspect views returned by the document engines. */
 export interface DocxBlock {
+  sectionIndex?: number;
   /** Native text regions before/between/after immutable pictures. */
   textSegments?: string[];
   blockId: string;
@@ -252,7 +253,18 @@ export interface XlsxCellFormat {
   styleName?: string;
 }
 
+export interface WordPageStoryParagraph {
+  align?: 'left' | 'center' | 'right';
+  rule?: boolean;
+  runs: Array<{ text: string } | { field: 'page' }>;
+}
+
 export interface OfficeInspectResult {
+  /** Default header/footer content for each Word section, in document order. */
+  pageStories?: Array<{
+    header?: WordPageStoryParagraph[];
+    footer?: WordPageStoryParagraph[];
+  }>;
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
   pageLayout?: {
     pageSize: string;

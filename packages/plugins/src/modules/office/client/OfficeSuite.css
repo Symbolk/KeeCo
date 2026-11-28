@@ -96,16 +96,29 @@
   box-shadow: 0 3px 12px #2534490c;
   zoom: var(--office-document-zoom, 1);
 }
-.office-word-page-number {
-  position: absolute;
-  bottom: 24px;
-  left: 0;
-  right: 0;
-  text-align: center;
+.office-word-story [data-word-page-field] {
   font:
-    11px Georgia,
+    10pt Georgia,
     serif;
   color: #939ba8;
+}
+.office-word-story {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-inline: inherit;
+  font-size: 10pt;
+  line-height: 1.2;
+  white-space: pre-wrap;
+}
+.office-word-story.is-header {
+  top: 24px;
+}
+.office-word-story.is-footer {
+  bottom: 24px;
+}
+.office-word-story p {
+  margin: 0;
 }
 .office-word-paragraph[contenteditable] {
   min-height: 1.25em;

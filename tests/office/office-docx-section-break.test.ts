@@ -75,8 +75,11 @@ describe('insertSectionBreak', () => {
     expect(documentXml(result).match(/<w:sectPr/g)?.length).toBe(2);
   });
 
-  it('keeps header and footer references only on the trailing section', () => {
-    const themed = engine.create('分节', 'plain').document;
+  it('preserves shared header and footer references on both sections', () => {
+    const themed = engine.apply(blank(), [
+      { type: 'insertPageNumber', target: 'header' },
+      { type: 'insertPageNumber', target: 'footer' }
+    ]).document;
     const countReferences = (content: Uint8Array) => {
       const xml = documentXml(content);
       return {
@@ -97,15 +100,93 @@ describe('insertSectionBreak', () => {
       }
     ]).document;
     const xml = documentXml(result);
-    // The copy carries geometry but claims no story part, so the document-wide
-    // reference counts are unchanged: the trailing section keeps its stories.
+    // Both sections retain the same stories.
     const addedSection = xml.slice(xml.indexOf('<w:sectPr>'), xml.indexOf('</w:sectPr>'));
     expect(addedSection).toContain('<w:pgSz');
-    expect(addedSection).not.toContain('footerReference');
-    expect(addedSection).not.toContain('headerReference');
-    expect(countReferences(result)).toEqual(before);
+    expect(addedSection).toContain('footerReference');
+    expect(addedSection).toContain('headerReference');
+    expect(countReferences(result)).toEqual({
+      footer: before.footer * 2,
+      header: before.header * 2
+    });
+    expect(addedSection.match(/<w:(?:header|footer)Reference[^>]*\/>/g)).toEqual(
+      trailingSection(xml).match(/<w:(?:header|footer)Reference[^>]*\/>/g)
+    );
+    const sourceArchive = new OoxmlPackage(themed);
+    const resultArchive = new OoxmlPackage(result);
+    expect(resultArchive.names()).toEqual(sourceArchive.names());
+    for (const name of sourceArchive.names()) {
+      if (name !== 'word/document.xml')
+        expect(resultArchive.part(name)).toEqual(sourceArchive.part(name));
+    }
     // The trailing section still holds the theme's stories.
     expect(trailingSection(xml)).toContain('footerReference');
+  });
+
+  it.each(['continuous', 'nextPage'] as const)(
+    'splits an earlier section with %s without changing later sections',
+    (breakType) => {
+      const source = blank();
+      const originalSection =
+        '<w:sectPr w:rsidR="00112233"><w:type w:val="oddPage"/>' +
+        '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:left="1000" w:right="1200"/>' +
+        '<w:cols w:num="1"/></w:sectPr>';
+      const lastSection =
+        '<w:sectPr><w:type w:val="evenPage"/>' +
+        '<w:pgSz w:w="16838" w:h="11906"/><w:cols w:num="2"/></w:sectPr>';
+      const body =
+        '<w:p w14:paraId="00000001"><w:r><w:t>Alpha</w:t></w:r></w:p>' +
+        '<w:p w14:paraId="00000002"><w:pPr>' +
+        originalSection +
+        '</w:pPr><w:r><w:t>Beta</w:t></w:r></w:p>' +
+        '<w:p w14:paraId="00000003"><w:r><w:t>Gamma</w:t></w:r></w:p>' +
+        lastSection;
+      const xml = documentXml(source).replace(
+        /(<w:body[^>]*>)[\s\S]*?(<\/w:body>)/,
+        (_match, open: string, close: string) => open + body + close
+      );
+      const rebuilt = new OoxmlPackage(source).replace(
+        'word/document.xml',
+        new TextEncoder().encode(xml)
+      );
+      const first = blocks(rebuilt).find((block) => block.text === 'Alpha')!;
+      const result = engine.apply(rebuilt, [
+        {
+          type: 'insertSectionBreak',
+          blockId: first.blockId,
+          expectedText: first.text,
+          breakType
+        }
+      ]).document;
+      const sections = documentXml(result).match(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g)!;
+      expect(sections).toHaveLength(3);
+      // The preceding half retains geometry, attributes and the old start type.
+      expect(sections[0]).toBe(originalSection);
+      expect(sections[1]).toBe(
+        originalSection.replace(
+          '<w:type w:val="oddPage"/>',
+          breakType === 'nextPage' ? '' : '<w:type w:val="continuous"/>'
+        )
+      );
+      expect(sections[2]).toBe(lastSection);
+      expect(engine.inspect(result).metadata['pageLayout']).toMatchObject({ columns: 2 });
+    }
+  );
+
+  it('places a new section type after story references and before page geometry', () => {
+    const source = engine.apply(blank(), [{ type: 'insertPageNumber', target: 'header' }]).document;
+    const first = blocks(source)[0]!;
+    const result = engine.apply(source, [
+      {
+        type: 'insertSectionBreak',
+        blockId: first.blockId,
+        expectedText: first.text,
+        breakType: 'continuous'
+      }
+    ]).document;
+    const section = trailingSection(documentXml(result));
+    expect(section.indexOf('headerReference')).toBeLessThan(section.indexOf('w:type'));
+    expect(section.indexOf('w:type')).toBeLessThan(section.indexOf('w:pgSz'));
   });
 
   it('refuses to split a paragraph that already ends a section', () => {

@@ -4925,7 +4925,33 @@ it.each(['compact', 'professional', 'quick'])(
 it.each(['header', 'footer'] as const)(
   'inserts a %s page number through the compact Insert menu',
   async (target) => {
-    const label = target === 'header' ? '位于页眉' : '位于页脚';
+    const label = target === 'header' ? '设置页眉' : '设置页脚';
+    vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+      if (operation === 'transact') {
+        const removing = (input.commands as { type: string }[])[0]?.type === 'removePageNumber';
+        view = {
+          ...view,
+          version: view.version + 1,
+          digest: `word-${view.version + 1}`,
+          result: {
+            inspect: {
+              ...view.result?.inspect,
+              pageStories: [
+                {
+                  [target]: removing
+                    ? [{ runs: [{ text: '原有内容' }] }]
+                    : [
+                        { runs: [{ text: '原有内容' }] },
+                        { align: 'center', runs: [{ field: 'page' }] }
+                      ]
+                }
+              ]
+            }
+          }
+        };
+      }
+      return view;
+    });
     render(<OfficeDocumentEditor documentId="word" name="页码.docx" onClose={() => {}} />);
     fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
     fireEvent.click(screen.getByRole('button', { name: '菜单' }));
@@ -4943,6 +4969,39 @@ it.each(['header', 'footer'] as const)(
         expect.anything()
       )
     );
+    const story = await waitFor(() => {
+      const node = document.querySelector(`.office-word-story.is-${target}`);
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(story.textContent).toBe('原有内容1');
+    expect(story.querySelector('[data-word-page-field]')?.textContent).toBe('1');
+    // Reopen the menu after the saved inspect response: the same entry now
+    // removes the page field rather than issuing another insert.
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页码/ }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: target === 'header' ? '取消页眉' : '取消页脚' })
+    );
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({ commands: [{ type: 'removePageNumber', target }] }),
+        expect.anything()
+      )
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector(`.office-word-story.is-${target} [data-word-page-field]`)
+      ).toBeNull()
+    );
+    expect(document.querySelector(`.office-word-story.is-${target}`)?.textContent).toBe('原有内容');
+    expect(document.querySelector('.office-word-page-number')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页码/ }));
+    expect(await screen.findByRole('button', { name: label })).toBeDefined();
   }
 );
 

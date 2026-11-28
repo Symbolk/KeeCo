@@ -72,12 +72,12 @@ export function wordPageNumberItems(
     pending('current', '当前位置'),
     {
       key: 'header',
-      label: tools.header ?? interfaceCopy('位于页眉'),
+      label: tools.header ?? interfaceCopy('设置页眉'),
       disabled: !tools.header
     },
     {
       key: 'footer',
-      label: tools.footer ?? interfaceCopy('位于页脚'),
+      label: tools.footer ?? interfaceCopy('设置页脚'),
       disabled: !tools.footer
     }
   ];

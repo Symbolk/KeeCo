@@ -501,7 +501,7 @@ final class KeeTrustedChatTests: XCTestCase {
     }
     _ = try await invoke(engine, "meeting.command", ["sessionId": id, "command": ["action": "state", "status": "ended", "durationMs": 30000, "captureId": capture]])
     let capabilities = try await invoke(engine, "capability.authorizations.list", [:])["capabilities"] as? [[String: Any]] ?? []
-    let cap = try XCTUnwrap(capabilities.first { $0["id"] as? String == "session.meeting.update" })
+    let cap = try XCTUnwrap(capabilities.first { $0["id"] as? String == "meeting.notes.update" })
     _ = try await invoke(engine, "capability.mode.set", ["capability": cap["id"]!, "definitionDigest": cap["definitionDigest"]!, "revision": cap["settingsRevision"]!, "mode": "ask"])
     let analyzed = try await invoke(engine, "meeting.command", ["sessionId": id, "command": ["action": "analyze", "modelId": config["modelId"]!]])
     XCTAssertNil(analyzed["ok"] as? Bool == false ? analyzed["message"] : nil)
@@ -512,7 +512,7 @@ final class KeeTrustedChatTests: XCTestCase {
       if let runId = (detail["liveRun"] as? [String: Any])?["runId"] as? String {
         let approvals = try await invoke(engine, "run.approvals", ["runId": runId])["approvals"] as? [[String: Any]] ?? []
         if let pending = approvals.first(where: { $0["status"] as? String == "pending" }) {
-          XCTAssertEqual(pending["capabilityId"] as? String, "session.meeting.update")
+          XCTAssertEqual(pending["capabilityId"] as? String, "meeting.notes.update")
           if !approvalVerified {
             await withCheckedContinuation { done in engine.close { _ in done.resume() } }
             engine = try await open(file, vault)

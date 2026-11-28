@@ -4,7 +4,7 @@ import { applicationCatalog } from '../../shared/applications/catalog';
 import { workspaceNavEntries } from './workspaceNavEntries';
 import { createPortal } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { lazy, useContext, useEffect, useState } from 'react';
+import { lazy, useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { SettingsCenter } from '../settings/SettingsCenter';
 import {
   createMemoryRouter,
@@ -19,11 +19,15 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
-import SessionLayout, { type SessionLayoutContext } from '../session/SessionLayout';
+import SessionLayout, {
+  useSharedSessionLayout,
+  type SessionLayoutContext
+} from '../session/SessionLayout';
 import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
+import { CapabilitiesWorkspace } from './CapabilitiesWorkspace';
 
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
@@ -47,7 +51,9 @@ const state = vi.hoisted(() => ({
     productSurface: 'application' as 'application' | 'web'
   },
   appearance: { style: 'web', compact: false },
-  emptyHistory: false
+  emptyHistory: false,
+  homeStartup: undefined as Promise<void> | undefined,
+  historyStartup: undefined as Promise<void> | undefined
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: state.user })
@@ -67,11 +73,14 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: async () => ({ available: state.emptyHistory, projects: [] })
 }));
 vi.mock('../session/sessionApi', () => ({
-  listSessions: async () => ({
-    sessions: state.emptyHistory
-      ? []
-      : [{ id: 'one', title: '已有会话', updatedAt: '2026-10-16', lifecycle: 'open' }]
-  })
+  listSessions: async () => {
+    await state.historyStartup;
+    return {
+      sessions: state.emptyHistory
+        ? []
+        : [{ id: 'one', title: '已有会话', updatedAt: '2026-10-16', lifecycle: 'open' }]
+    };
+  }
 }));
 vi.mock('../desktop/WorkspaceSearch', () => ({
   WorkspaceSearch: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
@@ -89,6 +98,19 @@ vi.mock('../../shared/hooks/useCompactViewport', () => ({
 function MockHome({ unified, openingText }: { unified?: boolean; openingText?: string }) {
   const opening = useContext(HomeSessionOpeningContext);
   const navigate = useNavigate();
+  const reportStartup = useSharedSessionLayout()?.reportHomeStartupPending;
+  useLayoutEffect(() => {
+    if (!reportStartup || !state.homeStartup) return;
+    let active = true;
+    reportStartup(true);
+    void state.homeStartup.then(() => {
+      if (active) reportStartup(false);
+    });
+    return () => {
+      active = false;
+      reportStartup(undefined);
+    };
+  }, [reportStartup]);
   return (
     <div aria-label="首页内容">
       <label>
@@ -172,7 +194,14 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
     { path: '/automations', element: <Editor name="自动化" /> },
     { path: '/projects', element: <Editor name="项目" /> },
     { path: '/applications', element: <Editor name="应用" /> },
-    { path: '/market/:tab', element: <Editor name="商店" /> }
+    {
+      path: '/market/:tab',
+      element: (
+        <CapabilitiesWorkspace>
+          <Editor name="商店" />
+        </CapabilitiesWorkspace>
+      )
+    }
   ];
   const router = createMemoryRouter(
     [{ element: <DesktopWorkspace routes={routes} />, children: routes }],
@@ -199,17 +228,42 @@ afterEach(() => {
   };
   state.appearance = { style: 'web', compact: false };
   state.emptyHistory = false;
+  state.homeStartup = undefined;
+  state.historyStartup = undefined;
+});
+
+it('keeps one startup skeleton until the first home and visible history reads both settle', async () => {
+  let finishHome!: () => void;
+  let finishHistory!: () => void;
+  state.homeStartup = new Promise((resolve) => {
+    finishHome = resolve;
+  });
+  state.historyStartup = new Promise((resolve) => {
+    finishHistory = resolve;
+  });
+  setup();
+  const indicator = screen.getByRole('status', { name: '加载中' });
+  const workspace = screen.getByLabelText('首页草稿').closest('.sess-root');
+  expect(workspace?.hasAttribute('inert')).toBe(true);
+  expect(screen.queryByText('读取中…', { exact: true })).toBeNull();
+  await act(async () => finishHome());
+  expect(screen.getByRole('status', { name: '加载中' })).toBe(indicator);
+  expect(workspace?.hasAttribute('inert')).toBe(true);
+  await act(async () => finishHistory());
+  expect(screen.queryByRole('status', { name: '加载中' })).toBeNull();
+  expect(workspace?.hasAttribute('inert')).toBe(false);
+  expect(screen.getByRole('link', { name: '已有会话' })).toBeTruthy();
 });
 
 it('opens project management below Kee as its own retained surface', async () => {
   setup();
   const rail = await screen.findByRole('navigation', { name: '主导航' });
-  const entries = rail.querySelector('.workspace-rail-primary')?.children;
+  const entries = rail.querySelectorAll('.workspace-rail-primary > a');
   expect(
-    Array.from(entries ?? [])
+    Array.from(entries)
       .slice(0, 3)
       .map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页，收起会话侧栏', 'Kee', '项目']);
+  ).toEqual(['主页', 'Kee', '项目']);
   fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
   await screen.findByLabelText('项目草稿');
   expect(
@@ -284,8 +338,11 @@ describe('unified application shell', () => {
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual(workspaceNavEntries.filter(({ key }) => key !== 'home').map(({ title }) => title));
-    const home = within(rail).getByRole('button', { name: '主页，收起会话侧栏' });
+    ).toEqual([
+      '主页',
+      ...workspaceNavEntries.filter(({ key }) => key !== 'home').map(({ title }) => title)
+    ]);
+    const home = within(rail).getByRole('link', { name: '主页' });
     expect(home.textContent).toBe('');
     expect(home.querySelector('[data-icon="home"]')?.hasAttribute('data-active')).toBe(true);
     const capability = within(rail).getByRole('link', { name: '能力' });
@@ -314,6 +371,37 @@ describe('unified application shell', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: '设置' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('toggles the capability sidebar from the rail and keeps its state on return', async () => {
+    const router = setup('/market/plugins?search=插件');
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    const panel = screen.getByRole('navigation', { name: '能力分类' }).closest('aside');
+    const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
+    const home = within(rail).getByRole('link', { name: '主页' });
+    const draft = (await screen.findByLabelText('商店草稿')) as HTMLInputElement;
+    fireEvent.change(draft, { target: { value: '正在编辑' } });
+    const location = router.state.location;
+
+    expect(toggle.getAttribute('aria-controls')).toBe(panel?.id);
+    expect(toggle.parentElement?.nextElementSibling).toBe(home);
+    fireEvent.click(toggle);
+    expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel?.hidden).toBe(true);
+    expect(screen.queryByRole('navigation', { name: '能力分类' })).toBeNull();
+    expect(router.state.location).toBe(location);
+    expect(draft.value).toBe('正在编辑');
+
+    fireEvent.click(home);
+    expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
+    fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
+    expect(await within(rail).findByRole('button', { name: '展开侧栏' })).toBe(toggle);
+    expect(router.state.location.search).toBe(location.search);
+    expect((screen.getByLabelText('商店草稿') as HTMLInputElement).value).toBe('正在编辑');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('navigation', { name: '能力分类' }).closest('aside')).toBe(panel);
   });
 
   it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {
@@ -371,12 +459,14 @@ describe('unified application shell', () => {
   it('opens one global search from the shortcut and main entry without a conversation search', async () => {
     setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const historyToggle = within(rail).getByRole('button', { name: '主页，收起会话侧栏' });
+    const historyToggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
+    const home = within(rail).getByRole('link', { name: '主页' });
     expect(historyToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(rail.querySelector('.workspace-rail-primary')?.firstElementChild).toBe(historyToggle);
+    expect(historyToggle.parentElement?.nextElementSibling).toBe(home);
     expect(rail.querySelector('img')).toBeNull();
-    expect(within(rail).queryByRole('button', { name: '主页，展开会话侧栏' })).toBeNull();
+    expect(within(rail).queryByRole('button', { name: '展开会话侧栏' })).toBeNull();
     const history = screen.getByRole('navigation', { name: '会话历史' });
+    expect(historyToggle.getAttribute('aria-controls')).toBe(history.id);
     expect(within(history).getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/');
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
@@ -402,7 +492,7 @@ describe('unified application shell', () => {
       await waitFor(() =>
         expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
       );
-      expect(screen.queryByRole('button', { name: '主页，展开会话侧栏' })).toBeNull();
+      expect(within(rail).queryByRole('button', { name: /会话侧栏/ })).toBeNull();
     }
     fireEvent.click(within(rail).getByRole('link', { name: '主页' }));
     await waitFor(() => expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history));
@@ -411,24 +501,23 @@ describe('unified application shell', () => {
     ).toBe('false');
     fireEvent.click(within(history).getByRole('link', { name: '新会话' }));
     await screen.findByLabelText('首页草稿');
-    expect(
-      within(rail).getByRole('button', { name: '主页，收起会话侧栏' }).getAttribute('aria-current')
-    ).toBe('page');
+    expect(within(rail).getByRole('link', { name: '主页' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
   });
 
   it('shows only the Home link on direct application entry', async () => {
     setup('/files');
     await screen.findByLabelText('文件草稿');
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '主页，展开会话侧栏' })).toBeNull();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const homeEntry = within(rail).getByRole('link', { name: '主页' });
     expect(rail.querySelector('img')).toBeNull();
-    expect(rail.querySelector('.workspace-rail-primary')?.firstElementChild).toBe(homeEntry);
-    expect(within(rail).queryByRole('button', { name: /主页/ })).toBeNull();
+    expect(within(rail).queryByRole('button', { name: /会话侧栏|主页/ })).toBeNull();
     fireEvent.click(homeEntry);
     expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '主页，收起会话侧栏' })).toBeTruthy();
+    expect(within(rail).getByRole('link', { name: '主页' })).toBe(homeEntry);
+    expect(within(rail).getByRole('button', { name: '收起会话侧栏' })).toBeTruthy();
   });
 
   it('closes pushed navigation when switching applications', async () => {
@@ -464,35 +553,45 @@ describe('unified application shell', () => {
     expect(await screen.findByText('会话工具栏')).toBeTruthy();
     fireEvent.click(screen.getByText('切换已有历史栏'));
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '主页，展开会话侧栏' }));
+    fireEvent.click(within(rail).getByRole('button', { name: '展开会话侧栏' }));
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
   });
 
-  it('toggles history from Home without navigating or replacing the conversation draft', async () => {
+  it('toggles history independently of Home and preserves the conversation draft', async () => {
     const router = setup('/session/one?view=current#draft');
     const input = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '未发送的会话草稿' } });
     const history = screen.getByRole('navigation', { name: '会话历史' });
     const location = router.state.location;
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    const home = within(rail).getByRole('link', { name: '主页' });
+    const toggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
+    const toggleMark = toggle.querySelector('.workspace-rail-history-mark');
+    const homeIcon = home.querySelector('[data-icon="home"]');
+    expect(toggleMark).toBeTruthy();
+    expect(home.hasAttribute('aria-expanded')).toBe(false);
     for (let index = 0; index < 3; index++) {
-      const toggle = screen.getByRole('button', { name: '主页，收起会话侧栏' });
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(toggle.querySelector('[data-icon="home"]')?.hasAttribute('data-state')).toBe(false);
       fireEvent.click(toggle);
       expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(toggle.querySelector('[data-icon="home"]')?.getAttribute('data-state')).toBe(
-        'collapsed'
-      );
-      expect(screen.getAllByRole('button', { name: '主页，展开会话侧栏' })).toHaveLength(1);
+      expect(toggle.querySelector('.workspace-rail-history-mark')).toBe(toggleMark);
+      expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
+      expect(home.querySelector('[data-icon="home"]')).toBe(homeIcon);
       expect(router.state.location).toBe(location);
       expect(input.value).toBe('未发送的会话草稿');
-      fireEvent.click(screen.getByRole('button', { name: '主页，展开会话侧栏' }));
+      fireEvent.click(toggle);
       expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
       expect(router.state.location).toBe(location);
       expect(screen.getByLabelText('会话草稿')).toBe(input);
       expect(input.value).toBe('未发送的会话草稿');
     }
+    fireEvent.click(toggle);
+    fireEvent.click(home);
+    await screen.findByLabelText('首页草稿');
+    expect(router.state.location.pathname).toBe('/');
+    expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
   });
 
   it('toggles compact navigation while preserving the conversation draft', async () => {
@@ -647,7 +746,7 @@ describe('unified application shell', () => {
     fireEvent.click(within(nav).getByRole('link', { name: '通知' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/notifications'));
     await waitFor(() => expect(loadPage).toHaveBeenCalledOnce());
-    expect(document.querySelector('.unified-loading')).toBeNull();
+    expect(screen.queryByText('正在打开…')).toBeNull();
     expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
     expect(nav.scrollTop).toBe(140);
     expect((search as HTMLInputElement).value).toBe('通知');

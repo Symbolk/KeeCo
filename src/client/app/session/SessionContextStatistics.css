@@ -1,0 +1,146 @@
+.sess-context-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  background: transparent;
+  color: var(--keeco-color-text-secondary);
+  cursor: pointer;
+}
+
+.sess-context-trigger:hover,
+.sess-context-trigger[aria-expanded='true'] {
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+}
+
+.sess-context-trigger:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+
+.sess-context-statistics {
+  padding: var(--keeco-space-3);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-control);
+  line-height: var(--keeco-leading-body);
+  max-height: min(640px, calc(100dvh - 32px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.sess-context-panel:focus {
+  outline: none;
+}
+
+.sess-context-statistics header,
+.sess-context-heading,
+.sess-context-cache-value,
+.sess-context-categories > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+
+.sess-context-statistics header {
+  margin-bottom: var(--keeco-space-4);
+}
+.sess-context-statistics h3 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-context-heading {
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-context-basis {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+.sess-context-caption {
+  margin: var(--keeco-space-2) 0 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  overflow-wrap: anywhere;
+}
+.sess-context-empty {
+  margin: var(--keeco-space-4) 0;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-context-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-pill);
+  overflow: hidden;
+}
+.sess-context-bar > span {
+  flex-basis: 0;
+}
+.sess-context-categories {
+  display: grid;
+  gap: var(--keeco-space-3);
+  margin: var(--keeco-space-4) 0;
+}
+.sess-context-categories dt {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.sess-context-categories dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sess-context-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--keeco-radius-round);
+  flex-shrink: 0;
+}
+.sess-context-color-messages {
+  background: var(--keeco-color-info);
+}
+.sess-context-color-systemTools {
+  background: color-mix(in srgb, var(--keeco-color-info) 80%, var(--keeco-color-bg-container));
+}
+.sess-context-color-mcpTools {
+  background: color-mix(in srgb, var(--keeco-color-info) 65%, var(--keeco-color-bg-container));
+}
+.sess-context-color-skills {
+  background: color-mix(in srgb, var(--keeco-color-info) 50%, var(--keeco-color-bg-container));
+}
+.sess-context-color-systemPrompt {
+  background: color-mix(in srgb, var(--keeco-color-info) 35%, var(--keeco-color-bg-container));
+}
+.sess-context-color-other {
+  background: var(--keeco-color-text-tertiary);
+}
+.sess-context-cache {
+  margin-top: var(--keeco-space-5);
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.sess-context-cache-value {
+  margin: var(--keeco-space-3) 0 var(--keeco-space-2);
+  font-variant-numeric: tabular-nums;
+}
+.sess-context-cache-value > span {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-context-cache-value strong {
+  font-weight: var(--keeco-weight-medium);
+}
+
+@media (max-width: 767px) {
+  .sess-context-trigger {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}

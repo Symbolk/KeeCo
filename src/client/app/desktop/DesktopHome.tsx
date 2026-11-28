@@ -205,6 +205,7 @@ function DesktopHomeShell({
   minimizedApplicationIds = [],
   windowCards,
   surface,
+  openingText,
   pendingText
 }: DesktopHomeProps & { surface: SessionComposerSurface; pendingText?: string | undefined }) {
   useInterfaceLanguage();
@@ -373,11 +374,14 @@ function DesktopHomeShell({
   // The phone overview stays mounted behind a selected device; its home panels wait until it is in view.
   const welcome = (active = true, composer?: ReactNode) =>
     pendingText ? (
-      <PendingFirstMessage text={pendingText} />
+      <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
     ) : (
       <HomeWelcome
         active={active}
         composer={composer}
+        reportStartupPending={
+          unified && active ? sessionLayout?.reportHomeStartupPending : undefined
+        }
         pluginMentions={active ? surface.pluginMentions : undefined}
       />
     );
@@ -484,7 +488,7 @@ function DesktopHomeShell({
               {pendingText ? (
                 <>
                   <div className="sess-conversation-header" data-placeholder aria-hidden="true" />
-                  <PendingFirstMessage text={pendingText} />
+                  <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
                   <div className="workspace-home-composer">{sessionComposeCard}</div>
                 </>
               ) : todoPage ? (
@@ -495,7 +499,10 @@ function DesktopHomeShell({
                   </div>
                 </>
               ) : (
-                welcome(!background, welcomeComposer)
+                <>
+                  {welcome(!background)}
+                  {welcomeComposer}
+                </>
               )}
             </div>
           </section>

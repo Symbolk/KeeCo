@@ -46,10 +46,6 @@
   color: inherit;
 }
 
-.sweep [data-shimmer-decoration] {
-  background: currentColor;
-}
-
 /* Opposite transforms keep every glyph aligned while their shared mask moves. */
 .highlight {
   width: 100%;

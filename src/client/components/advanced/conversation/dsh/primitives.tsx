@@ -5,10 +5,8 @@ import ReactMarkdown from 'react-markdown';
 export {
   Check as IconCheckOutlineRegular,
   Copy as IconCopyOutlineRegular,
-  ChevronDown as IconChevronDownOutlineRegular,
   ChevronLeft as IconChevronLeftOutlineRegular,
   ChevronRight as IconChevronRightOutlineRegular,
-  ChevronUp as IconChevronUpOutlineRegular,
   X as IconCloseOutlineRegular,
   Pencil as IconEditOutlineRegular
 } from 'lucide-react';

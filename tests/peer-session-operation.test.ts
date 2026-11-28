@@ -57,6 +57,19 @@ it('accepts protocol tool-call IDs without treating them as KeeCo entity IDs', (
   }
 });
 
+it('reads context statistics only for the granted remote session', () => {
+  const input = { ...request('unused'), method: 'GET' as const, body: undefined };
+  input.path = `/api/v1/sessions/${input.sessionId}/context-statistics`;
+  expect(peerSessionOperation(input)).toBe('read');
+  expect(() =>
+    peerSessionOperation({
+      ...input,
+      path: `/api/v1/sessions/${newEntityId()}/context-statistics`
+    })
+  ).toThrow();
+  expect(() => peerSessionOperation({ ...input, method: 'POST' })).toThrow();
+});
+
 it('keeps approval paths bounded and disallows persistent permission escalation', () => {
   for (const id of ['', '../other', 'call/a', '%2e%2e', 'call?a=b', 'x'.repeat(201)]) {
     expect(() => peerSessionOperation(request(id))).toThrow();

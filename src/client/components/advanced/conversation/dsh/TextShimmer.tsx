@@ -31,8 +31,7 @@ function TextContent({ children, className }: Pick<TextShimmerProps, 'children' 
 
 /**
  * Render text with one shared highlight while retaining selectable, accessible content.
- * Nested instances inherit the outer animation. Keep icons outside; mark decorative
- * separators with data-shimmer-decoration so their background follows the highlight.
+ * Nested instances inherit the outer animation. Keep interactive controls outside.
  * Active children also render in an inert, clipped decoration; supply only presentation.
  * @param props - localized text, running state, and owner styling.
  * @returns retained text and its optional decorative highlight.

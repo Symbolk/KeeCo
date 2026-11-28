@@ -101,30 +101,58 @@ export class WorkspaceTerminalService {
       network: 'none'
     });
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'keeco-term-')));
-    const denyRead = mergeDenyRead();
-    const seatbelt = writeStdioSeatbelt(scratch, {
-      agentBin: executable,
-      denyRead,
-      readRoots: uniquePaths([
-        ...macosSystemReadRoots(),
-        ...nodeRuntimeReadRoots(),
-        dirname(executable),
-        this.access.workspaceRoot,
-        scratch,
-        ...this.access.extraReadRoots,
-        ...this.access.extraWriteRoots
-      ]),
-      writeRoots: uniquePaths([this.access.workspaceRoot, scratch, ...this.access.extraWriteRoots])
-    });
-    const child = spawnOwned([...seatbelt.argvPrefix, ...input.argv], {
-      cwd,
-      env: { TMPDIR: scratch, HOME: scratch, ...(input.env ?? {}) },
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
+    let child: ChildProcess;
+    try {
+      const denyRead = mergeDenyRead();
+      const seatbelt = writeStdioSeatbelt(scratch, {
+        agentBin: executable,
+        denyRead,
+        readRoots: uniquePaths([
+          ...macosSystemReadRoots(),
+          ...nodeRuntimeReadRoots(),
+          dirname(executable),
+          this.access.workspaceRoot,
+          scratch,
+          ...this.access.extraReadRoots,
+          ...this.access.extraWriteRoots
+        ]),
+        writeRoots: uniquePaths([
+          this.access.workspaceRoot,
+          scratch,
+          ...this.access.extraWriteRoots
+        ])
+      });
+      child = spawnOwned([...seatbelt.argvPrefix, ...input.argv], {
+        cwd,
+        env: { TMPDIR: scratch, HOME: scratch, ...(input.env ?? {}) },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      if (child.pid === undefined) {
+        child.on('error', () => undefined);
+        throw new IsolationPolicyError('spawn_failed', 'terminal child did not receive a pid');
+      }
+    } catch (error) {
+      try {
+        rmSync(scratch, { recursive: true, force: true });
+      } catch {
+        // Preserve the original launch failure if scratch cleanup also fails.
+      }
+      throw error;
+    }
     const identity = Object.freeze({
       id: newEntityId(),
       sessionId: input.sessionId,
       turnId: input.turnId
+    });
+    let resolveExited!: () => void;
+    let settled = false;
+    const settle = (): void => {
+      if (settled) return;
+      settled = true;
+      resolveExited();
+    };
+    const exited = new Promise<void>((resolve) => {
+      resolveExited = resolve;
     });
     const live: LiveTerminal = {
       identity,
@@ -137,14 +165,20 @@ export class WorkspaceTerminalService {
       exitCode: null,
       signal: null,
       released: false,
-      exited: new Promise((resolve) => {
-        child.once('exit', (code, signal) => {
-          live.exitCode = code;
-          live.signal = signal;
-          resolve();
-        });
-      })
+      exited
     };
+    child.once('exit', (code, signal) => {
+      live.exitCode = code;
+      live.signal = signal;
+      settle();
+    });
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.syscall === 'kill') return;
+      if (!settled && !live.truncated && live.stderr.length === 0) {
+        appendBudgetedOutput(live, 'stderr', redactDiagnostic(error.message), this.maxOutputBytes);
+      }
+      settle();
+    });
     captureBudgeted(child.stdout, live, 'stdout', this.maxOutputBytes);
     captureBudgeted(child.stderr, live, 'stderr', this.maxOutputBytes);
     this.terminals.set(identity.id, live);
@@ -247,6 +281,27 @@ export function workspaceTerminalsFromGrant(
   };
 }
 
+function appendBudgetedOutput(
+  live: LiveTerminal,
+  which: 'stdout' | 'stderr',
+  text: string,
+  budget: number
+): void {
+  const remaining = budget - live.bytes;
+  if (remaining <= 0) {
+    live.truncated = true;
+    return;
+  }
+  const prefix =
+    remaining === Infinity
+      ? { text, bytes: Buffer.byteLength(text, 'utf8'), truncated: false }
+      : utf8BytePrefix(text, remaining);
+  live.bytes += prefix.bytes;
+  if (which === 'stdout') live.stdout += prefix.text;
+  else live.stderr += redactDiagnostic(prefix.text);
+  if (prefix.truncated || Buffer.byteLength(text, 'utf8') > remaining) live.truncated = true;
+}
+
 function captureBudgeted(
   stream: NodeJS.ReadableStream | null,
   live: LiveTerminal,
@@ -256,19 +311,7 @@ function captureBudgeted(
   if (!stream) return;
   stream.setEncoding('utf8');
   stream.on('data', (chunk: string) => {
-    const remaining = budget - live.bytes;
-    if (remaining <= 0) {
-      live.truncated = true;
-      return;
-    }
-    const prefix =
-      remaining === Infinity
-        ? { text: chunk, bytes: Buffer.byteLength(chunk, 'utf8'), truncated: false }
-        : utf8BytePrefix(chunk, remaining);
-    live.bytes += prefix.bytes;
-    if (which === 'stdout') live.stdout += prefix.text;
-    else live.stderr += redactDiagnostic(prefix.text);
-    if (prefix.truncated || Buffer.byteLength(chunk, 'utf8') > remaining) live.truncated = true;
+    appendBudgetedOutput(live, which, chunk, budget);
   });
   stream.on('error', () => undefined);
 }

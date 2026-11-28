@@ -15,7 +15,7 @@ import {
 import { isBindingIntact, toolUserArguments, type ExecutionBinding } from '@keeco/agent-runtime';
 import { FORMATS, isOfficeFormat } from '@keeco/office';
 import { nativeRuns } from './collaboration-native-links.js';
-import { COLLABORATION_OFFICE_CAPABILITY } from '../../../packages/execution-plane/src/collaboration-office.js';
+import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { isOfficeOperation, OFFICE_PLUGIN_KEY } from '@keeco/plugins/documents';
 import type { PgCollaborationResources } from './collaboration-resources.js';
 
@@ -285,7 +285,7 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
     const bindings = new Map(natives.map((native) => [native.id, native.binding]));
     const sources: ResourceIngestion[] = [];
     for (const call of calls) {
-      const nativeOffice = call.capability_id === COLLABORATION_OFFICE_CAPABILITY;
+      const nativeOffice = call.capability_id === OFFICE_USE_CAPABILITY;
       if (!nativeOffice && call.capability_id !== `plugin.${OFFICE_PLUGIN_KEY}`) continue;
       const binding = bindings.get(call.run_id);
       if (

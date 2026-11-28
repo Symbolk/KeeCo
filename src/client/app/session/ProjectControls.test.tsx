@@ -40,11 +40,17 @@ afterEach(cleanup);
 
 it('keeps project creation in the selector menu without projects', async () => {
   render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
-  expect(screen.getByRole('button', { name: '选择项目' })).toBeTruthy();
+  const picker = screen.getByRole('button', { name: '选择项目' });
+  expect(picker.classList.contains('ant-btn-variant-text')).toBe(true);
   expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
-  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
-  expect(await screen.findByRole('button', { name: '添加' })).toBeTruthy();
+  fireEvent.click(picker);
+  const menuAction = await screen.findByRole('button', { name: '新建项目' });
+  expect(menuAction.classList.contains('ant-btn-variant-text')).toBe(true);
+  fireEvent.click(menuAction);
+  const addFolder = await screen.findByRole('button', { name: '添加文件夹' });
+  expect(addFolder.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  const submit = screen.getByRole('button', { name: '创建并使用' });
+  expect(submit.classList.contains('ant-btn-variant-solid')).toBe(true);
 });
 
 it('uses the workspace projects icon in the conversation project selector', () => {
@@ -67,7 +73,7 @@ it('uses the workspace projects icon in the conversation project selector', () =
 it('uses the host selection token, preserves the proposed folder name and returns the server ID', async () => {
   const onCreated = vi.fn();
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={onCreated} useImmediately />);
-  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
   expect(await screen.findByText('/code/project')).toBeTruthy();
   expect((screen.getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe(
     'project'
@@ -86,7 +92,7 @@ it('uses the host selection token, preserves the proposed folder name and return
 it('does not create a project when the native folder picker is canceled', async () => {
   api.choose.mockResolvedValue({ selection: null });
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
   await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
   expect(api.createFolder).not.toHaveBeenCalled();
   expect(api.create).not.toHaveBeenCalled();
@@ -95,7 +101,7 @@ it('does not create a project when the native folder picker is canceled', async 
 it('includes the selected appearance in folder creation and retains it after a failed save', async () => {
   api.createFolder.mockRejectedValueOnce(new Error('请重试'));
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
   await screen.findByText('/code/project');
   fireEvent.click(screen.getByRole('button', { name: '选择项目图标和颜色' }));
   fireEvent.click(await screen.findByRole('button', { name: '蓝色' }));
@@ -117,13 +123,13 @@ it('shows ordinary project creation without advertising a folder picker on onlin
   api.list.mockResolvedValue({ available: true, projects: [] });
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
   await waitFor(() => expect(api.list).toHaveBeenCalled());
-  expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '添加文件夹' })).toBeNull();
   expect(screen.getByRole('button', { name: '创建项目' })).toBeTruthy();
 });
 
 it('updates folder-derived names but preserves names edited by the user', async () => {
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
   await screen.findByText('/code/project');
   api.choose.mockResolvedValue({ selection: { token: 'next', name: 'next', path: '/code/next' } });
   fireEvent.click(screen.getByRole('button', { name: '更换文件夹' }));
@@ -141,6 +147,13 @@ it('updates folder-derived names but preserves names edited by the user', async 
   fireEvent.click(screen.getByRole('button', { name: '更换文件夹' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: '正在选择…' })).toBeNull());
   expect(screen.getByText('/code/third')).toBeTruthy();
+  const changeFolder = screen.getByRole('button', { name: '更换文件夹' });
+  expect(changeFolder.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  const clearFolder = screen.getByRole('button', { name: '清除文件夹选择' });
+  expect(clearFolder.classList.contains('ant-btn-variant-text')).toBe(true);
+  fireEvent.click(clearFolder);
+  expect(screen.queryByText('/code/third')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '添加文件夹' }));
 });
 
 it('keeps capability failure recoverable without resetting the draft', async () => {
@@ -149,7 +162,7 @@ it('keeps capability failure recoverable without resetting the draft', async () 
   await screen.findByText('文件夹选项读取失败');
   fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '我的项目' } });
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await screen.findByRole('button', { name: '添加' });
+  await screen.findByRole('button', { name: '添加文件夹' });
   expect((screen.getByLabelText('项目名称') as HTMLInputElement).value).toBe('我的项目');
 });
 
@@ -162,7 +175,7 @@ it('separates folder waiting from saving and blocks duplicate creation and dismi
   );
   const onClose = vi.fn();
   render(<CreateProjectDialog open initialName="我的项目" onClose={onClose} onCreated={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
   expect(screen.getByRole('button', { name: '正在选择…' })).toBeTruthy();
   expect((screen.getByRole('button', { name: '创建项目' }) as HTMLButtonElement).disabled).toBe(
     true
@@ -180,7 +193,7 @@ it('separates folder waiting from saving and blocks duplicate creation and dismi
 it('preserves failed submissions and reuses the command key until the draft is edited', async () => {
   api.createFolder.mockRejectedValue(new Error('保存失败'));
   render(<CreateProjectDialog open onClose={vi.fn()} onCreated={vi.fn()} />);
-  const addFolder = await screen.findByRole('button', { name: '添加' });
+  const addFolder = await screen.findByRole('button', { name: '添加文件夹' });
   await act(async () => {
     fireEvent.click(addFolder);
   });
@@ -236,7 +249,7 @@ it('ignores a late folder result from a closed dialog after reopening', async ()
   );
   const props = { onClose: vi.fn(), onCreated: vi.fn() };
   const { rerender } = render(<CreateProjectDialog open {...props} />);
-  fireEvent.click(await screen.findByRole('button', { name: '添加' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
   rerender(<CreateProjectDialog open={false} {...props} />);
   rerender(<CreateProjectDialog open initialName="新草稿" {...props} />);
   await act(async () => finish({ selection: { token: 'late', name: 'late', path: '/late' } }));

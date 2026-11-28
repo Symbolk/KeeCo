@@ -676,10 +676,14 @@ function ProjectFiles({
             actions={
               !readOnly && (
                 <>
-                  <Button disabled={busy} onClick={() => create(directory)}>
+                  <Button variant="outlined" disabled={busy} onClick={() => create(directory)}>
                     {interfaceCopy('新建文件')}
                   </Button>
-                  <Button disabled={busy} onClick={() => create(directory, true)}>
+                  <Button
+                    variant="outlined"
+                    disabled={busy}
+                    onClick={() => create(directory, true)}
+                  >
                     {interfaceCopy('新建文件夹')}
                   </Button>
                 </>

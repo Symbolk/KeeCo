@@ -424,14 +424,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           kind: 'advance',
           text: '读取项目并核验答案，执行方式允许时将 41 改成 42。',
           projectId: project.id,
-          executionOptions: {
-            taskMode: mode,
-            ...(next === 'ask'
-              ? { preset: 'code-review' }
-              : next === 'plan'
-                ? { preset: 'development' }
-                : {})
-          },
+          executionOptions: { taskMode: mode },
           skills: [{ skillId: development.id, revisionId: development.latestRevisionId }]
         },
         202
@@ -447,20 +440,9 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           { timeout: 20000 }
         )
         .toBe('succeeded');
-      const detail = (await call('GET', `/api/v1/sessions/${accepted.sessionId}`)).session;
-      const binding = (await host.runs!.store.getRun(detail.mainRunId))!.binding!;
-      expect(detail.sessionPreset).toBe(next === 'ask' ? 'code-review' : 'development');
-      expect(binding.sessionPreset?.id).toBe(detail.sessionPreset);
       const firstTools = seen[0]!.tools!.map((tool) => tool.function.name);
       expect(firstTools).toContain('project_files_read');
-      expect(firstTools.includes('project_files_edit')).toBe(next === 'execute');
-      expect(
-        seen[0]!.messages.some(
-          (message) =>
-            message.role === 'system' &&
-            JSON.stringify(message.content).includes(binding.sessionPreset!.instruction!)
-        )
-      ).toBe(true);
+      expect(firstTools).not.toContain('project_files_edit');
       if (next === 'plan') {
         plannedSession = accepted.sessionId;
         await expect

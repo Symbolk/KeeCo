@@ -501,14 +501,6 @@
     /* Fill the column; the strip width alone decides the preview size. */
     width: 100%;
   }
-  /* The mode tabs keep one fixed starting inset whatever the dragged width
-     or the reference button's wrap state does to the header row. */
-  .office-slide-filmstrip > .office-slide-navigation {
-    justify-content: flex-start;
-  }
-  .office-slide-filmstrip > .office-slide-navigation .office-ribbon-tabs {
-    margin-inline-start: 2px;
-  }
 }
 
 .office-suite-toolbar.is-presentation {
@@ -806,16 +798,6 @@
   flex: 1;
   min-height: 0;
 }
-.office-slide-navigation.office-context-actions {
-  width: auto;
-  min-height: 32px;
-}
-.office-slide-navigation .office-ribbon-tabs {
-  border: 0;
-  padding: 0;
-  min-height: 0;
-}
-
 /* File actions, editing commands and reading status share one stable row that
    scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {

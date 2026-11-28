@@ -301,25 +301,6 @@ export function OfficeSlideThumbnails({
       ref={strip}
       onKeyDown={onStripKeyDown}
     >
-      <div className="office-slide-navigation office-context-actions office-hover-actions">
-        {actions?.onReference ? (
-          <ControlButton
-            htmlType="button"
-            className="office-slide-reference-action office-reference-page-action"
-            disabled={
-              actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16
-            }
-            title={selectedIndexes.length > 16 ? interfaceCopy('一次最多引用 16 页') : undefined}
-            onClick={() => actions.onReference?.(selectedIndexes)}
-          >
-            <Link2 size={13} aria-hidden />
-            {interfaceCopy('引用')}
-            {selectedIndexes.length > 1
-              ? interfaceCopy(' {{v0}} 页', { v0: selectedIndexes.length })
-              : interfaceCopy('本页')}
-          </ControlButton>
-        ) : null}
-      </div>
       <ol className="office-slide-thumbnails">
         {slides.map((slide, index) => (
           <li key={slide.slideId}>

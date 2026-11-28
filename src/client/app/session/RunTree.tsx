@@ -32,6 +32,7 @@ import {
 import { callFile, callOutputText } from './callFilePresentation';
 import { SessionAttachment } from './SessionAttachment';
 import HostToolRow from './dsh/HostToolRow';
+import { ToolPermissionRecord } from './dsh/ToolPermissionRecord';
 import { formatBytes } from './toolDraft';
 import { ToolBody } from './dsh/ToolBody';
 import detailCss from '@keeco/components/advanced/conversation/dsh/ToolDetails.module.css';
@@ -140,12 +141,6 @@ function ToolCallTree({
   const { i18n } = useTranslation();
   const grouped = useContext(ProcessGroupContext);
   const view = presentCall(item.payload, i18n.language);
-  const technical = record(view.technical);
-  const applicationDeclaration = record(technical?.applicationDeclaration);
-  const destination =
-    typeof applicationDeclaration?.destination === 'string'
-      ? applicationDeclaration.destination
-      : undefined;
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
   const summaryOnly = executionRelation === true;
@@ -240,7 +235,7 @@ function ToolCallTree({
         </div>
       );
     return (
-      <p className="sess-notice-item" aria-label={interfaceCopy('本轮技能')}>
+      <p className={`sess-notice-item ${css.skillRead}`} aria-label={interfaceCopy('本轮技能')}>
         <EnterpriseResourceMark enterprise={enterpriseProvided} />
         {status}
         {typeof name === 'string' ? `：${name}` : ''}
@@ -250,38 +245,24 @@ function ToolCallTree({
               v0: localizedAssetField(view.activity, 'description', i18n.language)
             })
           : ''}
+        {view.permissionNotice && <ToolPermissionRecord notice={view.permissionNotice} />}
       </p>
     );
   }
   const payload = record(item.payload) ?? {};
   const category = view.rowDisplay?.category ?? view.category;
-  const isCommand = category === 'command';
-  let permissionNotice: string | undefined;
-  if (isCommand && !payload.externalActivity) {
-    if (technical?.permissionReview === 'passed' && destination) {
-      permissionNotice = interfaceCopy(
-        '本次命令已通过会话权限审查，申报范围为「{{destination}}」。',
-        {
-          destination
-        }
-      );
-    } else if (
-      record(payload.approval)?.status === 'approved' &&
-      (view.status === 'succeeded' || view.status === 'completed')
-    ) {
-      permissionNotice = interfaceCopy('本次命令的审批已通过。');
-    }
-  }
+  const technical = record(view.technical);
   const changedPath = fileTarget?.projectChangePath;
+  const projectPath = changedPath ?? fileTarget?.projectReadPath;
   const projectFile =
-    projectId && changedPath && !payload.externalActivity
-      ? { id: projectId, path: changedPath }
+    projectId && projectPath && !payload.externalActivity
+      ? { id: projectId, path: projectPath, change: Boolean(changedPath) }
       : undefined;
   const inspectFileInCall = () => {
     setInspectFile(true);
     setExpanded(true);
   };
-  const installationId = record(record(view.technical)?.plugin)?.installationId;
+  const installationId = record(technical?.plugin)?.installationId;
   const callOwner: SessionCallOwner | undefined =
     callExtensions && item.sessionId
       ? {
@@ -386,11 +367,16 @@ function ToolCallTree({
       : undefined;
   const failedFile = file && view.status === 'failed';
   const failedFileReason = failedFile && !expanded ? errorText || found : undefined;
-  const rowLabel = [title, named, failedFile ? undefined : found, statusLabel]
+  const rowLabel = [
+    [title, named].filter(Boolean).join(' '),
+    failedFile ? undefined : found,
+    statusLabel
+  ]
     .filter(Boolean)
-    .join(' · ');
+    .join(interfaceCopy('，'));
   const rowStatus =
-    (file && plainSuccess) || !(exceptional || view.status === 'completed' || view.dedicatedToolRow)
+    (file && plainSuccess) ||
+    !(exceptional || view.status === 'completed' || view.showsCompletionStatus)
       ? undefined
       : statusLabel;
   const diffCount =
@@ -449,7 +435,7 @@ function ToolCallTree({
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
         summary={failedFile ? undefined : found}
         category={category}
-        permissionNotice={permissionNotice}
+        permissionNotice={view.permissionNotice}
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
@@ -499,7 +485,8 @@ function ToolCallTree({
                 }}
               />
               <div className={css.imageMeta}>
-                {view.renderPreview.mediaType} · {formatBytes(view.renderPreview.sizeBytes)}
+                <span>{view.renderPreview.mediaType}</span>
+                <span>{formatBytes(view.renderPreview.sizeBytes)}</span>
               </div>
             </div>
           ) : (
@@ -548,7 +535,7 @@ function ToolCallTree({
                       {action.label}
                       {action.ttlMs === undefined
                         ? ''
-                        : interfaceCopy(' · 有效期 {{v0}} 秒', { v0: action.ttlMs / 1000 })}
+                        : ' ' + interfaceCopy('有效期 {{v0}} 秒', { v0: action.ttlMs / 1000 })}
                     </StatusNotice>
                   ))}
                 </section>
@@ -592,7 +579,7 @@ function ToolCallTree({
               ) : null}
             </ToolBody>
           )}
-          {!isCommand && (
+          {category !== 'command' && (
             <div className="sess-tool-attribution">
               {/* A provider the row does not name is still read in the details. */}
               {summaryOnly && view.provider && !source ? (
@@ -604,9 +591,6 @@ function ToolCallTree({
                 <span aria-label={interfaceCopy('调用工具')}>
                   {view.identity || interfaceCopy('未记录工具名称')}
                 </span>
-              )}
-              {destination !== undefined && (
-                <span>{interfaceCopy('已申报 · {{destination}}', { destination })}</span>
               )}
             </div>
           )}

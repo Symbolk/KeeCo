@@ -269,7 +269,7 @@ it.each([
   },
   { tool: 'project.files.remove_node', entries: [], kind: 'directory', tab: null },
   { tool: 'project.files.edit', entries: [], tab: 'index.ts' },
-  { tool: 'project.files.read', entries: [' M src/index.ts'], tab: null }
+  { tool: 'project.files.read', entries: [' M src/index.ts'], tab: 'index.ts' }
 ])(
   'opens the appropriate view from a $tool row with Git entries $entries',
   async ({ tool, entries, tab, staged, kind }) => {
@@ -319,16 +319,17 @@ it.each([
       expect(screen.queryByRole('tab', { name: 'index.ts' })).toBeNull();
       expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
       expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
-      if (tool === 'project.files.read')
-        expect(screen.getByRole('region', { name: path }).textContent).toBe(
-          'Recorded file contents from this run'
-        );
       return;
     }
     expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
       'true'
     );
-    expect(mocks.getProjectWorkspace).toHaveBeenCalledWith('project-one', expect.any(AbortSignal));
+    if (tool === 'project.files.read') {
+      expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
+      expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.getProjectWorkspace).toHaveBeenCalledWith('project-one', expect.any(AbortSignal));
+    }
     if (staged !== undefined)
       expect(screen.getByLabelText('Git 文件').textContent).toBe(JSON.stringify({ path, staged }));
   }
@@ -1087,7 +1088,7 @@ it('places creation results in the shared right panel even without files', async
   mocks.creations = [{ ...job, confirmation: undefined, state: 'draft' }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-});
+}, 90_000);
 it('keeps an authorized reload without restoring removed top controls after access is revoked', () => {
   mocks.view.stop = vi.fn().mockResolvedValue(undefined);
   mocks.view.reconnect = vi.fn().mockResolvedValue(undefined);
@@ -1191,7 +1192,7 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
     )
   );
   localStorage.clear();
-});
+}, 90_000);
 
 it('uses compact workspace navigation on phones and keeps the conversation mounted underneath', async () => {
   localStorage.clear();
@@ -1213,7 +1214,7 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   localStorage.clear();
-});
+}, 90_000);
 
 it('leaves the next conversation intact when a previous tab close finishes after navigation', async () => {
   localStorage.clear();

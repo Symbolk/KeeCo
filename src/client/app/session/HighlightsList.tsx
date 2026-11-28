@@ -277,9 +277,7 @@ export function HighlightsList({
         </div>
       )}
       {list.isPending && (
-        <StatusNotice as="p" tone="loading" className="sess-hl-empty" role="status">
-          {interfaceCopy('正在读取收藏夹…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取收藏夹…')} className="sess-hl-empty" />
       )}
       {list.isError && (
         <StatusNotice as="p" tone="error" role="alert">

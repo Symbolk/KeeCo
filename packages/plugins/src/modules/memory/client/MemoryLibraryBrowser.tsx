@@ -389,7 +389,9 @@ export function MemoryLibraryBrowser({
                   )}
                   actions={
                     <>
-                      <Button onClick={() => void result.refetch()}>{copy('重试')}</Button>
+                      <Button variant="outlined" onClick={() => void result.refetch()}>
+                        {copy('重试')}
+                      </Button>
                       {unavailable && onSettings && (
                         <Button type="link" onClick={onSettings}>
                           {copy('连接设置')}

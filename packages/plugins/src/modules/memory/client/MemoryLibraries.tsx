@@ -102,12 +102,18 @@ function Libraries({
           </ol>
         </nav>
         {current?.hostedMemory ? null : current ? (
-          <Button icon={<Settings2 size={16} aria-hidden />} onClick={() => settings(current)}>
+          <Button
+            variant="outlined"
+            icon={<Settings2 size={16} aria-hidden />}
+            onClick={() => settings(current)}
+          >
             {copy('连接设置')}
           </Button>
         ) : (
           !id && (
-            <Button onClick={() => setDialog({ kind: 'connections' })}>{copy('管理连接')}</Button>
+            <Button variant="outlined" onClick={() => setDialog({ kind: 'connections' })}>
+              {copy('管理连接')}
+            </Button>
           )
         )}
       </header>

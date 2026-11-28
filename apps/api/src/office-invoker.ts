@@ -45,6 +45,7 @@ export const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
   invalid_request: 400,
   not_found: 404,
   version_conflict: 409,
+  document_write_locked: 423,
   identity_conflict: 409,
   idempotency_conflict: 409,
   review_scope_denied: 403,
@@ -67,7 +68,9 @@ import { officeHttpEnvelope } from '@keeco/office';
 function publicOfficeMessage(code: string, message: string): string | undefined {
   // These are deliberate kernel instructions already handled by the client,
   // rather than infrastructure diagnostics or English command validation.
-  return code === 'document_state_limit' || (code === 'invalid_request' && /[㐀-鿿]/u.test(message))
+  return code === 'document_state_limit' ||
+    code === 'document_write_locked' ||
+    (code === 'invalid_request' && /[㐀-鿿]/u.test(message))
     ? message
     : undefined;
 }

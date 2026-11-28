@@ -74,6 +74,7 @@ export interface OperationManifest {
   readonly title: string;
   /** Purpose and setup requirements offered during tool discovery. */
   readonly description?: string;
+  readonly activity?: import('./session-activity.js').SessionActivityAction;
   readonly version: string;
   readonly effect: 'none' | 'idempotent' | 'external-unknown';
   readonly requiredScopes: readonly string[];

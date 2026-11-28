@@ -259,13 +259,13 @@ describe('original Session maintenance source access', () => {
           Promise.all(
             entries.map(async (entry) => {
               assertSessionMaintenanceEvidenceScope(scope, request, entry);
-              return entry.tool === 'session.office'
+              return entry.tool === 'office.use'
                 ? leaf()
                 : authorizeSessionMaintenanceEvidenceCopy(
                     request,
                     entry,
                     { runs, reader: () => reader },
-                    (sourceTool) => sourceTool === 'session.office',
+                    (sourceTool) => sourceTool === 'office.use',
                     signal,
                     scope,
                     ancestry

@@ -98,14 +98,21 @@ describe('execution completion follows committed plans', () => {
       pendingTools: [{ toolCallId: 'plan', name: 'agent.plan', arguments: arguments_ }]
     };
     expect(proposedPlan(state)).toBeUndefined();
-    for (const tool of [
-      'agent.plan',
-      'agent.finish',
-      'session.question',
-      'agent.result',
-      'session.evidence.read'
-    ])
+    for (const tool of ['agent.plan', 'agent.finish', 'agent.result', 'session.evidence.read'])
       expect(isPlanWorkTool(tool)).toBe(false);
+    expect(isPlanWorkTool('example.clarify', 'humanInput')).toBe(false);
+  });
+
+  it('suspends only a successful tool receipt whose binding declares human input', () => {
+    const state = applyModelResponse(initialDriverState('ask'), {
+      content: null,
+      toolCalls: [{ id: 'ask', name: 'example.clarify', arguments: '{}' }]
+    });
+    const receipt = { toolCallId: 'ask', succeeded: true, output: '{"awaitingHuman":true}' };
+    expect(applyToolReceipts(state, [receipt]).phase).toBe('tools');
+    expect(applyToolReceipts(state, [{ ...receipt, sessionRole: 'humanInput' }]).phase).toBe(
+      'done'
+    );
   });
 
   it('preserves a progress checkpoint through recovery and does not carry it into a new request', () => {
@@ -129,7 +136,12 @@ describe('execution completion follows committed plans', () => {
     const next = nextDriverAction(state);
     if (next.action !== 'create-model-call') throw new Error('expected model');
     expect(next.transcript.at(-1)?.content).toContain('Plan progress reminder:');
-    expect(state.transcript.at(-1)?.content).toBe('tool failed: timeout');
+    expect(state.transcript.at(-1)).toMatchObject({
+      role: 'tool',
+      toolCallId: 'search',
+      content: 'tool failed: timeout',
+      isError: true
+    });
     expect(state.plan?.[0]?.status).toBe('in_progress');
     // Merely reading a plan, or a failed update, cannot acknowledge the work.
     for (const [arguments_, succeeded] of [

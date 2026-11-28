@@ -64,7 +64,8 @@ import {
   assertNativeModelInput,
   enterNativeModelInput,
   dispatchCallId,
-  publishNativeModelRetry
+  publishNativeModelRetry,
+  publishNativeModelContext
 } from './runs.js';
 
 /** Builds the governed client one adapter generation binds to (C08.5). */
@@ -315,6 +316,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
       assertContextPackInput(current, manifest);
       await options.beforeDispatch?.(signal);
       await projected?.validate(signal);
+      publishNativeModelContext(options, current);
     };
 
     // R03.4: the consumer aborts upstream work when IT stops consuming

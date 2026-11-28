@@ -1,3 +1,5 @@
+import { sessionHumanInputTool } from './human-input-tool.js';
+export { sessionHumanInputTool } from './human-input-tool.js';
 import { isEntityId } from '@keeco/ids';
 import { z } from 'zod';
 import type { RunRecord } from '@keeco/agent-runtime';
@@ -58,7 +60,7 @@ export function interactionNativeTools(
   };
   return [
     {
-      id: 'session.question',
+      ...sessionHumanInputTool,
       sideEffect: 'idempotent',
       activity: 'ask',
       description:

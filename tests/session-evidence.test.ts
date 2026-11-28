@@ -15,7 +15,7 @@ describe('authorized Session evidence', () => {
     f.run.binding = {
       ...f.run.binding!,
       tools: [
-        { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] },
+        { capability: 'office.use', capabilityVersion: '1.0.0', plugin: null, operations: [] },
         {
           capability: 'session.evidence.read',
           capabilityVersion: '1.0.0',

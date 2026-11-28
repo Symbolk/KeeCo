@@ -80,12 +80,15 @@ export function describeApproval(
   const parameters = decodeCallValue(receipt?.parameters);
   const name = record(payload?.agentProfile)?.name;
   let reason = request.reason;
-  if (approval?.reason === 'mandatory-confirmation')
+  if (typeof approval?.explanation === 'string' && approval.explanation.trim())
+    reason = approval.explanation;
+  else if (approval?.reason === 'mandatory-confirmation')
     reason = interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。') + reason;
   else if (approval?.reason === 'delegation-required')
     reason = interfaceCopy('当前授权未覆盖此次访问。请核对执行者和授权范围。') + reason;
   else if (approval?.reason === 'operation-confirmation' && !reason) {
-    if (request.mode === 'on_risk') reason = interfaceCopy('风险审查要求你确认此次操作。');
+    if (request.mode === 'on_risk')
+      reason = interfaceCopy('此操作等待你确认，具体审查原因未记录。');
     if (request.mode === 'on_demand')
       reason = interfaceCopy('按当前权限级别，修改数据或对外操作前需要确认。');
   }

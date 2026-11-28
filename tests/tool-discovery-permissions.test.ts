@@ -391,18 +391,18 @@ it('restores discovery in unset mode without a standing grant or bypassing enter
   }
 });
 
-it.each(['office.capabilities', 'session.office'])(
+it.each(['office.capabilities', 'office.use'])(
   'permits only Office metadata for %s and keeps metadata separate from user-resource operations',
   async (capability) => {
     const f = await fixture();
     try {
       f.definitions.push({ ...f.definitions[0]!, id: capability, capability });
       vi.mocked(f.storage.settings).mockResolvedValue([]);
-      const args = capability === 'session.office' ? { operation: 'capabilities' } : {};
+      const args = capability === 'office.use' ? { operation: 'capabilities' } : {};
       const offer = await f.permissions.offer(f.run, capability, args);
       expect(offer).toMatchObject({ accountAuthorized: true });
       expect(await f.permissions.allows('owner', offer!, f.run, args)).toBe(true);
-      if (capability === 'session.office') {
+      if (capability === 'office.use') {
         const read = await f.permissions.offer(f.run, capability, {
           operation: 'read',
           arguments: { documentId: 'document' }

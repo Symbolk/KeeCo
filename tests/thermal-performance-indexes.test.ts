@@ -164,7 +164,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
           .rows[0]?.['version']
       )
-    ).toBe(6);
+    ).toBe(7);
     expect(
       Number(
         (
@@ -320,7 +320,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const migrate = db.migrate.bind(db);
     const migration = vi.spyOn(db, 'migrate').mockImplementation((domain, version, statements) => {
       // Use the real migration declarations to build a v5 database.
-      if (domain === 'agent-runtime' && version === 6) return Promise.resolve();
+      if (domain === 'agent-runtime' && version > 5) return Promise.resolve();
       return migrate(domain, version, statements);
     });
     try {
@@ -335,8 +335,8 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const upgrades = vi.spyOn(db, 'migrate');
     const stores = await Promise.all([SqliteRunStore.open(db), SqliteRunStore.open(db)]);
     expect(await Promise.all(stores.map((store) => store.listActiveRunIds(10)))).toEqual([[], []]);
-    expect((await version()).rows).toEqual([{ version: 6 }]);
-    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 6]);
+    expect((await version()).rows).toEqual([{ version: 7 }]);
+    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 7]);
   });
 
   it('uses partial expression indexes in production automation queries', async () => {

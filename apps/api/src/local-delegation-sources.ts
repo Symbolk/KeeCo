@@ -52,9 +52,7 @@ export function createDelegationSourceReader(options: {
     const reads =
       (await options.runs.listNativeToolResults?.(
         run.id,
-        source.kind === 'project-file'
-          ? ['project.files.read']
-          : ['office.inspect', 'session.office']
+        source.kind === 'project-file' ? ['project.files.read'] : ['office.inspect', 'office.use']
       )) ?? [];
     const proof = reads.find((call) => {
       const result = object(call.value);
@@ -73,7 +71,7 @@ export function createDelegationSourceReader(options: {
         call.arguments.arguments === undefined ? call.arguments : object(call.arguments.arguments);
       return (
         (call.tool === 'office.inspect' ||
-          (call.tool === 'session.office' && call.arguments.operation === 'inspect')) &&
+          (call.tool === 'office.use' && call.arguments.operation === 'inspect')) &&
         args.target === undefined &&
         args.documentId === source.documentId &&
         result.documentId === source.documentId &&

@@ -52,12 +52,16 @@ function setup(
             principal,
             agent,
             model: null,
-            tools: (submission.tools ?? []).map((capability) => ({
-              capability,
-              capabilityVersion: '1.0.0',
-              plugin: null,
-              operations: []
-            })),
+            tools: (submission.tools ?? []).map((capability) => {
+              const sessionRole = native.describeCapability(capability)?.sessionRole;
+              return {
+                capability,
+                capabilityVersion: '1.0.0',
+                plugin: null,
+                operations: [],
+                ...(sessionRole ? { sessionRole } : {})
+              };
+            }),
             skills: [],
             budget: { maxCalls: 50, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
             compilerVersion: 'test/v1',

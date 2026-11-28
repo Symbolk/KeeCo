@@ -35,6 +35,12 @@ it('separates task intent from approval choices and validates the contract', () 
     })
   ).toBe(false);
   expect(taskModeAllowsTool('plan', undefined)).toBe(false);
+  const renamedQuestion = {
+    sideEffect: 'idempotent' as const,
+    executionPin: { capability: 'test.ask' }
+  };
+  expect(taskModeAllowsTool('ask', renamedQuestion)).toBe(false);
+  expect(taskModeAllowsTool('ask', { ...renamedQuestion, sessionRole: 'humanInput' })).toBe(true);
 });
 it('delegation and continuation cannot widen the parent task mode', () => {
   expect(inheritedTaskMode('ask', 'execute')).toBe('ask');

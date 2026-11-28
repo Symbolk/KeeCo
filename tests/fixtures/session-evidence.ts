@@ -32,7 +32,7 @@ export async function evidenceFixture(argumentText = 'new body') {
   const trace = {
     runId: 'previous',
     callId: 'receipt',
-    tool: 'session.office',
+    tool: 'office.use',
     outcome: 'succeeded',
     result: {
       documentId: 'document',
@@ -49,7 +49,7 @@ export async function evidenceFixture(argumentText = 'new body') {
     },
     invocation: {
       id: 'provider-call',
-      name: 'session.office',
+      name: 'office.use',
       arguments: JSON.stringify({
         operation: 'transact',
         arguments: {
@@ -70,7 +70,7 @@ export async function evidenceFixture(argumentText = 'new body') {
     id: 'current',
     tenantId: 'tenant',
     workspaceId: 'workspace',
-    binding: { principal, tools: [{ capability: 'session.office' }] },
+    binding: { principal, tools: [{ capability: 'office.use' }] },
     input: {
       principal,
       sessionContext: {

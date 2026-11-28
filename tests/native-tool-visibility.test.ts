@@ -3,15 +3,15 @@ import type { CallCorrelationRecord } from '@keeco/harness';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
 
 it('shows requested initial definitions only when present in the current authorized registry', () => {
-  const visibility = new NativeToolVisibility(['session.meeting.next', 'unbound.tool']);
-  const schemas = ['tools.load', 'session.meeting.next', 'project.files.write'].map((name) => ({
+  const visibility = new NativeToolVisibility(['meeting.transcript.wait', 'unbound.tool']);
+  const schemas = ['tools.load', 'meeting.transcript.wait', 'project.files.write'].map((name) => ({
     name,
     description: name,
     parameters: {}
   }));
   expect(visibility.project(schemas).map((tool) => tool.name)).toEqual([
     'tools.load',
-    'session.meeting.next'
+    'meeting.transcript.wait'
   ]);
   expect(visibility.project(schemas.slice(0, 1)).map((tool) => tool.name)).toEqual(['tools.load']);
 });

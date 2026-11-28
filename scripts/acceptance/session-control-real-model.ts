@@ -725,19 +725,19 @@ try {
           const officeScopeApproval =
             (taskScopeScenario || wordTaskScopeScenario || allDocumentScopeScenario) &&
             (approval.capabilityId?.startsWith('office.') ||
-              approval.capabilityId === 'session.office');
+              approval.capabilityId === 'office.use');
           if (officeScopeApproval) {
             assert(
               (allDocumentScopeScenario
-                ? ['office.create', 'office.open', 'session.office']
-                : ['office.create', 'session.office']
+                ? ['office.create', 'office.open', 'office.use']
+                : ['office.create', 'office.use']
               ).includes(approval.capabilityId),
               'The first creation scope uses native Office or its operation envelope'
             );
             if (!allDocumentScopeScenario)
               assert.equal(
                 report.approvals.filter(
-                  (entry) => entry.tool.startsWith('office.') || entry.tool === 'session.office'
+                  (entry) => entry.tool.startsWith('office.') || entry.tool === 'office.use'
                 ).length,
                 0,
                 'One Office scope approval at most'
@@ -938,7 +938,7 @@ try {
           (call) =>
             call.receipt?.outcome === 'succeeded' &&
             (call.providerOrTool === 'office.' + operation ||
-              (call.providerOrTool === 'session.office' &&
+              (call.providerOrTool === 'office.use' &&
                 call.intent?.arguments.operation === operation))
         );
       assert.equal(
@@ -998,7 +998,7 @@ try {
             (call) =>
               call.receipt?.outcome === 'succeeded' &&
               (call.providerOrTool === `office.${operation}` ||
-                (call.providerOrTool === 'session.office' &&
+                (call.providerOrTool === 'office.use' &&
                   call.intent?.arguments.operation === operation))
           );
         assert.equal(operationCalls('startgeneration').length, 1, 'One persisted outline');
@@ -1040,7 +1040,7 @@ try {
       const exported = calls.find(
         (call) =>
           (call.providerOrTool === 'office.export' ||
-            (call.providerOrTool === 'session.office' &&
+            (call.providerOrTool === 'office.use' &&
               call.intent?.arguments.operation === 'export')) &&
           call.receipt?.outcome === 'succeeded'
       );
@@ -1155,7 +1155,7 @@ try {
             ) + '\n'
           );
           report.officeApprovalCount = report.approvals.filter(
-            (entry) => entry.tool.startsWith('office.') || entry.tool === 'session.office'
+            (entry) => entry.tool.startsWith('office.') || entry.tool === 'office.use'
           ).length;
           assert.equal(report.officeApprovalCount, 1);
           assert.equal(
@@ -1167,7 +1167,7 @@ try {
             taskCalls.filter(
               (call) =>
                 (call.providerOrTool === 'office.create' ||
-                  (call.providerOrTool === 'session.office' &&
+                  (call.providerOrTool === 'office.use' &&
                     call.intent?.arguments.operation === 'create')) &&
                 call.receipt?.outcome === 'succeeded'
             ).length,
@@ -1188,7 +1188,7 @@ try {
         const metadataCalls = calls.filter(
           (call) =>
             call.providerOrTool === 'office.capabilities' ||
-            (call.providerOrTool === 'session.office' &&
+            (call.providerOrTool === 'office.use' &&
               call.intent?.arguments.operation === 'capabilities')
         );
         assert(

@@ -185,6 +185,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'external.turn.updated': 'notice',
   'input.rejected': 'user_message',
   'run.settled': 'agent_message',
+  'model.routing.applied': 'notice',
   'context.compacted': 'notice',
   // US07 DC03: a question IS timeline-visible (one stable item per question;
   // the answer event merges into the same notice row). Delegation lifecycle
@@ -321,6 +322,17 @@ export function sessionEventItemShape(row: AppendEventInput): {
   // Host-owned item IDs cannot be overwritten by a foreign event on replay.
   const reserved = /^(?:plugin|application)-(?:delivery|progress):/.test(row.itemId);
   if ((reserved || isPluginHostEventType(row.type)) && !pluginHostEventKind(row)) return null;
+  if (
+    (row.itemId.startsWith('model-route:') || row.type === 'model.routing.applied') &&
+    (row.type !== 'model.routing.applied' ||
+      !row.itemId.startsWith('model-route:') ||
+      row.actor.type !== 'service' ||
+      row.actor.id !== 'run-projection' ||
+      row.source.kind !== 'run' ||
+      row.source.eventId !== row.itemId ||
+      row.eventId !== row.itemId)
+  )
+    return null;
   const kind =
     row.itemId.startsWith('input:') &&
     row.actor.type === 'service' &&

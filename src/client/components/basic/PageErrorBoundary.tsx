@@ -3,8 +3,10 @@ import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
 import { LoadFailureScope } from './LoadFailure';
-import { Component, Fragment, type ErrorInfo, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { ContentLoadingBoundary } from './ContentLoadingBoundary';
 import { reportFrontendError } from '../../shared/telemetry/rum';
+import './PageErrorBoundary.css';
 import { isModuleLoadError } from './moduleLoadError';
 
 interface PageErrorBoundaryProps {
@@ -13,8 +15,9 @@ interface PageErrorBoundaryProps {
   pageLabel?: string;
   /** Navigation identity; changing it clears only a previously failed page. */
   resetKey?: string;
-  /** Use the host's failure notice when the page and shell share one. */
+  /** Set false to use the enclosing host's failure scope. Otherwise the host positions this pane. */
   collectLoadFailures?: boolean;
+  loadingScope?: 'initial' | 'module';
   onError?: (() => void) | undefined;
 }
 
@@ -29,13 +32,9 @@ export function isPageModuleLoadError(error: Error): boolean {
 }
 
 /**
- * Page-level error boundary that keeps the surrounding shell (sidebar,
- * header) intact when a page component throws during render.
- *
- * Unlike RouteErrorBoundary (a router errorElement that replaces the whole
- * view via useRouteError), this is a React class boundary wrapping a layout's
- * <Outlet/>. When a page throws, only the page area is replaced with a
- * recoverable error card — navigation and the rest of the shell keep working.
+ * Mounted in a positioned content pane below the shell's navigation. Module
+ * loading and render errors replace only this pane; read failures are reported
+ * over usable content without taking layout space.
  */
 export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErrorBoundaryState> {
   state: PageErrorBoundaryState = { error: null, retryKey: 0 };
@@ -70,12 +69,26 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
   };
 
   render(): ReactNode {
+    return <div className="page-content-region">{this.renderContent()}</div>;
+  }
+
+  private renderContent(): ReactNode {
     const { error, retryKey } = this.state;
     if (!error) {
-      if (this.props.collectLoadFailures === false) {
-        return <Fragment key={retryKey}>{this.props.children}</Fragment>;
-      }
-      return <LoadFailureScope key={retryKey}>{this.props.children}</LoadFailureScope>;
+      const content = (
+        <ContentLoadingBoundary
+          key={retryKey}
+          mode={this.props.loadingScope}
+          resetKey={this.props.resetKey}
+        >
+          {this.props.children}
+        </ContentLoadingBoundary>
+      );
+      return this.props.collectLoadFailures === false ? (
+        content
+      ) : (
+        <LoadFailureScope placement="overlay">{content}</LoadFailureScope>
+      );
     }
     const subtitle = this.props.pageLabel
       ? interfaceCopy('{{v0}} 发生异常。请重试，或联系管理员查看服务状态。', {

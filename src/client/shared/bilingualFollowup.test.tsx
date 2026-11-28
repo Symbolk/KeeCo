@@ -173,7 +173,7 @@ it('keeps user-defined asset names verbatim when English metadata is absent', as
 it('keeps Office edits readable in English without losing the exact approved content', async () => {
   await i18n.changeLanguage('en-US');
   const payload = {
-    tool: 'session.office',
+    tool: 'office.use',
     status: 'intended',
     runId: 'run',
     callId: 'edit',

@@ -42,6 +42,13 @@ body {
   background: var(--keeco-color-bg-container, #fff);
 }
 
+.app-root {
+  position: relative;
+}
+.app-root > .content-loading-boundary {
+  min-height: 100dvh;
+}
+
 .self-theme {
   min-height: 100vh;
   --app-accent: var(--app-primary);
@@ -139,6 +146,7 @@ body {
 }
 
 .app-site-content {
+  position: relative;
   container: app-content / inline-size;
   min-height: 0;
 }

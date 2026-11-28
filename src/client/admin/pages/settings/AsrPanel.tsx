@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
@@ -60,17 +61,7 @@ export function AsrPanel({
   }, [awaitingRead, query.error, query.isFetching]);
 
   if (query.isLoading && !query.data) {
-    return (
-      <StatusNotice
-        as="div"
-        tone="loading"
-        className="asr-read-state"
-        role="status"
-        aria-busy="true"
-      >
-        读取中
-      </StatusNotice>
-    );
+    return <ContentState busy title={'读取中'} className="asr-read-state" />;
   }
   if (denied || !query.data) {
     return (

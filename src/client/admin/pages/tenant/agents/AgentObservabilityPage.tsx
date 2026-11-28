@@ -1,3 +1,5 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import {
@@ -6,7 +8,6 @@ import {
   FilePicker,
   Button,
   Empty,
-  Spin,
   Descriptions,
   InlineTabs,
   Form,
@@ -623,7 +624,8 @@ function SavedAttestation({ id, effectId, back }: { id: string; effectId: string
         }
       />
     );
-  if (!receipt.data || !observation.data) return <Spin />;
+  if (!receipt.data || !observation.data)
+    return <ContentState busy title={interfaceCopy('读取中')} />;
   const { resolution, file } = receipt.data;
   const run = observation.data.execution;
   return (
@@ -803,7 +805,7 @@ function SessionFailureDetail({
         action={<Button onClick={() => void runQuery.refetch()}>重试</Button>}
       />
     );
-  if (runQuery.isLoading) return <Spin />;
+  if (runQuery.isLoading) return <ContentState busy title={interfaceCopy('读取中')} />;
   if (!run)
     return (
       <Alert
@@ -903,7 +905,7 @@ function SessionFailureDetail({
             action={<Button onClick={() => void eventsQuery.refetch()}>重试</Button>}
           />
         ) : eventsQuery.isLoading ? (
-          <Spin />
+          <ContentState busy title={interfaceCopy('读取中')} />
         ) : pairs.length ? (
           pairs.map((pair) => (
             <EvidenceCard
@@ -956,7 +958,7 @@ function WorkflowFailureDetail({
         action={<Button onClick={() => void observation.refetch()}>重试</Button>}
       />
     );
-  if (!observation.data) return <Spin />;
+  if (!observation.data) return <ContentState busy title={interfaceCopy('读取中')} />;
   const { execution, effects = [] } = observation.data;
   const activity = presentWorkflowActivity(observation.data);
   const pending = effects.filter(pendingEffect);

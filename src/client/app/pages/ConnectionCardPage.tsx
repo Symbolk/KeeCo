@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useRef, useState } from 'react';
@@ -194,9 +195,7 @@ export default function ConnectionCardPage() {
             </h2>
           </header>
           {account.isPending ? (
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('正在读取名片…')}
-            </StatusNotice>
+            <ContentState busy title={interfaceCopy('正在读取名片…')} />
           ) : account.isError ? (
             <>
               <Alert type="error" title={interfaceCopy('名片暂不可用')} />

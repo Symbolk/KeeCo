@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Modal } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -60,9 +61,7 @@ export function SystemCalendarAccess({
         onCancel={() => setOpen(false)}
       >
         {status.isPending ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {copy('正在读取授权状态…')}
-          </StatusNotice>
+          <ContentState busy title={copy('正在读取授权状态…')} />
         ) : (
           !status.error &&
           status.data && (

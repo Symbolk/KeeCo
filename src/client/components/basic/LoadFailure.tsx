@@ -31,13 +31,15 @@ export function LoadFailureScope({
   children,
   summary,
   dismissible = false,
-  visible = true
+  visible = true,
+  placement = 'inline'
 }: {
   children: ReactNode;
   /** A single message for several failures, without an expandable list. */
   summary?: string;
   dismissible?: boolean;
   visible?: boolean;
+  placement?: 'inline' | 'overlay';
 }) {
   const [failures, setFailures] = useState(() => new Map<string, Failure>());
   const register = useCallback<Register>((id, failure) => {
@@ -52,7 +54,12 @@ export function LoadFailureScope({
   return (
     <FailureContext.Provider value={register}>
       {visible && failures.size > 0 && (
-        <FailureNotice failures={failures} summary={summary} dismissible={dismissible} />
+        <FailureNotice
+          failures={failures}
+          summary={summary}
+          dismissible={dismissible}
+          placement={placement}
+        />
       )}
       {children}
     </FailureContext.Provider>
@@ -84,11 +91,13 @@ export function LoadFailure({
 function FailureNotice({
   failures,
   summary,
-  dismissible = false
+  dismissible = false,
+  placement
 }: {
   failures: Map<string, Failure>;
   summary?: string;
   dismissible?: boolean;
+  placement?: 'inline' | 'overlay';
 }) {
   useInterfaceLanguage();
   const [pending, setPending] = useState(() => new Set<Retry>());
@@ -141,6 +150,7 @@ function FailureNotice({
   return (
     <StatusNotice
       className="load-failure-notice"
+      placement={placement}
       tone="warning"
       role="alert"
       aria-live="polite"

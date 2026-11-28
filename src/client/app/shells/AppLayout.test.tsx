@@ -2,7 +2,7 @@ import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowC
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App as AntdApp } from 'antd';
-import { useEffect, type ReactNode } from 'react';
+import { lazy, useEffect, type ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsPage from '../pages/SettingsPage';
@@ -300,6 +300,34 @@ describe('AppLayout', () => {
     expect(screen.queryByText('新建智能体')).toBeNull();
     expect(screen.queryByRole('button', { name: '平台功能反馈' })).toBeNull();
     expect(screen.queryByText('运行正常')).toBeNull();
+  });
+
+  it('keeps navigation mounted while a route module loads', async () => {
+    let finish!: () => void;
+    const Page = lazy(
+      () =>
+        new Promise<{ default: () => ReactNode }>((resolve) => {
+          finish = () => resolve({ default: () => <p>页面已打开</p> });
+        })
+    );
+    renderWithQueries(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/market']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/market" element={<Page />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    const navigation = screen.getByRole('button', { name: '打开导航菜单' });
+    expect(
+      screen.getByRole('status', { name: '加载中' }).closest('.app-site-content')
+    ).toBeTruthy();
+    finish();
+    await screen.findByText('页面已打开');
+    expect(screen.getByRole('button', { name: '打开导航菜单' })).toBe(navigation);
   });
 
   it('keeps the Deck account row without rendering the independent-site navigation', async () => {

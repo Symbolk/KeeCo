@@ -140,6 +140,7 @@ export function BrowserSettings({ address, onClose }: { address: string; onClose
                   }}
                 />
                 <Button
+                  type="primary"
                   htmlType="submit"
                   color="primary"
                   disabled={homeDraft === preferences.homeAddress}

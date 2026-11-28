@@ -1,0 +1,167 @@
+import {
+  createContext,
+  Suspense,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ReactNode
+} from 'react';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { LoadingLogo } from './LoadingLogo';
+import './ContentLoadingBoundary.css';
+
+type PendingKind = 'content' | 'module';
+type LoadingScope = {
+  subscribe(listener: () => void): () => void;
+  snapshot(): boolean;
+  begin(): void;
+  register(kind: PendingKind): () => void;
+};
+const LoadingContext = createContext<LoadingScope | null>(null);
+
+function createScope(parent: LoadingScope | null, mode: 'initial' | 'module'): LoadingScope {
+  const pending = new Set<symbol>();
+  const listeners = new Set<() => void>();
+  let initial = mode === 'initial';
+  let engaged = false;
+  let busy = false;
+  const publish = () => {
+    const next = pending.size > 0 && (initial || engaged);
+    if (next === busy) return;
+    busy = next;
+    listeners.forEach((listener) => listener());
+  };
+  const settle = () => {
+    // A fallback unmounts before the next phase registers in the same commit.
+    // Keep one indicator through that handoff, without an artificial waiting timer.
+    queueMicrotask(() => {
+      if (pending.size) return;
+      initial = false;
+      engaged = false;
+      publish();
+    });
+  };
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    snapshot: () => busy,
+    begin() {
+      initial = mode === 'initial';
+      publish();
+      settle();
+    },
+    register(kind: PendingKind): () => void {
+      // Shell readiness ends when its code is available; section data must not
+      // hide its navigation/composer or hold an enclosing startup boundary.
+      if (mode === 'module' && kind === 'content') return () => {};
+      const id = Symbol();
+      pending.add(id);
+      if (kind === 'module') engaged = true;
+      // A child pane can extend an opening ancestor, but cannot restart a ready ancestor.
+      const releaseParent = parent?.register('content');
+      publish();
+      return () => {
+        pending.delete(id);
+        releaseParent?.();
+        settle();
+      };
+    }
+  };
+}
+
+/** Initial data reads join their nearest module/pane opening; later refreshes stay local. */
+export function useContentLoading(pending: boolean, kind: PendingKind = 'content') {
+  const scope = useContext(LoadingContext);
+  useLayoutEffect(() => (pending ? scope?.register(kind) : undefined), [scope, pending, kind]);
+}
+
+/** Portalled dialogs and background contributions do not block the underlying page. */
+export function ContentLoadingIsolation({ children }: { children: ReactNode }) {
+  return <LoadingContext.Provider value={null}>{children}</LoadingContext.Provider>;
+}
+
+/** AntD mounts its configured indicator only while actually spinning. */
+export function ContentSpinIndicator(props: ComponentProps<typeof LoadingLogo>) {
+  useContentLoading(true);
+  return <LoadingLogo {...props} />;
+}
+
+function PendingModule() {
+  useContentLoading(true, 'module');
+  return null;
+}
+
+export function ContentLoadingBoundary({
+  children,
+  layout = 'fill',
+  mode = 'initial',
+  resetKey,
+  enabled = true
+}: {
+  children: ReactNode;
+  layout?: 'fill' | 'section' | 'inline';
+  /** Interactive shells keep their useful controls visible while sections read data. */
+  mode?: 'initial' | 'module';
+  resetKey?: string;
+  enabled?: boolean;
+}) {
+  return enabled ? (
+    <LoadingRegion layout={layout} mode={mode} resetKey={resetKey}>
+      {children}
+    </LoadingRegion>
+  ) : (
+    <ContentLoadingIsolation>
+      <Suspense fallback={null}>{children}</Suspense>
+    </ContentLoadingIsolation>
+  );
+}
+
+function LoadingRegion({
+  children,
+  layout,
+  mode,
+  resetKey
+}: {
+  children: ReactNode;
+  layout: 'fill' | 'section' | 'inline';
+  mode: 'initial' | 'module';
+  resetKey?: string;
+}) {
+  useInterfaceLanguage();
+  const parent = useContext(LoadingContext);
+  const scope = useMemo(() => createScope(parent, mode), [parent, mode]);
+  const busy = useSyncExternalStore(scope.subscribe, scope.snapshot, scope.snapshot);
+  useLayoutEffect(() => scope.begin(), [scope, resetKey]);
+  const Tag = layout === 'inline' ? 'span' : 'div';
+  return (
+    <LoadingContext.Provider value={scope}>
+      <Tag
+        className={`content-loading-boundary content-loading-boundary--${layout}`}
+        aria-busy={busy || undefined}
+      >
+        <Tag
+          className="content-loading-body"
+          aria-hidden={busy || undefined}
+          inert={busy || undefined}
+        >
+          <Suspense fallback={<PendingModule />}>{children}</Suspense>
+        </Tag>
+        {busy && (
+          <Tag
+            className="content-loading-indicator"
+            role="status"
+            aria-label={interfaceCopy('加载中')}
+          >
+            <LoadingLogo size={layout === 'inline' ? 18 : 32} />
+          </Tag>
+        )}
+      </Tag>
+    </LoadingContext.Provider>
+  );
+}

@@ -1,6 +1,3 @@
-.model-setup-modal {
-  --model-picker-accent: var(--ant-purple-6, var(--keeco-color-model));
-}
 .model-setup-heading {
   padding-inline-end: var(--keeco-space-8);
   min-height: var(--ant-control-height);
@@ -41,8 +38,8 @@
   box-shadow: var(--keeco-shadow-card);
 }
 .provider-directory-grid .provider-directory-choice:not(:disabled):is(:hover, :focus-visible) {
-  border-color: var(--keeco-color-model);
-  background: var(--keeco-color-model-soft);
+  border-color: var(--keeco-color-primary);
+  background: var(--keeco-color-bg-fill);
 }
 .provider-directory-choice .provider-directory-arrow {
   flex: none;
@@ -50,14 +47,11 @@
   color: var(--keeco-color-text-tertiary);
 }
 .provider-directory-choice:is(:hover, :focus-visible) .provider-directory-arrow {
-  color: var(--keeco-color-model);
+  color: var(--keeco-color-text-body);
 }
 .provider-directory-grid.provider-directory-quick {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 1fr;
-}
-.provider-directory-action .provider-custom-icon {
-  color: var(--model-picker-accent, var(--keeco-color-model));
 }
 @media (max-width: 600px) {
   .provider-directory-quick .provider-directory-choice {
@@ -129,7 +123,7 @@
   flex-basis: 40px;
 }
 .provider-custom-icon {
-  color: var(--keeco-color-model-on-soft);
+  color: var(--keeco-color-text-body);
 }
 .provider-connection-mark img {
   width: 100%;

@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { LoadingOutlined } from '@ant-design/icons';
+import { LoadingLogo } from './LoadingLogo';
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -12,15 +12,25 @@ import './optionControls.css';
 /** Text by default; `type="primary"` is the single solid action of its view region. */
 export const Button = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
-  ButtonProps & { inline?: boolean }
+  ButtonProps & { inline?: boolean; hoverStyle?: 'highlight' | 'outlined' }
 >(function Button(
-  { type, color, variant, inline, className, loading, autoInsertSpace = false, ...props },
+  {
+    type,
+    color,
+    variant,
+    inline,
+    hoverStyle,
+    className,
+    loading,
+    autoInsertSpace = false,
+    ...props
+  },
   ref
 ) {
   useInterfaceLanguage();
   const loadingIcon = (
     <span aria-hidden="true">
-      {(typeof loading === 'object' && loading.icon) || <LoadingOutlined />}
+      {(typeof loading === 'object' && loading.icon) || <LoadingLogo tone="inherit" />}
     </span>
   );
   // A leaving library spinner can retain its accessible text after loading stops.
@@ -29,6 +39,7 @@ export const Button = forwardRef<
     <AntButton
       {...props}
       ref={ref}
+      data-hover-style={hoverStyle}
       aria-label={
         props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)
       }

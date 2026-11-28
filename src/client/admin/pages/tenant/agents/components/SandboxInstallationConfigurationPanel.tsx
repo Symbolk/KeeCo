@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
@@ -12,7 +13,6 @@ import {
   Row,
   Select,
   Space,
-  Spin,
   Tag,
   Typography
 } from '@keeco/components/basic';
@@ -73,7 +73,7 @@ export function SandboxInstallationConfigurationPanel({
 
   useManagementDraft(dirty, update.isPending);
   if (query.isLoading) {
-    return <Spin size="small" />;
+    return <ContentState busy title="正在读取插件配置" />;
   }
 
   if (query.error) {
@@ -225,6 +225,7 @@ export function SandboxInstallationConfigurationPanel({
 
       <Space>
         <SaveButton
+          variant="solid"
           icon={<Save size={14} />}
           disabled={disabled || !dirty || configuration.schema.length === 0}
           loading={update.isPending}

@@ -792,33 +792,41 @@ describe('bounded Session history loading', () => {
     expect(result.current.state.cursor).toBe('new-event-cursor');
   });
 
-  it('keeps the first message visible from home until the new session has loaded', async () => {
-    const { sendSessionInput } = await import('./submission');
-    const sessionId = 'new-home-session';
-    const text = '你好';
-    const userMessage = { ...item('input:first', 2), sessionId, payload: { text } };
-    vi.mocked(sendSessionInput).mockResolvedValue({ sessionId, disposition: 'scheduled' } as never);
-    let finishItems!: (page: { items: SessionItemView[]; through: number }) => void;
-    mocks.items.mockReturnValue(new Promise((resolve) => (finishItems = resolve)));
-    mocks.detail.mockResolvedValue({
-      ...detail(),
-      session: { ...detail().session, id: sessionId }
-    });
-    mocks.location.pathname = '/';
-    const home = renderHook(() => useSessionView(null));
-    await act(async () => {
-      await home.result.current.submit({ text, attachments: [] });
-    });
-    expect(mocks.navigate).toHaveBeenCalledWith(`/session/${sessionId}`, expect.anything());
-    home.unmount();
+  it.each(['/', '/session', '/session?project=project-id'])(
+    'keeps the first message visible from %s until the new session has loaded',
+    async (entryPath) => {
+      const { sendSessionInput } = await import('./submission');
+      const sessionId = 'new-home-session';
+      const text = '你好';
+      const userMessage = { ...item('input:first', 2), sessionId, payload: { text } };
+      vi.mocked(sendSessionInput).mockResolvedValue({
+        sessionId,
+        disposition: 'scheduled'
+      } as never);
+      let finishItems!: (page: { items: SessionItemView[]; through: number }) => void;
+      mocks.items.mockReturnValue(new Promise((resolve) => (finishItems = resolve)));
+      mocks.detail.mockResolvedValue({
+        ...detail(),
+        session: { ...detail().session, id: sessionId }
+      });
+      const [pathname, search = ''] = entryPath.split('?');
+      mocks.location.pathname = pathname!;
+      mocks.location.search = search ? '?' + search : '';
+      const home = renderHook(() => useSessionView(null));
+      await act(async () => {
+        await home.result.current.submit({ text, attachments: [] });
+      });
+      expect(mocks.navigate).toHaveBeenCalledWith(`/session/${sessionId}`, expect.anything());
+      home.unmount();
 
-    mocks.location.pathname = `/session/${sessionId}`;
-    const session = renderHook(() => useSessionView(sessionId));
-    expect(session.result.current.acceptedFirstMessage).toBe(text);
-    await act(async () => finishItems({ items: [userMessage], through: 2 }));
-    expect(session.result.current.acceptedFirstMessage).toBeUndefined();
-    expect(session.result.current.state.items[userMessage.itemId]).toEqual(userMessage);
-  });
+      mocks.location.pathname = `/session/${sessionId}`;
+      const session = renderHook(() => useSessionView(sessionId));
+      expect(session.result.current.acceptedFirstMessage).toBe(text);
+      await act(async () => finishItems({ items: [userMessage], through: 2 }));
+      expect(session.result.current.acceptedFirstMessage).toBeUndefined();
+      expect(session.result.current.state.items[userMessage.itemId]).toEqual(userMessage);
+    }
+  );
 
   it('preserves accepted first-turn preferences before navigating without copying sent attachments', async () => {
     mocks.location.search = '?panel=files&prompt=starter';
@@ -1265,6 +1273,31 @@ describe('bounded Session history loading', () => {
     expect(mocks.items).toHaveBeenCalledTimes(3);
     expect(result.current.loadingOlder).toBe(false);
     expect(result.current.state.itemOrder).toEqual(['question', 'step', 'same-turn', 'reply']);
+  });
+
+  it('continues reading past another run’s reply when restoring a question', async () => {
+    const reply = {
+      ...item('reply', 100),
+      kind: 'agent_message',
+      payload: { runId: 'run', text: '最新回复' }
+    };
+    const intermediate = {
+      ...item('intermediate', 75),
+      kind: 'agent_message',
+      payload: { runId: 'previous-run', text: '同一轮的中间回复' }
+    };
+    mocks.items
+      .mockResolvedValueOnce({ items: [reply], through: 100, before: 80, hasMore: true })
+      .mockResolvedValueOnce({ items: [intermediate], before: 60, hasMore: true })
+      .mockResolvedValueOnce({ items: [item('question', 21)], before: 21, hasMore: true });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+
+    await act(() => result.current.loadOlder('question'));
+    expect(mocks.items).toHaveBeenCalledTimes(3);
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ before: 60 });
+    expect(result.current.state.itemOrder).toEqual(['question', 'intermediate', 'reply']);
+    expect(result.current.hasOlder).toBe(true);
   });
 
   it('fills a normal 40-item page across the fork boundary and pages inherited messages backwards', async () => {

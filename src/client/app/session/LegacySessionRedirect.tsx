@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { sessionLaunchContext } from './sessionLaunchContext';
 /** Read-only translation of old URLs. Opening a link never submits a message. */
@@ -34,12 +35,7 @@ export default function LegacySessionRedirect() {
   }, [sourceId, signedIn]);
   if (sourceId) {
     if (!signedIn) return <Navigate to="/session" replace />;
-    if (resolved?.sourceId !== sourceId)
-      return (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在打开会话…
-        </StatusNotice>
-      );
+    if (resolved?.sourceId !== sourceId) return <ContentState busy title={'正在打开会话…'} />;
     if (resolved.sessionId)
       return <Navigate to={`/session/${encodeURIComponent(resolved.sessionId)}`} replace />;
     return (

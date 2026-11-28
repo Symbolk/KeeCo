@@ -38,6 +38,10 @@ it('shows a queued message as one row with send-now, edit and remove', () => {
   render(<InputQueue queued={[input]} onSendNow={send} onEdit={edit} onWithdraw={vi.fn()} />);
   const row = within(queuedRow('q') as HTMLElement);
   expect(row.getByText('十点出发')).toBeTruthy();
+  expect(
+    row.getByLabelText('消息附件').compareDocumentPosition(row.getByText('十点出发')) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   expect(row.getByRole('button', { name: '立即' })).toBeTruthy();
   expect(row.getByRole('button', { name: '编辑排队消息 2' })).toBeTruthy();
   expect(row.getByRole('button', { name: '移除排队消息 2' })).toBeTruthy();

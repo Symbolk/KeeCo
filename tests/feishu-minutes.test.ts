@@ -197,6 +197,24 @@ describe('Feishu Minutes transcript reading through the user connection', () => 
     });
   });
 
+  it('reports page overflow instead of returning partial search results', async () => {
+    const f = fixture((req) => {
+      const page = new URL(req.url).searchParams.get('page_token') ?? '0';
+      return Response.json({
+        code: 0,
+        data: {
+          items: [{ token: minuteToken }],
+          has_more: true,
+          page_token: String(Number(page) + 1)
+        }
+      });
+    });
+    await expect(f.invoke('search', {})).rejects.toMatchObject({
+      code: 'feishu_page_limit'
+    });
+    expect(f.send.mock.calls.length).toBeLessThanOrEqual(50);
+  });
+
   it('advertises the transcript scope', () => {
     const operation = connector.operations.find((entry) => entry.id === 'read-transcript');
     expect(operation?.inputSchema).toMatchObject({

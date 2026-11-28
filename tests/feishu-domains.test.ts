@@ -144,30 +144,35 @@ describe('Feishu domain read protocols', () => {
     );
     expect(f.requests[0]?.headers.has('authorization')).toBe(false);
   });
-  it('requires a selected folder and completes all file pages', async () => {
+  it('reads the Drive root without a selected folder and completes all file pages', async () => {
     const f = fixture([
       json({
         files: [{ token: 'a', name: 'A', type: 'docx' }],
         has_more: true,
         next_page_token: 'next+page'
       }),
-      json({ files: [{ token: 'b', name: 'B', type: 'file' }], has_more: false })
+      json({ files: [{ token: 'b', name: 'B', type: 'file' }], has_more: false }),
+      json({ files: [{ token: 'c', name: 'C', type: 'file' }], has_more: false })
     ]);
-    await expect(f.invoke('feishu-files', 'list-files', {})).rejects.toMatchObject({
-      code: 'feishu_invalid_input'
-    });
-    expect(f.requests).toHaveLength(0);
-    await expect(
-      f.invoke('feishu-files', 'list-files', { folderToken: 'folder' })
-    ).resolves.toEqual({
-      folderToken: 'folder',
+    // An omitted folder token reads the Drive root; folder_token is omitted
+    // upstream for the root sentinel (`0`, `root` and omitted).
+    await expect(f.invoke('feishu-files', 'list-files', {})).resolves.toEqual({
+      folderToken: null,
       files: [
         { token: 'a', name: 'A', type: 'docx' },
         { token: 'b', name: 'B', type: 'file' }
       ]
     });
+    expect(new URL(f.requests[0]!.url).searchParams.get('page_token')).toBeNull();
     expect(new URL(f.requests[1]!.url).searchParams.get('page_token')).toBe('next+page');
-    expect(new URL(f.requests[1]!.url).searchParams.get('folder_token')).toBe('folder');
+    expect(new URL(f.requests[1]!.url).searchParams.get('folder_token')).toBeNull();
+    await expect(
+      f.invoke('feishu-files', 'list-files', { folderToken: 'folder' })
+    ).resolves.toEqual({
+      folderToken: 'folder',
+      files: [{ token: 'c', name: 'C', type: 'file' }]
+    });
+    expect(new URL(f.requests[2]!.url).searchParams.get('folder_token')).toBe('folder');
   });
   it.each([{ has_more: true }, { has_more: true, next_page_token: 'again' }])(
     'rejects incomplete or looping file pagination without returning partial data: %j',
@@ -175,7 +180,7 @@ describe('Feishu domain read protocols', () => {
       const f = fixture([json({ files: [], ...page }), json({ files: [], ...page })]);
       await expect(
         f.invoke('feishu-files', 'list-files', { folderToken: 'folder' })
-      ).rejects.toMatchObject({ code: 'feishu_response_invalid' });
+      ).rejects.toMatchObject({ code: 'feishu_page_limit' });
     }
   );
   it('reads a bounded sheet range and validates the returned sheet identity', async () => {
@@ -288,13 +293,16 @@ describe('Feishu domain read protocols', () => {
       });
     expect(f.requests).toHaveLength(0);
   });
-  it('preserves cancellation and sanitizes platform failures', async () => {
+  it('preserves cancellation and carries the platform failure detail', async () => {
     const f = fixture([Response.json({ code: 403, msg: 'sensitive-token' }, { status: 403 })]);
+    // Unknown business codes keep the provider message on the generic failure
+    // so users are not sent down the re-authorization path; known codes map
+    // to classified, actionable errors.
     await expect(
       f.invoke('feishu-documents', 'read-document', { documentId: 'doc' })
     ).rejects.toMatchObject({
       code: 'feishu_request_failed',
-      message: '飞书读取失败，请检查权限或稍后重试。'
+      message: '飞书读取失败：sensitive-token'
     });
     f.controller.abort(new Error('cancelled'));
     await expect(

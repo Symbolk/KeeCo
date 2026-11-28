@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { OrgSyncError, type OrgSnapshot, type OrgSyncSourceProof } from '@keeco/identity';
+import {
+  OrgSyncError,
+  type OrgSnapshot,
+  type OrgSnapshotWarning,
+  type OrgSyncSourceProof
+} from '@keeco/identity';
 
 export interface FeishuDirectorySource {
   externalOrgId: string;
@@ -11,8 +16,10 @@ export interface FeishuDirectorySource {
 }
 /** The application owns protocol, pagination and external organization semantics. */
 export function createFeishuDirectoryLoader(
-  capture: (tenantId: string, hostname?: string) => Promise<FeishuDirectorySource>
+  capture: (tenantId: string, hostname?: string) => Promise<FeishuDirectorySource>,
+  options?: { fetchImpl?: typeof fetch }
 ) {
+  const fetchImpl = options?.fetchImpl ?? fetch;
   return async (tenantId: string, loginHostname?: string): Promise<OrgSnapshot> => {
     const captured = await capture(tenantId, loginHostname);
     const check = captured.check;
@@ -37,7 +44,7 @@ export function createFeishuDirectoryLoader(
           503
         );
       await check?.();
-      const response = await fetch(url, {
+      const response = await fetchImpl(url, {
         signal,
         redirect: 'error',
         method: body ? 'POST' : 'GET',
@@ -66,6 +73,19 @@ export function createFeishuDirectoryLoader(
       return data;
     };
     const snapshot: OrgSnapshot = { externalOrgId: settings.corp_id, departments: [], users: [] };
+    // Members skipped so the rest of the directory can still sync. The org-sync
+    // validator requires a valid unique email per user; skipping keeps that
+    // invariant while the run reports exactly who was left out.
+    const warnings: OrgSnapshotWarning[] = [];
+    const reported = new Set<string>();
+    const warn = (warning: OrgSnapshotWarning) => {
+      const key = `${warning.kind}:${warning.id}`;
+      if (!reported.has(key)) {
+        reported.add(key);
+        warnings.push(warning);
+      }
+    };
+    const claimedEmails = new Map<string, string>();
     const users = new Map<string, OrgSnapshot['users'][number]>();
     {
       const auth = await call(
@@ -197,20 +217,31 @@ export function createFeishuDirectoryLoader(
                 '飞书未返回用户姓名，请为应用开通获取用户基本信息权限并发布版本。',
                 503
               );
-            if (!(item.enterprise_email || item.email)?.trim())
-              throw new OrgSyncError(
-                'org_directory_fields_missing',
-                '飞书通讯录有成员缺少邮箱，无法安全关联账号；请检查邮箱字段权限并补全成员邮箱。',
-                503
-              );
-            const user = users.get(item.open_id) ?? {
+            const existing = users.get(item.open_id);
+            if (existing) {
+              // The member is already known with a valid email from an earlier
+              // department; only the membership accumulates here.
+              if (!existing.departmentIds.includes(department.id))
+                existing.departmentIds.push(department.id);
+              continue;
+            }
+            const email = (item.enterprise_email || item.email || '').trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              warn({ kind: 'member_without_email', id: item.open_id, name: item.name });
+              continue;
+            }
+            const claimedBy = claimedEmails.get(email.toLowerCase());
+            if (claimedBy) {
+              warn({ kind: 'duplicate_email', id: item.open_id, name: item.name });
+              continue;
+            }
+            claimedEmails.set(email.toLowerCase(), item.open_id);
+            users.set(item.open_id, {
               id: item.open_id,
-              email: item.enterprise_email || item.email || '',
+              email,
               name: item.name,
-              departmentIds: []
-            };
-            if (!user.departmentIds.includes(department.id)) user.departmentIds.push(department.id);
-            users.set(item.open_id, user);
+              departmentIds: [department.id]
+            });
           }
           if (data.has_more && (!data.page_token || data.page_token === page))
             throw new OrgSyncError('invalid_snapshot', 'Provider pagination did not advance', 503);
@@ -221,6 +252,7 @@ export function createFeishuDirectoryLoader(
     snapshot.departments.sort((a, b) => a.id.localeCompare(b.id));
     snapshot.users = [...users.values()].sort((a, b) => a.id.localeCompare(b.id));
     for (const user of snapshot.users) user.departmentIds.sort();
+    if (warnings.length) snapshot.warnings = warnings;
     if (verifiedExternalOrgId) {
       const proof = captured.complete(verifiedExternalOrgId);
       snapshot.sourceProof = check

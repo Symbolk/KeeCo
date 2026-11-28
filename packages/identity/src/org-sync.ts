@@ -10,6 +10,14 @@ import {
   type OrgSyncSourceProof
 } from './org-sync-source-proof.js';
 
+/** A member the source loader skipped so the rest of the snapshot could sync.
+ * Informative only: never part of the approved digest. */
+export interface OrgSnapshotWarning {
+  kind: 'member_without_email' | 'duplicate_email';
+  id: string;
+  name: string;
+}
+
 export interface OrgSnapshot {
   externalOrgId: string;
   departments: {
@@ -20,6 +28,7 @@ export interface OrgSnapshot {
   }[];
   users: { id: string; email: string; name: string; departmentIds: string[] }[];
   sourceProof?: OrgSyncSourceProof;
+  warnings?: OrgSnapshotWarning[];
 }
 type ReplacementEntry = [string, string, string, string | null, string[]];
 interface ReplacementPlan {
@@ -312,7 +321,7 @@ export class OrgSyncService {
             replacementPlan?.entries.filter((row) => row[3] !== null && row[4].length === 0)
               .length ?? 0
         },
-        issues: []
+        issues: snapshot.warnings ?? []
       };
     });
   }
@@ -627,7 +636,7 @@ export class OrgSyncService {
         strategy: input.strategy,
         snapshotDigest: input.snapshotDigest,
         summary,
-        issues: []
+        issues: snapshot.warnings ?? []
       };
       await client.query(
         "INSERT INTO org_import_runs (id,tenant_id,mode,source,status,summary,created_by) VALUES ($1,$2,'apply',$3,'completed',$4,$5)",

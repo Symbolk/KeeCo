@@ -6,7 +6,7 @@ import {
   type ConnectorDefinition,
   type ConnectorExec
 } from '@keeco/connections';
-import { feishuDomainOperations, type FeishuDomainTransport } from './domain-protocol.js';
+import { collectPages, feishuDomainOperations } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 import { reference } from './workspace.js';
 
@@ -86,36 +86,6 @@ const artifactEnvelope = z
     transcript: z.string().optional()
   })
   .passthrough();
-
-async function searchAll(
-  transport: FeishuDomainTransport,
-  body: string
-): Promise<z.infer<typeof searchItem>[]> {
-  const items: z.infer<typeof searchItem>[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page += 1) {
-    const data = z
-      .object({
-        items: z.array(searchItem).optional(),
-        has_more: z.boolean().optional(),
-        page_token: z.string().optional()
-      })
-      .parse(
-        await transport.json(
-          `minutes/v1/minutes/search?${new URLSearchParams({
-            page_size: '20',
-            ...(cursor ? { page_token: cursor } : {})
-          })}`,
-          'POST',
-          body
-        )
-      );
-    items.push(...(data.items ?? []));
-    cursor = data.has_more ? data.page_token : undefined;
-    if (!cursor) break;
-  }
-  return items;
-}
 
 /** Chat-facing Minutes reads. The domain reader stays application-only; this
  * connector exposes transcript, search, detail and artifact reads through the
@@ -199,7 +169,18 @@ export function createFeishuMinutesConnector(): ConnectorDefinition {
             ...(Object.keys(filter).length ? { filter } : {}),
             sorter: 'create_time_desc'
           });
-          return { items: await searchAll(feishuDomainTransport(exec), body) };
+          return {
+            items: await collectPages(
+              feishuDomainTransport(exec),
+              (cursor) =>
+                `minutes/v1/minutes/search?${new URLSearchParams({
+                  page_size: '20',
+                  ...(cursor ? { page_token: cursor } : {})
+                })}`,
+              searchItem,
+              { method: 'POST', body }
+            )
+          };
         }
 
         if (operation === 'detail') {

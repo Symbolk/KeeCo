@@ -1,20 +1,32 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode
+} from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
 import './upstream.generated.css';
 import './ResourceDocument.css';
 
-interface MarkdownNode {
+interface MarkdownTextNode {
   type: string;
   value?: string;
+  children?: MarkdownTextNode[];
+}
+interface MarkdownNode extends MarkdownTextNode {
   depth?: number;
   children?: MarkdownNode[];
   data?: { hProperties?: Record<string, unknown> };
 }
-function nodeText(node: MarkdownNode): string {
-  return node.value ?? node.children?.map(nodeText).join('') ?? '';
+export function markdownNodeText(node: MarkdownTextNode): string {
+  return node.value ?? node.children?.map(markdownNodeText).join('') ?? '';
 }
 function headingPlugin(prefix: string, documentTitle?: string) {
   return () => (tree: MarkdownNode) => {
@@ -23,7 +35,7 @@ function headingPlugin(prefix: string, documentTitle?: string) {
       documentTitle &&
       first?.type === 'heading' &&
       first.depth === 1 &&
-      nodeText(first).trim() === documentTitle.trim()
+      markdownNodeText(first).trim() === documentTitle.trim()
     ) {
       tree.children?.shift();
     }
@@ -31,7 +43,7 @@ function headingPlugin(prefix: string, documentTitle?: string) {
     const visit = (node: MarkdownNode) => {
       if (node.type === 'heading') {
         const base =
-          nodeText(node)
+          markdownNodeText(node)
             .toLowerCase()
             .replace(/[^\p{L}\p{N}\s_-]/gu, '')
             .replace(/\s/g, '-') || 'section';
@@ -61,6 +73,7 @@ export interface ResourceDocumentProps {
   children?: ReactNode;
   className?: string;
   showContents?: boolean;
+  remarkPlugins?: ComponentProps<typeof ReactMarkdown>['remarkPlugins'];
 }
 
 export const ResourceDocument = memo(function ResourceDocument({
@@ -69,7 +82,8 @@ export const ResourceDocument = memo(function ResourceDocument({
   components,
   children,
   className = '',
-  showContents = true
+  showContents = true,
+  remarkPlugins
 }: ResourceDocumentProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -78,8 +92,8 @@ export const ResourceDocument = memo(function ResourceDocument({
   const article = useRef<HTMLDivElement>(null);
   const [toc, setToc] = useState<Array<{ id: string; text: string; depth: number }>>([]);
   const plugins = useMemo(
-    () => [remarkGfm, headingPlugin(instance, documentTitle)],
-    [instance, documentTitle]
+    () => [remarkGfm, ...(remarkPlugins ?? []), headingPlugin(instance, documentTitle)],
+    [remarkPlugins, instance, documentTitle]
   );
   const renderers = useMemo<Components>(
     () => ({
@@ -148,7 +162,7 @@ export const ResourceDocument = memo(function ResourceDocument({
         })
         .filter((item) => item.id)
     );
-  }, [markdown, documentTitle, children, instance]);
+  }, [markdown, documentTitle, children, instance, remarkPlugins]);
   const contents = (
     <ul className="table-of-contents table-of-contents__left-border">
       {toc.map(({ id, text, depth }) => (

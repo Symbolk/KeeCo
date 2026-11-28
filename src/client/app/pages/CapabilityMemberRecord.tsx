@@ -64,7 +64,7 @@ export function StandaloneSkillRecord({
             />
           ) : (
             !installationId && (
-              <Button disabled={busy} onClick={onInstall}>
+              <Button type="primary" disabled={busy} onClick={onInstall}>
                 {copy('安装')}
               </Button>
             )

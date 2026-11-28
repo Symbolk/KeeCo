@@ -212,7 +212,7 @@ export function StandardPluginImportModal({
         <>
           <Button onClick={onClose}>{interfaceCopy('取消')}</Button>
           {preview && (
-            <Button disabled={busy} onClick={() => void select(null)}>
+            <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
               {interfaceCopy('重新选择')}
             </Button>
           )}

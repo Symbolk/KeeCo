@@ -113,6 +113,17 @@ describe('local plugin durable owners', () => {
     });
     if (provision.status !== 'ready') throw new Error('provision failed');
     const other = await openSqliteInteractionStore(db);
+    const sessionId = newEntityId();
+    await store.associateSessionResource({
+      sessionId,
+      resourceId: provision.resource.id,
+      ownerSubjectId: provision.resource.ownerSubjectId,
+      now: new Date()
+    });
+    expect(
+      await other.listResourceSessions(provision.resource.ownerSubjectId, provision.resource.id)
+    ).toEqual([sessionId]);
+    expect(await other.listResourceSessions(newEntityId(), provision.resource.id)).toEqual([]);
     const first = new LeaseManager({ store });
     const second = new LeaseManager({ store: other });
     const results = await Promise.all(

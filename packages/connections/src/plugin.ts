@@ -420,6 +420,7 @@ export class ConnectionsHost extends Service {
           ...operation,
           title: cap.title,
           description: cap.description ?? operation.description ?? cap.title,
+          activity: cap.activity ?? 'tool',
           inputSchema: cap.input,
           ...(cap.output ? { outputSchema: cap.output } : {})
         };

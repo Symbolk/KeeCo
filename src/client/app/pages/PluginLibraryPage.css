@@ -218,18 +218,6 @@
   }
 }
 
-.plugin-tool-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--keeco-width-side)), 1fr));
-  gap: var(--keeco-space-2) var(--keeco-space-4);
-  padding: var(--keeco-space-3) 0;
-  list-style: none;
-}
-.plugin-tool-list code {
-  color: var(--keeco-color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
 .plugin-directory {
   min-width: 0;
   container: plugin-directory / inline-size;
@@ -240,6 +228,14 @@
   align-items: center;
   gap: var(--keeco-space-2) var(--keeco-space-6);
   min-width: 0;
+}
+.plugin-catalog-tag-bar > .keeco-list-filters > .marketplace-tag-filter {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.plugin-catalog-tag-bar > .keeco-list-filters > .marketplace-tag-filter > .marketplace-tag-option {
+  flex: none;
 }
 @container plugin-directory (max-width: 32rem) {
   .plugin-catalog-tag-bar > .keeco-list-filters {
@@ -323,7 +319,6 @@
   color: var(--keeco-color-warning-on-soft);
 }
 .plugin-record .plugin-detail-metadata .plugin-detail-facts,
-.plugin-record .plugin-tool-list,
 .plugin-library-page .plugin-scenario-examples {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -362,11 +357,6 @@
   margin-block: var(--keeco-space-4);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
-}
-.plugin-runtime-modules li {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: var(--keeco-space-3);
 }
 .plugin-resource-list li {
   grid-template-columns: auto minmax(0, 1fr);
@@ -440,8 +430,7 @@
 .plugin-member-heading h2 {
   color: var(--keeco-color-text-heading);
 }
-.plugin-member-context,
-.plugin-member-facts dt {
+.plugin-member-context {
   color: var(--keeco-color-text-secondary);
 }
 .plugin-member-heading {
@@ -466,14 +455,6 @@
 .plugin-member-dialog .plugin-documentation-reading {
   padding-block-start: var(--keeco-space-3);
   border-top: 1px solid var(--keeco-color-split);
-}
-.plugin-member-facts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--keeco-space-2) var(--keeco-space-4);
-}
-.plugin-member-facts dd {
-  margin: 0;
 }
 .plugin-record .plugin-detail-title h1,
 .plugin-settings-record .plugin-detail-title h1 {

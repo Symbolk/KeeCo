@@ -137,8 +137,8 @@ async function lifecycle(world: World) {
       packages.filter((row: { hostKey?: string }) => row.hostKey === 'appweave')
     ).toMatchObject([
       {
-        name: '灵玑•织语',
-        i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Linkee AppWeave' } } }
+        name: { 'zh-CN': '灵玑织语', en: 'AppWeave' },
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'AppWeave' } } }
       }
     ]);
     // The retired MCP edition is not offered beside the shipped producer.

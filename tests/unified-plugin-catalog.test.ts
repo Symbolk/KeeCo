@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import { createSessionOfficeTarget } from '@keeco/execution-plane';
+import { createOfficeUseTarget } from '@keeco/plugins/documents';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import { cordisDisplayDocument } from '../apps/api/src/cordis-plugin-catalog.js';
 import { cordisSessionItems, withSessionExecutions } from '../apps/api/src/cordis-plugin-views.js';
@@ -18,15 +18,15 @@ const documents = bundledPluginCatalog([
     session: {
       entryId: 'office',
       name: '@keeco/plugins/documents',
-      capabilities: ['session.office'],
+      capabilities: ['office.use'],
       inject: ['sessionCapabilities'],
       provide: [],
       configurable: false
     }
   }
 ]);
-const target = createSessionOfficeTarget({ pool: {} as Pool, invoke: async () => ({}) });
-const capability = target.describeCapability!('session.office')!;
+const target = createOfficeUseTarget({ pool: {} as Pool, invoke: async () => ({}) });
+const capability = target.describeCapability!('office.use')!;
 const principal: ExecutionPrincipal = {
   tenantId: 'tenant',
   workspaceId: 'workspace',
@@ -66,7 +66,7 @@ describe('shared store/session plugin admission', () => {
         [
           {
             cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
-            operations: ['session.office#create']
+            operations: ['office.use#create']
           }
         ],
         async () => catalog
@@ -90,9 +90,7 @@ describe('shared store/session plugin admission', () => {
       selection: { cordis: { sourceNamespace: 'bundled', packageKey: 'office' } }
     });
     expect(chooser[1]!.installationHandle).toBeUndefined();
-    expect(chooser[1]!.abilities.map((operation) => operation.id)).toContain(
-      'session.office#create'
-    );
+    expect(chooser[1]!.abilities.map((operation) => operation.id)).toContain('office.use#create');
     expect(shop[1]).not.toHaveProperty('sessionExecution');
   });
 
@@ -137,19 +135,19 @@ describe('shared store/session plugin admission', () => {
         [{ ...selection, operations }],
         async () => rows
       );
-    expect(await resolve(['session.office#create'])).toEqual([
+    expect(await resolve(['office.use#create'])).toEqual([
       expect.objectContaining({
-        capability: 'session.office',
+        capability: 'office.use',
         capabilityVersion: capability.version,
         operations: ['create'],
         plugin: null
       })
     ]);
     await expect(
-      resolve(['session.office#create'], withSessionExecutions(documents, [], []))
+      resolve(['office.use#create'], withSessionExecutions(documents, [], []))
     ).rejects.toThrow('unavailable');
     await expect(resolve(['unknown'])).rejects.toThrow('unavailable');
-    await expect(resolve(['session.office#create', 'session.office#create'])).rejects.toThrow(
+    await expect(resolve(['office.use#create', 'office.use#create'])).rejects.toThrow(
       'unavailable'
     );
     // A Cordis plugin may be composed without granting model-facing operations.

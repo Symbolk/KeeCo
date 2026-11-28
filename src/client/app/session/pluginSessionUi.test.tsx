@@ -303,13 +303,18 @@ describe('the plugin capsule', () => {
 
   it('shows real checkpoints in the live capsule and retains the timeline record after release', () => {
     const at = '2026-11-26T00:00:00.000Z';
+    const icon = '/icons/knowledge.svg';
     const rowAt = (states: string[]) => {
-      const saved = pluginItem(states.at(-1)!, { revision: states.length });
+      const saved = pluginItem(states.at(-1)!, {
+        revision: states.length,
+        product: { ...product, icon }
+      });
       return sessionPluginRows([
         {
           ...saved,
           payload: {
             ...(saved.payload as object),
+            title: '载入插件 knowledge',
             pluginLifecycleHistory: states.map((state, index) => ({
               state,
               revision: index + 1,
@@ -336,6 +341,8 @@ describe('the plugin capsule', () => {
     const { rerender } = render(view(rowAt(releasing)));
     fireEvent.click(screen.getByRole('button', { name: '插件 · 释放中 · 1' }));
     const dialog = screen.getByRole('dialog', { name: '插件' });
+    const livePlugin = within(dialog).getByRole('button', { name: '知识订阅 · 释放中' });
+    expect(livePlugin.querySelector('img')?.getAttribute('src')).toBe(icon);
     const history = within(dialog).getByRole('list', { name: '装配过程' });
     expect([...history.querySelectorAll('li span')].map((state) => state.textContent)).toEqual([
       '装配中',
@@ -347,7 +354,9 @@ describe('the plugin capsule', () => {
 
     rerender(view(rowAt([...releasing, 'released'])));
     expect(screen.queryByRole('button', { name: /^插件 ·/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '知识订阅 · 已释放' }));
+    const timelinePlugin = screen.getByRole('button', { name: '知识订阅 · 已释放' });
+    expect(timelinePlugin.querySelector('img')?.getAttribute('src')).toBe(icon);
+    fireEvent.click(timelinePlugin);
     const retained = screen.getByRole('dialog', { name: '知识订阅 · 已释放' });
     const storedHistory = within(retained).getByRole('list', { name: '装配过程' });
     expect(within(storedHistory).getByText('已释放')).toBeTruthy();

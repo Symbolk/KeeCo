@@ -64,6 +64,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export { officeHttpEnvelope } from '@keeco/office';
 import { officeHttpEnvelope } from '@keeco/office';
 
+function publicOfficeMessage(code: string, message: string): string | undefined {
+  // These are deliberate kernel instructions already handled by the client,
+  // rather than infrastructure diagnostics or English command validation.
+  return code === 'document_state_limit' || (code === 'invalid_request' && /[㐀-鿿]/u.test(message))
+    ? message
+    : undefined;
+}
+
 function officeHttpFailure(error: unknown): never {
   if (error instanceof PluginToolFailure) throw error;
   if (error instanceof OfficeServiceError) {
@@ -71,9 +79,9 @@ function officeHttpFailure(error: unknown): never {
       OFFICE_HTTP_ERROR_STATUS[error.code],
       error.code,
       error,
-      error instanceof OfficeResourceError || error.code === 'document_state_limit'
+      error instanceof OfficeResourceError
         ? error.message
-        : undefined
+        : publicOfficeMessage(error.code, error.message)
     );
   }
   if (
@@ -88,7 +96,7 @@ function officeHttpFailure(error: unknown): never {
       status,
       code,
       error instanceof Error ? error : undefined,
-      code === 'document_state_limit' && error instanceof Error ? error.message : undefined
+      error instanceof Error ? publicOfficeMessage(code, error.message) : undefined
     );
   }
   throw new PluginToolFailure(

@@ -72,23 +72,64 @@ describe('insertPageNumber', () => {
     expect(countReferences(applied)).toBe(countReferences(themed));
   });
 
-  it('refuses to overwrite an existing footer that lacks a page field', () => {
-    // Replace the generated PAGE footer with ordinary text, then re-run: the
-    // engine must preserve the user's footer rather than clobber it.
+  it.each(['header', 'footer'] as const)(
+    'appends a page number without changing existing %s content or other parts',
+    (target) => {
+      // Replace the generated field with ordinary content, then re-run.
+      const inserted = engine.apply(blank(), [{ type: 'insertPageNumber', target }]).document;
+      const custom = new TextEncoder().encode(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+          `<w:${target === 'header' ? 'hdr' : 'ftr'} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+          `<w:p><w:r><w:t>机密文件</w:t></w:r></w:p></w:${target === 'header' ? 'hdr' : 'ftr'}>`
+      );
+      const part = `word/${target}1.xml`;
+      const source = new OoxmlPackage(inserted).replace(part, custom);
+      const before = new OoxmlPackage(source);
+      const result = engine.apply(source, [{ type: 'insertPageNumber', target }]).document;
+      const after = new OoxmlPackage(result);
+      expect(decode(after.part(part))).toContain('<w:p><w:r><w:t>机密文件</w:t></w:r></w:p>');
+      expect(decode(after.part(part))).toContain('> PAGE <');
+      expect(after.names()).toEqual(before.names());
+      for (const name of before.names()) {
+        if (name !== part) expect(after.part(name)).toEqual(before.part(name));
+      }
+      expect(engine.apply(result, [{ type: 'insertPageNumber', target }]).document).toEqual(result);
+    }
+  );
+
+  it.each([
+    '<hdr xmlns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
+    '<x:hdr xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:p><x:r><x:t>原页眉</x:t></x:r></x:p></x:hdr>'
+  ])('appends to externally authored header XML: %s', (xml) => {
     const inserted = engine.apply(blank(), [
-      { type: 'insertPageNumber', target: 'footer' }
+      { type: 'insertPageNumber', target: 'header' }
     ]).document;
-    const custom = new TextEncoder().encode(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-        `<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
-        `<w:p><w:r><w:t>机密文件</w:t></w:r></w:p></w:ftr>`
+    const source = new OoxmlPackage(inserted).replace(
+      'word/header1.xml',
+      new TextEncoder().encode(xml)
     );
-    const withCustomFooter = new OoxmlPackage(inserted).replace('word/footer1.xml', custom);
-    expect(() =>
-      engine.apply(withCustomFooter, [{ type: 'insertPageNumber', target: 'footer' }])
-    ).toThrow(/页脚/);
-    expect(decode(new OoxmlPackage(withCustomFooter).part('word/footer1.xml'))).toBe(
-      decode(custom)
+    const result = engine.apply(source, [{ type: 'insertPageNumber', target: 'header' }]).document;
+    const header = decode(new OoxmlPackage(result).part('word/header1.xml'));
+    expect(header).toContain('> PAGE <');
+    if (xml.includes('原页眉')) expect(header).toContain('<x:t>原页眉</x:t>');
+    expect(engine.inspect(result).metadata.templateProfile).toBeDefined();
+    expect(engine.apply(result, [{ type: 'insertPageNumber', target: 'header' }]).document).toEqual(
+      result
+    );
+  });
+
+  it('preserves an existing simple PAGE field without inserting a duplicate', () => {
+    const inserted = engine.apply(blank(), [
+      { type: 'insertPageNumber', target: 'header' }
+    ]).document;
+    const xml =
+      '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:hdr>';
+    const source = new OoxmlPackage(inserted).replace(
+      'word/header1.xml',
+      new TextEncoder().encode(xml)
+    );
+    expect(engine.apply(source, [{ type: 'insertPageNumber', target: 'header' }]).document).toEqual(
+      source
     );
   });
 

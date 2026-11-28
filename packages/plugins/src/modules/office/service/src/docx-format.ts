@@ -3008,12 +3008,20 @@ function pageNumberStoryXml(story: 'header' | 'footer'): string {
   const n = (local: string): string => `w:${local}`;
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}"><${n('p')}>` +
-    `<${n('pPr')}><${n('jc')} w:val="center"/></${n('pPr')}>` +
-    `<${n('r')}><${n('fldChar')} w:fldCharType="begin"/></${n('r')}>` +
-    `<${n('r')}><${n('instrText')} xml:space="preserve"> PAGE </${n('instrText')}></${n('r')}>` +
-    `<${n('r')}><${n('fldChar')} w:fldCharType="end"/></${n('r')}>` +
-    `</${n('p')}></${n(story === 'footer' ? 'ftr' : 'hdr')}>`
+    `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}">` +
+    pageNumberParagraphXml() +
+    `</${n(story === 'footer' ? 'ftr' : 'hdr')}>`
+  );
+}
+
+function pageNumberParagraphXml(): string {
+  // Declare the prefix locally so appending to externally authored stories
+  // also works when their Word namespace uses another prefix or a default.
+  return (
+    `<w:p xmlns:w="${WORD}"><w:pPr><w:jc w:val="center"/></w:pPr>` +
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+    '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
   );
 }
 
@@ -3022,15 +3030,21 @@ function storyHasPageField(archive: OoxmlPackage, part: string): boolean {
   const root = parseXml(archive.part(part));
   let found = false;
   walkElements(root, (node) => {
-    if (found || node.ns !== WORD || node.localName !== 'instrText') return;
-    if (/\bPAGE\b/.test(nodeText(node))) found = true;
+    if (found || node.ns !== WORD) return;
+    const instruction =
+      node.localName === 'instrText'
+        ? nodeText(node)
+        : node.localName === 'fldSimple'
+          ? attribute(node, 'instr')
+          : '';
+    if (/^\s*PAGE(?:\s|$)/i.test(instruction)) found = true;
   });
   return found;
 }
 
 /** Insert a real `PAGE` field into the default header or footer story. Never
- *  overwrites an existing story: one that already has the field is an
- *  idempotent no-op, and one without it is rejected so user content survives. */
+ *  overwrites existing content: append a separate centered paragraph to an
+ *  existing story, or return unchanged when it already has a PAGE field. */
 function applyDefaultPageNumber(
   archive: OoxmlPackage,
   documentPart: Uint8Array,
@@ -3046,7 +3060,6 @@ function applyDefaultPageNumber(
   // empty prefix, so its attributes must be unqualified as well.
   const q = prefix ? `${prefix}:` : '';
   const referenceLocal = target === 'footer' ? 'footerReference' : 'headerReference';
-  const storyLabel = target === 'footer' ? '页脚' : '页眉';
   const section = child(body, 'sectPr');
   if (section) {
     const existing = directChildren(section, WORD, referenceLocal).find(
@@ -3055,11 +3068,17 @@ function applyDefaultPageNumber(
     if (existing) {
       const id = attr(existing, 'id', WORD_REL) ?? '';
       const part = relatedWordPart(archive, id);
-      if (part && storyHasPageField(archive, part)) return { document: documentPart, parts: {} };
-      throw new OfficeError(
-        'operationInvalid',
-        `文档已有${storyLabel}，请先手动在${storyLabel}中插入页码。`
-      );
+      if (!part)
+        throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+      const content = archive.part(part);
+      const story = parseXml(content);
+      if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
+        throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+      if (storyHasPageField(archive, part)) return { document: documentPart, parts: {} };
+      return {
+        document: documentPart,
+        parts: { [part]: appendXmlChild(content, story, pageNumberParagraphXml()) }
+      };
     }
   }
   const existingRelations = archive.has('word/_rels/document.xml.rels')
@@ -4572,7 +4591,7 @@ export class DocxFormatEngine {
           required: ['type', 'target'],
           additionalProperties: false,
           description:
-            'Insert an automatic PAGE field into a centered header or footer (target "header" or "footer"). The document is rejected when the chosen story already exists without a page field so existing content is never overwritten, and a second call on the same story is a no-op.',
+            'Insert an automatic PAGE field into a centered header or footer paragraph (target "header" or "footer"). Existing story content is preserved and the page number is appended. A second call on a story that already has a PAGE field is a no-op.',
           properties: {
             type: { const: 'insertPageNumber' },
             target: { type: 'string', enum: ['header', 'footer'] }

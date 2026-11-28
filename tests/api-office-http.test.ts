@@ -98,6 +98,36 @@ const AUTHED = { 'x-test-principal': 'yes' } as const;
 const OFFICE = `/api/self/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
 
 describe('office HTTP plugin-tool invoker', () => {
+  it.each(['blank', 'plain'])(
+    'submits header page numbers through HTTP for %s documents',
+    async (theme) => {
+      const app = await officeApp();
+      const created = await app.inject({
+        method: 'POST',
+        url: `${OFFICE}/tools/create`,
+        headers: { ...AUTHED, 'idempotency-key': `page-number-create-${theme}` },
+        payload: { input: { title: 'Header page number', format: 'docx', theme } }
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const { documentId, version, digest } = created.json();
+      const response = await app.inject({
+        method: 'POST',
+        url: `${OFFICE}/tools/transact`,
+        headers: { ...AUTHED, 'idempotency-key': `page-number-header-${theme}` },
+        payload: {
+          input: {
+            documentId,
+            baseVersion: version,
+            baseDigest: digest,
+            commands: [{ type: 'insertPageNumber', target: 'header' }]
+          }
+        }
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toMatchObject({ documentId, version: version + 1 });
+    }
+  );
+
   it('returns the resource owner reason through the HTTP error boundary', async () => {
     const attachments = memoryDocumentAttachments();
     attachments.read = async () => {

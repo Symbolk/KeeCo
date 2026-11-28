@@ -88,7 +88,8 @@ it('pages exact native failure text without converting it into successful eviden
 
 it.each([
   'memory.read',
-  'session.office',
+  'office.use',
+  'meeting.transcript.read',
   'session.meeting.read',
   'agent.result',
   'session.evidence.read'

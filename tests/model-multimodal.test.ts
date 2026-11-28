@@ -30,6 +30,36 @@ import { replayBlocks } from '../packages/execution-plane/src/harness/native-mod
 
 const actor = { tenantId: 'tenant', userId: 'alice' };
 
+it('carries a failed tool receipt with its original content to every supported wire format', () => {
+  const error = 'Selected resource is unavailable';
+  const transcript: ModelMessage[] = [
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'inspect-1', name: 'inspect', arguments: '{}' }]
+    },
+    { role: 'tool', toolCallId: 'inspect-1', content: error, isError: true }
+  ];
+  expect(toOpenAiMessages(transcript)[1]).toEqual({
+    role: 'tool',
+    tool_call_id: 'inspect-1',
+    content: `[tool_error: true]\n${error}`
+  });
+  expect(toOpenAiResponseItems(transcript)[1]).toEqual({
+    type: 'function_call_output',
+    call_id: 'inspect-1',
+    output: `[tool_error: true]\n${error}`
+  });
+  expect(toAnthropicMessages(transcript)[1]).toEqual({
+    role: 'user',
+    content: [{ type: 'tool_result', tool_use_id: 'inspect-1', is_error: true, content: error }]
+  });
+  expect(toGeminiContents(transcript)[1]).toEqual({
+    role: 'user',
+    parts: [{ functionResponse: { id: 'inspect-1', name: 'inspect', response: { error } } }]
+  });
+});
+
 it('compiles Gemini output modality presets without allowing arrays in headers', () => {
   const binding = {
     target: 'body' as const,
@@ -422,7 +452,9 @@ describe('structured media across ordinary and coding agent paths', () => {
 });
 
 it('normal-agent media operations recheck owned multipart input and persist binary output', async () => {
-  const { createSessionMediaOperations } = await import('@keeco/execution-plane');
+  const { createModelMediaOperation } = await import('@keeco/plugins/model-routing');
+  const { documentModelMediaReader, documentModelOutputWriter } =
+    await import('@keeco/execution-plane');
   const f = await fixture();
   const requests: Parameters<NativeModelCall>[0][] = [];
   const call = vi.fn(async (input: Parameters<NativeModelCall>[0]) => {
@@ -434,7 +466,12 @@ it('normal-agent media operations recheck owned multipart input and persist bina
       body: new Response(new Uint8Array([1, 2, 3, 4])).body!
     };
   });
-  const operation = createSessionMediaOperations(call, f.attachments);
+  const operation = createModelMediaOperation(
+    call,
+    f.attachments,
+    documentModelMediaReader(f.attachments),
+    documentModelOutputWriter(f.attachments)
+  );
   const run = {
     input: { principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'alice' } } }
   } as never;
@@ -470,4 +507,43 @@ it('normal-agent media operations recheck owned multipart input and persist bina
     })
   ).rejects.toThrow('model_attachment_version_changed');
   expect(call).toHaveBeenCalledTimes(1);
+});
+
+it('preserves failed tool receipts across provider transcript formats', () => {
+  const transcript: ModelMessage[] = [
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [
+        { id: 'a', name: 'read', arguments: '{}' },
+        { id: 'b', name: 'read', arguments: '{}' }
+      ]
+    },
+    { role: 'tool', toolCallId: 'a', content: 'unavailable', isError: true },
+    { role: 'tool', toolCallId: 'b', content: 'found' }
+  ];
+  const chat = toOpenAiMessages(transcript);
+  expect(chat[1]).toMatchObject({ tool_call_id: 'a', content: '[tool_error: true]\nunavailable' });
+  expect(chat[2]).toMatchObject({ tool_call_id: 'b', content: 'found' });
+  const responses = toOpenAiResponseItems(transcript);
+  expect(responses[2]).toMatchObject({ call_id: 'a', output: '[tool_error: true]\nunavailable' });
+  expect(responses[3]).toMatchObject({ call_id: 'b', output: 'found' });
+  const anthropic = toAnthropicMessages(transcript);
+  expect(anthropic[1]).toMatchObject({
+    role: 'user',
+    content: [{ tool_use_id: 'a', content: 'unavailable', is_error: true }]
+  });
+  expect(anthropic[2]).toMatchObject({
+    role: 'user',
+    content: [{ tool_use_id: 'b', content: 'found' }]
+  });
+  const gemini = toGeminiContents(transcript);
+  expect(gemini[1]).toMatchObject({
+    role: 'user',
+    parts: [{ functionResponse: { name: 'read', response: { error: 'unavailable' } } }]
+  });
+  expect(gemini[2]).toMatchObject({
+    role: 'user',
+    parts: [{ functionResponse: { name: 'read', response: { content: 'found' } } }]
+  });
 });

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
@@ -99,13 +100,7 @@ export function ProjectDiffViewer({
         </StatusNotice>
       )}
       <DiffFailureBoundary patch={patch}>
-        <Suspense
-          fallback={
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('加载差异视图…')}
-            </StatusNotice>
-          }
-        >
+        <Suspense fallback={<ContentState busy title={interfaceCopy('加载差异视图…')} />}>
           <DiffRuntime patch={patch} split={split} wrap={wrap} />
         </Suspense>
       </DiffFailureBoundary>

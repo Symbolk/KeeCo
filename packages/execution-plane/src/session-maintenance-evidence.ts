@@ -1,3 +1,4 @@
+import { shippedSessionToolRole } from './session-tool-roles.js';
 import type { ExecutionPrincipal, RunSessionContext } from '@keeco/agent-runtime/portable';
 
 /** Current Session maintenance access. No Run, execution lease or tool grant is implied. */
@@ -419,7 +420,7 @@ export async function validateSessionMaintenanceEvidence(
           value !== true &&
           !(
             value === 'unsupported' &&
-            (originals[index]!.tool === 'session.question' ||
+            (shippedSessionToolRole(originals[index]!.tool) === 'humanInput' ||
               (sessionPlans.has(originals[index]!.reference) &&
                 !completeConsumers.has(originals[index]!.reference)))
           )

@@ -215,6 +215,11 @@ export function registerStandardPluginRoutes(
           return error(reply, 'memory_target_changed', 409);
         if (cause instanceof Error && cause.message === 'linkeemem_discovery_unavailable')
           return error(reply, 'memory_discovery_failed', 503);
+        // The cause stays with the status the client reads next. Keep its code in the log.
+        reply.log.warn(
+          { code: (cause as { code?: unknown })?.code ?? (cause as Error)?.message },
+          'Memory server start failed'
+        );
         // A concurrent start may have finished. Return the observed state.
       }
     }
@@ -384,7 +389,11 @@ export function registerStandardPluginRoutes(
       // Developing a package is a fact about the package: a release imported plainly later keeps it.
       const authored = new Set(
         revisions
-          .filter((revision) => revision.acquisition?.channel === 'authored')
+          .filter(
+            (revision) =>
+              revision.acquisition?.channel === 'authored' ||
+              revision.acquisition?.channel === 'generated'
+          )
           .map((revision) => revision.packageKey)
       );
       // An imported head keeps its own manifest and installation/upgrade path.
@@ -933,8 +942,8 @@ export function registerStandardPluginRoutes(
               ...(url && ['https:', 'http:'].includes(url.protocol)
                 ? {
                     serverOrigin:
-                      local?.libraryId === installation.id && local.origin
-                        ? local.origin
+                      local?.libraryId === installation.id && local.engineOrigin
+                        ? local.engineOrigin
                         : coreState?.installationId === installation.id && coreState.endpoint
                           ? new URL(coreState.endpoint).origin
                           : url.origin

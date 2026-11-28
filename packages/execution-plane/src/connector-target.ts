@@ -172,6 +172,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         version: native.version,
         sideEffect: native.effect,
         description: native.description ?? native.title,
+        ...(native.activity ? { activity: native.activity } : {}),
         // Fixed-operation native tools must register the same sealed schema
         // that preparation and dispatch verify, without inventing input fields.
         inputSchema: nativeToolParameters(native.inputSchema, {
@@ -667,6 +668,7 @@ export function describeAdapterCapability(
     version: operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION,
     sideEffect: operation.effect,
     ...(operation.description ? { description: operation.description } : {}),
+    ...(operation.activity ? { activity: operation.activity } : {}),
     ...(operation.inputSchema ? { inputSchema: operation.inputSchema } : {}),
     async run() {
       throw new Error('Connector operations require sealed dispatch');
@@ -732,6 +734,7 @@ export async function resolveSessionConnectors(
       tools.push({
         capability: `connector.${facts.connectorId}.${operation}`,
         capabilityVersion: entry.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION,
+        ...(entry.activity ? { activity: entry.activity } : {}),
         plugin: null,
         operations: [operation],
         connector: pin
@@ -755,6 +758,7 @@ export function connectionToolPins(
   return connectorToolCapabilities(registry, host).map((tool) => ({
     capability: tool.id,
     capabilityVersion: tool.version,
+    ...(tool.activity ? { activity: tool.activity } : {}),
     plugin: null,
     operations: [tool.operationId],
     connector: {

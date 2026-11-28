@@ -1,3 +1,6 @@
+import { sessionHumanInputTool } from '@keeco/plugins/sessions';
+import { meetingSessionOwnedTools } from '@keeco/plugins/meeting/portable';
+
 /** Session bookkeeping and conversation surfaces: nothing outside the session changes. */
 export const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'tools.load',
@@ -8,10 +11,8 @@ export const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'agent.finish',
   'agent.result',
   'session.evidence.read',
-  'session.meeting.read',
-  'session.meeting.next',
-  'session.meeting.update',
-  'session.question',
+  ...meetingSessionOwnedTools,
+  sessionHumanInputTool.id,
   'session.delegate',
   'session.surface.publish',
   'genui.catalog',
@@ -29,6 +30,6 @@ export function isOfficeMetadataDiscovery(
 ): boolean {
   return (
     capability === 'office.capabilities' ||
-    (capability === 'session.office' && args?.['operation'] === 'capabilities')
+    (capability === 'office.use' && args?.['operation'] === 'capabilities')
   );
 }

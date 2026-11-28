@@ -18,7 +18,11 @@ beforeAll(async () => {
     format: 'iife',
     jsx: 'automatic',
     conditions: ['browser'],
-    alias: { '@keeco/shared': resolve('src/client/shared') },
+    loader: { '.svg': 'dataurl', '.png': 'dataurl' },
+    alias: {
+      '@keeco/shared': resolve('src/client/shared'),
+      '@keeco/components': resolve('src/client/components')
+    },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
   const script = bundle.outputFiles.find((file) => file.path.endsWith('.js'))!.text;
@@ -26,7 +30,7 @@ beforeAll(async () => {
   server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(
-      `<!doctype html><meta charset="utf-8"><style>${css}\nbody{margin:0}*{box-sizing:border-box}</style><div id="root"></div><script>${script}</script>`
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}\nbody{margin:0}*{box-sizing:border-box}</style><div id="root"></div><script>${script}</script>`
     );
   });
   server.listen(0, '127.0.0.1');
@@ -240,3 +244,45 @@ test.each([
     }
   }
 );
+
+test.each([
+  { name: 'desktop', viewport: { width: 1280, height: 600 }, touch: false },
+  { name: 'mobile', viewport: { width: 390, height: 640 }, touch: true }
+])('the $name Add menu leaves the composer clickable', async ({ viewport, touch }) => {
+  const page = await browser.newPage({ viewport, hasTouch: touch, isMobile: touch });
+  try {
+    await page.goto(origin + '/?add-menu');
+    const input = page.getByRole('textbox', { name: 'message' });
+    const trigger = page.locator('.agent-home-extension-trigger');
+    const add = page.getByRole('listbox');
+    await input.fill('未发送草稿');
+    await trigger.click();
+    await add.waitFor();
+
+    expect((await add.boundingBox())!.y + (await add.boundingBox())!.height).toBeLessThan(
+      (await input.boundingBox())!.y
+    );
+    expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+    if (!touch) {
+      await page.keyboard.press('ArrowDown');
+      const firstOption = add.getByRole('option').first();
+      expect(await firstOption.evaluate((element) => element === document.activeElement)).toBe(
+        true
+      );
+      expect(await add.getByRole('option', { name: '示例技能 34' }).count()).toBe(1);
+      expect(
+        await add
+          .locator('.agent-home-palette-groups')
+          .evaluate((el) => el.scrollHeight > el.clientHeight)
+      ).toBe(true);
+    }
+
+    await input.click({ timeout: 3000 });
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('继续输入');
+    expect(await input.inputValue()).toBe('未发送草稿继续输入');
+    await add.waitFor({ state: 'hidden' });
+  } finally {
+    await page.close();
+  }
+});

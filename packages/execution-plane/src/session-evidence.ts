@@ -1,3 +1,4 @@
+import { shippedSessionToolRole } from './session-tool-roles.js';
 import {
   visitSessionSummarySources,
   sessionSummaryEvidenceMatches,
@@ -799,7 +800,8 @@ export class SessionEvidenceReader {
           // Question publication receipts are Session-owned. The checks above verify
           // their original trace, audience, history floor and current membership.
           // This is the original publication receipt, not a fabricated user answer.
-          return sources[index] === 'unsupported' && evidence.tool !== 'session.question'
+          return sources[index] === 'unsupported' &&
+            shippedSessionToolRole(evidence.tool) !== 'humanInput'
             ? null
             : evidence;
         });

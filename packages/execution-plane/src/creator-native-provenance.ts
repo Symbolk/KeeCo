@@ -15,7 +15,8 @@ export function createCreatorNativeProvenanceReader(options: {
   return async (input) => {
     const read = createToolCreationProvenanceReader({
       ...options,
-      schema: creatorCreationArgumentsSchema,
+      schema: input.schema ?? creatorCreationArgumentsSchema,
+      ...(input.schema ? { compatibleSchemas: [creatorCreationArgumentsSchema] } : {}),
       capabilityId: `${input.commandName.replaceAll('-', '_')}_create`,
       errorCode: 'creator_creation_execution_unverifiable',
       requireSession: true

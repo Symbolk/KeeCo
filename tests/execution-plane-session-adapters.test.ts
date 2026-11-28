@@ -85,7 +85,7 @@ const binding = (
   });
 
 const nativeOfficeTool = (capabilityVersion = 'office-v1'): BoundTool => ({
-  capability: 'session.office',
+  capability: 'office.use',
   capabilityVersion,
   plugin: null,
   operations: []
@@ -113,7 +113,7 @@ const officeCall = (
 ): OfficeCallEvidence => ({
   id: 'call-1',
   runId: 'run-1',
-  capabilityId: 'session.office',
+  capabilityId: 'office.use',
   capabilityVersion: 'office-v1',
   operation: 'create',
   binding: seal,
@@ -498,8 +498,8 @@ describe('SessionArtifacts (neutral office evidence reconciler)', () => {
     // The native capability never carries plugin facts.
     const impostor = reconcile(
       officeCall(
-        { capabilityId: 'session.office', operation: 'create' },
-        binding([{ ...pluginOfficeTool(['create']), capability: 'session.office' }])
+        { capabilityId: 'office.use', operation: 'create' },
+        binding([{ ...pluginOfficeTool(['create']), capability: 'office.use' }])
       )
     );
     await impostor.artifacts.reconcile({ tenantId: TENANT }, SESSION);
@@ -634,7 +634,7 @@ describe('SessionModelMessages (neutral ledger port)', () => {
     const tool = correlation({
       callId: 'tool-1',
       kind: 'tool',
-      providerOrTool: 'session.office',
+      providerOrTool: 'office.use',
       intent: { arguments: { operation: 'create' } } as never,
       receipt: { outcome: 'succeeded', result: { documentId: 'doc-1' } }
     });
@@ -642,14 +642,14 @@ describe('SessionModelMessages (neutral ledger port)', () => {
     expect(await messages.getCall(TENANT, SESSION, 'run-1', 'tool-1')).toEqual({
       callId: 'tool-1',
       runId: 'run-1',
-      tool: 'session.office',
+      tool: 'office.use',
       outcome: 'succeeded',
       result: { documentId: 'doc-1' },
       reason: null,
       receiptRecordedAt: '2026-10-18T00:00:01.000Z',
       invocation: {
         id: 'tool-1',
-        name: 'session.office',
+        name: 'office.use',
         arguments: JSON.stringify({ operation: 'create' })
       }
     });
@@ -660,7 +660,7 @@ describe('SessionModelMessages (neutral ledger port)', () => {
         correlation({
           callId: 'tool-2',
           kind: 'tool',
-          providerOrTool: 'session.office',
+          providerOrTool: 'office.use',
           dispatchState: 'in-flight',
           // Even a leftover payload is not a receipt until the dispatch settles.
           receipt: { outcome: 'succeeded', result: { ok: true } }
@@ -800,14 +800,14 @@ describe('SessionModelMessages (neutral ledger port)', () => {
 describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
   const call = officeCall();
 
-  it.each(['session.office', 'office.create'])(
+  it.each(['office.use', 'office.create'])(
     'projects %s committed receipts and refuses missing or tampered execution pins',
     async (capability) => {
       const seal = binding([{ ...nativeOfficeTool(), capability }]);
       const intent = {
         executionPin: { capability },
         schemaDigest: 'sha256:' + hex('a'),
-        arguments: capability === 'session.office' ? { operation: 'create' } : {}
+        arguments: capability === 'office.use' ? { operation: 'create' } : {}
       };
       const native = {
         id: 'native:run-1:call-1',
@@ -888,7 +888,7 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
       await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
         afterId: '',
         limit: 100,
-        capabilityIds: ['session.office', 'plugin.keeco-office'],
+        capabilityIds: ['office.use', 'plugin.keeco-office'],
         operations: ['create']
       })
     ).toEqual([]);
@@ -915,7 +915,7 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
             {
               id: 'call-1',
               run_id: 'run-1',
-              capability_id: 'session.office',
+              capability_id: 'office.use',
               capability_version: 'office-v1',
               operation: 'create',
               binding: JSON.stringify(call.binding),
@@ -931,14 +931,14 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
     const rows = await source.listSucceededCalls({ tenantId: TENANT }, SESSION, {
       afterId: 'call-0',
       limit: 50,
-      capabilityIds: ['session.office', 'plugin.keeco-office'],
+      capabilityIds: ['office.use', 'plugin.keeco-office'],
       operations: ['create', 'compose']
     });
     expect(rows).toEqual([
       {
         id: 'call-1',
         runId: 'run-1',
-        capabilityId: 'session.office',
+        capabilityId: 'office.use',
         capabilityVersion: 'office-v1',
         operation: 'create',
         binding: call.binding,
@@ -950,7 +950,7 @@ describe('SqliteOfficeCallEvidenceSource (desktop ledger)', () => {
     expect(seen).toHaveLength(2);
     // tenant, session, cursor, capabilities…, operations…, tenant, session, limit
     expect(seen[1]!.params?.slice(0, 3)).toEqual([TENANT, SESSION, 'call-0']);
-    expect(seen[1]!.params?.slice(3, 5)).toEqual(['session.office', 'plugin.keeco-office']);
+    expect(seen[1]!.params?.slice(3, 5)).toEqual(['office.use', 'plugin.keeco-office']);
     expect(seen[1]!.params?.at(-1)).toBe(50);
   });
 });

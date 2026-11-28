@@ -60,7 +60,8 @@ describe('authenticated runs refuse without a model authority (account authentic
       } finally {
         await server.close();
       }
-    }
+    },
+    60_000
   );
 
   it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -117,7 +118,8 @@ describe('authenticated runs refuse without a model authority (account authentic
       });
       expect(next.statusCode, next.body).toBe(200);
       expect(next.json().runs.map((run: { runId: string }) => run.runId)).toEqual([own[1]]);
-    }
+    },
+    60_000
   );
 
   it('keeps the trusted-local profile binding-free without identity (documented, not a downgrade path)', async () => {

@@ -5,6 +5,7 @@ import {
 import { nativeToolParameters } from './tool-parameters.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { localizedAssetField } from '@keeco/contracts';
+import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
 /**
@@ -46,6 +47,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
+  readonly sessionRole?: ToolDefinition['sessionRole'];
   /** Only set by the owner of a non-interactive, read-only native implementation. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
@@ -151,6 +153,29 @@ export function createSqliteLedgerNativeRunResolver(
   };
 }
 
+/** Discover and project the inventory that trusted plugin owners publish. */
+export function discoverNativeTargetTools(
+  targets: readonly (ExecutionTarget | null | undefined)[],
+  runFor: NativeRunResolver
+) {
+  const discovered = targets.flatMap((target) =>
+    target?.trusted
+      ? (target.discoverCapabilities?.() ?? []).map((capability) => ({ target, capability }))
+      : []
+  );
+  const ids = discovered.map(({ capability }) => capability.id);
+  if (new Set(ids).size !== ids.length) throw new Error('discovered_tool_capability_conflict');
+  return {
+    ids,
+    documentReferenceTools: discovered
+      .filter(({ capability }) => capability.sessionDocumentReferences)
+      .map(({ capability }) => capability.id),
+    definitions: discovered.flatMap(({ target, capability }) =>
+      defineNativeTargetToolDefinitions({ target, capabilityId: capability.id, runFor })
+    )
+  };
+}
+
 /** Native projection of an existing trusted target, retaining its authority. */
 export function defineNativeTargetToolDefinitions(input: {
   target: ExecutionTarget;
@@ -164,6 +189,7 @@ export function defineNativeTargetToolDefinitions(input: {
     specs: [
       {
         id: capability.id,
+        ...(capability.sessionRole ? { sessionRole: capability.sessionRole } : {}),
         ...(capability.display ? { display: capability.display } : {}),
         ...(capability.activity ? { activity: capability.activity } : {}),
         description: capability.description ?? capability.id,
@@ -270,7 +296,8 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
       !bound ||
       !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
         sideEffect: definition.sideEffect ?? 'external-unknown',
-        executionPin: pin
+        executionPin: pin,
+        sessionRole: definition.sessionRole
       })
     )
       return [];
@@ -297,12 +324,16 @@ export function defineNativeToolDefinitions(
   input: NativeToolBridgeInput
 ): readonly ToolDefinition[] {
   return input.specs.map((spec) => {
+    assertSessionToolNamespace(spec.id);
     const name = input.namePrefix ? `${input.namePrefix}.${spec.id}` : spec.id;
+    if (name !== spec.id) assertSessionToolNamespace(name);
     const copy = capabilityPresentation(spec.id, spec.display);
     const display = capabilityDisplay(spec.id, spec.display, spec.description);
     const localized = capabilityLocalization(spec.id, spec.display, spec.description);
     const definition: ToolDefinition = {
       name,
+      ...(spec.sessionRole ? { sessionRole: spec.sessionRole } : {}),
+      ...(spec.sessionRole === 'humanInput' ? { initiallyVisible: true as const } : {}),
       ...(display ? { display } : {}),
       ...(spec.activity ? { activity: spec.activity } : {}),
       executionPin: { capability: spec.id },
@@ -338,11 +369,11 @@ export function defineNativeToolDefinitions(
           ...ownedToolMediaBlocks(value)
         ]
       },
-      ...(['office.listthemes', 'office.listtemplates', 'session.office'].includes(spec.id)
+      ...(['office.listthemes', 'office.listtemplates', 'office.use'].includes(spec.id)
         ? ({
             projectContent(exec, result) {
               const operation =
-                spec.id === 'session.office'
+                spec.id === 'office.use'
                   ? (exec.arguments as Record<string, unknown>)?.operation
                   : spec.id.slice('office.'.length);
               if (result.isError || !['listthemes', 'listtemplates'].includes(String(operation)))
@@ -423,9 +454,14 @@ export function defineNativeToolDefinitions(
           });
           if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
             return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
-          // Only this trusted first-party capability controls the loop. A
-          // plugin returning the same JSON fields cannot end a user's turn.
-          if (spec.id === 'session.question' && result['awaitingHuman'] === true)
+          // A receipt can pause the loop only when the tool's binding allows it.
+          if (
+            spec.sessionRole === 'humanInput' &&
+            run.binding?.tools.some(
+              (tool) => tool.capability === spec.id && tool.sessionRole === spec.sessionRole
+            ) &&
+            result['awaitingHuman'] === true
+          )
             exec.concludeTurn();
           if (
             spec.id === 'agent.finish' &&

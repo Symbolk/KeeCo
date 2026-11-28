@@ -48,6 +48,7 @@ export interface ConnectorOperation {
   readonly title: string;
   readonly effect: ConnectorOperationEffect;
   readonly description?: string;
+  readonly activity?: import('@keeco/contracts').SessionActivityAction;
   /** JSON-schema shape offered to the model; dispatch enforces it. */
   readonly inputSchema?: Record<string, unknown>;
   /** Capability version for `connector.<id>.<op>`; bumps when the input schema

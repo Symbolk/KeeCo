@@ -514,7 +514,7 @@ export class SessionContextService {
       }
       const documentReference =
         facts?.outcome === 'succeeded' &&
-        ['session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
+        ['office.use', 'session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
         typeof result?.documentId === 'string' &&
         result.documentId.length <= 256 &&
         typeof result?.sourceName === 'string' &&

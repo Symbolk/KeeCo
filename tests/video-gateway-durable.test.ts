@@ -431,8 +431,9 @@ it('keeps private result URLs behind the public-media boundary without resubmitt
 });
 
 it('routes Agent video create, poll and cancel through the same durable task identity', async () => {
-  const { createSessionMediaOperations } =
-    await import('../packages/execution-plane/src/session-model-operations.js');
+  const { createModelMediaOperation } = await import('@keeco/plugins/model-routing');
+  const { documentModelMediaReader, documentModelOutputWriter } =
+    await import('@keeco/execution-plane');
   const f = await fixture('runway.video');
   const native = vi.fn();
   const validate = vi.fn(async () => {});
@@ -443,7 +444,14 @@ it('routes Agent video create, poll and cancel through the same durable task ide
       principal: { tenantId: f.actor.tenantId, subject: { kind: 'user', id: f.actor.userId } }
     }
   } as import('@keeco/agent-runtime').RunRecord;
-  const invoke = createSessionMediaOperations(native, attachments, validate, f.gateway);
+  const invoke = createModelMediaOperation(
+    native,
+    attachments,
+    documentModelMediaReader(attachments),
+    documentModelOutputWriter(attachments),
+    validate,
+    f.gateway
+  );
   const created = await invoke(run, {
     model: f.model.id,
     protocol: 'video.generations',

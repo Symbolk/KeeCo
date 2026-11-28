@@ -1,11 +1,17 @@
 import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
-import type { SessionGoalCompletionReport, SessionGoalCompletionEvidence } from '@keeco/contracts';
+import type {
+  SessionGoalCompletionReport,
+  SessionGoalCompletionEvidence,
+  SessionToolRole
+} from '@keeco/contracts';
+import { sessionAttachmentReader } from './attachment-tool.js';
 
 /** Verify provenance, not whether the model's interpretation proves a requirement. */
 export async function goalCompletionEvidence(
   report: SessionGoalCompletionReport,
   read: (callId: string) => Promise<RunToolEvidence | null>,
-  currentSource?: (root: string, execution: string, digest: string) => Promise<boolean>
+  currentSource?: (root: string, execution: string, digest: string) => Promise<boolean>,
+  toolRole?: (tool: string) => SessionToolRole | undefined
 ): Promise<SessionGoalCompletionEvidence[]> {
   const result: SessionGoalCompletionEvidence[] = [];
   const attachmentReads = new Map<string, Record<string, unknown>>();
@@ -46,7 +52,12 @@ export async function goalCompletionEvidence(
       throw failed();
     if (value && typeof value === 'object') {
       const data = value as Record<string, unknown>;
-      if (receipt.tool === 'session.attachment.read') attachmentReads.set(callId, data);
+      const role =
+        toolRole?.(receipt.tool) ??
+        (receipt.tool === sessionAttachmentReader.id
+          ? sessionAttachmentReader.sessionRole
+          : undefined);
+      if (role === 'attachmentReader') attachmentReads.set(callId, data);
       // A successful metadata lookup may explain why no commit can be
       // reviewed. Keep that as an observation, not successful completion.
       if (

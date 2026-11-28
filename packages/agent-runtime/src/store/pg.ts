@@ -1477,7 +1477,7 @@ export class PgRunStore implements RunStore {
       `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
            input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'intended', $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, NULL, $12, $12)
+         VALUES ($1, $2, $3, $4, $13, $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, $14::jsonb, $12, $12)
          RETURNING *`,
       [
         input.callId,
@@ -1491,10 +1491,22 @@ export class PgRunStore implements RunStore {
         run.leaseGeneration,
         input.sideEffect,
         input.deadlineAt,
-        input.now
+        input.now,
+        input.preDispatchError ? 'failed' : 'intended',
+        input.preDispatchError ? JSON.stringify(input.preDispatchError) : null
       ]
     );
     const record = toCall(call.rows[0]!);
+    if (input.preDispatchError) {
+      await this.emit(
+        client,
+        run.id,
+        'call.failed',
+        { callId: record.id, code: input.preDispatchError.code },
+        input.now
+      );
+      return record;
+    }
     record.approval = createCallApproval(run, record, input.approvalWaiver);
     if (record.approval) {
       await client.query('UPDATE agent_calls SET approval = $2::jsonb WHERE id = $1', [

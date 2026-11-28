@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -184,9 +185,12 @@ export function MessageFileCard({
             : file?.status === 'ready' && file.parseRoute === 'pdf_visible_crop_bbox'
               ? '文字按可见页面提取'
               : '';
-  const metadata = [format === 'other' ? '' : format.toUpperCase(), size, parseStatus, updatedAt]
-    .filter(Boolean)
-    .join(' · ');
+  const metadata = [
+    format === 'other' ? '' : format.toUpperCase(),
+    size,
+    parseStatus,
+    updatedAt
+  ].filter(Boolean);
   const download = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -338,7 +342,9 @@ export function MessageFileCard({
                 ? interfaceCopy('解析中…')
                 : busy
                   ? interfaceCopy('下载中…')
-                  : metadata || interfaceCopy('文件')}
+                  : metadata.length
+                    ? metadata.map((value, index) => <span key={index}>{value}</span>)
+                    : interfaceCopy('文件')}
             </small>
           </span>
         </ControlButton>
@@ -433,9 +439,11 @@ export function MessageFileCard({
           {reader ? (
             <pre className="message-file-reader-content">{reader.chunks.join('')}</pre>
           ) : readerLoading ? (
-            <StatusNotice as="p" tone="loading" className="message-file-reader-status">
-              {interfaceCopy('读取中…')}
-            </StatusNotice>
+            <ContentState
+              busy
+              title={interfaceCopy('读取中…')}
+              className="message-file-reader-status"
+            />
           ) : null}
           {reader?.hasMore ? (
             <ControlButton

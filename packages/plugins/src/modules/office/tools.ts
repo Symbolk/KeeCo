@@ -10,6 +10,7 @@ import {
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { officeOperationActivity } from './session-activity.js';
+import { OFFICE_USE_WRITING_GUIDANCE } from './writing.js';
 import {
   createOfficePluginExecutorForHost,
   OFFICE_DEPLOYMENT_INSTALLATION,
@@ -47,7 +48,7 @@ function buildOfficeToolDefinitions(host: OfficeInvocationPort) {
     // Publication includes governed model review; the MCP envelope must outlive
     // the service's bounded five-minute window and its receipt settlement.
     ...(tool.name === 'export' ? { executionTimeoutMs: 330_000 } : {}),
-    description: `${tool.description} ${OFFICE_REPLY_GUIDANCE}`,
+    description: `${tool.description} ${OFFICE_REPLY_GUIDANCE}${['create', 'transact'].includes(tool.name) ? ` ${OFFICE_USE_WRITING_GUIDANCE}` : ''}`,
     schema: z
       .object({
         arguments: z

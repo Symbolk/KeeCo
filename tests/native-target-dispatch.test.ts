@@ -12,19 +12,19 @@ it('keeps selected native capabilities on their native authority path and propag
     execute,
     invokeTool,
     describeCapability: () => ({
-      id: 'session.office',
+      id: 'office.use',
       version: '1.0.0',
       sideEffect: 'idempotent',
       inputSchema: { type: 'object', properties: { operation: { type: 'string' } } }
     })
   } as unknown as ExecutionTarget;
   const run = {
-    binding: { tools: [{ capability: 'session.office', capabilityVersion: '1.0.0' }] }
+    binding: { tools: [{ capability: 'office.use', capabilityVersion: '1.0.0' }] }
   } as unknown as RunRecord;
   const resolve = vi.fn().mockResolvedValue(run);
   const [definition] = defineNativeTargetToolDefinitions({
     target,
-    capabilityId: 'session.office',
+    capabilityId: 'office.use',
     runFor: resolve
   });
   const controller = new AbortController();
@@ -40,7 +40,7 @@ it('keeps selected native capabilities on their native authority path and propag
   expect(resolve).toHaveBeenCalledWith(
     expect.objectContaining({ runtimeSessionId: 'native-session', callId: 'native-call' })
   );
-  expect(invokeTool).toHaveBeenCalledWith('session.office', args, run, controller.signal, {
+  expect(invokeTool).toHaveBeenCalledWith('office.use', args, run, controller.signal, {
     callId: 'native-call'
   });
   expect(execute).not.toHaveBeenCalled();

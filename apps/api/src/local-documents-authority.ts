@@ -121,11 +121,9 @@ export function localDocumentsAuthority(options: {
             throw denied('文档调用缺少原生派发证明。');
           capability = String(invocation.context.capabilityId);
           const requested =
-            capability === 'session.office'
-              ? original.operation
-              : capability.slice('office.'.length);
+            capability === 'office.use' ? original.operation : capability.slice('office.'.length);
           if (
-            !(capability === 'session.office' || capability === `office.${operation}`) ||
+            !(capability === 'office.use' || capability === `office.${operation}`) ||
             typeof requested !== 'string'
           )
             throw denied('文档操作与原生派发不一致。');
@@ -133,7 +131,7 @@ export function localDocumentsAuthority(options: {
           if (
             requested !== operation &&
             !(
-              capability === 'session.office' &&
+              capability === 'office.use' &&
               requested === 'transact' &&
               operation === 'propose' &&
               context.reviews?.length
@@ -142,7 +140,7 @@ export function localDocumentsAuthority(options: {
             throw denied('文档操作超出原生派发范围。');
           const sealed = parseInvocation(requested, JSON.stringify(original.arguments));
           if (
-            capability !== 'session.office' &&
+            capability !== 'office.use' &&
             executionValueDigest(sealed.args) !== executionValueDigest(args)
           )
             throw denied('文档参数与原生派发不一致。');

@@ -1,5 +1,11 @@
 import { TaskDelegationManagement } from './task-delegation-management.js';
-import { modeRequiresToolApproval, toolReviewApprovalPrefix } from '@keeco/contracts';
+import {
+  modeRequiresToolApproval,
+  toolPermissionRule,
+  taskDraftCoversOperation,
+  type TaskDraftProof,
+  toolReviewApprovalPrefix
+} from '@keeco/contracts';
 import {
   applicationPolicyCapability,
   applicationCallDependencies,
@@ -39,7 +45,7 @@ import {
 } from './office-task-permission.js';
 import { externalAgentNames, externalAgentProviderSchema } from '@keeco/contracts';
 import type { AuthorizationBasisRef } from '@keeco/contracts';
-import type { PgRunStore } from '@keeco/agent-runtime';
+import type { PgRunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import {
   capabilityForBinding,
   capabilityForContexts,
@@ -65,8 +71,18 @@ import {
 import type { Pool, PoolClient } from 'pg';
 import { SESSION_INTERNAL_TOOLS, isOfficeMetadataDiscovery } from './session-internal-tools.js';
 import { readSessionTaskLineage } from './session-task-lineage.js';
+import { createSessionApprovalPolicy } from './session-tool-waivers.js';
 
 export const ACCOUNT_CAPABILITY_EXECUTOR = 'account:agents';
+
+const interactiveTaskSources: readonly ExecutionPrincipal['source'][] = [
+  'trusted-local',
+  'http-session',
+  'ws-session',
+  'http-device',
+  'peer-device',
+  'channel'
+];
 
 /** Enterprise membership is required by these operations, never by a display label. */
 const isEnterpriseDirectoryCapability = (definition: { id: string }) =>
@@ -95,6 +111,7 @@ export const permissionScopeSchema = z.discriminatedUnion('kind', [
       })
       .optional(),
     officeTask: officeTaskScopeSchema.optional(),
+    browserPublicOpen: z.strictObject({ expiresAt: z.iso.datetime() }).optional(),
     /** Previewing catalogue themes does not authorize reading a document. */
     officeThemePreview: z.literal(true).optional(),
     contractDigests: z
@@ -318,6 +335,9 @@ export function scopeCovers(grant: PermissionScope, wanted: PermissionScope): bo
       !grant.officeTask &&
       permissionDigest(grant.recipient ?? null) === permissionDigest(wanted.recipient ?? null) &&
       (!grant.recipient || Date.parse(grant.recipient.expiresAt) > Date.now()) &&
+      (!grant.browserPublicOpen ||
+        (!!wanted.browserPublicOpen &&
+          Date.parse(grant.browserPublicOpen.expiresAt) > Date.now())) &&
       (!grant.officeThemePreview || wanted.officeThemePreview === true) &&
       (!wanted.contractDigests ||
         wanted.contractDigests.every((digest) => grant.contractDigests?.includes(digest))) &&
@@ -344,6 +364,28 @@ export function scopeCovers(grant: PermissionScope, wanted: PermissionScope): bo
 function taskScopeExpiry(run: RunRecord): string | undefined {
   const expiresAt = Math.min(runDeadlineAt(run) ?? Infinity, run.createdAt.getTime() + 86400000);
   return expiresAt > Date.now() ? new Date(expiresAt).toISOString() : undefined;
+}
+
+function isIsolatedPublicBrowserOpen(args: Record<string, unknown>) {
+  if (args.attachRef !== undefined || args.providerId !== undefined || typeof args.url !== 'string')
+    return false;
+  try {
+    const url = new URL(args.url);
+    const host = url.hostname.replace(/\.$/, '');
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      // URL normalizes alternate IPv4 spellings and brackets IPv6 literals.
+      !/^(?:\d+\.){3}\d+$/.test(host) &&
+      !host.startsWith('[') &&
+      host.includes('.') &&
+      !/\.(?:localhost|local|internal|test|invalid|home\.arpa)$/.test(host)
+    );
+  } catch {
+    return false;
+  }
 }
 export interface CapabilityAuthorization {
   id: string;
@@ -479,6 +521,13 @@ export interface CapabilityPermissionStorage {
   sessionFolder?:
     ((actor: SessionFolderActor, sessionId: string) => Promise<string | null>) | undefined;
   officeTasks?: OfficeTaskPermissionEvidence;
+  /** Trusted host adapter for other private draft resource owners. */
+  taskDraftProof?(
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    completion?: import('./office-task-permission.js').OfficeTaskCompletion
+  ): Promise<TaskDraftProof | null>;
   taskDelegations?: TaskDelegationManagement;
   sessionTaskLineage?(run: RunRecord): Promise<RunRecord[]>;
   reject?(input: CapabilityRejectionInput): Promise<void>;
@@ -596,6 +645,14 @@ export interface CapabilityPermissionStorage {
 /** One account authority for proactive grants, runtime checks and remembered approvals.
  * Existing resource owners and call approval ledgers retain their responsibilities. */
 export interface ManagedCapabilityAuthority {
+  taskDraftProof?(
+    pool: Pool,
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    completion?: import('./office-task-permission.js').OfficeTaskCompletion
+  ): Promise<TaskDraftProof | null>;
+  sessionOwnership?(pool: Pool): ToolApprovalPolicy;
   sessionFolder?(pool: Pool, actor: SessionFolderActor, sessionId: string): Promise<string | null>;
   isWebApplicationTool?: (capability: string) => boolean;
   webApplicationMode?: typeof import('./web-application-call.js').webApplicationMode;
@@ -632,9 +689,17 @@ export function retiredApplicationCall(capability: string, run?: RunRecord | nul
   return !!(pin?.application || pin?.applicationAgent);
 }
 
+const defaultSessionToolWaivers = createSessionApprovalPolicy({});
+
 export class CapabilityPermissions {
+  private localSessionOwnership?: ToolApprovalPolicy;
   private applications?: ApplicationPermissionPort;
   private applicationSettings?: Pick<ApplicationPermissionPort, 'policyFor' | 'policyKey'>;
+
+  bindSessionOwnership(policy: ToolApprovalPolicy) {
+    if (this.localSessionOwnership) throw new Error('session_ownership_already_bound');
+    this.localSessionOwnership = policy;
+  }
   attachApplicationSettings(settings: Pick<ApplicationPermissionPort, 'policyFor' | 'policyKey'>) {
     if (this.applicationSettings) throw new Error('application_settings_already_attached');
     this.applicationSettings = settings;
@@ -1227,6 +1292,30 @@ export class CapabilityPermissions {
       expiresAt: grant.scope.officeTask!.expiresAt,
       revokedAt: grant.scope.officeTask!.revokedAt
     }));
+  }
+
+  /** All entry points use this task-scope decision after current resource authorization. */
+  async taskCoversOperation(
+    run: RunRecord,
+    offer: PermissionOffer,
+    args: Record<string, unknown>,
+    completion?: import('./office-task-permission.js').OfficeTaskCompletion
+  ): Promise<boolean> {
+    if (
+      offer.requiresConfirmation ||
+      run.status !== 'running' ||
+      run.barrier.active ||
+      !['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '')
+    )
+      return false;
+    if (await this.matchesTaskGrant(run, offer, args)) return true;
+    if (await this.officeTaskAllows(run, offer.capability, args, completion)) return true;
+    const proof =
+      (await (this.storage
+        ? this.storage.taskDraftProof?.(run, offer.capability, args, completion)
+        : this.managed?.taskDraftProof?.(this.pool, run, offer.capability, args, completion))) ??
+      (await this.officeTasks()?.draftProof(run, offer.capability, args, completion));
+    return !!proof && taskDraftCoversOperation(proof);
   }
 
   async officeTaskAllows(
@@ -2243,8 +2332,8 @@ export class CapabilityPermissions {
       offer?.scope.kind === 'resources' &&
       !offer.requiresConfirmation &&
       ['on_demand', 'on_risk'].includes(effectiveApprovalMode(run) ?? '') &&
-      (capability === 'office.render' || capability === 'session.office') &&
-      (capability !== 'session.office' || args.operation === 'render')
+      (capability === 'office.render' || capability === 'office.use') &&
+      (capability !== 'office.use' || args.operation === 'render')
     ) {
       try {
         const preview = parseInvocation('render', JSON.stringify(officeArguments(args))).args;
@@ -2694,7 +2783,11 @@ export class CapabilityPermissions {
     return this.allowsCurrent(source, offer, run, args, completion, false, callId);
   }
 
-  async matchesTaskGrant(run: RunRecord, offer: PermissionOffer): Promise<boolean> {
+  async matchesTaskGrant(
+    run: RunRecord,
+    offer: PermissionOffer,
+    args?: Record<string, unknown>
+  ): Promise<boolean> {
     const origins =
       offer.scope.kind === 'resources' &&
       offer.scope.officeThemePreview &&
@@ -2742,7 +2835,19 @@ export class CapabilityPermissions {
         ) &&
         ((offer.scope.kind === 'resources' && offer.scope.taskRead) ||
           grant.settingsRevision === offer.settingsRevision) &&
-        scopeCovers(grant.scope, offer.scope)
+        scopeCovers(
+          grant.scope,
+          // Match browser scopes already issued by the earlier task approval UI.
+          grant.scope.kind === 'resources' &&
+            grant.scope.browserPublicOpen &&
+            offer.scope.kind === 'resources' &&
+            offer.capability === 'browser.open' &&
+            effectiveApprovalMode(run) === 'on_risk' &&
+            args &&
+            isIsolatedPublicBrowserOpen(args)
+            ? { ...offer.scope, browserPublicOpen: grant.scope.browserPublicOpen }
+            : offer.scope
+        )
       )
         return true;
     }
@@ -2877,7 +2982,27 @@ export class CapabilityPermissions {
       ))
     )
       return true;
-    if (run && (await this.matchesTaskGrant(run, offer))) return true;
+    if (run && (await this.matchesTaskGrant(run, offer, args))) return true;
+    // The session's sealed native tool inventory is the use authority for ordinary
+    // interactive work. The approval mode still reviews the actual operation.
+    if (
+      !explicitOnly &&
+      mode === 'unset' &&
+      run &&
+      !offer.requiresConfirmation &&
+      offer.scope.kind === 'resources' &&
+      !offer.scope.recipient &&
+      !offer.scope.taskRead &&
+      !offer.scope.officeTask &&
+      !offer.scope.officeThemePreview &&
+      !isApplicationPermission(offer.capability) &&
+      definition.id === definition.capability &&
+      'provider' in definition &&
+      definition.provider?.kind === 'builtin' &&
+      scopeIds.every((id) => contexts.some((c) => c.id === id && c.tenantId === run.tenantId)) &&
+      (await this.interactiveToolReview(run, offer))
+    )
+      return true;
     if (!explicitOnly && definition?.registered && this.isSessionInternal(definition, args))
       return !!run && contexts.some((context) => context.tenantId === run.tenantId);
     if (
@@ -2912,6 +3037,44 @@ export class CapabilityPermissions {
           )
       )
     );
+  }
+
+  private async interactiveToolReview(run: RunRecord, offer: PermissionOffer) {
+    const principal = run.input.principal;
+    const binding = run.binding;
+    const pin = binding?.tools.find((tool) => tool.capability === offer.capability);
+    if (
+      effectiveApprovalMode(run) !== 'on_risk' ||
+      !run.input.sessionContext ||
+      run.input.sessionContext.parentRunId ||
+      run.parentRunId ||
+      run.input.context ||
+      !principal ||
+      principal.subject.kind !== 'user' ||
+      principal.delegatedBy ||
+      principal.peerAccess ||
+      offer.executorKey !== 'builtin:assistant' ||
+      !binding ||
+      binding.graph ||
+      binding.catalogConsultation ||
+      binding.principal.subject.kind !== 'user' ||
+      binding.principal.subject.id !== principal.subject.id ||
+      binding.principal.source !== principal.source ||
+      binding.principal.tenantId !== run.tenantId ||
+      binding.principal.workspaceId !== run.workspaceId ||
+      !pin ||
+      pin.plugin !== null ||
+      pin.cordis ||
+      pin.component ||
+      pin.connector ||
+      pin.workflow ||
+      pin.application ||
+      pin.applicationAgent
+    )
+      return false;
+    return principal.source === 'automation'
+      ? this.questionContinuesUserTask(run, offer.capability, 'on_risk')
+      : interactiveTaskSources.includes(principal.source);
   }
 
   /** Full access delegates only within the live task and its live parent chain. */
@@ -2963,7 +3126,11 @@ export class CapabilityPermissions {
     return false;
   }
 
-  private async questionContinuesUserTask(run: RunRecord, capability: string): Promise<boolean> {
+  private async questionContinuesUserTask(
+    run: RunRecord,
+    capability: string,
+    mode: 'full_access' | 'on_risk' = 'full_access'
+  ): Promise<boolean> {
     if (!run.input.sessionContext?.continuationRunId || run.parentRunId) return false;
     const lineage = this.storage
       ? await this.storage.sessionTaskLineage?.(run)
@@ -2975,14 +3142,7 @@ export class CapabilityPermissions {
       !lineage ||
       lineage.length < 2 ||
       !origin ||
-      ![
-        'trusted-local',
-        'http-session',
-        'ws-session',
-        'http-device',
-        'peer-device',
-        'channel'
-      ].includes(origin.source)
+      !interactiveTaskSources.includes(origin.source)
     )
       return false;
     // Answers execute in the automation lane on behalf of the original user.
@@ -2995,7 +3155,7 @@ export class CapabilityPermissions {
         step.parentRunId ||
         permissionExecutor(step, capability) !== executor ||
         permissionDigest({ ...step.input.principal, source: 'automation' }) !== principalDigest ||
-        (!ownerSelectedMode && effectiveApprovalMode(step) !== 'full_access')
+        (!ownerSelectedMode && effectiveApprovalMode(step) !== mode)
       )
         return false;
       // A later owner decision supersedes the mode inherited from earlier turns.
@@ -3047,7 +3207,12 @@ export class CapabilityPermissions {
       throw new Error('persistent_permission_not_allowed');
     const grantScope = permissionScopeSchema.parse(offer.scope);
     if (grantScope.kind !== 'resources') throw new Error('persistent_scope_required');
-    if (grantScope.officeTask || grantScope.taskRead || grantScope.recipient)
+    if (
+      grantScope.officeTask ||
+      grantScope.taskRead ||
+      grantScope.recipient ||
+      grantScope.browserPublicOpen
+    )
       throw new Error('pending_task_approval_required');
     offer.scope = grantScope;
     const inspect = async (view: CapabilityPermissions) => {
@@ -3580,9 +3745,40 @@ export class CapabilityPermissions {
             }))))
     )
       throw new Error('application_call_declaration_required');
+    const completion =
+      trustedResult &&
+      callId &&
+      [
+        'open',
+        'startgeneration',
+        'updateoutline',
+        'generatepage',
+        'transact',
+        'compose',
+        'undo',
+        'redo'
+      ].includes(officeTaskOperation(capability, args) ?? '')
+        ? { runId: run.id, callId, capability, result: trustedResult }
+        : undefined;
+    const confirmation = await this.dispatchConfirmation(
+      currentRun,
+      offer,
+      args,
+      definition && 'sideEffect' in definition ? definition.sideEffect : 'external-unknown',
+      completion
+    );
     if (
-      (offer.requiresConfirmation || (offer.providerEnabled && offer.confirmationRequired)) &&
-      !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId, true)))
+      confirmation &&
+      !(
+        callId &&
+        (await this.hasApprovedCall(
+          currentRun,
+          capability,
+          args,
+          callId,
+          confirmation === 'operation'
+        ))
+      )
     )
       throw new Error('capability_permission_denied');
     if (
@@ -3591,20 +3787,7 @@ export class CapabilityPermissions {
         offer,
         currentRun,
         args,
-        trustedResult &&
-          callId &&
-          [
-            'open',
-            'startgeneration',
-            'updateoutline',
-            'generatepage',
-            'transact',
-            'compose',
-            'undo',
-            'redo'
-          ].includes(officeTaskOperation(capability, args) ?? '')
-          ? { runId: run.id, callId, capability, result: trustedResult }
-          : undefined,
+        completion,
         callId
       )) &&
       (offer.providerEnabled ||
@@ -3612,6 +3795,40 @@ export class CapabilityPermissions {
     )
       throw new Error('capability_permission_denied');
     return offer;
+  }
+
+  /** Recheck the same run policy at the resource boundary while still requiring
+   * the exact approval record for actions that the shared rule asks about. */
+  private async dispatchConfirmation(
+    run: RunRecord,
+    offer: PermissionOffer,
+    args: Record<string, unknown>,
+    sideEffect: 'none' | 'idempotent' | 'external-unknown',
+    completion?: import('./office-task-permission.js').OfficeTaskCompletion
+  ): Promise<'mandatory' | 'operation' | null> {
+    if (offer.requiresConfirmation) return 'mandatory';
+    if (!offer.providerEnabled) return null;
+    const mode = effectiveApprovalMode(run) ?? 'on_demand';
+    const waiver = await (
+      this.localSessionOwnership ??
+      (this.managedPool && this.managed?.sessionOwnership?.(this.managedPool)) ??
+      defaultSessionToolWaivers
+    ).waiver({
+      runId: run.id,
+      tenantId: run.tenantId,
+      mode,
+      capabilityId: offer.capability,
+      arguments: args
+    });
+    const rule = toolPermissionRule({
+      mode,
+      sideEffect,
+      mandatory: waiver === 'confirmation-required',
+      sessionOwned: waiver === 'session-owned' || isOfficeMetadataDiscovery(offer.capability, args),
+      taskCoversOperation: await this.taskCoversOperation(run, offer, args, completion)
+    });
+    if (rule === 'mandatory') return 'mandatory';
+    return rule === 'ask' || rule === 'review' ? 'operation' : null;
   }
 
   private async originalOfficeTaskDecisionValid(

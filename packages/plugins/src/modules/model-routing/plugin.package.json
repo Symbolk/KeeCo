@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KeeCo 模型路由",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./model-routing": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./model-routing/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "peerDependencies": {
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/model-gateway": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0"
+  },
+  "dependencies": { "zod": "4.6.6" },
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "mobile", "web"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./model-routing"
+      }
+    }
+  }
+}

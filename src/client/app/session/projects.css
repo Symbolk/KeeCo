@@ -289,19 +289,8 @@
   flex: 1;
   min-width: 0;
   min-height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: var(--ant-color-text);
-  font: inherit;
-  font-size: var(--keeco-font-body);
   text-align: start;
   cursor: pointer;
-}
-.sess-project-tree-name:focus-visible {
-  outline: 2px solid var(--ant-color-primary);
-  outline-offset: -2px;
 }
 .sess-project-tree-name > span {
   min-width: 0;
@@ -358,15 +347,11 @@
   .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-section-toggle > svg,
   .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-project-row-actions,
   .sess-history
-    .sess-project-heading:has(
-      .sess-project-row-actions :is([aria-expanded='true'], .ant-dropdown-open)
-    )
+    .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
     .sess-section-toggle
     > svg,
   .sess-history
-    .sess-project-heading:has(
-      .sess-project-row-actions :is([aria-expanded='true'], .ant-dropdown-open)
-    )
+    .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
     .sess-project-row-actions {
     opacity: 1;
     pointer-events: auto;
@@ -483,61 +468,38 @@
   font-weight: 500;
 }
 .sess-project-folder-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 168px;
-  padding: 28px 24px;
+  display: grid;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-4);
   border: 1px solid var(--ant-color-border-secondary, var(--ant-color-split));
-  border-radius: 12px;
+  border-radius: var(--keeco-radius-lg);
   background: var(--ant-color-bg-container, transparent);
-  text-align: center;
 }
-.sess-project-folder-panel p,
-.sess-project-folder-source-label {
-  margin: 0;
-  max-width: 100%;
-}
-.sess-project-folder-source-label {
-  font-size: 14px;
-  line-height: 1.5;
-}
-.sess-project-folder-panel .sess-muted {
+.sess-project-folder-panel p {
   margin: 0;
 }
 .sess-project-folder-panel .sess-project-folder-path {
-  margin: 0;
+  min-width: 0;
   color: var(--ant-color-text);
 }
-.sess-project-folder-panel[data-filled='true'] {
-  align-items: stretch;
-  text-align: start;
-}
-.sess-project-folder-panel[data-filled='true'] .sess-project-folder-panel-actions {
-  justify-content: flex-start;
-}
 .sess-project-folder-panel-status,
-.sess-project-folder-panel-actions {
+.sess-project-folder-panel-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
 }
-.sess-project-folder-add.keeco-button.keeco-button {
-  gap: 6px;
-  min-height: 32px;
+.sess-project-folder-panel-copy {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: var(--keeco-space-1);
+  min-width: 0;
 }
-@media (max-width: 767px) {
-  .sess-project-folder-panel {
-    min-height: 148px;
-    padding: 20px 16px;
-  }
-  .sess-project-folder-add.keeco-button.keeco-button {
-    min-height: 40px;
-  }
+.sess-project-folder-selection-value {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
 }
 .sess-project-context > .sess-text-button {
   margin-left: auto;

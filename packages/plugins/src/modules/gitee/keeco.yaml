@@ -126,7 +126,7 @@ spec:
       availability: host
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.cancel-clone
+        $ref: schemas/operations.json#/$defs/gitee.review-clone-recovery
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -444,7 +444,7 @@ spec:
       operation: repository
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+        $ref: schemas/operations.json#/$defs/gitee.repository
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -476,7 +476,7 @@ spec:
       operation: tags
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.tags
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -492,7 +492,7 @@ spec:
       operation: releases
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.releases
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -527,7 +527,7 @@ spec:
       operation: repository
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+        $ref: schemas/operations.json#/$defs/gitee.repository
       permissions:
         gitee.repository:
           resourceType: gitee.repository
@@ -565,7 +565,7 @@ spec:
       operation: tags
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.tags
       permissions:
         gitee.repository:
           resourceType: gitee.repository
@@ -584,7 +584,7 @@ spec:
       operation: releases
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.releases
       permissions:
         gitee.repository:
           resourceType: gitee.repository

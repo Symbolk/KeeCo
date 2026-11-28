@@ -30,7 +30,8 @@ export function toolCallIds(
   const ids = new Map<string, string>();
   const allocate = () => {
     let id: string;
-    do id = mint(); while (used.has(id));
+    do id = mint();
+    while (used.has(id));
     used.add(id);
     return id;
   };

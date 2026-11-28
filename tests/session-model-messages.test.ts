@@ -1,19 +1,29 @@
 /** Prepared for US14: dispatch receipts, projection recovery and real context consumption. */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import { sealModelDispatchInput } from '@keeco/harness';
+import { SqliteRunStore } from '@keeco/agent-runtime';
+import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { SqliteDatabase } from '@keeco/storage';
 import {
+  hydrateSessionItems,
   projectSessionModelMessage,
   readLegacySessionModelMessage,
   readSessionModelMessage,
-  readSessionAssistantMessage
+  readSessionAssistantMessage,
+  SessionModelMessages,
+  SqliteSessionMessageEvidenceSource
 } from '@keeco/execution-plane';
 import {
   createMemorySessionCore,
   InMemorySessionAdmission,
   InMemorySessionStore,
   SessionContextService,
-  SessionItemProjection
+  SessionItemProjection,
+  SqliteSessionStore
 } from '@keeco/session';
 
 const scope = { tenantId: 'tenant' };
@@ -140,7 +150,7 @@ describe('one reply per actual model dispatch', () => {
       text: '',
       reasoningSummary: '先核对可用资料。'
     });
-    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    expect(await projectSessionModelMessage(h.store, scope, sessionId, run, call)).toBe(true);
     await h.projection.advance(scope, sessionId);
     expect((await h.store.listItems(scope, sessionId))[0]?.payload).toMatchObject({
       outputLength: 0,
@@ -158,16 +168,100 @@ describe('one reply per actual model dispatch', () => {
         outcome: 'succeeded',
         blocks: [
           { type: 'text', text: '我先查询目录。' },
+          { type: 'reasoning', text: 'private' },
           { type: 'tool-call', id: 'd', name: 'tools.load', arguments: '{}' }
         ]
       }
     };
-    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    expect(await projectSessionModelMessage(h.store, scope, sessionId, run, call)).toBe(false);
     await h.projection.advance(scope, sessionId);
     expect(await h.store.listItems(scope, sessionId)).toEqual([]);
     expect(
       readSessionModelMessage({ ...call, receipt: { ...call.receipt!, outcome: 'failed' } })?.text
     ).toBe('我先查询目录。');
+  });
+  it('recovers a missed public lookup summary from SQLite once and hydrates the complete text', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-session-messages-'));
+    try {
+      const database = await SqliteDatabase.open(join(directory, 'test.db'));
+      try {
+        const runs = await SqliteRunStore.open(database);
+        const ledger = new SqliteRunLedgerPort(database);
+        const store = new SqliteSessionStore(database, {
+          bindSessionRun: async () => ({ outcome: 'run_not_found' })
+        });
+        await store.initialize();
+        const at = '2026-10-01T00:00:01.000Z';
+        await store.createSession({
+          ...scope,
+          sessionId,
+          workspaceId: 'workspace',
+          ownerType: 'human',
+          ownerId: 'owner',
+          title: '',
+          now: new Date(at)
+        });
+        await database.query(
+          `INSERT INTO agent_runs (id,tenant_id,workspace_id,authority,idempotency_key,
+            idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,
+            created_at,updated_at,session_id,run_role)
+          VALUES (?,?,'workspace','local','test','test','succeeded',?,'{}','{}',1,'null','null',?,?,?,'root')`,
+          [
+            run.runId,
+            scope.tenantId,
+            JSON.stringify({
+              sessionContext: { sessionId, sourceInputSeq: 1, answeringInputSeq: 4 }
+            }),
+            at,
+            at,
+            sessionId
+          ]
+        );
+        const summary = '核对已加载的能力。\n\n' + '查询结果。'.repeat(600) + '过程末尾。';
+        const receipt = {
+          outcome: 'succeeded',
+          blocks: [
+            { type: 'text', text: '我先查询目录。' },
+            { type: 'reasoning', text: 'private' },
+            { type: 'reasoning', publicSummary: true, text: summary },
+            { type: 'tool-call', id: 'load', name: 'tools.load', arguments: '{}' },
+            { type: 'tool-call', id: 'find', name: 'catalog.search', arguments: '{}' }
+          ]
+        };
+        await database.query(
+          `INSERT INTO agent_call_correlations (run_id,call_id,attempt_id,kind,provider_or_tool,
+            dispatch_state,intent_recorded_at,receipt,receipt_recorded_at)
+          VALUES (?,'lookup','attempt','model','provider','completed',?,?,?)`,
+          [run.runId, at, JSON.stringify(receipt), at]
+        );
+        const evidence = new SqliteSessionMessageEvidenceSource(database, runs);
+        const recovered = new SessionModelMessages(evidence, ledger, store);
+        await recovered.reconcile(scope, sessionId);
+        await recovered.reconcile(scope, sessionId);
+        await new SessionItemProjection({ store }).advance(scope, sessionId);
+        const items = await store.listItems(scope, sessionId);
+        expect(items.map((item) => item.itemId)).toEqual(['message:run:lookup']);
+        expect(items[0]?.payload).toMatchObject({
+          outputLength: 0,
+          reasoningSummaryLength: summary.length,
+          answeringInputSeq: 4,
+          timelineAt: at
+        });
+        const hydrated = await hydrateSessionItems(scope, items, {
+          runs,
+          ledger,
+          admission: { getInput: async () => null },
+          resources: { getSurface: async () => null },
+          runBelongsToSession: async () => false
+        });
+        expect(hydrated[0]?.payload).toMatchObject({ text: '', reasoningSummary: summary });
+        expect(JSON.stringify(hydrated)).not.toMatch(/private|我先查询目录/);
+      } finally {
+        await database.close();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
   it('keeps reasoning-only receipts out of public session messages', async () => {
     const h = await fixture();

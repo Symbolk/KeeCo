@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useMemo, useState } from 'react';
@@ -196,9 +197,7 @@ function FilePicker({
         ))}
       </div>
       {loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取项目文件…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取项目文件…')} />
       ) : error ? (
         <StatusNotice as="p" tone="error" role="alert">
           {error}{' '}

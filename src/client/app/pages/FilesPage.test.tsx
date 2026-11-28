@@ -372,7 +372,9 @@ it('keeps the core file tree visible and recovers the directory after retry', as
       <BrowserHarness />
     </MemoryRouter>
   );
-  // Conversation deliveries have their own authenticated source and stay visible.
+  // Expand the persisted navigation preference before checking its independent source.
+  const expand = screen.queryByRole('button', { name: '展开文件树' });
+  if (expand) fireEvent.click(expand);
   expect((await screen.findAllByText('文件目录正在恢复')).length).toBeGreaterThan(0);
   expect(screen.getByRole('tree', { name: '会话产物' })).toBeTruthy();
   enabled = true;

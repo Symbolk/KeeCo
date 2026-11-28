@@ -71,7 +71,18 @@ it('scopes enterprise workflow editing separately from the execution and decisio
   for (const path of [
     '/api/v1/workflows',
     '/api/v1/workflows/approvers',
-    '/api/v1/workflows/draft/save'
+    '/api/v1/workflows/draft/save',
+    '/api/v1/workflows/imports',
+    '/api/v1/workflows/candidates',
+    '/api/v1/workflows/candidates/validations',
+    '/api/v1/workflows/candidates/admission-decisions',
+    '/api/v1/workflows/releases',
+    '/api/v1/workflows/releases/revocations',
+    '/api/v1/agents/construction-runs',
+    '/api/v1/agents/construction-runs/detail',
+    '/api/v1/agents/candidates/plugin-resolutions',
+    '/api/v1/agents/candidates/validations',
+    '/api/v1/agents/releases/revocations'
   ]) {
     expect(credentialAudienceFor(path)).toBe('use');
     expect(credentialAudienceFor(path, 'enterprise')).toBe('management');
@@ -79,6 +90,7 @@ it('scopes enterprise workflow editing separately from the execution and decisio
   for (const path of [
     '/api/v1/workflows/debug-snapshots',
     '/api/v1/workflows/debug-runtime-revisions/executions',
+    '/api/v1/agents/personal-use-activation',
     '/api/runtime/v1/human-tasks/decisions'
   ])
     expect(credentialAudienceFor(path, 'enterprise')).toBe('use');

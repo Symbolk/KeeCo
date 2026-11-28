@@ -26,6 +26,7 @@ export function knowledgeTools(options: KnowledgeToolsOptions): BuiltinToolContr
   const { pool, permissions, knowledge } = options;
   return knowledgeCapabilityDefinitions.map((definition) => ({
     id: definition.id,
+    activity: definition.id === 'knowledge.sources.read' ? 'resourceRead' : 'knowledge',
     display: { provider: definition.domain, operation: definition.title },
     description: `${definition.description} 无须用户预先选择库或提供成员 ID；缺少授权时宿主会请求授权。结果中的覆盖范围和部分失败必须如实说明。`,
     schema: knowledgeToolSchema(definition.id),

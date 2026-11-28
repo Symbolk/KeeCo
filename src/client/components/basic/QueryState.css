@@ -1,0 +1,16 @@
+/* Every query owns one result region throughout loading, failure and recovery. */
+.query-state {
+  position: relative;
+  min-width: 0;
+  min-height: calc(var(--keeco-space-12) * 4);
+}
+.query-state--fill {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+}
+.query-state > .content-state {
+  min-height: inherit;
+}

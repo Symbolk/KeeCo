@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectionDialogTitle,
@@ -131,9 +132,7 @@ export function CaldavConnectionDialog({
         </StatusNotice>
       )}
       {!connections && !error ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在读取…
-        </StatusNotice>
+        <ContentState busy title={'正在读取…'} />
       ) : (
         <>
           <form

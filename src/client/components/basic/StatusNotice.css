@@ -21,19 +21,6 @@
 .state-icon--success {
   color: var(--keeco-color-success);
 }
-.state-icon--loading {
-  animation: state-icon-turn 1s linear infinite;
-}
-@keyframes state-icon-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .state-icon--loading {
-    animation: none;
-  }
-}
 .status-notice {
   display: flex;
   align-items: flex-start;
@@ -92,6 +79,30 @@
   padding: 0;
   border: 0;
   background: transparent;
+}
+.status-notice--overlay {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: var(--keeco-space-3);
+  inset-block-end: var(--keeco-notice-bottom, var(--keeco-space-3));
+  inline-size: max-content;
+  max-inline-size: min(var(--keeco-width-side), calc(100% - 2 * var(--keeco-space-3)));
+  max-block-size: calc(
+    100% - var(--keeco-notice-bottom, var(--keeco-space-3)) - var(--keeco-space-3)
+  );
+  overflow: auto;
+  flex-wrap: wrap;
+  margin: 0;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
+}
+.status-notice--overlay:is(.status-notice--neutral, .status-notice--loading) {
+  background: var(--keeco-color-bg-elevated);
+}
+.status-notice--overlay .status-notice-actions {
+  flex-basis: 100%;
+  margin-inline-start: calc(18px + var(--keeco-space-2));
 }
 @media (max-width: 480px) {
   .status-notice:has(> .status-notice-actions) {

@@ -106,6 +106,7 @@ export function EnterpriseSpeechModel({
           )}
           <div>
             <Button
+              type="primary"
               loading={mutation.isPending}
               disabled={!canManage || !changed || mutation.isError}
               onClick={() => mutation.mutate(value)}

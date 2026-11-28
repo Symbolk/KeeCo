@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
@@ -119,11 +120,7 @@ export function TodoHomeSection({ active = true }: { active?: boolean }) {
             })
           }
         />
-        {enabled && calendar.isPending && (
-          <StatusNotice as="p" tone="loading" role="status">
-            正在读取日程…
-          </StatusNotice>
-        )}
+        {enabled && calendar.isPending && <ContentState busy title={'正在读取日程…'} />}
         {calendar.isError && (
           <StatusNotice as="p" tone="error" role="alert">
             日程读取失败<Button onClick={() => void calendar.refetch()}>重试</Button>

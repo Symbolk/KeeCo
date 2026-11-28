@@ -1,5 +1,6 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Alert, Button, Select, Space, Spin } from '@keeco/components/basic';
+import { Alert, Button, Select, Space } from '@keeco/components/basic';
 import { apiCommand, apiQuery } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -33,7 +34,7 @@ function DataSettingsForm({ subjectId }: { subjectId?: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
-  if (query.isLoading) return <Spin aria-label={interfaceCopy('正在加载设置')} />;
+  if (query.isLoading) return <ContentState busy title={interfaceCopy('正在加载设置')} />;
   if (query.error || !query.data)
     return (
       <Alert

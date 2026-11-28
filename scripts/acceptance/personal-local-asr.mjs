@@ -429,9 +429,9 @@ try {
       const selected = capabilityList.capabilities.filter((item) =>
         [
           'tools.load',
-          'session.meeting.read',
-          'session.meeting.next',
-          'session.meeting.update'
+          'meeting.transcript.read',
+          'meeting.transcript.wait',
+          'meeting.notes.update'
         ].includes(item.id)
       );
       if (selected.length !== 4) throw new Error('Meeting task capabilities unavailable');

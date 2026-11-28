@@ -1,7 +1,7 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
-import { Suspense, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   DesktopWindowProvider,
@@ -67,6 +67,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       mobileDirectory
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
+      panelTitle={activeId === 'downloads' ? settingsPageTitle(location.pathname) : undefined}
       navigationLabel={interfaceCopy('设置分类')}
       searchLabel={interfaceCopy('搜索设置')}
       emptyLabel={interfaceCopy('没有匹配的设置项')}
@@ -85,15 +86,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
           titlebarElement: toolbar
         }}
       >
-        <Suspense
-          fallback={
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('正在打开…')}
-            </StatusNotice>
-          }
-        >
-          {children}
-        </Suspense>
+        <PageErrorBoundary resetKey={location.key}>{children}</PageErrorBoundary>
       </DesktopWindowProvider>
     </SettingsLayout>
   );

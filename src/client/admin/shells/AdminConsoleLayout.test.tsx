@@ -2,6 +2,7 @@ import { App, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { lazy, type ReactNode } from 'react';
 import { buildCenterNavigation, buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
 import { AdminPageTabs } from './AdminPageTabs';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
@@ -17,11 +18,6 @@ vi.mock('@keeco/shared/branding', () => ({
   }),
   resolveBrandingAsset: (_profile: unknown, key: string) =>
     key === 'logo_mark' ? '/mark.svg' : '/logo.svg'
-}));
-
-vi.mock('@keeco/components/basic', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/components/basic')>()),
-  PageErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
 
 describe('AdminConsoleLayout', () => {
@@ -44,6 +40,13 @@ describe('AdminConsoleLayout', () => {
   afterEach(cleanup);
 
   it('keeps the header, navigation and tab strip outside the route page', async () => {
+    let finish!: () => void;
+    const Page = lazy(
+      () =>
+        new Promise<{ default: () => ReactNode }>((resolve) => {
+          finish = () => resolve({ default: () => <div>content</div> });
+        })
+    );
     render(
       <ConfigProvider>
         <App>
@@ -60,7 +63,7 @@ describe('AdminConsoleLayout', () => {
                 onLogout: () => undefined
               }}
             >
-              <div>content</div>
+              <Page />
             </AdminConsoleLayout>
           </MemoryRouter>
         </App>
@@ -68,7 +71,11 @@ describe('AdminConsoleLayout', () => {
     );
 
     const main = screen.getByRole('main', { name: '企业' });
-    expect(main.textContent).toContain('content');
+    expect(within(main).getByText('正在打开…')).toBeTruthy();
+    const tabList = screen.getByRole('tablist');
+    finish();
+    expect(await within(main).findByText('content')).toBeTruthy();
+    expect(screen.getByRole('tablist')).toBe(tabList);
     expect(main.contains(screen.getByRole('banner'))).toBe(false);
     expect(main.contains(screen.getByRole('navigation', { name: '平台控制台导航' }))).toBe(false);
     expect(main.contains(screen.getByRole('tablist'))).toBe(false);

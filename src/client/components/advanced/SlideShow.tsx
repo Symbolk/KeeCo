@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -133,11 +134,16 @@ export function SlideShow<S extends SlideShowSlide>({
             </ControlButton>
           </StatusNotice>
         ) : (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在加载第 ')}
-            {index + 1}
-            {interfaceCopy(' 页…')}
-          </StatusNotice>
+          <ContentState
+            busy
+            title={
+              <>
+                {interfaceCopy('正在加载第 ')}
+                {index + 1}
+                {interfaceCopy(' 页…')}
+              </>
+            }
+          />
         )}
       </main>
       {notes ? (

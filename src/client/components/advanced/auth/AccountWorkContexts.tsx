@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -34,9 +35,11 @@ export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
         {action}
       </div>
       {contexts.isLoading ? (
-        <StatusNotice as="p" tone="loading" className="settings-detail-help" role="status">
-          {interfaceCopy('正在读取企业与团队…')}
-        </StatusNotice>
+        <ContentState
+          busy
+          title={interfaceCopy('正在读取企业与团队…')}
+          className="settings-detail-help"
+        />
       ) : null}
       {contexts.isError ? (
         <LoadFailure title={interfaceCopy('企业与团队读取失败。')} onRetry={contexts.refetch} />

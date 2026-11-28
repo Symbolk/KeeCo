@@ -805,8 +805,7 @@
   border-color: var(--keeco-color-primary-border);
   background: var(--keeco-color-primary-soft);
 }
-.profile-action-link:focus-visible,
-.profile-model-table th button:focus-visible {
+.profile-action-link:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
 }
@@ -859,10 +858,8 @@
   align-items: center;
   gap: var(--keeco-space-1);
   max-width: 100%;
-  padding: var(--keeco-space-1) 0;
   min-height: 32px;
   text-align: start;
-  color: var(--keeco-color-text-heading);
   white-space: normal;
   overflow-wrap: anywhere;
 }

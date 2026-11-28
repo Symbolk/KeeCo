@@ -51,6 +51,7 @@
   gap: 10px;
   min-height: 40px;
   padding: var(--keeco-space-1) var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
   color: var(--keeco-color-text-body);
   text-decoration: none;
   font-size: var(--keeco-font-body);
@@ -63,22 +64,12 @@
   background: var(--keeco-color-bg-fill);
 }
 .settings-layout-group a[aria-current='page'] {
-  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-weight: var(--keeco-weight-medium);
 }
 .settings-layout-group a[aria-current='page'] > span:first-child {
   color: inherit;
-}
-.settings-layout-nav-label {
-  position: relative;
-  width: fit-content;
-  padding-block: 5px;
-}
-.settings-layout-group a[aria-current='page'] .settings-layout-nav-label::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  background: currentColor;
 }
 .settings-layout a:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
@@ -92,6 +83,8 @@
   container-type: inline-size;
 }
 .settings-layout-panel-inner {
+  display: flex;
+  flex-direction: column;
   /* Reading width on a normal pane. A large pane keeps the page centered and
      gives it more of the column, instead of a fixed strip in a wide margin. */
   width: min(100%, max(var(--keeco-width-reading), 72%));
@@ -125,6 +118,10 @@
   min-width: 0;
 }
 .settings-layout-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   min-width: 0;
 }
 .settings-layout-content :is(h2, h3) {

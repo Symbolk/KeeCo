@@ -41,7 +41,10 @@ it('preserves entered contact and request key after failed save, then displays t
     </QueryClientProvider>
   );
   await screen.findByText('暂无联系人');
-  fireEvent.click(screen.getByRole('button', { name: '新建联系人' }));
+  const create = screen.getByRole('button', { name: '添加联系人' });
+  expect(create.classList.contains('ant-btn-variant-solid')).toBe(true);
+  expect(screen.queryByRole('button', { name: '新建联系人' })).toBeNull();
+  fireEvent.click(create);
   fireEvent.change(screen.getByRole('textbox', { name: '姓名' }), { target: { value: '林一' } });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await screen.findByText('保存失败，请重试。');
@@ -58,6 +61,7 @@ it('preserves entered contact and request key after failed save, then displays t
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(api.create.mock.calls[1]![0].commandKey).toBe(firstKey);
   await screen.findByRole('button', { name: '林一' });
+  expect(screen.getByRole('button', { name: '新建联系人' })).toBeTruthy();
 });
 
 it('removes protected contact rows after authorization changes and recovers from a fresh response', async () => {

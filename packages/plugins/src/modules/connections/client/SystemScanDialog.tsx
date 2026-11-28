@@ -1,4 +1,4 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useEffect, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Alert, Button, Input, Modal } from '@keeco/components/basic';
@@ -144,13 +144,11 @@ export function SystemScanDialog({
       <div className="connection-scan-form">
         {error && <Alert type="error" title={interfaceCopy(error)} />}
         {scanning ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在打开相机…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在打开相机…')} />
         ) : (
           <>
             {nativeCodeScanner() && (
-              <Button type="text" icon={<ScanLine size={20} />} onClick={() => void scan()}>
+              <Button variant="outlined" icon={<ScanLine size={20} />} onClick={() => void scan()}>
                 {interfaceCopy('扫一扫')}
               </Button>
             )}
@@ -170,12 +168,12 @@ export function SystemScanDialog({
                   maxLength={16000}
                   onChange={(event) => setValue(event.target.value)}
                 />
-                <Button type="text" htmlType="submit" disabled={!value.trim()}>
+                <Button type="primary" htmlType="submit" disabled={!value.trim()}>
                   {interfaceCopy('继续')}
                 </Button>
               </form>
             ) : (
-              <Button type="text" onClick={() => setManual(true)}>
+              <Button variant="outlined" onClick={() => setManual(true)}>
                 {interfaceCopy('粘贴内容')}
               </Button>
             )}

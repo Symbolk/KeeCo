@@ -783,15 +783,15 @@ function sheetSearchMatcher(
 }
 
 /**
- * Sorting is a client-side reordering: the selection's cells are read, sorted by
- * the first column (numbers before text, like Excel), and written back with one
- * setRangeValues command. The header row stays in place when `header` is set.
+ * The client sorts the row numbers by the chosen column. The engine moves the
+ * original cell contents in that order, after applying any staged edits.
+ * The header row stays in place when `header` is set.
  *
  * The sheet data omits cells that carry no value, formula or style, so an
  * absent entry is not necessarily unloaded. `loadedRange` names the cells the
  * caller has actually loaded: inside it an absent cell is a real blank that
- * sorts as an empty value, and outside it the sort is refused so unloaded data
- * is never rewritten as ''. Without `loadedRange` only present cells count as
+ * sorts as an empty value. Outside it the sort is refused because the order
+ * cannot be determined. Without `loadedRange` only present cells count as
  * loaded, which keeps the conservative reading for callers that cannot describe
  * their window.
  */
@@ -805,7 +805,7 @@ export function sheetSortValues(
   sortColumn = 0,
   /** Cells the caller has loaded; defaults to only the cells present in `cells`. */
   loadedRange?: string
-): { command: OfficeCommand; values: Record<string, string> } | undefined {
+): { command: OfficeCommand } | undefined {
   const area = sheetRange(range);
   if (!area) return;
   const first = header ? area.top + 1 : area.top;
@@ -828,26 +828,20 @@ export function sheetSortValues(
       if (!known(row, column) || (row >= first && cell?.truncated)) return;
     }
   }
-  const textOf = (row: number, column: number) => {
-    const cell = cells.get(`${sheetColumnName(column)}${row}`);
-    if (!cell) return '';
-    return cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
-  };
-  const rows: string[][] = [];
-  for (let row = first; row <= area.bottom; row += 1) {
-    const values: string[] = [];
-    for (let column = area.left; column <= area.right; column += 1)
-      values.push(textOf(row, column));
-    rows.push(values);
-  }
+  const rows = Array.from({ length: area.bottom - first + 1 }, (_, offset) => {
+    const row = first + offset;
+    const cell = cells.get(`${sheetColumnName(area.left + keyIndex)}${row}`);
+    const key = cell?.formula ? `=${cell.formula}` : (cell?.value ?? cell?.rawValue ?? '');
+    return { row, key };
+  });
   const numeric = (value: string) => {
     const number = Number(value);
     return value.trim() !== '' && Number.isFinite(number) ? number : undefined;
   };
   rows.sort((left, right) => {
-    const a = numeric(left[keyIndex] ?? ''),
-      b = numeric(right[keyIndex] ?? '');
-    // Excel sorts numbers before text and blanks last within their own kind.
+    const a = numeric(left.key),
+      b = numeric(right.key);
+    // Preserve the toolbar's numeric-first comparison and locale-based text order.
     const order =
       a !== undefined && b !== undefined
         ? a - b
@@ -855,27 +849,16 @@ export function sheetSortValues(
           ? -1
           : b !== undefined
             ? 1
-            : (left[keyIndex] ?? '').localeCompare(right[keyIndex] ?? '');
+            : left.key.localeCompare(right.key);
     return descending ? -order : order;
   });
-  const values: Record<string, string> = {};
-  const data = rows.map((row, rowIndex) =>
-    row.map((value, columnIndex) => {
-      const address = `${sheetColumnName(area.left + columnIndex)}${first + rowIndex}`;
-      values[`cell:${sheetId}:${address}`] = value;
-      // Match paste and split: keep numeric-looking identifiers and leading zeros.
-      return sheetCellInputValue(value);
-    })
-  );
   return {
     command: {
-      type: 'setRangeValues',
+      type: 'reorderRangeRows',
       sheetId,
       range: `${sheetColumnName(area.left)}${first}:${sheetColumnName(area.right)}${area.bottom}`,
-      values: data,
-      parseFormulas: true
-    },
-    values
+      sourceRows: rows.map(({ row }) => row)
+    }
   };
 }
 

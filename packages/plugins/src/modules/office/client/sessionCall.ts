@@ -228,6 +228,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setSheetTabColor: interfaceCopy('设置工作表标签颜色', {}, language),
     setTableCell: interfaceCopy('写入单元格', {}, language),
     setCellFormula: interfaceCopy('设置单元格公式', {}, language),
+    reorderRangeRows: interfaceCopy('排序', {}, language),
     setRangeValues: interfaceCopy('写入单元格区域', {}, language),
     setColumnWidth: interfaceCopy('设置列宽', {}, language),
     setColumnHidden: interfaceCopy('隐藏或显示列', {}, language),

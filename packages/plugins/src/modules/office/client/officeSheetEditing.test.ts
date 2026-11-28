@@ -50,17 +50,10 @@ it('sorts a selection by its first column and keeps the header row in place', ()
     true
   );
   expect(sorted?.command).toMatchObject({
-    type: 'setRangeValues',
+    type: 'reorderRangeRows',
     sheetId: 's1',
     range: 'A2:B4',
-    parseFormulas: true
-  });
-  expect(sorted?.command).toMatchObject({
-    values: [
-      ['橙子', 2],
-      ['苹果', 3],
-      ['香蕉', 1]
-    ]
+    sourceRows: [4, 2, 3]
   });
 });
 
@@ -73,13 +66,13 @@ it('sorts numbers numerically and text alphabetically, numbers first', () => {
     false
   );
   expect(sorted?.command).toMatchObject({
-    values: [[2], [10], ['苹果'], ['香蕉']]
+    sourceRows: [2, 1, 3, 4]
   });
 });
 
 it('reverses the order when descending', () => {
   const sorted = sheetSortValues(cells({ A1: '1', A2: '3', A3: '2' }), 's1', 'A1:A3', true, false);
-  expect(sorted?.command).toMatchObject({ values: [[3], [2], [1]] });
+  expect(sorted?.command).toMatchObject({ sourceRows: [2, 3, 1] });
 });
 
 it('does nothing for a single row or a header with no data rows', () => {
@@ -107,11 +100,7 @@ it('sorts by a later column when a custom sort key is chosen', () => {
   );
   expect(sorted?.command).toMatchObject({
     range: 'A2:B4',
-    values: [
-      ['香蕉', 1],
-      ['橙子', 2],
-      ['苹果', 3]
-    ]
+    sourceRows: [3, 4, 2]
   });
   expect(
     sheetSortValues(cells({ A1: 'h', A2: 'x' }), 's1', 'A1:A2', false, true, 3)
@@ -139,7 +128,7 @@ it('sorts blanks that the loaded range covers instead of aborting', () => {
   );
   expect(sorted?.command).toMatchObject({
     range: 'A1:A4',
-    values: [[''], [''], ['b'], ['c']]
+    sourceRows: [3, 4, 1, 2]
   });
 });
 
@@ -155,7 +144,7 @@ it('sorts data rows when the header row is blank but loaded', () => {
   );
   expect(sorted?.command).toMatchObject({
     range: 'A2:A3',
-    values: [['a'], ['b']]
+    sourceRows: [3, 2]
   });
 });
 
@@ -168,10 +157,7 @@ it('moves numeric-looking identifiers without converting them into numbers', () 
     false
   );
   expect(sorted?.command).toMatchObject({
-    values: [
-      [1, '1e3'],
-      [2, '00123']
-    ]
+    sourceRows: [2, 1]
   });
 });
 

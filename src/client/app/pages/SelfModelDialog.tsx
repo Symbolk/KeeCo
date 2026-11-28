@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react';
 import {
   Alert,
   Button,
+  Checkbox,
   Form,
   FormFull,
   FormSection,
@@ -39,10 +40,14 @@ import {
   modelLanguageProtocol,
   serviceState
 } from '@keeco/shared/modelConfiguration';
-import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
+import {
+  modelInputLabels,
+  reportedModelCapabilityLabels
+} from '@keeco/shared/composerModelCapabilities';
 import {
   recommendedModelConfig,
   recommendedModelFields,
+  type ModelInputModality,
   type RecommendedModelConfig
 } from '@keeco/shared/selfModelRecommendation';
 import './SelfModelDialog.css';
@@ -52,6 +57,8 @@ interface SelfModelValues {
   contextLength?: number | null;
   maxOutputTokens?: number | null;
 }
+
+const optionalModalities = ['image', 'audio', 'video'] as const satisfies ModelInputModality[];
 
 function RecommendationLabels({
   recommendation,
@@ -107,6 +114,7 @@ export function SelfModelDialog({
   );
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [modalities, setModalities] = useState<ModelInputModality[]>();
   const [error, setError] = useState('');
   const [creating, setCreating] = useState<string>();
   const working = useRef(false);
@@ -157,6 +165,16 @@ export function SelfModelDialog({
         discovered.find((row) => row.id === upstreamModelId)
       )
     : undefined;
+  const storedModalities = editing?.protocolCapabilities?.[route]?.inputModalities;
+  const activeModalities = modalities ??
+    storedModalities ??
+    recommendation?.inputModalities ?? ['text'];
+  const toggleModality = (modality: (typeof optionalModalities)[number], checked: boolean) => {
+    const updated = new Set<ModelInputModality>(['text', ...activeModalities]);
+    if (checked) updated.add(modality);
+    else updated.delete(modality);
+    setModalities([...updated]);
+  };
   const query = search.trim().toLowerCase();
   const visible = discovered.filter((row) =>
     [row.id, row.displayName, row.ownedBy].some((value) => value?.toLowerCase().includes(query))
@@ -165,6 +183,7 @@ export function SelfModelDialog({
     setKind(nextKind);
     if (nextProtocol) setProtocol(nextProtocol);
     setSelected(new Set());
+    setModalities(undefined);
     setSearch('');
     form.setFieldValue('upstreamModelId', '');
   };
@@ -192,7 +211,8 @@ export function SelfModelDialog({
         manual
           ? {
               contextLength: manual.contextLength,
-              maxOutputTokens: manual.maxOutputTokens
+              maxOutputTokens: manual.maxOutputTokens,
+              ...(modalities ? { inputModalities: modalities } : {})
             }
           : {}
       )
@@ -233,6 +253,16 @@ export function SelfModelDialog({
           body.contextLength = values.contextLength || null;
         if ((values.maxOutputTokens || undefined) !== (editing.maxOutputTokens || undefined))
           body.maxOutputTokens = values.maxOutputTokens || null;
+        if (
+          configurable &&
+          modalities &&
+          (modalities.length !== storedModalities?.length ||
+            modalities.some((modality) => !storedModalities?.includes(modality)))
+        )
+          body.protocolCapabilities = {
+            ...editing.protocolCapabilities,
+            [route]: { ...editing.protocolCapabilities?.[route], inputModalities: modalities }
+          };
         if (Object.keys(body).length) await update.mutateAsync({ id: editing.id, body });
         onClose();
         return;
@@ -476,6 +506,28 @@ export function SelfModelDialog({
                   className="self-model-number"
                 />
               </Form.Item>
+              <FormFull>
+                <Form.Item label={interfaceCopy('输入类型')}>
+                  <div
+                    className="self-model-input-types"
+                    role="group"
+                    aria-label={interfaceCopy('输入类型')}
+                  >
+                    <Checkbox checked disabled>
+                      {interfaceCopy(modelInputLabels.text)}
+                    </Checkbox>
+                    {optionalModalities.map((modality) => (
+                      <Checkbox
+                        key={modality}
+                        checked={activeModalities.includes(modality)}
+                        onChange={(event) => toggleModality(modality, event.target.checked)}
+                      >
+                        {interfaceCopy(modelInputLabels[modality])}
+                      </Checkbox>
+                    ))}
+                  </div>
+                </Form.Item>
+              </FormFull>
             </>
           )}
         </FormSection>

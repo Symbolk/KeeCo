@@ -1,15 +1,25 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { FileEntry } from '@keeco/shared/api/types/files';
-import type { RepositoryReviewReference, RepositoryComparisonReference } from '@keeco/contracts';
+import type {
+  ProjectFileView,
+  RepositoryReviewReference,
+  RepositoryComparisonReference
+} from '@keeco/contracts';
 
 /** A hosting workspace decides where a file opens; file identity and viewers stay shared. */
 const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<boolean>) | null>(
   null
 );
+export type ProjectFileRevision = Pick<ProjectFileView, 'version' | 'digest'>;
+
 export interface ProjectFileHost {
   openProjectReference?: (projectId: string, materialId: string, title: string) => void;
   openProjectFiles?: (projectId: string) => void;
-  openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;
+  openProjectFile: (
+    projectId: string,
+    path: string,
+    options?: { preview?: boolean; revision?: ProjectFileRevision }
+  ) => void;
   openProjectChange?: (projectId: string, path: string) => void;
   openGit: (projectId: string) => void;
   openEnvironment?: (projectId: string) => void;
@@ -45,8 +55,11 @@ export function FileOpenProvider({
     </ProjectOpenContext.Provider>
   );
 }
-export function projectFileTabKey(projectId: string, path: string) {
-  return `project-file:${projectId}:${path}`;
+export function projectFileTabKey(projectId: string, path: string, revision?: ProjectFileRevision) {
+  return revision
+    ? 'project-file-revision:' +
+        JSON.stringify([projectId, path, revision.version, revision.digest])
+    : `project-file:${projectId}:${path}`;
 }
 export function fileEntryKey(entry: Pick<FileEntry, 'kind' | 'id'>) {
   return `${entry.kind}:${entry.id}`;

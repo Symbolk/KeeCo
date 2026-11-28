@@ -20,7 +20,7 @@ export default function ToolFileLink({
   label?: string | undefined;
   /** Replaces the path in the hover title, as the line range a read returned. */
   hint?: string | undefined;
-  project?: { id: string; changed: boolean } | undefined;
+  project?: { id: string; path: string } | undefined;
   onInspect: () => void;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }) {
@@ -57,9 +57,8 @@ export default function ToolFileLink({
           } else if (file.documentId && office.officeWorkspaceAvailable) {
             void office.openOfficePreview({ documentId: file.documentId, name: file.name });
           } else if (project && workspace) {
-            if (project.changed && workspace.openProjectChange)
-              workspace.openProjectChange(project.id, file.path);
-            else workspace.openProjectFile(project.id, file.path, { preview: true });
+            if (workspace.openProjectChange) workspace.openProjectChange(project.id, project.path);
+            else workspace.openProjectFile(project.id, project.path, { preview: true });
           } else {
             onInspect();
           }

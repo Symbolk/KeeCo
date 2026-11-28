@@ -314,8 +314,7 @@ function isTaskBlockSettlement(item: SessionItemView, items: readonly SessionIte
 
 function ModelFailureNotice({ item }: { item: SessionItemView }) {
   const payload = payloadOf(item);
-  const description = modelFailureText(payload);
-  if (!description) return null;
+  const description = modelFailureText(payload) ?? interfaceCopy('这次回复未完成');
   const code = providerFailure(payload)?.code;
   const retryCount = payload.failure?.retryCount;
   const exhausted = retryCount && code !== 'provider_quota_exceeded';
@@ -369,8 +368,7 @@ function FailureMessage({
     ? interfaceCopy('已读取的网页内容已保留。')
     : failedCall && reason
       ? interfaceCopy('{{v0}} · {{v1}}', { v0: failedCall.label, v1: reason })
-      : reason;
-  if (!description) return null;
+      : (reason ?? interfaceCopy('这次回复未完成'));
   const title = savedCallId
     ? interfaceCopy('回复生成中断')
     : toolRecovery
@@ -1149,7 +1147,7 @@ function AgentTurn({
 }): JSX.Element {
   useInterfaceLanguage();
   const incomplete = turn.incomplete;
-  const { fileAction, failedPath, browse } = useTurnProjectFiles(projectId, turn.projectFiles);
+  const fileAction = useTurnProjectFiles(projectId, turn.projectFiles);
   const artifacts = turn.files.flatMap((entry) =>
     entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : []
   );
@@ -1262,13 +1260,7 @@ function AgentTurn({
             </li>
           ))}
           {fileAction && turn.projectFiles ? (
-            <TurnProjectFiles
-              files={turn.projectFiles}
-              fileAction={fileAction}
-              failedPath={failedPath}
-              browse={browse}
-              list={fileList}
-            />
+            <TurnProjectFiles files={turn.projectFiles} fileAction={fileAction} list={fileList} />
           ) : null}
         </ul>
       ) : null}

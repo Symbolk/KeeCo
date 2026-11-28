@@ -80,9 +80,13 @@ import type { FileEntry } from '../workspace/FileEntries';
 import {
   FileOpenProvider,
   fileEntryKey,
-  projectFileTabKey
+  projectFileTabKey,
+  type ProjectFileHost
 } from '../../shared/pluginUI/fileNavigation';
-import { ProjectFileEditor } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
+import {
+  ProjectFileEditor,
+  ProjectFileReader
+} from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
 import {
   ProjectGitWorkspace,
   projectWorkspaceChanges
@@ -498,19 +502,20 @@ function SessionPageContent() {
     [openTab, sessionId, currentProjectId]
   );
   const projectOpen = useMemo(() => {
-    const openProjectFile = (id: string, path: string, options?: { preview?: boolean }) => {
+    const openProjectFile: ProjectFileHost['openProjectFile'] = (id, path, options) => {
       pendingProjectChange.current?.abort();
       const preview = latestTabs.current.tabs.find(
         (tab) => tab.kind === 'project-file' && tab.preview
       );
       openTab(
         {
-          key: projectFileTabKey(id, path),
+          key: projectFileTabKey(id, path, options?.revision),
           kind: 'project-file',
           projectId: id,
           path,
           title: path.split('/').at(-1) || path,
-          ...(options?.preview ? { preview: true } : {})
+          ...(options?.preview ? { preview: true } : {}),
+          ...(options?.revision ? { revision: options.revision } : {})
         },
         {
           replacePreviewKey:
@@ -1547,7 +1552,14 @@ function SessionPageContent() {
         />
       );
     if (tab.kind === 'project-file')
-      return (
+      return tab.revision ? (
+        <ProjectFileReader
+          key={tab.key}
+          projectId={tab.projectId}
+          path={tab.path}
+          revision={tab.revision}
+        />
+      ) : (
         <ProjectFileEditor
           projectId={tab.projectId}
           path={tab.path}

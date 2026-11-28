@@ -78,3 +78,9 @@
 .self-model-dialog .self-model-number {
   width: 100%;
 }
+
+.self-model-dialog .self-model-input-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+}

@@ -88,7 +88,7 @@ export function callFile(
   const result = record(view.output);
   let projectChangePath: string | undefined;
   if (
-    view.status === 'succeeded' &&
+    ['succeeded', 'completed'].includes(view.status) &&
     fields?.isError !== true &&
     (['project.files.write', 'project.files.edit', 'project.files.remove'].includes(
       view.identity
@@ -117,7 +117,10 @@ export function callFile(
     path && cwd && !/^(?:[/\\]|[a-z]:[\\/])/i.test(path)
       ? `${cwd.replace(/[\\/]$/, '')}/${path}`
       : path;
-  const text = typeof output === 'string' ? output : (fields?.text ?? fields?.content);
+  const text =
+    typeof view.output === 'string'
+      ? view.output
+      : (result?.text ?? result?.content ?? fields?.text ?? fields?.content);
   return {
     name,
     path: fullPath ?? string(fields?.sourcePath) ?? name,

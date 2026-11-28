@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
+import { projectFileTabKey } from '@keeco/shared/pluginUI/fileNavigation';
 import {
   readWorkspaceLayout,
   workspaceLayoutKey,
@@ -24,6 +25,27 @@ const code: SessionTab = {
   projectId: 'p',
   path: 'main.ts'
 };
+it('keeps a saved file revision distinct from the live editor across moves and reloads', () => {
+  const revision = { version: 3, digest: 'a'.repeat(64) };
+  const recorded: SessionTab = {
+    ...code,
+    key: projectFileTabKey(code.projectId, code.path, revision),
+    revision
+  };
+  const first = renderHook(() => useWorkspaceTabs('recorded-file', true));
+  act(() => {
+    first.result.current.open(code);
+    first.result.current.open(recorded);
+    first.result.current.moveProjectFiles('p', 'main.ts', 'new.ts');
+  });
+  first.unmount();
+  const second = renderHook(() => useWorkspaceTabs('recorded-file', true));
+  expect(second.result.current.tabs).toEqual([
+    { ...code, path: 'new.ts', key: 'project-file:p:new.ts', title: 'new.ts' },
+    recorded
+  ]);
+  expect(second.result.current.active).toBe(recorded.key);
+});
 it('drops the retired interaction overview while preserving browser and live resource tabs', () => {
   const browser = { key: 'browser', kind: 'browser', title: '浏览器' };
   const live = {

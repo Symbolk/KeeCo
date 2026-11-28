@@ -98,6 +98,12 @@ it('serves only the authorized project revision and rechecks access before retur
     expect(response.statusCode, response.body).toBe(200);
     expect(response.body).toBe('# original');
     expect(response.headers['cache-control']).toContain('no-store');
+    const pinned = await w.app.inject(url + '&expectedDigest=' + file.digest);
+    expect(pinned.statusCode, pinned.body).toBe(200);
+    expect(pinned.body).toBe('# original');
+    const differentDigest = await w.app.inject(url + '&expectedDigest=' + '0'.repeat(64));
+    expect(differentDigest.statusCode, differentDigest.body).toBe(409);
+    expect(differentDigest.body).not.toContain('# original');
     expect(
       (await w.app.inject(url.replace(/expectedVersion=.*/, 'expectedVersion=99'))).statusCode
     ).toBe(409);

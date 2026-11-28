@@ -2,7 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
 import { ProcessGroupContext } from '@keeco/components/advanced/conversation/dsh/groupContext';
-import { localizedAssetField, projectFileActivity, projectFilePathSchema } from '@keeco/contracts';
+import { localizedAssetField, projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
 import {
@@ -272,17 +272,10 @@ function ToolCallTree({
       permissionNotice = interfaceCopy('本次命令的审批已通过。');
     }
   }
-  const changesProjectFile =
-    Boolean(fileTarget?.projectChangePath) ||
-    ['project.files.write', 'project.files.edit', 'project.files.remove'].includes(view.identity);
+  const changedPath = fileTarget?.projectChangePath;
   const projectFile =
-    projectId &&
-    fileTarget &&
-    !payload.externalActivity &&
-    (changesProjectFile || view.identity === 'project.files.read') &&
-    ['succeeded', 'completed'].includes(view.status) &&
-    projectFilePathSchema.safeParse(fileTarget.path).success
-      ? { id: projectId, changed: changesProjectFile }
+    projectId && changedPath && !payload.externalActivity
+      ? { id: projectId, path: changedPath }
       : undefined;
   const inspectFileInCall = () => {
     setInspectFile(true);

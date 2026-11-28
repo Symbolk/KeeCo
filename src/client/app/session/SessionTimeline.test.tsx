@@ -29,7 +29,6 @@ import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
 import type { SessionModelRetry } from '@keeco/contracts';
 import type { SessionDetail, SessionItemView } from './types';
 import * as sessionApi from './sessionApi';
-import * as projectApi from '@keeco/plugins/projects/client/projectApi';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 
 afterEach(() => {
@@ -1640,7 +1639,7 @@ describe('SessionTimeline', () => {
     expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
   });
   it.each(['full', 'assistant'] as const)(
-    'does not add reply text when a run settles without a public explanation (%s)',
+    'shows a safe failure status when a run settles without a public explanation (%s)',
     (presentation) => {
       const steps = [
         item('request', 'user_message', { text: '审阅发布文档', inputSeq: 1 }),
@@ -1669,13 +1668,13 @@ describe('SessionTimeline', () => {
           runId: 'r1',
           lastEventType: 'run.settled',
           status: 'failed',
-          failure: { code: 'bridge_settled_failed' }
+          failure: { code: 'bridge_settled_failed', message: 'Internal execution diagnostic' }
         })
       ]);
       view.rerender(<SessionTimeline {...props} state={state} />);
       const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-      expect(within(turn).queryByRole('status')).toBeNull();
-      expect(turn.textContent).toBe('');
+      expect(within(turn).getByRole('status').textContent).toBe('这次回复未完成');
+      expect(turn.textContent).not.toContain('Internal execution diagnostic');
       expect(turn.querySelector('button, details')).toBeNull();
     }
   );
@@ -1697,7 +1696,7 @@ describe('SessionTimeline', () => {
     ]);
     render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByText('实际文件读取被拒绝')).toBeNull();
-    expect(screen.queryByText('这次回复未完成')).toBeNull();
+    expect(screen.getByText('这次回复未完成')).toBeTruthy();
     expect(screen.getByText('原有部分内容')).toBeTruthy();
     expect(screen.getByText('停止前正文')).toBeTruthy();
     expect(screen.getByText('已停止。')).toBeTruthy();
@@ -1827,29 +1826,19 @@ describe('SessionTimeline', () => {
     expect(onOpenArtifact).toHaveBeenCalledWith('document:private-doc-id', 'v1');
     expect(download).not.toHaveBeenCalled();
   });
-  it('opens confirmed project files from the answer and the files section with a checked revision', async () => {
+  it('carries the saved project revision when opening a file from the answer or files section', () => {
     const path = 'docs/拆分设计方案.md';
     const saved = {
       path,
       version: 2,
-      digest: 'a'.repeat(64),
+      digest: 'sha256:' + 'a'.repeat(64),
       sizeBytes: 32,
       updatedAt: '2026-11-27T00:00:00Z',
       lifecycle: 'alive' as const
     };
-    const read = vi.spyOn(projectApi, 'readProjectFile').mockResolvedValue({
-      file: saved,
-      formatClass: 'text',
-      text: '# 方案',
-      totalCharacters: 4,
-      offset: 0,
-      nextOffset: null
-    });
     const openProjectFile = vi.fn();
-    const openProjectFiles = vi.fn();
     const project = {
       openProjectFile,
-      openProjectFiles,
       openGit: vi.fn(),
       openEnvironment: vi.fn()
     };
@@ -1899,21 +1888,12 @@ describe('SessionTimeline', () => {
     expect(screen.getByRole('link', { name: path })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /只在正文出现|失败\.md|只读\.md/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: path }));
-    await waitFor(() =>
-      expect(openProjectFile).toHaveBeenCalledWith('project-1', path, { preview: true })
-    );
-    expect(read).toHaveBeenCalledWith('project-1', path, 0, 2, expect.any(AbortSignal));
-    read.mockResolvedValueOnce({
-      file: { ...saved, digest: 'b'.repeat(64) },
-      formatClass: 'binary',
-      contentLength: 32,
-      note: ''
-    });
     fireEvent.click(card);
-    await within(files).findByRole('alert');
-    expect(openProjectFile).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(files).getByRole('button', { name: '浏览项目文件' }));
-    expect(openProjectFiles).toHaveBeenCalledWith('project-1');
+    const options = { preview: true, revision: { version: 2, digest: 'a'.repeat(64) } };
+    expect(openProjectFile.mock.calls).toEqual([
+      ['project-1', path, options],
+      ['project-1', path, options]
+    ]);
   });
   it.each([5, 6])(
     'shows %i files as full conversation results without a heading',
@@ -2133,7 +2113,7 @@ describe('SessionTimeline', () => {
         .map((step) => step.textContent)
     ).toEqual(['已完成读取目录', '已完成澄清主题']);
     expect(screen.queryByText('执行测试')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('这次回复未完成');
     expect(screen.queryByText('你可以直接说「继续」，也可以补充新的要求。')).toBeNull();
     expect(settled.items['plan:r2']).toMatchObject({ payload: items.at(-2)!.payload });
   });

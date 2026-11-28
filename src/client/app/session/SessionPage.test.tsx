@@ -269,7 +269,7 @@ it.each([
   },
   { tool: 'project.files.remove_node', entries: [], kind: 'directory', tab: null },
   { tool: 'project.files.edit', entries: [], tab: 'index.ts' },
-  { tool: 'project.files.read', entries: [' M src/index.ts'], tab: 'index.ts' }
+  { tool: 'project.files.read', entries: [' M src/index.ts'], tab: null }
 ])(
   'opens the appropriate view from a $tool row with Git entries $entries',
   async ({ tool, entries, tab, staged, kind }) => {
@@ -294,7 +294,7 @@ it.each([
             value: kind
               ? { path, kind }
               : tool === 'project.files.read'
-                ? { path }
+                ? { path, text: 'Recorded file contents from this run' }
                 : { file: { path } }
           }
         }
@@ -319,19 +319,16 @@ it.each([
       expect(screen.queryByRole('tab', { name: 'index.ts' })).toBeNull();
       expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
       expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
+      if (tool === 'project.files.read')
+        expect(screen.getByRole('region', { name: path }).textContent).toBe(
+          'Recorded file contents from this run'
+        );
       return;
     }
     expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
       'true'
     );
-    if (tool === 'project.files.read') {
-      expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
-    } else {
-      expect(mocks.getProjectWorkspace).toHaveBeenCalledWith(
-        'project-one',
-        expect.any(AbortSignal)
-      );
-    }
+    expect(mocks.getProjectWorkspace).toHaveBeenCalledWith('project-one', expect.any(AbortSignal));
     if (staged !== undefined)
       expect(screen.getByLabelText('Git 文件').textContent).toBe(JSON.stringify({ path, staged }));
   }

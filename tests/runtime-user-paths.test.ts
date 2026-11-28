@@ -167,7 +167,29 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
   expect((await decide('observe'))?.key).toBe(baseline.modelId);
   expect((await app.inject({ url })).json().recent[0].selected.key).toBe(partial.modelId);
   expect((await save(1, 'auto')).statusCode).toBe(200);
-  expect(await decide('auto')).toMatchObject({ key: partial.modelId, reason: 'priority' });
+  const modelRoute = {
+    defaultModel: baseline.name,
+    selectedModel: partial.name,
+    reason: 'priority'
+  };
+  expect(await decide('auto')).toMatchObject({ key: partial.modelId, modelRoute });
+  const recordsUrl = url + '/records';
+  const records = (await app.inject({ url: recordsUrl })).json().records;
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      modelRoute,
+      snapshot: expect.objectContaining({
+        settingsRevision: 2,
+        defaultKey: baseline.modelId,
+        modelNames: expect.objectContaining({ [partial.modelId]: partial.name }),
+        orderedKeys: candidates,
+        inputEstimateMethod: 'utf8-bytes'
+      })
+    })
+  );
+  rows = [baseline, { ...partial, name: 'Renamed candidate' }, tooSmall];
+  expect(await decide('auto')).toMatchObject({ key: partial.modelId, modelRoute });
+  expect((await app.inject({ url: recordsUrl })).json().records).toEqual(records);
   rows = [baseline, { ...partial, contextLength: 2048, maxOutputTokens: 128 }, tooSmall];
   expect((await decide('short-output'))?.key).toBe(partial.modelId);
   expect(await decide('explicit', baseline.modelId)).toBeNull();

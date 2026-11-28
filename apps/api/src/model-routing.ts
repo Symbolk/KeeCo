@@ -116,6 +116,10 @@ function routingKey(model: ModelView) {
     ? model.modelId
     : model.id;
 }
+
+function routingModelName(model: ModelView) {
+  return model.name || model.upstreamModelId || model.modelId;
+}
 function resolveDefault(rows: ModelView[], identifier: string | null) {
   const exact = rows.find((row) => routingKey(row) === identifier);
   if (exact) return exact;
@@ -175,6 +179,11 @@ export async function mountModelRouting(options: {
       return {
         role: request.role,
         defaultKey: routingKey(primary),
+        modelNames: new Map(rows.map((row) => [routingKey(row), routingModelName(row)])),
+        ...(typeof primary.pricing?.['currency'] === 'string'
+          ? { currency: primary.pricing['currency'] }
+          : {}),
+        inputEstimateMethod: 'utf8-bytes',
         allowUnknownDefaultCapacity: true,
         inputTokens: Math.max(1, Buffer.byteLength(request.prompt, 'utf8')),
         // Cost compares a common estimated response. Ordered selection only needs
@@ -243,7 +252,7 @@ export async function mountModelRouting(options: {
       defaultKey: primary ? routingKey(primary) : null,
       models: models.map((model) => ({
         value: routingKey(model),
-        label: model.name || model.upstreamModelId || model.modelId,
+        label: routingModelName(model),
         provider: model.providerName,
         modelOrigin: model.modelOrigin,
         capacityKnown: Boolean(model.contextLength && model.maxOutputTokens),
@@ -258,6 +267,10 @@ export async function mountModelRouting(options: {
     };
   };
   app.get('/api/self/v1/models/routing', handle(view));
+  app.get(
+    '/api/self/v1/models/routing/records',
+    handle(async (actor) => ({ records: await store.recent(personalDataOwnerId(actor)) }))
+  );
   app.post(
     '/api/self/v1/models/routing',
     handle(async (actor, request) => {

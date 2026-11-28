@@ -1,7 +1,13 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
-import { modelRoutingSettingsSchema, type ModelRoutingSettings } from '@keeco/contracts';
+import {
+  modelRoutingSettingsSchema,
+  type ModelRoutingDecisionSnapshot,
+  type ModelRoutingSettings,
+  type SessionModelRoute
+} from '@keeco/contracts';
 import {
   PRIORITY_MODEL_SELECTION,
+  estimateModelSelectionCost,
   sealModelDispatchInput,
   type ModelSelectionInput,
   type ModelSelectionResult
@@ -13,6 +19,8 @@ export interface RetainedModelRoute {
   mode: 'observe' | 'auto';
   selected: ModelSelectionResult;
   applied: ModelSelectionResult;
+  modelRoute?: SessionModelRoute;
+  snapshot?: ModelRoutingDecisionSnapshot;
   createdAt: string;
 }
 export interface ModelRoutingStore {
@@ -31,7 +39,13 @@ export interface ModelRoutingOptions {
   candidates(
     request: ModelSelectionRequest,
     settings: ModelRoutingSettings
-  ): Promise<ModelSelectionInput>;
+  ): Promise<
+    ModelSelectionInput & {
+      modelNames?: ReadonlyMap<string, string>;
+      currency?: string;
+      inputEstimateMethod?: 'utf8-bytes';
+    }
+  >;
 }
 declare module '@keeco/cordis' {
   interface Context {
@@ -76,7 +90,7 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
         throw new Error('model_routing_idempotency_conflict');
     }
     if (!previous && settings.mode === 'off') return null;
-    const input = await this.options.candidates(
+    const { modelNames, currency, inputEstimateMethod, ...input } = await this.options.candidates(
       previous ? { ...request, explicitKey: previous.applied.key } : request,
       previous
         ? {
@@ -97,7 +111,7 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
         active,
         previous.applied.receipt
       );
-      return previous.applied;
+      return appliedSelection(previous);
     }
     const selected = await selection.select(
       { ...input, orderedKeys: settings.candidates },
@@ -108,12 +122,46 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
       settings.mode === 'observe'
         ? await selection.select({ ...input, explicitKey: input.defaultKey }, active, pin)
         : selected;
+    const defaultModel = modelNames?.get(input.defaultKey);
+    const selectedModel = modelNames?.get(applied.key);
+    const modelRoute =
+      settings.mode === 'auto' && applied.key !== input.defaultKey && defaultModel && selectedModel
+        ? { defaultModel, selectedModel, reason: applied.reason }
+        : undefined;
+    const baseline = input.candidates.find((candidate) => candidate.key === input.defaultKey);
+    const snapshot: ModelRoutingDecisionSnapshot = {
+      settingsRevision: settings.revision,
+      defaultKey: input.defaultKey,
+      modelNames: Object.fromEntries(
+        input.candidates.flatMap(({ key }) => {
+          const name = modelNames?.get(key);
+          return name ? [[key, name]] : [];
+        })
+      ),
+      role: input.role,
+      minimumSavingsRatio: input.minimumSavingsRatio ?? 0.1,
+      inputTokens: input.inputTokens,
+      outputTokens: input.outputTokens,
+      ...(inputEstimateMethod ? { inputEstimateMethod } : {}),
+      ...(currency ? { currency } : {}),
+      defaultEstimatedCostMicros: baseline ? estimateModelSelectionCost(baseline, input) : null,
+      orderedKeys: [...settings.candidates],
+      requiredCapabilities: [...input.requiredCapabilities],
+      candidates: input.candidates.map((candidate) => ({
+        key: candidate.key,
+        capabilities: [...candidate.capabilities],
+        contextWindowTokens: candidate.contextWindowTokens,
+        maxOutputTokens: candidate.maxOutputTokens
+      }))
+    };
     active.throwIfAborted();
     const retained = await this.options.store.retain(account, request.idempotencyKey, {
       digest,
       mode: settings.mode as 'auto' | 'observe',
       selected,
       applied,
+      snapshot,
+      ...(modelRoute ? { modelRoute } : {}),
       createdAt: new Date().toISOString()
     });
     if (retained.digest !== digest) throw new Error('model_routing_idempotency_conflict');
@@ -123,8 +171,12 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
       active,
       retained.applied.receipt
     );
-    return retained.applied;
+    return appliedSelection(retained);
   }
+}
+
+function appliedSelection(route: RetainedModelRoute) {
+  return route.modelRoute ? { ...route.applied, modelRoute: route.modelRoute } : route.applied;
 }
 export function createModelRoutingPlugin(options: ModelRoutingOptions): Plugin.Object {
   return {

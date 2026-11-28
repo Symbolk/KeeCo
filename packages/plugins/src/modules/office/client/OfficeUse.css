@@ -1,0 +1,117 @@
+.office-use {
+  --office-writing-accent: var(--keeco-color-runtime, var(--keeco-color-primary));
+  position: relative;
+  isolation: isolate;
+}
+
+.office-use[data-writing]::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border: 2px solid var(--office-writing-accent);
+  border-radius: var(--keeco-radius-md, 8px);
+  content: '';
+  pointer-events: none;
+}
+
+.office-use-command-bar {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: var(--keeco-space-3, 12px) var(--keeco-space-4, 16px) 0;
+  background: var(--keeco-color-bg-layout);
+}
+
+.office-use-control-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2, 8px) var(--keeco-space-3, 12px);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--keeco-space-2, 8px) var(--keeco-space-3, 12px);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg, 12px);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  box-shadow: var(--keeco-shadow-popup);
+}
+
+.office-use-control-status {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2, 8px);
+}
+
+.office-use-control-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--keeco-space-8, 32px);
+  height: var(--keeco-space-8, 32px);
+  border-radius: var(--keeco-radius-md, 8px);
+  background: color-mix(in srgb, var(--office-writing-accent) 12%, transparent);
+  color: var(--office-writing-accent);
+}
+
+.office-use-control-copy {
+  display: grid;
+  gap: 2px;
+  font-size: var(--keeco-font-label, 13px);
+  line-height: 1.3;
+}
+
+.office-use-control-copy > span {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-1, 4px);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption, 12px);
+}
+
+.office-use-caret {
+  --office-caret-color: var(--keeco-color-runtime-active);
+  position: relative;
+  display: inline-block;
+  width: 4px;
+  height: 1.22em;
+  margin-inline-start: 0.16em;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--office-caret-color);
+  outline: 2px solid var(--keeco-color-bg-container);
+  filter: drop-shadow(0 0 2px var(--keeco-color-runtime-border));
+  vertical-align: -0.19em;
+  pointer-events: none;
+  animation: office-use-caret-pulse 1.1s ease-in-out 3;
+}
+
+.office-use-caret::before,
+.office-use-caret::after {
+  position: absolute;
+  inset-inline-start: -2.5px;
+  width: 9px;
+  height: 2px;
+  border-radius: var(--keeco-radius-pill);
+  background: inherit;
+  content: '';
+}
+
+.office-use-caret::before {
+  inset-block-start: 0;
+}
+.office-use-caret::after {
+  inset-block-end: 0;
+}
+
+@keyframes office-use-caret-pulse {
+  50% {
+    opacity: 0.78;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .office-use-caret {
+    animation: none;
+  }
+}

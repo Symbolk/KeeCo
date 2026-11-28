@@ -64,7 +64,7 @@ it('mounts Office history validation in the standalone worker and retains reject
       agent: null,
       model: null,
       tools: [
-        { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+        { capability: 'office.use', capabilityVersion: '1.0.0', plugin: null, operations: [] }
       ],
       skills: [],
       budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
@@ -105,7 +105,7 @@ it('mounts Office history validation in the standalone worker and retains reject
             inputId: null,
             text: JSON.stringify({
               traceReference: 'isolated-office-trace',
-              trace: { runId: newEntityId(), callId: 'tool:office', tool: 'session.office' }
+              trace: { runId: newEntityId(), callId: 'tool:office', tool: 'office.use' }
             })
           }
         ]

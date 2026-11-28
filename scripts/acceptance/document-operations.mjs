@@ -58,7 +58,7 @@ async function office(operation, args, expected = 200) {
 async function calls() {
   return (
     await pool.query(
-      `SELECT c.input,c.status,c.result,c.error FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='session.office' ORDER BY c.created_at`,
+      `SELECT c.input,c.status,c.result,c.error FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='office.use' ORDER BY c.created_at`,
       [sessionId]
     )
   ).rows;
@@ -87,7 +87,7 @@ const provider = createServer((req, res) => {
     const body = JSON.parse(Buffer.concat(chunks));
     assert.ok(++report.requests <= 40, 'Model protocol request budget');
     const tools = body.tools?.map((t) => t.function) ?? [];
-    const officeTool = tools.find((t) => ['session.office', 'session_office'].includes(t.name));
+    const officeTool = tools.find((t) => ['office.use', 'office_use'].includes(t.name));
     const finish = tools.find((t) => ['agent.finish', 'agent_finish'].includes(t.name));
     report.modelRequests.push({ scenario, stage, office: !!officeTool, finish: !!finish });
     let message = { role: 'assistant', content: '隔离文档验证完成。' };
@@ -313,7 +313,7 @@ try {
       ).rows;
       for (const call of pending) {
         // Exercise normal human approval for these exact synthetic tool calls.
-        assert.equal(call.capability_id, 'session.office');
+        assert.equal(call.capability_id, 'office.use');
         assert.equal(call.input.operation, 'propose');
         assert.ok(['review', 'renew'].includes(scenario));
         assert.deepEqual(

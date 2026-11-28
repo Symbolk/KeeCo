@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { DocumentCellInput } from '@keeco/components/basic';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -3551,7 +3552,6 @@ export function OfficeSheetEditor({
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
-  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
@@ -4385,14 +4385,15 @@ export function OfficeSheetEditor({
               onSelection({ sheetId: item.sheetId, label: item.name });
             }}
             type="text"
-            className={item.tabColor ? 'office-sheet-tab-colored' : undefined}
-            style={
-              item.tabColor
-                ? ({ '--office-sheet-tab-color': item.tabColor } as CSSProperties)
-                : undefined
-            }
           >
             {item.name}
+            {(item.tabColor || item.sheetId === sheet.sheetId) && (
+              <span
+                aria-hidden="true"
+                className="office-sheet-tab-indicator"
+                style={item.tabColor ? { backgroundColor: item.tabColor } : undefined}
+              />
+            )}
           </TextButton>
         </Dropdown>
       ))}
@@ -4842,9 +4843,11 @@ export function OfficeSheetEditor({
         </StatusNotice>
       ) : null}
       {sheetWindow.loading ? (
-        <StatusNotice as="p" tone="loading" className="office-grid-status" role="status">
-          {interfaceCopy('正在加载此区域…')}
-        </StatusNotice>
+        <ContentState
+          busy
+          title={interfaceCopy('正在加载此区域…')}
+          className="office-grid-status"
+        />
       ) : null}
       {sheetWindow.error ? (
         <StatusNotice as="div" tone="error" className="office-grid-status" role="alert">

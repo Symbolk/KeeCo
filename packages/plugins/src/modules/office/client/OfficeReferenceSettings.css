@@ -121,21 +121,3 @@
 }
 
 /* Explicitly outrank the shared text-button hover appearance. */
-.office-reference-page-action.office-reference-page-action.keeco-button.ant-btn {
-  border: 1px solid transparent;
-  border-radius: var(--keeco-radius-md);
-}
-.office-reference-page-action.office-reference-page-action.keeco-button.ant-btn:not(:disabled):is(
-    :hover,
-    :focus-visible
-  ) {
-  background: color-mix(in srgb, var(--keeco-color-bg-container) 84%, var(--keeco-color-primary));
-  border-color: color-mix(in srgb, var(--keeco-color-primary) 65%, var(--keeco-color-split));
-  color: var(--keeco-color-text-body);
-}
-.office-reference-page-action.office-reference-page-action.keeco-button.ant-btn:not(
-    :disabled
-  ):focus-visible {
-  outline: 2px solid var(--keeco-color-primary);
-  outline-offset: -2px;
-}

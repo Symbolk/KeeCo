@@ -1,0 +1,22 @@
+.session-model-route {
+  width: fit-content;
+  max-width: 100%;
+  font-size: var(--keeco-font-caption);
+}
+
+.session-model-route > dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin: 0;
+  padding: var(--keeco-space-2);
+}
+
+.session-model-route dt {
+  color: var(--keeco-color-text-secondary);
+}
+
+.session-model-route dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

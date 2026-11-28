@@ -3249,6 +3249,8 @@ function unsupportedPartLabel(part: string): string {
 }
 
 function renameUnsupportedReason(part: string): string {
+  if (part.endsWith('.rels'))
+    return `内部超链接目标（${part}）的转义写法无法安全改写，仍引用该工作表`;
   return `${unsupportedPartLabel(part)}仍引用该工作表，暂不支持安全重命名`;
 }
 
@@ -3305,9 +3307,11 @@ function unsupportedSheetReferences(
       const source = archive.part(name);
       const raw = new TextDecoder().decode(source);
       if (!raw.includes('%') || !raw.includes('#')) continue;
-      for (const sheetName of opaqueFragmentReferences(source, catalog))
-        if (!reasons.has(sheetName))
-          reasons.set(sheetName, `内部超链接目标（${name}）的转义写法无法安全改写，仍引用该工作表`);
+      for (const sheetName of opaqueFragmentReferences(source, catalog)) {
+        const parts = reasons.get(sheetName) ?? new Set<string>();
+        parts.add(name);
+        reasons.set(sheetName, parts);
+      }
       continue;
     }
     // Parse before matching: both the prefilter and the formula scanner must

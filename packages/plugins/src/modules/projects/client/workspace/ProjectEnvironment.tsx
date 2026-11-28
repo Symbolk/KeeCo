@@ -170,7 +170,7 @@ function EnvironmentView({ projectId }: { projectId: string }) {
             disabled={busy}
             onChange={(event) => setInputRoot(event.target.value)}
           />
-          <Button htmlType="submit" disabled={busy}>
+          <Button variant="outlined" htmlType="submit" disabled={busy}>
             {interfaceCopy('查看')}
           </Button>
         </div>

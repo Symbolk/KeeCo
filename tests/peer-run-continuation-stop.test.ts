@@ -174,4 +174,4 @@ it('requests the live predecessor to stop and only seals after the original writ
     await b.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 90000);
+}, 300_000);

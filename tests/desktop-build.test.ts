@@ -36,7 +36,10 @@ it('packages workspaces without links while preserving module identity and manif
     await writeFile(join(root, 'packages/example/assets/icon.svg'), '<svg/>');
     await writeFile(join(root, 'packages/example/assets/skills/demo/SKILL.md'), '# Demo');
     await writeFile(join(root, 'packages/example/dist/host/serve.py'), '# fixture\n');
-    await writeFile(join(root, 'packages/example/dist/host/library.tar.gz'), Buffer.from([1, 2, 3]));
+    await writeFile(
+      join(root, 'packages/example/dist/host/library.tar.gz'),
+      Buffer.from([1, 2, 3])
+    );
     await symlink('../../packages/example', join(root, 'node_modules/@keeco/example'));
     await materializeWorkspaceLinks(root, {
       packages: {

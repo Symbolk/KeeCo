@@ -148,6 +148,7 @@ export interface BrowserActivity {
   point?: { x: number; y: number };
 }
 export interface BrowserPageTab {
+  media?: { audio: boolean; video: boolean };
   activity?: BrowserActivity;
   targetRef: string;
   url: string;
@@ -160,6 +161,13 @@ export interface BrowserPageTab {
     defaultValue: string;
     target: z.infer<typeof observedTargetSchema>;
   };
+}
+
+/** Authorized live browser locations, including pages outside the selected conversation. */
+export interface BrowserBackgroundActivity {
+  resourceId: string;
+  sessionIds: string[];
+  pages: BrowserPageTab[];
 }
 
 /** Closed set of action kinds — mirrors the union for capability lists. */

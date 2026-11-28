@@ -143,7 +143,12 @@ export interface ClientPortContext {
    * tickets and live view lanes here — proactive disconnect (§13.4), not
    * pixel-drift until each viewer happens to re-check.
    */
-  onFenceMoved?(resourceId: string, fence: number, discardFrames?: boolean): void;
+  onFenceMoved?(resourceId: string, fence: number, discardFrames?: boolean): void | Promise<void>;
+  nativePresentation?(
+    resourceId: string,
+    interactive: boolean,
+    expiresAt: number
+  ): Promise<import('@keeco/contracts').NativeBrowserGrant | null>;
   /**
    * Live surface revision (the number observations quote) — the freshness
    * predicate for target annotations (§12.3: page changed → prompt
@@ -181,6 +186,36 @@ export interface ClientPortServiceDeps {
  */
 export class ClientPortService implements ClientPort {
   constructor(private readonly deps: ClientPortServiceDeps) {}
+
+  async nativePresentation(resourceId: string, controllerToken?: string) {
+    return this.deps.control.withResourceControl(resourceId, async () => {
+      const { lease } = await this.resourceAndLease(resourceId);
+      const guard = await this.deps.context.authorizeResourceUse?.({
+        subjectId: this.deps.subjectId,
+        resourceId
+      });
+      if (guard && 'refused' in guard)
+        throw new ClientPortError('resource_use_forbidden', guard.refused.message);
+      if (!this.deps.context.nativePresentation) return null;
+      if (controllerToken) {
+        const allowed = await this.deps.control.authorize(controllerToken);
+        if (
+          'refused' in allowed ||
+          allowed.token.resourceId !== resourceId ||
+          allowed.token.subjectId !== this.deps.subjectId
+        )
+          throw new ClientPortError('not_controller', '浏览器控制权已改变。');
+      }
+      return this.deps.context.nativePresentation(
+        resourceId,
+        !!controllerToken,
+        Math.min(
+          Date.now() + 10_000,
+          controllerToken && lease ? Date.parse(lease.deadlineAt) : Infinity
+        )
+      );
+    });
+  }
 
   /** Full wire facts (state plus fence/cursor/revision for resync detection). */
   async stateFacts(resourceId: string): Promise<StateFacts> {
@@ -510,7 +545,7 @@ export class ClientPortService implements ClientPort {
       // Revoking the interrupted lease moves the fence. Viewers must negotiate
       // a fresh ticket even though the resource and its browser remain alive.
       const refreshed = await this.deps.store.getResource(resourceId);
-      if (refreshed) this.deps.context.onFenceMoved?.(resourceId, Number(refreshed.fence));
+      if (refreshed) await this.deps.context.onFenceMoved?.(resourceId, Number(refreshed.fence));
       return {
         controlMode: 'human',
         nodeConfirmed: inFlightUnknown.length === 0,
@@ -571,7 +606,7 @@ export class ClientPortService implements ClientPort {
         if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
         const refreshed = await this.deps.store.getResource(resourceId);
         fence = Number((refreshed ?? resource).fence);
-        this.deps.context.onFenceMoved?.(resourceId, fence);
+        await this.deps.context.onFenceMoved?.(resourceId, fence);
         if (prepared && refreshed?.fence !== lease.fence + 1n)
           throw new ClientPortError('not_controller', 'handback raced a transfer');
       }
@@ -647,7 +682,7 @@ export class ClientPortService implements ClientPort {
     if (active) await this.deps.leases.revoke({ leaseId: active.id, reason: `stop:${reason}` });
     const inFlightUnknown = await this.inFlightOperations(resourceId);
     const stopped = await this.deps.store.getResource(resourceId);
-    if (stopped) this.deps.context.onFenceMoved?.(resourceId, Number(stopped.fence), true);
+    if (stopped) await this.deps.context.onFenceMoved?.(resourceId, Number(stopped.fence), true);
     const closed = await this.deps.context.closeResource?.(resourceId);
     return {
       stopped: true,
@@ -874,6 +909,43 @@ export class ClientPortService implements ClientPort {
     const info = await this.deps.context.pageInfo(resourceId);
     await check();
     return info;
+  }
+
+  async browserActivity(): Promise<
+    import('@keeco/contracts/interaction').BrowserBackgroundActivity[]
+  > {
+    const resources = await this.deps.store.listResourcesByOwner(this.deps.subjectId, {
+      kind: 'browser',
+      statuses: ['ready', 'active']
+    });
+    const rows = await Promise.all(
+      resources.map(async (resource) => {
+        try {
+          // Reuse the normal per-resource authorization and fence recheck; this
+          // roster must not turn discovery into a second page-access path.
+          const info = await this.pageInfo(resource.id);
+          const facts = await this.stateFacts(resource.id);
+          const pages = (info.tabs ?? [])
+            .map(({ activity, ...page }) => ({
+              ...page,
+              ...(facts.controlMode === 'agent' && activity?.fence === facts.fence
+                ? { activity }
+                : {})
+            }))
+            .filter((page) => page.media?.audio || page.media?.video || page.activity);
+          if (!pages.length) return [];
+          const sessionIds = await this.deps.store.listResourceSessions(
+            this.deps.subjectId,
+            resource.id
+          );
+          return [{ resourceId: resource.id, sessionIds, pages }];
+        } catch {
+          // A closing or newly denied page disappears instead of leaving a live badge.
+          return [];
+        }
+      })
+    );
+    return rows.flat();
   }
 
   async resizeViewport(resourceId: string, viewport: BrowserViewport, controllerToken: string) {

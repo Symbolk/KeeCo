@@ -32,6 +32,7 @@ import { BROWSER_TOOL_WHITELIST, createBrowserUseToolAccess } from './tools.js';
 export const BROWSER_USE_PLUGIN_ID = 'browser-use';
 
 export interface BrowserUsePluginDeps {
+  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   readonly store: InteractionStore;
   readonly authoritySource: ConstructorParameters<typeof InteractionAuthority>[0]['source'];
   readonly launchRoot: string;
@@ -82,7 +83,10 @@ export interface BrowserUsePlugin {
    */
   readonly provider: BrowserDriverProvider &
     ScreencastCapableProvider &
-    Pick<import('@keeco/browser-use-playwright').PlaywrightProvider, 'borrowApplicationPage'>;
+    Pick<
+      import('@keeco/browser-use-playwright').PlaywrightProvider,
+      'borrowApplicationPage' | 'nativePresentation' | 'inhibitNative'
+    >;
   /**
    * The routing seam over the local driver (WP11 remote-provider slice):
    * remote-node providers register here under their pairing aliases as their
@@ -125,6 +129,7 @@ export async function defineBrowserUsePlugin(
 ): Promise<BrowserUsePlugin> {
   const { PlaywrightProvider } = await import('@keeco/browser-use-playwright');
   const provider = new PlaywrightProvider({
+    ...(deps.nativeBrowser ? { nativeBrowser: deps.nativeBrowser } : {}),
     launch: {
       rootDir: deps.launchRoot,
       ...(deps.launch?.headless === undefined ? {} : { headless: deps.launch.headless }),

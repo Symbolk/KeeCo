@@ -79,6 +79,8 @@ export type ControlResultMessage = z.infer<typeof controlResultMessageSchema>;
 export const watchRequestMessageSchema = z.strictObject({
   wireVersion: z.literal(VIEW_WIRE_VERSION),
   lane: z.literal('watch'),
+  /** Native desktop guests watch authority/fences without requesting pixels. */
+  frames: z.boolean().optional(),
   resourceId: z.string().min(1).max(128),
   /** From POST /view (negotiateView) — short-lived, bound to fence/account. */
   ticketRef: z.string().min(1).max(128),

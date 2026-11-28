@@ -20,6 +20,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  nativeBrowserPages: 'keeco-host:native-browser-pages',
+  nativeBrowserPagesChanged: 'keeco-host:native-browser-pages-changed',
+  nativeBrowserPresent: 'keeco-host:native-browser-present',
   acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
   releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
   getLanguage: 'keeco-host:get-language',
@@ -84,6 +87,17 @@ const localFiles = {
 };
 
 const api = {
+  nativeBrowser: Object.freeze({
+    kind: 'webview',
+    pages: () => ipcRenderer.invoke(CHANNELS.nativeBrowserPages),
+    onPages: (listener) => {
+      if (typeof listener !== 'function') return () => {};
+      const wrapped = (_event, pages) => listener(pages);
+      ipcRenderer.on(CHANNELS.nativeBrowserPagesChanged, wrapped);
+      return () => ipcRenderer.removeListener(CHANNELS.nativeBrowserPagesChanged, wrapped);
+    },
+    present: (input) => ipcRenderer.invoke(CHANNELS.nativeBrowserPresent, input)
+  }),
   ...(['darwin', 'win32'].includes(process.platform) ? { localFiles } : {}),
   getLanguage: () => ipcRenderer.invoke(CHANNELS.getLanguage),
   setLanguage: (language) => {

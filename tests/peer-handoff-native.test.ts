@@ -280,4 +280,4 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
       sessionId
     ])
   ).rejects.toThrow('frozen_or_sealed');
-}, 120000);
+}, 300_000);

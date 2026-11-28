@@ -957,8 +957,9 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'a human controller holds this resource; close resumes after handback',
-          recovery: 'retry'
+          message:
+            'A human is controlling this browser. Ask them to hand it back before closing the resource.',
+          recovery: 'wait_for_browser_handback'
         }
       };
     const stop = await this.operations.stop(input.resourceId, input.reason);
@@ -1059,8 +1060,9 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'no active lease on the resource',
-          recovery: 'retry'
+          message:
+            'This browser connection has no active lease. Restore the connection to the current tab, or open a fresh resource if the task can use a different tab. Do not repeat the same call until the connection changes.',
+          recovery: 'restore_browser_connection'
         }
       };
     // A07 no-interleaving: while a human controller holds the resource, the
@@ -1072,8 +1074,9 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'a human controller holds this resource; agent input resumes after handback',
-          recovery: 'retry'
+          message:
+            'A human is controlling this browser. Ask them to hand it back before continuing page input. Read-only observation is still available.',
+          recovery: 'wait_for_browser_handback'
         }
       };
     const activation = await this.deps.store.currentActivation(resourceId);

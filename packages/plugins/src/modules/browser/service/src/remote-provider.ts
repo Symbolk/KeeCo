@@ -530,8 +530,14 @@ export class RemoteBrowserProvider implements BrowserDriverProvider {
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope,
     budgetChars?: number
-  ): Promise<{ text: string; truncated: boolean; revision: number }> {
-    return await this.roundTrip<{ text: string; truncated: boolean; revision: number }>({
+  ): Promise<{ text: string; truncated: boolean; revision: number; title?: string; url?: string }> {
+    return await this.roundTrip<{
+      text: string;
+      truncated: boolean;
+      revision: number;
+      title?: string;
+      url?: string;
+    }>({
       op: 'read',
       binding,
       tee: envelope,

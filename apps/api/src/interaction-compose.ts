@@ -556,6 +556,7 @@ export function browserNativeToolSpecs(): readonly NativeToolSpec[] {
   return BROWSER_TOOL_WHITELIST.map((tool) => ({
     id: tool.id,
     display: { provider: '浏览器', ...browserPresentation[tool.id]! },
+    ...(tool.activity ? { activity: tool.activity } : {}),
     description: tool.description,
     schema: browserModelSchema(tool),
     sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown'
@@ -675,7 +676,10 @@ export function createBrowserToolInvoker(input: {
           }
         }
         if (!resourceId)
-          throw new Error('browser_resource_required: open a browser resource first');
+          throw new HarnessError(
+            'browser_resource_required: connect the current tab, or call browser.open if a fresh tab is suitable. Repeating a tab operation will not establish a connection.',
+            'browser_resource_required'
+          );
       }
     }
     if (id === 'browser.open' && preRun) {
@@ -764,7 +768,13 @@ function browserToolError(
 ): HarnessError {
   // The ledger treats failed writes conservatively. Only a refusal before
   // provisioning proves no browser or external request was started.
-  return new HarnessError(JSON.stringify(error), dispatchRefused ? 'DISPATCH_REFUSED' : error.code);
+  const code =
+    error.code === 'resource_busy' && error.recovery === 'restore_browser_connection'
+      ? 'browser_lease_unavailable'
+      : error.code === 'resource_busy' && error.recovery === 'wait_for_browser_handback'
+        ? 'browser_control_held'
+        : error.code;
+  return new HarnessError(JSON.stringify(error), dispatchRefused ? 'DISPATCH_REFUSED' : code);
 }
 
 /** Delivered entries of a browser.files result, defensively typed. */
@@ -847,6 +857,7 @@ export class BrowserToolTarget implements ExecutionTarget {
       sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown',
       description: tool.description,
       inputSchema: browserModelSchema(tool),
+      ...(tool.activity ? { activity: tool.activity } : {}),
       async run() {
         throw new Error('Browser tools require sealed dispatch');
       }

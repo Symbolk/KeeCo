@@ -52,7 +52,9 @@ export default function DesktopDownloadsPage() {
           title={interfaceCopy('暂时无法获取下载链接。')}
           actions={
             <>
-              <Button onClick={retry}>{interfaceCopy('重试')}</Button>
+              <Button type="primary" onClick={retry}>
+                {interfaceCopy('重试')}
+              </Button>
               {publisher && (
                 <a href={desktopDownloadRoot(publisher)} target="_blank" rel="noreferrer">
                   {interfaceCopy('下载目录')}

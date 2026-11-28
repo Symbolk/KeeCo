@@ -7,6 +7,8 @@
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
+  flex: 1 0 auto;
+  min-height: 0;
   padding: var(--keeco-space-8) var(--keeco-page-padding);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
@@ -48,6 +50,7 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .content-state-description {
@@ -118,4 +121,30 @@
 }
 .content-state--warning .content-state-symbol {
   color: var(--keeco-color-warning);
+}
+
+/* Compact section waits also serve small settings and card content. */
+.content-state--busy.content-state--section {
+  grid-template-columns: auto minmax(0, max-content);
+  justify-content: center;
+  align-items: center;
+  padding: var(--keeco-space-4);
+}
+.content-state--busy.content-state--section .content-state-symbol {
+  min-height: 0;
+  margin: 0;
+}
+.content-state--busy.content-state--section .state-icon {
+  width: 20px;
+  height: 20px;
+}
+.content-state--busy.content-state--section .content-state-heading h2 {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  color: var(--keeco-color-text-secondary);
+}
+
+.content-state--busy.content-state--section
+  :is(.content-state-description, .content-state-actions) {
+  grid-column: 1 / -1;
 }

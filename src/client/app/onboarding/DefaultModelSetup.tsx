@@ -25,14 +25,11 @@ function modelSource(model: AuthorizedModel) {
     matchSetupProvider(model.baseUrl);
   const origin = model.modelOrigin ?? (model.enterpriseProvided ? 'cloud-enterprise' : undefined);
   const originLabel =
-    origin &&
-    interfaceCopy(
-      {
-        'local-personal': '本地个人模型',
-        'cloud-personal': '云端个人模型',
-        'cloud-enterprise': '云端企业模型'
-      }[origin]
-    );
+    origin === 'cloud-enterprise'
+      ? interfaceCopy('云端企业模型')
+      : origin === 'cloud-personal'
+        ? interfaceCopy('云端个人模型')
+        : undefined;
   return [model.providerName?.trim() || (preset && interfaceCopy(preset.label)), originLabel]
     .filter(Boolean)
     .join(' · ');
@@ -293,8 +290,7 @@ export function DefaultModelSetup({
                             >
                               <Button
                                 className="default-model-apply"
-                                variant={current ? 'text' : 'filled'}
-                                color="purple"
+                                type="text"
                                 aria-label={
                                   current
                                     ? interfaceCopy('重新验证')

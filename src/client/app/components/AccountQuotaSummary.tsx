@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AccountQuota } from '@keeco/shared/api';
@@ -20,12 +21,7 @@ export default function AccountQuotaSummary({
         {interfaceCopy('额度读取失败，请稍后重试')}
       </StatusNotice>
     );
-  if (!data)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取额度')}
-      </StatusNotice>
-    );
+  if (!data) return <ContentState busy title={interfaceCopy('正在读取额度')} />;
   if (!data.length)
     return (
       <StatusNotice as="p" tone="neutral">

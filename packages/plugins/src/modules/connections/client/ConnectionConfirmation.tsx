@@ -327,7 +327,7 @@ export function ConnectionConfirmation({
               <>
                 <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />
                 <Button
-                  type="text"
+                  type="primary"
                   loading={progress.isFetching}
                   onClick={() => void progress.refetch()}
                 >
@@ -419,7 +419,7 @@ export function ConnectionConfirmation({
                   {interfaceCopy('正在核验…')}
                 </StatusNotice>
               ) : (
-                <Button type="text" onClick={() => void run(inspect)}>
+                <Button type="primary" onClick={() => void run(inspect)}>
                   {interfaceCopy('重试')}
                 </Button>
               ))}

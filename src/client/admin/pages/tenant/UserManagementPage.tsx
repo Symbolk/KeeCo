@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { MemberAccountId } from './MemberAccountId';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
@@ -239,7 +240,7 @@ export default function UserManagementPage() {
           <Form.Item className="keeco-member-filter-actions">
             <Space>
               {narrow && refresh}
-              <Button type="link" htmlType="submit">
+              <Button variant="outlined" htmlType="submit">
                 查询
               </Button>
             </Space>
@@ -575,9 +576,7 @@ function MemberRecords({
   return (
     <div className="keeco-member-narrow">
       {loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在加载成员
-        </StatusNotice>
+        <ContentState busy title={'正在加载成员'} />
       ) : users.length ? (
         <ul className="keeco-member-records" aria-label="成员记录">
           {users.map((user) => {

@@ -26,6 +26,7 @@ export const useSettingsLayout = () => useContext(SettingsLayoutContext);
 /** Shared page frame for settings, including full resource-management surfaces. */
 export function SettingsLayout({
   title,
+  panelTitle,
   groups,
   activeId,
   searchLabel,
@@ -38,6 +39,7 @@ export function SettingsLayout({
   children
 }: {
   title: string;
+  panelTitle?: string;
   groups: SettingsNavigationGroup[];
   activeId: string;
   searchLabel: string;
@@ -55,6 +57,7 @@ export function SettingsLayout({
   const items = groups.flatMap((group) => group.items);
   const compactNavigation = items.length <= 5;
   const active = items.find((item) => item.id === activeId);
+  const heading = panelTitle ?? active?.label ?? title;
   const keyword = query.trim().toLocaleLowerCase();
   const visible = groups
     .map((group) => ({
@@ -122,11 +125,11 @@ export function SettingsLayout({
             )}
           </nav>
         </aside>
-        <section className="settings-layout-panel" aria-label={active?.label ?? title}>
+        <section className="settings-layout-panel" aria-label={heading}>
           <div className="settings-layout-panel-inner">
             <PageHeader
               className="settings-layout-heading"
-              title={!hideHeading && !(compact && mobileDirectory) && (active?.label ?? title)}
+              title={!hideHeading && !(compact && mobileDirectory) && heading}
               actions={<div className="settings-layout-toolbar" ref={toolbarRef} />}
             />
             <div className="settings-layout-content">{children}</div>

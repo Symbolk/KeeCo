@@ -188,7 +188,7 @@ it('keeps every existing management destination inside the same settings navigat
   setup('/settings');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: 'GenUI' })).toBeNull();
-  for (const name of ['连接的服务', '授权']) {
+  for (const name of ['连接的服务', '授权', '下载应用']) {
     expect(within(nav).queryByRole('link', { name })).toBeNull();
   }
   for (const group of settingsGroups) {

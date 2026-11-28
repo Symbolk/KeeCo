@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { HTMLAttributes } from 'react';
-import { resolveBrandingAsset, useBranding } from '../../shared/branding';
+import { LoadingLogo } from './LoadingLogo';
 import './BrandLoading.css';
 
 export interface BrandLoadingProps extends HTMLAttributes<HTMLDivElement> {
@@ -8,7 +8,7 @@ export interface BrandLoadingProps extends HTMLAttributes<HTMLDivElement> {
   tip?: string;
   /** `page` fills the viewport; `inline` stays compact for cards/panels. */
   variant?: 'page' | 'inline';
-  /** Hide the logo when the surrounding surface already shows branding. */
+  /** Use a compact mark when the surrounding surface already shows branding. */
   showLogo?: boolean;
   label?: string;
 }
@@ -26,9 +26,6 @@ export function BrandLoading({
   ...rest
 }: BrandLoadingProps) {
   useInterfaceLanguage();
-  const { profile } = useBranding();
-  const logoLight = resolveBrandingAsset(profile, 'logo');
-  const logoDark = resolveBrandingAsset(profile, 'logo_dark');
   const statusLabel = tip?.trim() || label;
 
   return (
@@ -36,7 +33,7 @@ export function BrandLoading({
       className={[
         'brand-loading',
         `brand-loading-${variant}`,
-        showLogo ? '' : 'brand-loading-bar-only',
+        showLogo ? '' : 'brand-loading-compact',
         className
       ]
         .filter(Boolean)
@@ -49,19 +46,7 @@ export function BrandLoading({
     >
       <div className="brand-loading-stage">
         <div className="brand-loading-mark">
-          {showLogo ? (
-            <div className="brand-loading-logo-orbit" aria-hidden="true">
-              <div className="brand-loading-logo-pulse">
-                <img
-                  className="brand-loading-logo brand-loading-logo-light"
-                  src={logoLight}
-                  alt=""
-                />
-                <img className="brand-loading-logo brand-loading-logo-dark" src={logoDark} alt="" />
-              </div>
-            </div>
-          ) : null}
-          <span className="brand-loading-bar" aria-hidden="true" />
+          <LoadingLogo size={showLogo ? (variant === 'page' ? 64 : 40) : 20} />
         </div>
         <span className="brand-loading-sr-only">{statusLabel}</span>
         {tip ? (

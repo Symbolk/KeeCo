@@ -1,18 +1,20 @@
 import { Children, type HTMLAttributes, type ReactNode } from 'react';
-import { CircleAlert, CircleCheck, Inbox, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, Inbox, Info, TriangleAlert } from 'lucide-react';
 import './StatusNotice.css';
+import { LoadingLogo } from './LoadingLogo';
 
 export type NoticeTone = 'error' | 'warning' | 'info' | 'success' | 'neutral' | 'loading';
 
 /** A visual cue accompanies the message; the text remains its accessible name. */
 export function StateIcon({ tone = 'neutral', size = 18 }: { tone?: NoticeTone; size?: number }) {
+  if (tone === 'loading')
+    return <LoadingLogo size={size} className="state-icon state-icon--loading" />;
   const Icon = {
     error: CircleAlert,
     warning: TriangleAlert,
     info: Info,
     success: CircleCheck,
-    neutral: Inbox,
-    loading: LoaderCircle
+    neutral: Inbox
   }[tone];
   return (
     <Icon className={`state-icon state-icon--${tone}`} size={size} aria-hidden focusable="false" />
@@ -24,7 +26,9 @@ export function StatusNotice({
   as: Tag = 'div',
   tone = 'info',
   children,
+  icon,
   actions,
+  placement = 'inline',
   className,
   role,
   ...props
@@ -32,7 +36,11 @@ export function StatusNotice({
   as?: 'div' | 'p' | 'span' | 'section' | 'small' | 'strong';
   tone?: NoticeTone;
   children?: ReactNode;
+  /** An operation can retain its own indicator while data reads share the loading logo. */
+  icon?: ReactNode;
   actions?: ReactNode;
+  /** Overlay feedback is anchored to the owning pane and takes no layout space. */
+  placement?: 'inline' | 'overlay';
 }) {
   const inline = Tag === 'span' || Tag === 'small' || Tag === 'strong';
   const Body = Tag === 'div' || Tag === 'section' ? 'div' : 'span';
@@ -46,6 +54,7 @@ export function StatusNotice({
         'status-notice',
         `status-notice--${tone}`,
         inline && 'status-notice--inline',
+        placement === 'overlay' && 'status-notice--overlay',
         !populated && 'status-notice--empty',
         className
       ]
@@ -54,7 +63,7 @@ export function StatusNotice({
       role={role ?? (tone === 'error' ? 'alert' : undefined)}
       aria-busy={tone === 'loading' || props['aria-busy'] || undefined}
     >
-      {populated && <StateIcon tone={tone} />}
+      {populated && (icon ?? <StateIcon tone={tone} />)}
       {populated && <Body className="status-notice-content">{children}</Body>}
       {actions && <Body className="status-notice-actions">{actions}</Body>}
     </Tag>

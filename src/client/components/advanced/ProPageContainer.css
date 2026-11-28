@@ -34,6 +34,9 @@
   min-height: 0;
   overflow: hidden;
 }
+.pro-page-container--workspace .ant-pro-page-container-children-container {
+  position: relative;
+}
 
 /* Platform/tenant consoles: do not paint a second surface over the layout gutter. */
 .admin-page-container.ant-pro-page-container,

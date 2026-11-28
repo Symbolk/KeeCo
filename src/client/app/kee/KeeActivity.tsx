@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure, Select } from '@keeco/components/basic';
 import {
@@ -69,9 +70,7 @@ export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; session
       {data.isError ? (
         <ReadError retry={() => void data.refetch()} />
       ) : data.isPending ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在读取…
-        </StatusNotice>
+        <ContentState busy title={'正在读取…'} />
       ) : (
         <>
           {data.data.subjectId && (
@@ -369,9 +368,7 @@ export function KeeConnections({
           {groups.isError ? (
             <ReadError retry={() => void groups.refetch()} />
           ) : groups.isFetching && !choices.length ? (
-            <StatusNotice as="p" tone="loading" role="status">
-              正在读取已授权会话…
-            </StatusNotice>
+            <ContentState busy title={'正在读取已授权会话…'} />
           ) : !choices.length &&
             !groups.data?.groups.some(
               (g) =>
@@ -525,9 +522,7 @@ export function KeeConnections({
                 </>
               )
             ) : (
-              <StatusNotice as="p" tone="loading" role="status">
-                正在读取共享记录…
-              </StatusNotice>
+              <ContentState busy title={'正在读取共享记录…'} />
             ))}
           {choice?.actions.includes('kee.contribute') && !native && !pinned && (
             <>

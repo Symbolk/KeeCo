@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 export { AgendaSourceStatus } from './source-status';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -102,13 +103,7 @@ export function MeetingAgendaCard(props: AgendaEventCardProps) {
   if (unavailable) return null;
   return (
     <AgendaBoundary>
-      <Suspense
-        fallback={
-          <StatusNotice as="p" tone="loading" role="status">
-            正在加载日程…
-          </StatusNotice>
-        }
-      >
+      <Suspense fallback={<ContentState busy title={'正在加载日程…'} />}>
         <HomeCard {...props} />
       </Suspense>
     </AgendaBoundary>
@@ -129,13 +124,7 @@ export function MeetingAgendaInvitation(props: HomeInvitationProps) {
   if (unavailable) return null;
   return (
     <AgendaBoundary>
-      <Suspense
-        fallback={
-          <StatusNotice as="p" tone="loading" role="status">
-            正在加载日程…
-          </StatusNotice>
-        }
-      >
+      <Suspense fallback={<ContentState busy title={'正在加载日程…'} />}>
         <HomeInvitation {...props} />
       </Suspense>
     </AgendaBoundary>
@@ -156,12 +145,7 @@ const Page = lazy(async () => {
             日程插件已停用。
           </StatusNotice>
         );
-      if (!authSubjectId(user))
-        return (
-          <StatusNotice as="p" tone="loading" role="status">
-            正在读取…
-          </StatusNotice>
-        );
+      if (!authSubjectId(user)) return <ContentState busy title={'正在读取…'} />;
       return (
         <AgendaPage
           embedded
@@ -197,13 +181,7 @@ export function MeetingAgendaProjectSurface() {
   if (unavailable) return null;
   return (
     <AgendaBoundary>
-      <Suspense
-        fallback={
-          <StatusNotice as="p" tone="loading" role="status">
-            正在加载日程…
-          </StatusNotice>
-        }
-      >
+      <Suspense fallback={<ContentState busy title={'正在加载日程…'} />}>
         <Page />
       </Suspense>
     </AgendaBoundary>
@@ -265,13 +243,7 @@ export function MeetingAgendaSurface() {
   if (entry && entry.subject === subject)
     return (
       <AgendaBoundary>
-        <Suspense
-          fallback={
-            <StatusNotice as="p" tone="loading" role="status">
-              正在加载日程…
-            </StatusNotice>
-          }
-        >
+        <Suspense fallback={<ContentState busy title={'正在加载日程…'} />}>
           <Page />
         </Suspense>
       </AgendaBoundary>
@@ -290,9 +262,7 @@ export function MeetingAgendaSurface() {
       </Button>
     </StatusNotice>
   ) : (
-    <StatusNotice as="p" tone="loading" role="status">
-      正在打开日程…
-    </StatusNotice>
+    <ContentState busy title={'正在打开日程…'} />
   );
 }
 
@@ -419,13 +389,7 @@ export function MeetingAgendaConnection(props: {
     );
   return (
     <AgendaBoundary>
-      <Suspense
-        fallback={
-          <StatusNotice as="p" tone="loading" role="status">
-            正在读取日历来源…
-          </StatusNotice>
-        }
-      >
+      <Suspense fallback={<ContentState busy title={'正在读取日历来源…'} />}>
         <HomeCalendarConnection {...props} />
       </Suspense>
     </AgendaBoundary>

@@ -91,7 +91,7 @@
   list-style: none;
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-lg);
-  background: var(--ant-color-bg-container);
+  background: var(--keeco-color-bg-container);
   max-height: 22rem;
   overflow: auto;
 }
@@ -176,7 +176,7 @@
   padding: 0;
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-lg);
-  background: var(--ant-color-bg-container);
+  background: var(--keeco-color-bg-container);
   max-height: min(55dvh, 26rem);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -200,31 +200,32 @@
   border-top: 1px solid var(--keeco-color-split);
 }
 .default-model-row[data-current] {
-  position: relative;
-  background: color-mix(
-    in srgb,
-    var(--model-picker-accent, var(--ant-purple-6)) 6%,
-    var(--ant-color-bg-container)
-  );
-}
-/* 3px 属描边级取值：选中行的左侧强调条，容器圆角负责两端裁切。 */
-.default-model-row[data-current]::before {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: 3px;
-  background: var(--model-picker-accent, var(--ant-purple-6));
+  background: var(--keeco-color-bg-fill);
 }
 .default-model-row:not([data-current]):is(:hover, :focus-within) {
-  background: var(--ant-color-fill-quaternary);
+  background: var(--ant-control-item-bg-hover);
+}
+.default-model-row:first-child {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+.default-model-row:last-child {
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+@media (hover: hover) {
+  .default-model-row:not([data-current], [data-checking], :hover, :focus-within)
+    .default-model-apply {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .default-model-logo {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  color: var(--model-picker-accent, var(--ant-purple-6));
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-strong);
 }
@@ -269,16 +270,8 @@
 }
 .default-model-capabilities small {
   padding: 0 var(--keeco-space-2);
-  color: color-mix(
-    in srgb,
-    var(--model-picker-accent, var(--ant-purple-6)) 35%,
-    var(--keeco-color-text-body)
-  );
-  background: color-mix(
-    in srgb,
-    var(--model-picker-accent, var(--ant-purple-6)) 9%,
-    var(--ant-color-bg-container)
-  );
+  color: var(--keeco-color-text-secondary);
+  background: var(--keeco-color-bg-fill);
   border-radius: var(--keeco-radius-sm);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
@@ -293,12 +286,8 @@
 .default-model-current {
   padding: var(--keeco-space-1) var(--keeco-space-2);
   border-radius: var(--keeco-radius-pill);
-  color: var(--model-picker-accent, var(--ant-purple-6));
-  background: color-mix(
-    in srgb,
-    var(--model-picker-accent, var(--ant-purple-6)) 14%,
-    var(--ant-color-bg-container)
-  );
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-medium);
 }
@@ -334,7 +323,4 @@
   padding: var(--keeco-space-5);
   border-radius: var(--keeco-radius-lg);
   background: var(--ant-color-fill-quaternary);
-}
-.default-model-empty > svg {
-  color: var(--ant-purple-6);
 }

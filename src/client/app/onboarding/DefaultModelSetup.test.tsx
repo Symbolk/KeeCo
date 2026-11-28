@@ -173,7 +173,7 @@ it('selects directly on the settings page and omits unspecified provider metadat
   );
   mount(false, vi.fn(), true);
   const row = await screen.findByRole('button', { name: '将 GLM 设为默认' });
-  expect(screen.getByText('本地个人模型')).toBeTruthy();
+  expect(row.closest('li')?.querySelector('.default-model-metadata')).toBeNull();
   expect(screen.queryByText('文本输入')).toBeNull();
   expect(screen.queryByText('图片理解')).toBeNull();
   expect(row).toBeTruthy();

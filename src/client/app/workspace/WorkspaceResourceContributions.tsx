@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { TerminalSquare } from 'lucide-react';
@@ -45,7 +46,7 @@ export function WorkspaceResourceView({
   useInterfaceLanguage();
   const provider = workspaceResourceContribution(tab.provider);
   return provider ? (
-    <Suspense fallback={<p>{interfaceCopy('正在加载…')}</p>}>
+    <Suspense fallback={<ContentState layout="fill" busy title={interfaceCopy('正在加载…')} />}>
       <provider.View id={tab.resourceId} onTitle={onTitle} {...(onAsk ? { onAsk } : {})} />
     </Suspense>
   ) : (

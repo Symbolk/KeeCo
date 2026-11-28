@@ -233,6 +233,7 @@ function DeviceAuthorizationPage() {
             />
             <div className="device-authorization-action">
               <Button
+                type="primary"
                 color="primary"
                 htmlType="submit"
                 loading={busy}

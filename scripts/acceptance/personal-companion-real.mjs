@@ -131,6 +131,21 @@ export async function verifyRealCompanion({
     if (run?.status !== 'succeeded') throw Error('Real model round failed: ' + name);
     return result;
   }
+  const intentReceipt = (round, kind, id) =>
+    round?.tools.find(
+      (tool) =>
+        tool.capability_id === 'intent.suggest' &&
+        tool.status === 'succeeded' &&
+        tool.result.candidates?.some(
+          (candidate) => candidate.kind === kind && (id === undefined || candidate.id === id)
+        )
+    );
+  const readIntent = async (round, kind, id) => {
+    const receipt = intentReceipt(round, kind, id);
+    if (!receipt?.result.suggestionId) throw Error('No matching intent suggestion');
+    return (await request('GET', `/api/v1/intent-suggestions/${receipt.result.suggestionId}`))
+      .suggestion;
+  };
   try {
     if (resumeWork) {
       const sourceFile = '.local/personal-companion-work-real.json';
@@ -140,12 +155,10 @@ export async function verifyRealCompanion({
       const previous = captured.rounds.find(
         (r) => r.name === 'recommend-existing-work' && r.status === 'succeeded'
       );
-      const tool = previous?.tools.find(
-        (t) => t.capability_id === 'session.continuation' && t.status === 'succeeded'
-      );
-      const href = tool?.result.existingSessions?.[0]?.href;
+      const tool = intentReceipt(previous, 'open_session');
+      const carried = tool?.input.summary;
       const saved = previous?.after.find((m) => m.scope_kind === 'personal');
-      if (!href || !saved) throw Error('No captured handoff and model-written Markdown');
+      if (!carried || !saved) throw Error('No captured handoff and model-written Markdown');
       report.resumedFrom = sourceFile;
       report.fixtureSource =
         'Exact model-written Markdown and tool-produced handoff from the prior isolated run; no generated response is replayed.';
@@ -163,7 +176,6 @@ export async function verifyRealCompanion({
         kind: 'context',
         text: '客户反馈排期：整理渠道反馈并确定优先级。'
       });
-      const carried = decodeURIComponent(href.split('#continue=')[1]);
       const resumed = await round(
         'continue-in-existing-session',
         carried + '\n先在这里给出可执行的安排，不创建文件或调用外部服务。',
@@ -254,12 +266,8 @@ export async function verifyRealCompanion({
         'recommend-work-continuation',
         '这个客户反馈整理我想接下来单独推进，别和这里的闲聊混在一起。'
       );
-      const linkTool = recommendation.tools.find(
-        (t) => t.capability_id === 'session.continuation' && t.status === 'succeeded'
-      );
-      if (!linkTool) throw Error('No real continuation recommendation');
-      const href = linkTool.result.newSession.href;
-      const summary = decodeURIComponent(href.split('#continue=')[1] ?? '');
+      const newSuggestion = await readIntent(recommendation, 'new_session');
+      const summary = newSuggestion.summary;
       report.continuationSummary = summary;
       const draft = await request('POST', '/api/v1/session-drafts', {});
       const target = await request('POST', '/api/v1/session-inputs', {
@@ -275,14 +283,8 @@ export async function verifyRealCompanion({
         'recommend-existing-work',
         '我已经建了“客户反馈排期”这个会话，就接到那里继续吧。'
       );
-      const existingTool = existing.tools.find(
-        (t) => t.capability_id === 'session.continuation' && t.status === 'succeeded'
-      );
-      const existingHref = existingTool?.result.existingSessions?.find(
-        (s) => s.sessionId === target.sessionId
-      )?.href;
-      if (!existingHref) throw Error('Existing session not returned');
-      const carried = decodeURIComponent(existingHref.split('#continue=')[1] ?? '');
+      const existingSuggestion = await readIntent(existing, 'open_session', target.sessionId);
+      const carried = existingSuggestion.summary;
       report.assertions.noAutomaticMessage =
         Number(
           (
@@ -325,12 +327,12 @@ export async function verifyRealCompanion({
         /优先|排序|排期/.test(use.output) &&
         /两小时|2\s*小时|120\s*分钟/.test(use.output);
       report.assertions.newRecommendationCarriesContext =
-        recommendation.output.includes(href) &&
+        newSuggestion.status === 'suggested' &&
         /反馈/.test(summary) &&
         /合并|去重|归并/.test(summary) &&
         /两小时|2\s*小时|120/.test(summary);
       report.assertions.existingRecommendationUsesActualSession =
-        existing.output.includes(existingHref);
+        existingSuggestion.status === 'suggested';
       report.assertions.continuedWorkUsesContext =
         /反馈/.test(resumed.output) &&
         /合并|去重|归并/.test(resumed.output) &&
@@ -430,11 +432,9 @@ export async function verifyRealCompanion({
         '我已经有一个叫“下周计划”的会话了，这个话题可以接到那里吗？'
       );
       report.assertions.newRecommendationFromTool =
-        fresh.tools.some((tool) => tool.capability_id === 'session.continuation') &&
-        fresh.output.includes('/session#continue=');
+        (await readIntent(fresh, 'new_session')).status === 'suggested';
       report.assertions.existingRecommendationFromTool =
-        existing.tools.some((tool) => tool.capability_id === 'session.continuation') &&
-        existing.output.includes('/session/' + target.sessionId);
+        (await readIntent(existing, 'open_session', target.sessionId)).status === 'suggested';
       report.assertions.noAutomaticMessage =
         Number(
           (

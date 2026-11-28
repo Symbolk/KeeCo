@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { StateIcon } from './StatusNotice';
+import { useContentLoading } from './ContentLoadingBoundary';
 import './ContentState.css';
 
 /** A shared, unboxed state for content that is loading, unavailable, or empty. */
@@ -10,8 +11,10 @@ export function ContentState({
   busy = false,
   tone = 'neutral',
   layout = 'section',
-  icon
-}: {
+  icon,
+  className,
+  ...props
+}: Omit<HTMLAttributes<HTMLElement>, 'title' | 'children'> & {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
@@ -21,9 +24,11 @@ export function ContentState({
   layout?: 'section' | 'fill';
   icon?: ReactNode;
 }) {
+  useContentLoading(busy);
   return (
     <section
-      className={`content-state content-state--${layout} content-state--${tone}`}
+      {...props}
+      className={`content-state content-state--${layout} content-state--${tone}${busy ? ' content-state--busy' : ''}${className ? ` ${className}` : ''}`}
       role={tone !== 'neutral' ? 'alert' : busy ? 'status' : undefined}
       aria-busy={busy || undefined}
     >

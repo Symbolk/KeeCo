@@ -1,0 +1,56 @@
+.loading-logo {
+  display: inline-block;
+  position: relative;
+  flex: none;
+  width: var(--loading-logo-size, 1em);
+  height: var(--loading-logo-size, 1em);
+  vertical-align: middle;
+  color: inherit;
+}
+.loading-logo-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Reuse the application's original icon asset, including its stroke and proportions. */
+  mask: url('/logo-mark.svg') center / 140% no-repeat;
+  background: var(--keeco-color-text-body, currentColor);
+  opacity: 0.62;
+  animation: loading-logo-breathe 2.8s ease-in-out infinite;
+}
+.loading-logo[data-tone='inherit'] .loading-logo-mark {
+  background: currentColor;
+}
+@keyframes loading-logo-breathe {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-logo-mark {
+    animation: none;
+  }
+}
+
+.loading-placeholder {
+  position: relative;
+  min-width: 0;
+}
+.loading-placeholder--inline {
+  display: inline-flex;
+}
+.loading-placeholder-shape {
+  visibility: hidden;
+  pointer-events: none;
+}
+.loading-placeholder-indicator {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--keeco-color-primary);
+  pointer-events: none;
+}

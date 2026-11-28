@@ -59,9 +59,7 @@ async function world(kind: 'legacy' | 'harness') {
     agent: null,
     model: null,
     skills: [],
-    tools: [
-      { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] }
-    ],
+    tools: [{ capability: 'office.use', capabilityVersion: '1.0.0', plugin: null, operations: [] }],
     budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
     compilerVersion: 'test/v1',
     targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
@@ -132,7 +130,7 @@ async function world(kind: 'legacy' | 'harness') {
     if ((kind === 'legacy') !== !!options.otherLedger)
       await db.query(
         `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,input,generation,attempt_count,result,created_at,updated_at)
-      VALUES(?,?,?,'tool',?,'session.office',?,1,1,?,?,?)`,
+      VALUES(?,?,?,'tool',?,'office.use',?,1,1,?,?,?)`,
         [
           id,
           runId,
@@ -147,7 +145,7 @@ async function world(kind: 'legacy' | 'harness') {
     else
       await db.query(
         `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
-      VALUES(?,?,?,'session.office',?,'tool',?,?,?,?)`,
+      VALUES(?,?,?,'office.use',?,'tool',?,?,?,?)`,
         [
           runId,
           id,

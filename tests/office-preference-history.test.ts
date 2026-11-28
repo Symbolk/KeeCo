@@ -39,8 +39,8 @@ it('retains an authenticated default choice across a theme-selection turn withou
 });
 
 it.each([
-  { tool: 'session.office', args: {} },
-  { tool: 'session.office', args: { format: 'docx' } },
+  { tool: 'office.use', args: {} },
+  { tool: 'office.use', args: { format: 'docx' } },
   { tool: 'office.capabilities', args: {} },
   { tool: 'office.capabilities', args: { format: 'docx' } }
 ])(
@@ -54,7 +54,7 @@ it.each([
       ...f.entry,
       tool,
       arguments: JSON.stringify({
-        ...(tool === 'session.office' ? { operation: 'capabilities' } : {}),
+        ...(tool === 'office.use' ? { operation: 'capabilities' } : {}),
         arguments: args
       }),
       content: JSON.stringify({

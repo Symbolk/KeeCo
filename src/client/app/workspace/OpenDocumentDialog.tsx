@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -188,9 +189,7 @@ export function OpenDocumentDialog({
           ))}
         </ul>
         {loading ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在加载…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在加载…')} />
         ) : !items.length && !error ? (
           <StatusNotice as="p" tone={query ? 'neutral' : 'info'} className="open-document-notice">
             {query
@@ -207,11 +206,7 @@ export function OpenDocumentDialog({
             {interfaceCopy('加载更多文件')}
           </Button>
         ) : null}
-        {opening ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在打开文档…')}
-          </StatusNotice>
-        ) : null}
+        {opening ? <ContentState busy title={interfaceCopy('正在打开文档…')} /> : null}
       </div>
     </Modal>
   );

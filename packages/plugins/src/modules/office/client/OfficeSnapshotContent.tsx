@@ -1,6 +1,16 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref
+} from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { wordFontFamily, wordTextStyle } from './OfficeWordText';
@@ -12,14 +22,26 @@ import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/typ
 import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import { sheetColumnName } from '@keeco/plugins/documents/client/officeSheetEditing';
+import { officeWordVisibleText, useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
 
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
+export interface OfficeLiveSnapshot {
+  following: boolean;
+  onFollowingChange: (following: boolean) => void;
+}
+
+const NO_WORD_BLOCKS: DocxBlock[] = [];
+
 function WordParagraph({
   block,
+  caret,
+  caretRef,
   renderImage
 }: {
   block: DocxBlock;
+  caret?: boolean;
+  caretRef?: Ref<HTMLSpanElement>;
   renderImage?: (image: WordImage) => ReactNode;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -36,6 +58,7 @@ function WordParagraph({
         <span className="office-snapshot-list-label">{block.list.label}</span>
       ) : null}
       <OfficeWordContent block={block} renderImage={renderImage} />
+      {caret && <span ref={caretRef} className="office-use-caret" aria-hidden="true" />}
       {block.truncated ? (
         <small>{interfaceCopy('（此段显示不完整，请下载查看原件）')}</small>
       ) : null}
@@ -43,13 +66,39 @@ function WordParagraph({
   );
 }
 
-function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+function WordSnapshot({
+  view,
+  read,
+  live
+}: {
+  view: OfficeDocument;
+  read: ReadSnapshot;
+  live?: OfficeLiveSnapshot;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const inspect = view.result?.inspect ?? {};
-  const blocks = inspect.blocks ?? [];
+  const blocks = inspect.blocks ?? NO_WORD_BLOCKS;
   const tables = new Set<string>();
   const layout = inspect.pageLayout;
+  const reader = useRef<HTMLDivElement>(null);
+  const caret = useRef<HTMLSpanElement>(null);
+  const pages = officeWordPages(blocks);
+  const following = live?.following ?? false;
+  const frame = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
+  const programmaticTop = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const node = reader.current;
+    const target = caret.current?.getBoundingClientRect();
+    if (!node || !target || !following || !frame) return;
+    const viewport = node.getBoundingClientRect();
+    const inset = 52;
+    if (target.bottom > viewport.bottom - inset)
+      node.scrollTop += target.bottom - viewport.bottom + inset;
+    else if (target.top < viewport.top + inset) node.scrollTop += target.top - viewport.top - inset;
+    else return;
+    programmaticTop.current = node.scrollTop;
+  }, [following, frame]);
   const readImage = useCallback(
     (target: { blockId: string; imageId: string }, signal?: AbortSignal) =>
       read('render', { target }, signal),
@@ -58,15 +107,37 @@ function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot
   const paragraph = (block: DocxBlock) => (
     <WordParagraph
       key={block.blockId}
-      block={block}
+      block={block.blockId === frame?.blockId ? officeWordVisibleText(block, frame.visible) : block}
+      caret={block.blockId === frame?.blockId}
+      caretRef={block.blockId === frame?.blockId ? caret : undefined}
       renderImage={(image) => (
         <OfficeWordImage document={view} blockId={block.blockId} image={image} read={readImage} />
       )}
     />
   );
   return (
-    <div className="office-snapshot-word">
-      {officeWordPages(blocks).map((page, index) => (
+    <div
+      className="office-snapshot-word"
+      ref={reader}
+      onScroll={(event) => {
+        if (!live) return;
+        const node = event.currentTarget;
+        if (
+          programmaticTop.current !== undefined &&
+          Math.abs(node.scrollTop - programmaticTop.current) < 1
+        ) {
+          programmaticTop.current = undefined;
+          return;
+        }
+        programmaticTop.current = undefined;
+        const tail = caret.current?.getBoundingClientRect();
+        const viewport = node.getBoundingClientRect();
+        if (!tail) return;
+        const nearWriting = tail.top >= viewport.top && tail.bottom <= viewport.bottom + 56;
+        if (!nearWriting && following) live.onFollowingChange(false);
+      }}
+    >
+      {pages.map((page, index) => (
         <article
           key={index}
           aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
@@ -100,42 +171,69 @@ function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot
   );
 }
 
-function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+function SlideSnapshot({
+  view,
+  read,
+  live
+}: {
+  view: OfficeDocument;
+  read: ReadSnapshot;
+  live?: OfficeLiveSnapshot;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const slides = view.result?.inspect?.slides ?? [];
-  const [index, setIndex] = useState(0);
-  const slide = slides[index];
+  const [selection, setSelection] = useState<{ id: string; at: number }>();
+  const following = live?.following;
+  const located = slides.findIndex((slide) => slide.slideId === selection?.id);
+  const index = selection
+    ? located < 0
+      ? Math.max(0, Math.min(selection.at, slides.length - 1))
+      : located
+    : 0;
+  const select = (at: number) => {
+    const id = slides[at]?.slideId;
+    if (!id) return;
+    setSelection({ id, at });
+    live?.onFollowingChange(false);
+  };
+  const shownIndex = following ? Math.max(0, slides.length - 1) : index;
+  const slide = slides[shownIndex];
+  const slideId = slide?.slideId;
+  useLayoutEffect(() => {
+    if (following && slideId) setSelection({ id: slideId, at: shownIndex });
+  }, [following, slideId, shownIndex]);
   const [rendered, setRendered] = useState<{ id: string; svg?: string; error?: string }>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!slide) return;
+    if (!slideId) return;
     const controller = new AbortController();
-    void read('render', { slideId: slide.slideId }, controller.signal)
+    void read('render', { slideId }, controller.signal)
       .then((result) => {
         if (!result.result?.svg) throw new Error('missing_svg');
-        if (!controller.signal.aborted) setRendered({ id: slide.slideId, svg: result.result.svg });
+        if (!controller.signal.aborted) setRendered({ id: slideId, svg: result.result.svg });
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setRendered({ id: slide.slideId, error: '此页暂无法预览，请重试或下载原件。' });
+          setRendered({ id: slideId, error: '此页暂无法预览，请重试或下载原件。' });
       });
     return () => controller.abort();
-  }, [slide?.slideId, read, retry]);
-  const current = rendered?.id === slide?.slideId ? rendered : undefined;
+  }, [slideId, read, retry]);
+  const current = rendered?.id === slideId ? rendered : undefined;
+  const visible = current?.svg ?? (live && slide ? rendered?.svg : undefined);
   return (
     <div className="office-snapshot-slides">
       <nav aria-label={interfaceCopy('快照幻灯片')}>
-        <TextButton type="text" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+        <TextButton type="text" disabled={shownIndex <= 0} onClick={() => select(shownIndex - 1)}>
           {interfaceCopy('上一页')}
         </TextButton>
         <span>
-          {index + 1} / {slides.length}
+          {slides.length ? shownIndex + 1 : 0} / {slides.length}
         </span>
         <TextButton
           type="text"
-          disabled={index >= slides.length - 1}
-          onClick={() => setIndex(index + 1)}
+          disabled={shownIndex >= slides.length - 1}
+          onClick={() => select(shownIndex + 1)}
         >
           {interfaceCopy('下一页')}
         </TextButton>
@@ -153,15 +251,18 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
             {interfaceCopy('重试此页')}
           </TextButton>
         </StatusNotice>
-      ) : current?.svg ? (
+      ) : visible ? (
         <img
-          alt={`快照第 ${index + 1} 页`}
-          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(current.svg)}`}
+          alt={
+            current?.svg
+              ? interfaceCopy('快照第 {{v0}} 页', { v0: shownIndex + 1 })
+              : interfaceCopy('正在读取这一页…')
+          }
+          aria-busy={current?.svg ? undefined : true}
+          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(visible)}`}
         />
       ) : (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取这一页…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取这一页…')} />
       )}
     </div>
   );
@@ -274,9 +375,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           </TextButton>
         </StatusNotice>
       ) : !current?.sheet ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取此区域…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取此区域…')} />
       ) : (
         <div className="office-snapshot-grid">
           <table>
@@ -304,6 +403,9 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                         style={{
                           fontWeight: format?.bold ? 700 : undefined,
                           fontStyle: format?.italic ? 'italic' : undefined,
+                          fontFamily: format?.fontName,
+                          fontSize: format?.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+                          textDecoration: format?.underline ? 'underline' : undefined,
                           color: format?.textColor,
                           backgroundColor: format?.fillColor,
                           textAlign: format?.align as CSSProperties['textAlign']
@@ -328,15 +430,17 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
 /** Shared read-only renderers; callers supply an authorized, version-checked reader. */
 export function OfficeSnapshotContent({
   view,
-  read
+  read,
+  live
 }: {
   view: OfficeDocument;
   read: ReadSnapshot;
+  live?: OfficeLiveSnapshot;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  if (view.format === 'docx') return <WordSnapshot view={view} read={read} />;
-  if (view.format === 'pptx') return <SlideSnapshot view={view} read={read} />;
+  if (view.format === 'docx') return <WordSnapshot view={view} read={read} live={live} />;
+  if (view.format === 'pptx') return <SlideSnapshot view={view} read={read} live={live} />;
   if (view.format === 'xlsx') return <SheetSnapshot view={view} read={read} />;
   return <p>{interfaceCopy('这份快照请下载查看。')}</p>;
 }

@@ -56,15 +56,13 @@ describe('pptTextCommands', () => {
     );
     expect(commands).toEqual([
       {
-        type: 'setTextBody',
+        type: 'replaceTextRange',
         elementId: 'element-1',
-        stylePolicy: 'preserveRuns',
-        expectedText: 'A\nB\nC',
-        paragraphs: [
-          { runs: [{ text: 'A' }] },
-          { runs: [{ text: 'B' }] },
-          { runs: [{ text: 'Z' }] }
-        ],
+        paragraphId: 'p2',
+        range: { startScalar: 0, endScalar: 1 },
+        expectedText: 'C',
+        text: 'Z',
+        stylePolicy: 'inheritRangeStart',
         allowOverflow: true
       }
     ]);

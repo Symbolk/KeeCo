@@ -9,6 +9,7 @@ import { OfficeViewActive } from '../../packages/plugins/src/modules/office/clie
 void setupI18n('zh-CN');
 
 function OfficeSheetChartFixture() {
+  const [formula, setFormula] = useState<HTMLDivElement | null>(null);
   const [sheetDocument, setDocument] = useState<OfficeDocument>(
     (window as unknown as { sheetDocument: OfficeDocument }).sheetDocument
   );
@@ -46,7 +47,12 @@ function OfficeSheetChartFixture() {
 
   return (
     <OfficeViewActive.Provider value={true}>
-      <OfficeSheetEditor session={session} onSelection={() => {}} />
+      <div className="office-document-statusbar" ref={setFormula} />
+      <OfficeSheetEditor
+        session={session}
+        onSelection={() => {}}
+        statusContainers={{ formula, tabs: null, navigation: null }}
+      />
     </OfficeViewActive.Provider>
   );
 }

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -174,9 +175,11 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
                 onChange={(event) => setAfterInput(event.target.value)}
               />
             </label>
-            <ControlButton htmlType="submit">{interfaceCopy('比较')}</ControlButton>
+            <ControlButton htmlType="submit" type="primary">
+              {interfaceCopy('比较')}
+            </ControlButton>
             {pair.after < document.version ? (
-              <ControlButton htmlType="button" onClick={compareLatest}>
+              <ControlButton htmlType="button" variant="outlined" onClick={compareLatest}>
                 {interfaceCopy('比较最新两次保存')}
               </ControlButton>
             ) : null}
@@ -194,12 +197,17 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             </p>
           ) : null}
           {loading ? (
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('正在读取 v')}
-              {pair.before}
-              {interfaceCopy(' 和 v')}
-              {pair.after}…
-            </StatusNotice>
+            <ContentState
+              busy
+              title={
+                <>
+                  {interfaceCopy('正在读取 v')}
+                  {pair.before}
+                  {interfaceCopy(' 和 v')}
+                  {pair.after}…
+                </>
+              }
+            />
           ) : null}
           {visible?.error ? (
             <StatusNotice as="div" tone="error" role="alert">

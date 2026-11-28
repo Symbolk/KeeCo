@@ -44,6 +44,7 @@ describe('replaceable Office history strategy', () => {
       })
     };
     expect(officeReceipt(evidence)?.result.documentId).toBe('document');
+    expect(officeReceipt({ ...evidence, tool: 'session.office' })).toEqual(officeReceipt(evidence));
     const view = JSON.parse(officeHistoryView(evidence)!);
     const fact = JSON.parse(officeHistoryFact(evidence)!);
     expect(view.result).toMatchObject({

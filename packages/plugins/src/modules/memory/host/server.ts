@@ -57,7 +57,9 @@ export interface MemoryServerHost {
           onStage: (stage: MemoryStartStage) => void
         ): Promise<void>;
         origin(): string | undefined;
-        status(actor: StandardActor): Promise<{ libraryId: string; origin: string } | undefined>;
+        status(
+          actor: StandardActor
+        ): Promise<{ libraryId: string; engineOrigin: string } | undefined>;
         stop(actor: StandardActor): Promise<void>;
       }
     | undefined;
@@ -147,6 +149,8 @@ export function createMemoryServerHost(options: MemoryServerHost) {
     if (resumeHosted) return withActivity({ state: 'starting' });
     const hosted = await options.hosted?.status(actor);
     if (options.hosted && !hosted) return withActivity({ state: 'failed', reason: 'engine' });
+    // The engine reports its own origin under its own name: `origin` stays the address of the
+    // listener, which is the one clients are given.
     return withActivity({
       state: 'running',
       ...('origin' in listener ? { origin: listener.origin } : {}),

@@ -613,7 +613,7 @@ export async function runCodingAcceptance(
         correlations.some(
           (row) =>
             !preludeRuns.has(row.runId) &&
-            row.providerOrTool === 'session.office' &&
+            row.providerOrTool === 'office.use' &&
             row.receipt?.outcome === 'succeeded' &&
             row.intent?.arguments.operation === 'inspect' &&
             (row.intent.arguments.arguments as { documentId?: string } | undefined)?.documentId ===

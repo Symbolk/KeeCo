@@ -2,7 +2,7 @@
  * Office Cordis ownership — moved from `@keeco/office`'s plugin entry into the
  * office builtin module. The format engines, the `OfficeService` and the
  * bounded `ComputeHost` stay in `@keeco/office`; the module owns the Cordis
- * service registration (`ctx.office`), the `session.office` session surface
+ * service registration (`ctx.office`), the `office.use` session surface
  * and the release path, exactly as the memory/websearch modules do with their
  * engines.
  */
@@ -107,6 +107,7 @@ export class OfficeHost extends Service {
       attachments: options.attachments,
       installationAuthorizer: options.installationAuthorizer,
       ...(options.invocationGuard ? { invocationGuard: options.invocationGuard } : {}),
+      ...(options.writeActivity ? { writeActivity: options.writeActivity } : {}),
       ...(options.reviewPublication ? { reviewPublication: options.reviewPublication } : {}),
       ...(options.onHumanVersionCommitted
         ? { onHumanVersionCommitted: options.onHumanVersionCommitted }
@@ -413,7 +414,7 @@ export function createOfficePlugin(options: OfficePluginOptions): PluginObject {
   return {
     name: 'keeco-office',
     session: {
-      capabilities: ['session.office'],
+      capabilities: ['office.use'],
       plugin: {
         name: 'office-session',
         inject: ['sessionCapabilities'],
@@ -424,7 +425,7 @@ export function createOfficePlugin(options: OfficePluginOptions): PluginObject {
               capabilities: readonly string[]
             ): void;
           };
-          host.register(ctx, ['session.office']);
+          host.register(ctx, ['office.use']);
         }
       }
     },
@@ -443,7 +444,7 @@ export function createDocumentOfficePlugin(
   return {
     name: 'keeco-office',
     session: {
-      capabilities: ['session.office'],
+      capabilities: ['office.use'],
       plugin: {
         name: 'office-session',
         inject: ['sessionCapabilities'],
@@ -454,7 +455,7 @@ export function createDocumentOfficePlugin(
               capabilities: readonly string[]
             ): void;
           };
-          host.register(ctx, ['session.office']);
+          host.register(ctx, ['office.use']);
         }
       }
     },

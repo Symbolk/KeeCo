@@ -1,3 +1,4 @@
+import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { DocumentActor } from '@keeco/document';
@@ -42,7 +43,7 @@ export async function officePreferenceHistoryProof(
   } catch {
     return null;
   }
-  if (entry.tool !== 'session.office') {
+  if (!isRecordedOfficeUseTool(entry.tool)) {
     if (!record(input) || Object.keys(input).some((key) => key !== 'arguments')) return null;
     input = { operation: entry.tool.slice(7), arguments: input.arguments };
   }
@@ -117,7 +118,7 @@ export async function officePreferenceHistoryProof(
       current.peerAccess ||
       !isDeepStrictEqual(source, origin.binding?.principal) ||
       !origin.binding?.tools.some(
-        (t) => t.capability === 'session.office' || t.capability === entry.tool
+        (t) => isRecordedOfficeUseTool(t.capability) || t.capability === entry.tool
       ) ||
       ((source.localOwnerAuthentication || current.localOwnerAuthentication) &&
         !sameLocalOwnerExecutionAuthority(

@@ -93,7 +93,6 @@ export interface ExecutionAssemblyInput {
    * composition order differs per entrypoint; absence fails closed.
    */
   readonly connectorTarget?: ExecutionTarget;
-  readonly collaborationOfficeTarget?: ExecutionTarget | null;
   readonly sandbox?: ExecutionTarget | null;
   /** Verified first-party targets from a publication's module table. */
   readonly publishedTargets?: readonly ExecutionTarget[];
@@ -102,8 +101,8 @@ export interface ExecutionAssemblyInput {
 /**
  * The canonical execution-target order every entry shares (B01): model
  * routing first through the local trusted target, native tools, the
- * plugin-platform target, the workflow sub-task target, collaboration
- * office, sandbox, then publication targets — each validated distinct,
+ * plugin-platform target, the workflow sub-task target, sandbox, then
+ * publication targets — each validated distinct,
  * trusted, and non-model-routing so a published target can never shadow
  * the governed model path.
  *
@@ -122,7 +121,6 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
     ...(input.pluginTarget ? [input.pluginTarget] : []),
     ...(input.workflowTaskTarget ? [input.workflowTaskTarget] : []),
     ...(input.connectorTarget ? [input.connectorTarget] : []),
-    ...(input.collaborationOfficeTarget ? [input.collaborationOfficeTarget] : []),
     ...(input.sandbox ? [input.sandbox] : [])
   ];
   for (const target of input.publishedTargets ?? []) {

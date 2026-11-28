@@ -183,10 +183,10 @@ describe('personal-local session execution (A2 session-lane slice)', () => {
       let available = true;
       const selection = {
         cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
-        operations: ['session.office']
+        operations: ['office.use']
       };
       const capability: ToolCapability = {
-        id: 'session.office',
+        id: 'office.use',
         version: '1.0.0',
         sideEffect: 'none',
         inputSchema: { type: 'object' },

@@ -136,7 +136,7 @@ export async function runCodingSessionPrelude(options: {
             const args = input?.arguments;
             return (
               row.kind === 'tool' &&
-              row.providerOrTool === 'session.office' &&
+              row.providerOrTool === 'office.use' &&
               row.receipt?.outcome === 'succeeded' &&
               input?.operation === 'create' &&
               args &&
@@ -198,7 +198,7 @@ export async function runCodingSessionPrelude(options: {
             : null
       }));
       for (const row of toolCalls) {
-        if (row.providerOrTool === 'session.office' && row.receipt?.outcome === 'succeeded')
+        if (row.providerOrTool === 'office.use' && row.receipt?.outcome === 'succeeded')
           document = versionOf(row.receipt) ?? document;
       }
     }
@@ -208,8 +208,7 @@ export async function runCodingSessionPrelude(options: {
       check(
         'discussion did not invoke editing or execution tools',
         stage.tools.every(
-          (row) =>
-            !['session.office', 'project.files.edit', 'project.process.run'].includes(row.name)
+          (row) => !['office.use', 'project.files.edit', 'project.process.run'].includes(row.name)
         )
       );
   }

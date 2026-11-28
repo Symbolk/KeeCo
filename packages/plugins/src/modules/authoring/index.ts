@@ -7,3 +7,4 @@
 export * from './gate.js';
 export * from './creator.js';
 export * from './optimization.js';
+export * from './creation.js';

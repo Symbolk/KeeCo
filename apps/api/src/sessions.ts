@@ -10,7 +10,6 @@ import {
   contentVisible,
   effectiveRole,
   readingPositionOf,
-  recordedSessionPreset,
   roleAllows,
   SessionError,
   SessionService,
@@ -497,8 +496,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       }
     });
 
-  // Resolve the shortcut before editing/sending. Admission only receives the
-  // user's visible capability selections and never adds a hidden preset.
+  // Resolve the shortcut before editing or sending.
   app.post('/api/v1/session-scenarios/prepare', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return;
@@ -1214,13 +1212,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       limit: 1,
       withAuthorityCeiling: true
     });
-    const sessionPreset = await recordedSessionPreset(
-      admission,
-      session,
-      actor.id,
-      position.historyFromInputSeq,
-      lastAuthorityInput
-    );
     const lastTaskMode = lastAuthorityInput
       ? await service.turnTaskMode(scope, lastAuthorityInput, position.historyFromInputSeq)
       : undefined;
@@ -1240,7 +1231,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         personalCompanion: personalCompanionActive,
         id: session.id,
         lastTaskMode,
-        sessionPreset,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
         ...automation?.[session.id],

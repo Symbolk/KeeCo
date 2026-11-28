@@ -24,6 +24,7 @@ import {
 export const researchToolDefinitions = [
   {
     id: 'research.fetch',
+    activity: 'webRead' as const,
     sideEffect: 'none' as const,
     schema: z.strictObject({ url: z.string().url().max(4000) }),
     description:

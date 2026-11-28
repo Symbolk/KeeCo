@@ -1,9 +1,9 @@
-import { continueOfficeEdits, wholeDocumentEdit } from './office-edit-continuation.js';
-import { documentReviewScope } from './session-document-context.js';
+import { continueOfficeEdits, wholeDocumentEdit } from './edit-continuation.js';
+import { documentReviewScope } from './document-reference.js';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
 import type { Pool } from 'pg';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
-import { documentDigest, type DocumentActor } from '@keeco/document';
+import { documentDigest, type DocumentActor } from '@keeco/document/portable';
 import {
   OfficeServiceError,
   OfficeArgumentError,
@@ -27,19 +27,17 @@ import {
   xlsxScopeContainsCell,
   type OfficeInvocationContext,
   type ReviewScope
-} from '@keeco/plugins/documents';
+} from '@keeco/office/portable';
 import type {
   ExecutionRuntimeContext,
   ExecutionTarget,
   InvocationContext,
   ToolCapability
 } from '@keeco/agent-runtime';
-import { isOfficeOperation, officeOperationActivities } from '@keeco/plugins/documents';
-
-/** First-party Office capability governed by the Session and document owners. */
-export const SESSION_OFFICE_CAPABILITY = 'session.office';
-/** Historical import compatibility only; new bindings use session.office. */
-export const COLLABORATION_OFFICE_CAPABILITY = SESSION_OFFICE_CAPABILITY;
+import { isOfficeOperation } from './executor.js';
+import { officeOperationActivities } from './session-activity.js';
+import { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
+import { OFFICE_USE_WRITING_GUIDANCE } from './writing-guidance.js';
 
 /**
  * B05/V87: one per-call Office resource's ACTUAL release outcome, reported by
@@ -59,7 +57,7 @@ export interface OfficeResourceRelease {
 /** B05/V87: the invoke owner reports each per-call resource release here. */
 export type OfficeReleaseReporter = (release: OfficeResourceRelease) => void;
 
-export interface CollaborationOfficeTargetOptions {
+export interface OfficeUseTargetOptions {
   pool?: Pool;
   /** Host-owned authority adapter; model input never supplies this function. */
   authorize?: (invocation: InvocationContext) => Promise<ReviewScope[] | null>;
@@ -398,7 +396,7 @@ function validInvocation(value: unknown): value is InvocationContext {
     typeof principal['subjectId'] === 'string' &&
     typeof principal['tenantId'] === 'string' &&
     typeof principal['workspaceId'] === 'string' &&
-    tool['capability'] === SESSION_OFFICE_CAPABILITY &&
+    tool['capability'] === OFFICE_USE_CAPABILITY &&
     tool['capabilityVersion'] === '1.0.0' &&
     tool['plugin'] === null &&
     Array.isArray(tool['operations']) &&
@@ -415,7 +413,7 @@ function validInvocation(value: unknown): value is InvocationContext {
  * from the accepted input's server-verified ceiling, following parent runs
  * for delegated work; model arguments cannot mint or replace them.
  */
-export async function authorizeSessionOffice(
+export async function authorizeOfficeUse(
   pool: Pool,
   invocation: {
     runId: string;
@@ -466,7 +464,8 @@ export async function authorizeSessionOffice(
 }
 
 const capability: ToolCapability = {
-  id: SESSION_OFFICE_CAPABILITY,
+  id: OFFICE_USE_CAPABILITY,
+  sessionDocumentReferences: true,
   operationActivities: officeOperationActivities,
   version: '1.0.0',
   executionTimeoutMs: 330_000,
@@ -490,6 +489,8 @@ const capability: ToolCapability = {
     DOCX_AUTHORING_GUIDANCE +
     ' ' +
     OFFICE_REPLY_GUIDANCE +
+    ' ' +
+    OFFICE_USE_WRITING_GUIDANCE +
     ' ' +
     PPTX_INSERT_SLIDE_GUIDANCE +
     ' ' +
@@ -696,18 +697,17 @@ const capability: ToolCapability = {
 };
 
 /** The application bootstrap supplies the Cordis scope used for each call. */
-export function createSessionOfficeTarget(
-  options: CollaborationOfficeTargetOptions
-): ExecutionTarget {
+export function createOfficeUseTarget(options: OfficeUseTargetOptions): ExecutionTarget {
   return {
-    id: 'session-office',
+    id: 'office-use',
     kind: 'local-trusted',
     trusted: true,
+    discoverCapabilities: () => [capability],
     canExecute(id) {
-      return id === SESSION_OFFICE_CAPABILITY;
+      return id === OFFICE_USE_CAPABILITY;
     },
     describeCapability(id) {
-      return id === SESSION_OFFICE_CAPABILITY ? capability : null;
+      return id === OFFICE_USE_CAPABILITY ? capability : null;
     },
     async execute(
       command: ExecutionCommand,
@@ -718,7 +718,7 @@ export function createSessionOfficeTarget(
         leaseGeneration: command.leaseGeneration
       };
       try {
-        if (command.capabilityId !== SESSION_OFFICE_CAPABILITY)
+        if (command.capabilityId !== OFFICE_USE_CAPABILITY)
           throw new Error('office_capability_invalid');
         const invocation = command.input['invocation'];
         if (!validInvocation(invocation)) throw new Error('office_invocation_unsealed');
@@ -732,7 +732,7 @@ export function createSessionOfficeTarget(
         let reviews = options.authorize
           ? await options.authorize(invocation)
           : options.pool
-            ? await authorizeSessionOffice(options.pool, invocation)
+            ? await authorizeOfficeUse(options.pool, invocation)
             : null;
         if (reviews === null) throw new Error('office_session_access_denied');
         if (options.committedEdits && reviews.some(wholeDocumentEdit))
@@ -1026,6 +1026,3 @@ export function createSessionOfficeTarget(
     }
   };
 }
-
-/** Historical adapter import; all new execution facts use Session identity. */
-export const createCollaborationOfficeTarget = createSessionOfficeTarget;

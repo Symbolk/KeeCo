@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { keecoCreationKinds, type KeeCoCreationKind } from '@keeco/contracts';
+import { keecoCreationKinds, parseResourceIcon, type KeeCoCreationKind } from '@keeco/contracts';
 import { importManifestPackage } from '@keeco/imports';
 import { parseManifest } from '@keeco/imports/manifest';
 import { assembleManifestPackage } from '@keeco/imports/manifest-assembly';
@@ -9,7 +9,10 @@ const directory = new URL('../../../packages/plugins/src/modules/authoring/', im
 const source = readFileSync(new URL('keeco.yaml', directory));
 const manifest = parseManifest(source.toString('utf8'));
 const paths = new Set(
-  [...manifest.resources.values()].flatMap(({ spec }) => (spec.path ? [spec.path] : []))
+  [...manifest.resources.values()].flatMap(({ metadata, spec }) => {
+    const icon = parseResourceIcon(metadata.icon);
+    return [...(spec.path ? [spec.path] : []), ...(icon && 'path' in icon ? [icon.path] : [])];
+  })
 );
 const files = [
   { path: 'keeco.yaml', content: source },

@@ -228,39 +228,6 @@ spec:
         sessions:
           resourceType: sessions
           action: intent.suggest
-    session.continuation:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: session.continuation
-      description: session.continuation
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: session.continuation
-    session.model.media:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: session.model.media
-      description: session.model.media
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: session.model.media
-    session.model.embed:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: session.model.embed
-      description: session.model.embed
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: session.model.embed
     session.attachment.read:
       kind: session
       entry: keeco-sessions
@@ -269,9 +236,9 @@ spec:
       description: session.attachment.read
       availability: host
       permissions:
-        sessions:
-          resourceType: sessions
-          action: session.attachment.read
+        files:
+          resourceType: files
+          action: files.read
     session.evidence.read:
       kind: session
       entry: keeco-sessions
@@ -283,39 +250,6 @@ spec:
         sessions:
           resourceType: sessions
           action: session.evidence.read
-    session.meeting.read:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: session.meeting.read
-      description: session.meeting.read
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: session.meeting.read
-    session.meeting.next:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: session.meeting.next
-      description: session.meeting.next
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: session.meeting.next
-    session.meeting.update:
-      kind: session
-      entry: keeco-sessions
-      version: 1.0.0
-      title: session.meeting.update
-      description: session.meeting.update
-      availability: host
-      permissions:
-        sessions:
-          resourceType: sessions
-          action: session.meeting.update
     session.targets:
       kind: session
       entry: keeco-sessions

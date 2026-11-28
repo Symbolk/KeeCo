@@ -855,15 +855,22 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
           (entry) => entry.requestKey === request.key
         )
       : [];
+    const humanInputTools =
+      run.binding?.tools
+        .filter((tool) => tool.sessionRole === 'humanInput')
+        .map((tool) => tool.capability) ?? [];
+    const decisionArgs = [transcript, calls, steers, humanInputTools] satisfies Parameters<
+      typeof nextAgentStepDecision
+    >;
     const next =
       run.binding?.targetRequirements.deploymentTarget === 'sandbox'
         ? await (() => {
             return (
-              this.options.sandboxAgentStep?.([transcript, calls, steers], context?.signal) ??
-              this.graphSandbox().nextAgentStep([transcript, calls, steers], context?.signal)
+              this.options.sandboxAgentStep?.(decisionArgs, context?.signal) ??
+              this.graphSandbox().nextAgentStep(decisionArgs, context?.signal)
             );
           })()
-        : nextAgentStepDecision(transcript, calls, steers);
+        : nextAgentStepDecision(...decisionArgs);
     if (next.kind === 'waiting') return next;
     if (next.kind === 'failed' || next.kind === 'unknown') {
       await this.options.sessionComposition?.release(run.id, request.key);

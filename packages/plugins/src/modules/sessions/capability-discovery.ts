@@ -173,7 +173,7 @@ export function capabilityDiscoveryTool(
     sideEffect: 'none',
     streamingRead: true,
     description:
-      'Load callable operations for the next step. Pass names for exact tool names or query for a missing capability. Use overview to list modules or module alone to list operation names. Call a loaded tool to perform the work. For products, skills and installation status use catalog.search.',
+      'Load callable operations for the next step, including creating, revising or testing resources. Pass names for exact tool names or query for the concrete action and object. Search directly; use overview or module alone only when you need an inventory of names. Combine module with query to load matching operations in one call. Call a loaded tool to perform the work. Use catalog.search to find existing products or resources and their installation status.',
     schema: z.strictObject({
       overview: z
         .boolean()
@@ -184,7 +184,9 @@ export function capabilityDiscoveryTool(
         .trim()
         .min(1)
         .max(256)
-        .describe('Load only operations owned by this module, e.g. project-files or sessions.')
+        .describe(
+          'Restrict discovery to this module, e.g. project-files or sessions. Alone, lists operation names without loading definitions; combine with query or names to load them.'
+        )
         .optional(),
       query: z
         .string()

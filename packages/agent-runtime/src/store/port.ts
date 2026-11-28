@@ -155,6 +155,8 @@ export interface CreateCallInput {
   deadlineAt: Date | null;
   /** Records an approvable call as approved by policy instead of pending. */
   approvalWaiver?: ApprovalWaiver | null;
+  /** A tool absent from the sealed run receives a terminal receipt without an attempt. */
+  preDispatchError?: NonNullable<CallRecord['error']>;
   now: Date;
 }
 
@@ -281,7 +283,7 @@ export interface RunStore {
     scope: RunScope,
     binding: ExecutionBinding
   ): Promise<{ runId: string } | null>;
-  /** Exact parent binding, minus session.question, with its actual reserved child budget.
+  /** Exact parent binding without interactive tools, with its actual reserved child budget.
    * Implementations must fence the original binding and reservation at final INSERT. */
   findAcceptedChildBinding?(
     scope: RunScope,

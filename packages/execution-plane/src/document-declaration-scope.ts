@@ -7,7 +7,7 @@ export function documentDeclarationScope(
   current: PermissionOffer['scope']
 ): PermissionOffer['scope'] {
   const operation =
-    capability === 'session.office'
+    capability === 'office.use'
       ? args.operation
       : capability.startsWith('office.')
         ? capability.slice(7)
@@ -15,7 +15,7 @@ export function documentDeclarationScope(
   const generation = ['startgeneration', 'updateoutline', 'generatepage'].includes(
     String(operation)
   );
-  const input = capability === 'session.office' || 'arguments' in args ? args.arguments : args;
+  const input = capability === 'office.use' || 'arguments' in args ? args.arguments : args;
   if (
     typeof operation !== 'string' ||
     (!generation && !['transact', 'compose', 'undo', 'redo'].includes(operation)) ||

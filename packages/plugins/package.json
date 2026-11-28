@@ -1322,6 +1322,11 @@
       "types": "./dist/modules/meeting/entry.d.ts",
       "import": "./dist/releases/meeting/dist/plugin.mjs"
     },
+    "./meeting/task-port": {
+      "keeco-source": "./src/modules/meeting/task-port.ts",
+      "types": "./dist/modules/meeting/task-port.d.ts",
+      "import": "./dist/modules/meeting/task-port.js"
+    },
     "./meeting/mobile": {
       "keeco-source": "./src/modules/meeting/mobile.ts",
       "types": "./dist/modules/meeting/mobile.d.ts",

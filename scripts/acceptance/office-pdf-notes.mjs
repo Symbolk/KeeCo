@@ -143,7 +143,7 @@ for (let version = 1; version <= 4; version++) {
 }
 const items = (await json('GET', `/api/v1/sessions/${sessionId}/items?limit=1000`)).items;
 const calls = items
-  .filter((item) => item.kind === 'call' && item.payload.tool === 'session.office')
+  .filter((item) => item.kind === 'call' && item.payload.tool === 'office.use')
   .map((item) => ({
     status: item.payload.status,
     inputSeq: item.payload.answeringInputSeq,

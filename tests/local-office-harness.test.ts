@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { strFromU8, unzipSync } from 'fflate';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore } from '@keeco/document';
@@ -36,7 +37,32 @@ function versionOf(value: unknown): Version | undefined {
     if (found) return found;
   }
 }
-it('creates and edits Office through SQLite native Harness, keeps same-session provenance and refuses foreign or missing document waivers', async () => {
+function titleBlock(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    try {
+      return titleBlock(JSON.parse(value));
+    } catch {
+      return;
+    }
+  }
+  if (!value || typeof value !== 'object') return;
+  const row = value as Record<string, unknown>;
+  if (row.text === '周末阅读计划' && typeof row.blockId === 'string') return row.blockId;
+  return Object.values(row).map(titleBlock).find(Boolean);
+}
+it.each(['text', 'docx'] as const)(
+  'creates, edits and downloads %s through a standalone SQLite Session',
+  exerciseOfficeSession,
+  120_000
+);
+
+async function exerciseOfficeSession(format: 'text' | 'docx') {
+  const docx = format === 'docx';
+  const text = docx ? '周日下午，整理 3 条读书笔记。' : 'SQLite Office durable content.';
+  const finalVersion = docx ? 3 : 2;
+  const title = docx ? 'OfficeUse 写入演示.docx' : 'Isolated Office.txt';
+  const contents = (bytes: Uint8Array) =>
+    docx ? strFromU8(unzipSync(bytes)['word/document.xml']!) : Buffer.from(bytes).toString();
   const root = await mkdtemp(join(tmpdir(), 'keeco-local-office-harness-'));
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   const requests: {
@@ -58,9 +84,14 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       );
       return;
     }
+    const review = (body.messages ?? []).some(
+      (message: { role: string; content: unknown }) =>
+        message.role === 'system' &&
+        JSON.stringify(message.content).includes('Judge this exact proposed tool invocation')
+    );
     const schemas = body.tools ?? [];
     const office = schemas.find(
-      (t: { function: { name: string } }) => t.function.name === 'session_office'
+      (t: { function: { name: string } }) => t.function.name === 'office_use'
     );
     if (office) {
       expect(office.function.description).toContain('text for plain text (.txt)');
@@ -77,12 +108,12 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       .filter(Boolean)
       .at(-1) as Version | undefined;
     let fn: { name: string; arguments: string } | null = null;
-    if (!completeOnly && !office && discovery)
+    if (!review && !completeOnly && !office && discovery)
       fn = {
         name: discovery.function.name,
-        arguments: JSON.stringify({ names: ['session.office'] })
+        arguments: JSON.stringify({ names: ['office.use'] })
       };
-    else if (!completeOnly && office && (!saved || saved.version === 1))
+    else if (!review && !completeOnly && office && (!saved || saved.version < finalVersion))
       fn = {
         name: office.function.name,
         arguments: JSON.stringify(
@@ -93,19 +124,63 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
                   documentId: saved.documentId,
                   baseVersion: saved.version,
                   baseDigest: saved.digest,
-                  commands: [
-                    {
-                      type: 'patchSourceRange',
-                      startCharacter: 0,
-                      endCharacter: 1,
-                      expectedText: '\n',
-                      replacement: 'SQLite Office durable content.\n'
-                    }
-                  ]
+                  commands: docx
+                    ? saved.version === 1
+                      ? [{ type: 'insertParagraph', text }]
+                      : [
+                          {
+                            type: 'setRunStyle',
+                            blockId: titleBlock(body.messages),
+                            bold: true,
+                            textColor: '#0000FF'
+                          }
+                        ]
+                    : [
+                        {
+                          type: 'patchSourceRange',
+                          startCharacter: 0,
+                          endCharacter: 1,
+                          expectedText: '\n',
+                          replacement: text + '\n'
+                        }
+                      ]
                 }
               }
-            : { operation: 'create', arguments: { title: 'Isolated Office.txt', format: 'text' } }
+            : {
+                operation: 'create',
+                arguments: {
+                  title,
+                  format,
+                  ...(docx
+                    ? {
+                        plan: {
+                          kind: 'docx',
+                          title: '周末阅读计划',
+                          blocks: [
+                            { type: 'paragraph', text: '周末阅读计划', style: 'Title' },
+                            { type: 'paragraph', text: '周六上午，阅读 30 分钟。' }
+                          ]
+                        }
+                      }
+                    : {})
+                }
+              }
         )
+      };
+    if (
+      !review &&
+      !completeOnly &&
+      office &&
+      docx &&
+      saved?.version === 2 &&
+      !titleBlock(body.messages)
+    )
+      fn = {
+        name: office.function.name,
+        arguments: JSON.stringify({
+          operation: 'inspect',
+          arguments: { documentId: saved.documentId }
+        })
       };
     if (requests.length > 16) {
       res.writeHead(400);
@@ -117,13 +192,17 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
           tool_calls: [
             {
               index: 0,
-              id: `office-${saved?.version ?? 0}-${office ? 'execute' : 'discover'}`,
+              id: `office-${requests.length}-${office ? 'execute' : 'discover'}`,
               type: 'function',
               function: fn
             }
           ]
         }
-      : { content: '文档已完成' };
+      : {
+          content: review
+            ? JSON.stringify({ choice: 'allow', reason: 'Write the requested paragraph.' })
+            : '文档已完成'
+        };
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.end(
       `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: fn ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 } })}\n\ndata: [DONE]\n\n`
@@ -217,7 +296,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       {
         submissionToken: draft.submissionToken,
         kind: 'advance',
-        text: 'Create and write an isolated text document.'
+        text: `Create a new ${format} document containing "${text}" in this conversation.`,
+        ...(docx ? { executionOptions: { approvalMode: 'on_risk' } } : {})
       },
       202
     );
@@ -231,8 +311,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
         )
       ).rows[0];
       run = row ? await host.runs!.store.getRun(String(row.id)) : null;
-      if (run?.status === 'running')
-        await approveLocalToolCall(host, headers, run.id, 'session.office');
+      if (run?.status === 'running' && !docx)
+        await approveLocalToolCall(host, headers, run.id, 'office.use');
       if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) break;
       await new Promise((done) => setTimeout(done, 30));
     }
@@ -255,15 +335,39 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     ).rows;
     const receipts = calls.map((row) => JSON.parse(String(row.receipt)));
     const version = receipts.map(versionOf).filter(Boolean).at(-1)!;
-    expect(version?.version, JSON.stringify(calls).slice(0, 12000)).toBe(2);
-    expect(calls.filter((row) => JSON.stringify(row.intent).includes('transact'))).toHaveLength(1);
+    expect(version?.version, JSON.stringify(calls).slice(0, 12000)).toBe(finalVersion);
+    expect(calls.filter((row) => JSON.stringify(row.intent).includes('transact'))).toHaveLength(
+      docx ? 2 : 1
+    );
     const documents = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
     const latest = await documents.readDocument(
       { tenantId: me.scope.tenantId, userId: me.scope.userId },
       version.documentId,
-      2
+      finalVersion
     );
-    expect(Buffer.from(latest.content).toString()).toBe('SQLite Office durable content.\n');
+    expect(latest.format).toBe(format);
+    expect(contents(latest.content)).toContain(text);
+    if (docx) {
+      expect(run!.input.approvalMode).toBe('on_risk');
+      const approvals = (
+        await host.runtime.context.sqliteDatabase.query(
+          'SELECT arguments_json, status, decided_by FROM agent_run_tool_approvals WHERE run_id=?',
+          [run!.id]
+        )
+      ).rows;
+      expect(approvals).toEqual([]);
+      expect(
+        requests.filter((request) =>
+          JSON.stringify(request.messages?.[0]).includes(
+            'Judge this exact proposed tool invocation'
+          )
+        )
+      ).toEqual([]);
+      expect(contents(latest.content)).toContain('周末阅读计划');
+      expect(contents(latest.content)).toContain('周六上午，阅读 30 分钟。');
+      expect(contents(latest.content)).toContain('0000FF');
+      expect(contents(latest.content)).toMatch(/<w:b(?:\s|\/|>)/);
+    }
     const policy = createSqliteSessionApprovalPolicy(
       host.runtime.context.sqliteDatabase,
       host.runs!.store,
@@ -273,10 +377,14 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       runId: run!.id,
       tenantId: me.scope.tenantId,
       mode: 'on_demand' as const,
-      capabilityId: 'session.office',
+      capabilityId: 'office.use',
       arguments: {
         operation: 'transact',
-        arguments: { documentId: version.documentId, baseVersion: 2, baseDigest: version.digest }
+        arguments: {
+          documentId: version.documentId,
+          baseVersion: finalVersion,
+          baseDigest: version.digest
+        }
       }
     };
     // Creating a document earlier in the run is not an explicit selection for this edit.
@@ -299,7 +407,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       {
         relation: 'working_set',
         resourceId,
-        versionRef: 'v2',
+        versionRef: `v${finalVersion}`,
         sourceRef: `run:${run!.id}`,
         audience: 'members'
       },
@@ -313,7 +421,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
           items: [
             {
               resourceId,
-              versionRef: 'v2',
+              versionRef: `v${finalVersion}`,
               digest: `sha256:${version.digest.replace(/^sha256:/, '')}`
             }
           ],
@@ -342,7 +450,16 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       headers
     });
     expect(exported.statusCode, exported.body).toBe(200);
-    expect(exported.rawPayload.toString()).toContain('SQLite Office durable content.');
+    expect(exported.headers['content-type']).toBe('application/x-keeco-export');
+    expect(exported.rawPayload.subarray(-latest.content.byteLength)).toEqual(
+      Buffer.from(latest.content)
+    );
+    const documentDownload = await host.app.inject({
+      url: `/api/v1/delivery-manifests/${manifest.manifestId}/content?resourceId=${encodeURIComponent(resourceId)}`,
+      headers
+    });
+    expect(documentDownload.statusCode, documentDownload.body.slice(0, 500)).toBe(200);
+    expect(contents(documentDownload.rawPayload)).toContain(text);
     const repeated = (
       await call('POST', `/api/v1/delivery-manifests/${manifest.manifestId}/execution`, {
         targetId: 'download'
@@ -358,7 +475,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
         sessionId: turn.sessionId,
         kind: 'advance',
         text: 'Continue using the pinned document revision.',
-        resourceReferences: [{ resourceId, versionRef: 'v2' }]
+        resourceReferences: [{ resourceId, versionRef: `v${finalVersion}` }]
       },
       202
     );
@@ -387,16 +504,16 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     host = await startPersonalLocal(config, options);
     const reopened = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
     expect(
-      Buffer.from(
+      contents(
         (
           await reopened.readDocument(
             { tenantId: me.scope.tenantId, userId: me.scope.userId },
             version.documentId,
-            2
+            finalVersion
           )
         ).content
-      ).toString()
-    ).toBe('SQLite Office durable content.\n');
+      )
+    ).toContain(text);
     expect(JSON.stringify(await call('GET', `/api/v1/sessions/${turn.sessionId}/items`))).toContain(
       version.documentId
     );
@@ -405,4 +522,4 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}

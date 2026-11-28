@@ -60,7 +60,7 @@ async function fixture(
     const content = JSON.stringify({ ...f.trace.result, version: index + 3 });
     const evidence: RunToolEvidence = {
       callId,
-      tool: 'session.office',
+      tool: 'office.use',
       arguments: { content: arguments_, encoding: 'recorded-json' },
       result: { content, encoding: 'stored-json' }
     };

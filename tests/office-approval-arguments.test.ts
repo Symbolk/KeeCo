@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 
-it.each(['office.inspect', 'session.office', 'office.startgeneration', 'office.create'])(
+it.each(['office.inspect', 'office.use', 'office.startgeneration', 'office.create'])(
   'rejects invalid %s controls before permission offers and declarations',
   async (toolName) => {
     const run = {
@@ -27,7 +27,7 @@ it.each(['office.inspect', 'session.office', 'office.startgeneration', 'office.c
       capabilityId: toolName,
       toolName,
       arguments: {
-        ...(toolName === 'session.office' ? { operation: 'inspect' } : {}),
+        ...(toolName === 'office.use' ? { operation: 'inspect' } : {}),
         arguments:
           toolName === 'office.create'
             ? { title: '格式未指定' }

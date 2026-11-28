@@ -61,7 +61,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         principal,
         agent: null,
         model: null,
-        tools: ['session.office', 'agent.result'].map((capability) => ({
+        tools: ['office.use', 'agent.result'].map((capability) => ({
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
@@ -133,13 +133,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         if (kind === 'legacy')
           await pool.query(
             `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at)
-          VALUES('canonical','legacy','task','tool','succeeded','session.office','1.0.0',$1,'canonical',1,'idempotent',$2,now(),now())`,
+          VALUES('canonical','legacy','task','tool','succeeded','office.use','1.0.0',$1,'canonical',1,'idempotent',$2,now(),now())`,
             [{ toolCallId: 'alias', rawArguments: JSON.stringify(arguments_, null, 2) }, result]
           );
         else
           await pool.query(
             `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
-          VALUES('harness','tool:alias','attempt','session.office','completed','tool',now(),now(),$1,$2)`,
+          VALUES('harness','tool:alias','attempt','office.use','completed','tool',now(),now(),$1,$2)`,
             [{ arguments: arguments_ }, { outcome: 'succeeded', result: { value: result } }]
           );
       }
@@ -298,7 +298,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             kind: 'tool',
             runId: previousRun,
             callId: previousCall,
-            tool: 'session.office',
+            tool: 'office.use',
             sourceInputSeq: 1
           },
           now: new Date()

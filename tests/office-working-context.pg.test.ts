@@ -47,7 +47,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         agent: null,
         model: null,
         tools: [
-          { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+          { capability: 'office.use', capabilityVersion: '1.0.0', plugin: null, operations: [] }
         ],
         skills: [],
         budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
@@ -128,7 +128,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           if (legacy)
             await pool.query(
               `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at)
-            VALUES($1,$2,'task','tool',$3,'session.office','1.0.0',$4,$1,1,'idempotent',$5,now(),now())`,
+            VALUES($1,$2,'task','tool',$3,'office.use','1.0.0',$4,$1,1,'idempotent',$5,now(),now())`,
               [
                 id,
                 kind,
@@ -140,7 +140,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           else
             await pool.query(
               `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
-            VALUES($1,$2,$2,'session.office','completed','tool',now(),now(),$3,$4)`,
+            VALUES($1,$2,$2,'office.use','completed','tool',now(),now(),$3,$4)`,
               [
                 kind,
                 id,
@@ -303,7 +303,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           parentItemId: null,
           audience: 'members',
           throughSeq: 1,
-          payload: { kind: 'tool', runId: kind, callId, tool: 'session.office', sourceInputSeq: 1 },
+          payload: { kind: 'tool', runId: kind, callId, tool: 'office.use', sourceInputSeq: 1 },
           now: new Date()
         });
         await pool.query("UPDATE agent_runs SET status='succeeded' WHERE id=$1", [kind]);

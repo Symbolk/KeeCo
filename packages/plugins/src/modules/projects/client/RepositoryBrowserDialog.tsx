@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { RepositoryAuthorization } from './RepositoryAuthorization';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -89,11 +90,7 @@ function ProjectRepositoryBrowser({
   void interfaceLanguage;
   const current = useQuery({ ...projectRepositoryQuery(project?.id ?? ''), enabled: !!project });
   if (project && current.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取项目仓库…')}
-      </StatusNotice>
-    );
+    return <ContentState busy title={interfaceCopy('正在读取项目仓库…')} />;
   if (project && current.isError)
     return <LoadFailure title={current.error.message} onRetry={current.refetch} />;
   return (
@@ -376,7 +373,7 @@ function RepositoryBrowser({
             setPage(1);
           }}
         />
-        <Button onClick={() => setForm('connect')}>
+        <Button variant="outlined" onClick={() => setForm('connect')}>
           <Plus size={16} />
           {interfaceCopy('连接账号')}
         </Button>
@@ -392,7 +389,7 @@ function RepositoryBrowser({
           >
             {interfaceCopy('刷新仓库')}
           </Button>
-          <Button disabled={loading} onClick={() => setForm('update')}>
+          <Button variant="outlined" disabled={loading} onClick={() => setForm('update')}>
             {interfaceCopy('重新授权')}
           </Button>
         </div>
@@ -440,11 +437,7 @@ function RepositoryBrowser({
           </li>
         ))}
       </ul>
-      {loading && (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取仓库…')}
-        </StatusNotice>
-      )}
+      {loading && <ContentState busy title={interfaceCopy('正在读取仓库…')} />}
       {!loading && !error && !accounts.isPending && !accounts.isError && !accounts.data?.length && (
         <StatusNotice as="p" tone="neutral">
           {interfaceCopy('暂无已连接账号')}
@@ -553,11 +546,7 @@ function RepositoryDetail({
             children: (
               <>
                 <RepositoryCloneControls repository={repository} connection={connection} />
-                {branches.isPending && (
-                  <StatusNotice as="p" tone="loading" role="status">
-                    {interfaceCopy('正在读取分支…')}
-                  </StatusNotice>
-                )}
+                {branches.isPending && <ContentState busy title={interfaceCopy('正在读取分支…')} />}
                 {branches.isError && (
                   <LoadFailure title={branches.error.message} onRetry={branches.refetch} />
                 )}

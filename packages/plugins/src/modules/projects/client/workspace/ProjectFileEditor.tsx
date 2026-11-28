@@ -3,7 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectFileView, ProjectFileRead } from '@keeco/contracts';
 import type { OnMount } from '@keeco/components/advanced/CodeEditor';
-import { App } from '@keeco/components/basic';
+import { App, ContentState } from '@keeco/components/basic';
 import { Button, IconButton } from '@keeco/components/basic/Controls';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { Save, Undo2, Redo2, RefreshCw, Eye, Code } from 'lucide-react';
@@ -122,11 +122,19 @@ export function ProjectFileReader({
         }
       />
       {error ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {error}
-        </StatusNotice>
+        <ContentState
+          layout="fill"
+          tone="error"
+          title={interfaceCopy('文件读取失败')}
+          description={error}
+          actions={
+            <Button onClick={() => setAttempt((value) => value + 1)}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
       ) : content === undefined ? (
-        <p role="status">{interfaceCopy('正在读取文件…')}</p>
+        <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
       ) : content.formatClass === 'binary' ? (
         <ProjectBinaryPreview projectId={projectId} file={content.file} expectedDigest={digest} />
       ) : (
@@ -190,6 +198,7 @@ function EditableProjectFile({
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [reload, setReload] = useState(0);
   const [preview, setPreview] = useState(() =>
     ['markdown', 'html', 'table'].includes(filePreviewKind(path))
@@ -327,7 +336,7 @@ function EditableProjectFile({
       active = false;
       visit.current += 1;
     };
-  }, [projectId, path, resource, store]);
+  }, [projectId, path, resource, store, attempt]);
 
   // Read-only reconciliation also catches agent writes and edits from other windows.
   // Recheck the baseline after I/O: a save or a new local edit may have won the race.
@@ -495,6 +504,8 @@ function EditableProjectFile({
   saveRef.current = save;
   const kind = filePreviewKind(path);
   const canRender = ['html', 'markdown', 'table'].includes(kind);
+  const hasContent = Boolean(binary || file || note);
+  const readError = syncError || recoveryError || error;
   return (
     <div
       className="workspace-file-editor"
@@ -523,8 +534,11 @@ function EditableProjectFile({
               htmlType="button"
               aria-label={interfaceCopy('重新读取文件')}
               title={interfaceCopy('重新读取文件')}
-              disabled={busy}
-              onClick={() => void reloadFile()}
+              disabled={busy || (!hasContent && !readError)}
+              onClick={() => {
+                if (hasContent) void reloadFile();
+                else setAttempt((value) => value + 1);
+              }}
             >
               <RefreshCw size={16} />
             </Button>
@@ -571,12 +585,12 @@ function EditableProjectFile({
           </>
         )}
       </FileTabActions>
-      {(error || recoveryError) && (
+      {hasContent && (error || recoveryError) && (
         <StatusNotice as="p" tone="error" className="workspace-file-error" role="alert">
           {recoveryError || error}
         </StatusNotice>
       )}
-      {syncError && (
+      {hasContent && syncError && (
         <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
           {syncError}
         </StatusNotice>
@@ -588,13 +602,7 @@ function EditableProjectFile({
       )}
       {conflict && remote && (
         <section className="workspace-file-conflict" aria-label={interfaceCopy('对照最新文件内容')}>
-          <Suspense
-            fallback={
-              <StatusNotice as="p" tone="loading" role="status">
-                {interfaceCopy('加载差异视图…')}
-              </StatusNotice>
-            }
-          >
+          <Suspense fallback={<ContentState busy title={interfaceCopy('加载差异视图…')} />}>
             <FileContentDiff
               path={path}
               original={remote.text}
@@ -678,9 +686,7 @@ function EditableProjectFile({
           <div className="workspace-file-editor-body" hidden={preview}>
             <Suspense
               fallback={
-                <StatusNotice as="span" tone="loading" role="status">
-                  {interfaceCopy('正在载入编辑器…')}
-                </StatusNotice>
+                <ContentState layout="fill" busy title={interfaceCopy('正在载入编辑器…')} />
               }
             >
               <OfficeCodeEditor
@@ -705,12 +711,20 @@ function EditableProjectFile({
           </div>
           {preview && <FileTextPreview name={path} kind={kind} text={text} />}
         </>
+      ) : readError ? (
+        <ContentState
+          layout="fill"
+          tone="error"
+          title={interfaceCopy('文件读取失败')}
+          description={readError}
+          actions={
+            <Button onClick={() => setAttempt((value) => value + 1)}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
       ) : (
-        !error && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取文件…')}
-          </StatusNotice>
-        )
+        <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
       )}
       <StatusNotice
         as="span"

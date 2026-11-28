@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -57,9 +58,11 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
     );
   if (!query.data || query.isFetching)
     return (
-      <StatusNotice as="p" tone="loading" role="status" className="repository-review-message">
-        {interfaceCopy('正在读取合并请求…')}
-      </StatusNotice>
+      <ContentState
+        busy
+        title={interfaceCopy('正在读取合并请求…')}
+        className="repository-review-message"
+      />
     );
   const pull = query.data.pull;
   return (
@@ -151,9 +154,11 @@ function ReviewFiles({
     );
   if (query.isFetching && page === 1)
     return (
-      <StatusNotice as="p" tone="loading" className="repository-review-message" role="status">
-        {interfaceCopy('正在读取文件差异…')}
-      </StatusNotice>
+      <ContentState
+        busy
+        title={interfaceCopy('正在读取文件差异…')}
+        className="repository-review-message"
+      />
     );
   return (
     <>
@@ -171,9 +176,7 @@ function ReviewFiles({
             onRefresh={reload}
             notice={
               query.isFetching ? (
-                <StatusNotice as="p" tone="loading" role="status">
-                  {interfaceCopy('正在读取文件差异…')}
-                </StatusNotice>
+                <ContentState busy title={interfaceCopy('正在读取文件差异…')} />
               ) : query.data?.hasMore ? (
                 <Button onClick={() => setPage(page + 1)}>{interfaceCopy('加载更多文件')}</Button>
               ) : undefined

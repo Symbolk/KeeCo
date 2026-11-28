@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button, IconButton } from '../../basic';
+import { IconButton } from '../../basic';
 import { ChevronLeft, Undo2 } from 'lucide-react';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import './MarketDetailBack.css';
@@ -9,11 +9,12 @@ import { WindowToolbar } from '../WindowToolbar';
 export function MarketDetailBack({
   onBack,
   label = interfaceCopy('返回目录'),
-  inlineLabel
+  placement = 'toolbar'
 }: {
   onBack: () => void;
   label?: string;
-  inlineLabel?: string;
+  /** `heading` sits beside the detail title, like the template document back control. */
+  placement?: 'toolbar' | 'heading';
 }) {
   useInterfaceLanguage();
   const location = useLocation();
@@ -44,24 +45,13 @@ export function MarketDetailBack({
       );
     else onBack();
   };
+  if (placement === 'heading')
+    return (
+      <IconButton label={title} icon={<ChevronLeft size={20} aria-hidden />} onClick={goBack} />
+    );
   return (
-    <WindowToolbar
-      disabled={Boolean(inlineLabel)}
-      className={`market-detail-navigation${inlineLabel ? ' is-inline' : ''}`}
-      aria-label={interfaceCopy('详情导航')}
-    >
-      {inlineLabel ? (
-        <Button
-          type="text"
-          aria-label={title}
-          icon={<ChevronLeft size={16} aria-hidden />}
-          onClick={goBack}
-        >
-          {title === interfaceCopy('返回上一详情') ? interfaceCopy('上一详情') : inlineLabel}
-        </Button>
-      ) : (
-        <IconButton label={title} icon={<Undo2 size={17} aria-hidden />} onClick={goBack} />
-      )}
+    <WindowToolbar className="market-detail-navigation" aria-label={interfaceCopy('详情导航')}>
+      <IconButton label={title} icon={<Undo2 size={17} aria-hidden />} onClick={goBack} />
     </WindowToolbar>
   );
 }

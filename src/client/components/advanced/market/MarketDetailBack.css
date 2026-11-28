@@ -3,17 +3,3 @@
   align-items: center;
   margin-bottom: 16px;
 }
-
-.market-detail-navigation.is-inline {
-  margin: 0 0 28px;
-}
-.market-detail-navigation.is-inline > button {
-  padding-inline: 0 8px;
-  color: var(--app-muted);
-  gap: 4px;
-  font-size: 13px;
-  min-height: 36px;
-}
-.market-detail-navigation.is-inline > button:hover {
-  color: var(--app-heading);
-}

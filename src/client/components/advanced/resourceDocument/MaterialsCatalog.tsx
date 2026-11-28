@@ -96,7 +96,13 @@ export function MaterialsCatalog({
           layout="fill"
           tone="error"
           title={error}
-          actions={onRetry && <Button onClick={() => onRetry()}>{interfaceCopy('重试')}</Button>}
+          actions={
+            onRetry && (
+              <Button type="primary" onClick={() => onRetry()}>
+                {interfaceCopy('重试')}
+              </Button>
+            )
+          }
         />
       ) : loading && !items.length ? (
         <ContentState layout="fill" busy title={interfaceCopy('正在加载文件…')} />

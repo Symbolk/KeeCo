@@ -39,12 +39,14 @@ it('memory owns its call, project and preview surfaces and unload cancels an ope
         'linkeemem.workspace',
         'memory.calls',
         'memory.preview',
-        'model-routing.settings',
+        'memory.project',
+        'model-routing',
         'automation.directory',
-        'automation.preview'
+        'automation.preview',
+        'keeco.automation.tasks'
       ].sort()
     );
-    // The project panel is a typed slot, which the surface snapshot does not list.
+    // The project panel is a typed slot.
     expect(
       runtime.registry.core
         .snapshot()

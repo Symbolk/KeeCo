@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Disclosure, GlobalTagList } from '@keeco/components/basic';
 import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
+import { PluginDocumentation } from './PluginDocumentation';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { apiCommand } from '../../shared/api/client';
@@ -18,13 +18,7 @@ function PreviewDocument({ title, markdown }: { title: string; markdown: string 
   return (
     <Disclosure onToggle={(e) => setOpen(e.currentTarget.open)}>
       <Disclosure.Summary>{title}</Disclosure.Summary>
-      {open && (
-        <ResourceDocument
-          markdown={markdown}
-          showContents={false}
-          components={{ img: ({ alt }) => <span>{alt}</span> }}
-        />
-      )}
+      {open && <PluginDocumentation files={[]} markdown={markdown} presentation="reading" />}
     </Disclosure>
   );
 }
@@ -100,12 +94,6 @@ export function LocalPluginPreviewPanel({ preview }: { preview: LocalPluginPrevi
     ? catalogTagLabels(view.localizedTags, language)
     : localizedAssetTags(view, language).map((tag) => tag.label);
   const groups = view.groups.filter((group) => group.members.length);
-  const formatName = {
-    'agent-plugins': 'Agent Plugins 1.0.0',
-    bundle: 'KeeCo Bundle',
-    'keeco-manifest': 'KeeCo v1alpha1',
-    skill: 'Agent Skills'
-  }[format];
   return (
     <section className="local-plugin-preview" aria-label={copy('导入预览')}>
       <CapabilityRecordHeader
@@ -125,16 +113,13 @@ export function LocalPluginPreviewPanel({ preview }: { preview: LocalPluginPrevi
           .filter(Boolean)
           .join(' · ')}
       />
-      <p className="local-plugin-preview-source">
-        {formatName} · {copy('{{count}} 个文件', { count: preview.files.length })}
-      </p>
       {groups.map((group) => (
         <section key={group.label}>
           <h3>{copy(group.label)}</h3>
           <ul>
             {group.members.map((member, index) => {
               const text = localizedAsset(member, language);
-              const description = [member.transport, text.description].filter(Boolean).join(' · ');
+              const description = text.description;
               const labels = localizedAssetTags(member, language).map((tag) => tag.label);
               return (
                 <li key={member.key ?? index}>
@@ -161,9 +146,7 @@ export function LocalPluginPreviewPanel({ preview }: { preview: LocalPluginPrevi
         </section>
       ))}
       {!groups.length && format !== 'keeco-manifest' && <p>{copy('未识别到可用组件。')}</p>}
-      {preview.readme && (
-        <PreviewDocument title={copy('插件说明（README）')} markdown={preview.readme} />
-      )}
+      {preview.readme && <PreviewDocument title={copy('使用说明')} markdown={preview.readme} />}
       {view.warnings.length > 0 && (
         <Alert
           type="warning"

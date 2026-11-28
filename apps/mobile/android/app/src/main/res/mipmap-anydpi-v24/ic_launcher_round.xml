@@ -1,21 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- KeeCo legacy launcher icon from design/brand/app-round.svg (Android 7). -->
+<!-- KeeCo round launcher icon for Android 7. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp" android:height="48dp"
     android:viewportWidth="512" android:viewportHeight="512">
-    <path android:pathData="M256,0A256,256 0,1 1,256 512A256,256 0,1 1,256 0Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear"
-                android:startX="0" android:startY="0"
-                android:endX="512" android:endY="0">
-                <item android:offset="0" android:color="#168cf8" />
-                <item android:offset="0.42" android:color="#286cf5" />
-                <item android:offset="0.72" android:color="#6148f2" />
-                <item android:offset="1" android:color="#9746eb" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <path android:fillColor="#000000" android:pathData="M256,0A256,256 0,1 1,256 512A256,256 0,1 1,256 0Z" />
     <group android:scaleX="1.5" android:scaleY="1.5"
         android:translateX="75" android:translateY="124">
         <path android:pathData="M105 53 C92 37 74 36 59 50 L33 73 C16 88 17 112 33 126 C48 139 67 138 82 125 L155 68 C173 54 194 56 207 68 C224 83 225 106 209 121 C195 135 176 133 163 120"

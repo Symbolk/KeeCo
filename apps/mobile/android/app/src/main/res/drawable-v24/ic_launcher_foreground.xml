@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- KeeCo mark from design/brand/app-square.svg, mapped into the central 72dp viewport. -->
+<!-- KeeCo mark from public/logo-mark.svg, mapped into the central 72dp viewport. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <group android:scaleX="0.2109375" android:scaleY="0.2109375"

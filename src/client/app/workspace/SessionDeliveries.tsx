@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -137,10 +138,8 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
           )
         }
       />
-      {result.isFetching ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取文件…')}
-        </StatusNotice>
+      {result.isPending ? (
+        <ContentState busy title={interfaceCopy('正在读取文件…')} />
       ) : failed ? (
         <StatusNotice as="p" tone="error" role="alert">
           {result.error?.message || interfaceCopy('无法读取会话产物')}{' '}

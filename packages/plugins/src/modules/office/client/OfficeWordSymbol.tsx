@@ -1,6 +1,7 @@
+import { PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button } from '@keeco/components/basic';
+import { Button, StatusNotice } from '@keeco/components/basic';
 import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
@@ -109,15 +110,10 @@ export function OfficeWordSymbolDialog({
     } else setError(interfaceCopy('符号未插入，请检查文档状态后重试。'));
   };
   return (
-    <section
-      role="dialog"
-      aria-modal={false}
+    <PickerPopoverDialog
       aria-labelledby={titleId}
       className="office-word-symbol-window"
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
+      onDismiss={() => {
         if (!saving) onClose();
       }}
     >
@@ -154,11 +150,11 @@ export function OfficeWordSymbolDialog({
           </fieldset>
         ))}
         {error ? (
-          <p className="office-word-symbol-error" role="alert">
+          <StatusNotice className="office-word-symbol-error" tone="error" role="alert">
             {error}
-          </p>
+          </StatusNotice>
         ) : null}
       </div>
-    </section>
+    </PickerPopoverDialog>
   );
 }

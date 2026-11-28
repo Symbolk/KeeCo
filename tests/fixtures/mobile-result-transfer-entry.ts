@@ -101,7 +101,7 @@ const fixture = {
             seq: '1',
             type: 'call.updated',
             payload: {
-              tool: scenario === 'memory' ? 'memory.read' : 'session.meeting.next',
+              tool: scenario === 'memory' ? 'memory.read' : 'meeting.transcript.wait',
               status: 'succeeded',
               detail: JSON.stringify({
                 kind: 'tool',

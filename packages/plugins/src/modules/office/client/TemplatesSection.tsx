@@ -30,8 +30,6 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
-import { useAuth } from '@keeco/shared/auth';
-import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import type { SurfaceProps } from '@keeco/shared/pluginUI';
 import { invokeOffice as callOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
@@ -585,12 +583,7 @@ export function OfficeTemplateLibraryPreview() {
         </Button>
       </StatusNotice>
     );
-  if (!rows)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取')}
-      </StatusNotice>
-    );
+  if (!rows) return <ContentState busy title={interfaceCopy('正在读取')} />;
   const examples = (['docx', 'xlsx', 'pptx'] as const).flatMap(
     (format) => rows.find((r) => r.format === format) ?? []
   );
@@ -613,7 +606,6 @@ export function OfficeTemplateLibraryPreview() {
 }
 
 export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}) {
-  const { user } = useAuth();
   const projectId = project?.id;
   const invokeOffice = useMemo<typeof callOffice>(
     () =>
@@ -1160,9 +1152,6 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         createReceipt.current.key
       );
       if (!created.documentId) throw new Error(interfaceCopy('没有返回文档'));
-      recordHomeUsage(homeRecentScope(user), [
-        { kind: 'template', id: row.templateId, name: displayName(row), projectId }
-      ]);
       const file = { documentId: created.documentId, name: displayName(row) };
       window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
       if (project || location.pathname === '/files') {
@@ -1192,7 +1181,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         tone="error"
         title={error}
         actions={
-          <Button onClick={() => setLoadAttempt((value) => value + 1)}>
+          <Button type="primary" onClick={() => setLoadAttempt((value) => value + 1)}>
             {interfaceCopy('重试')}
           </Button>
         }
@@ -1319,9 +1308,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           </StatusNotice>
         ) : null}
         {brands === null && !brandError ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取')} />
         ) : null}
         {brands && brands.length > 0 ? (
           <ul className="office-brand-list">
@@ -1562,9 +1549,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         {(selected.format === 'pptx' || selected.kind === 'template') &&
         !printedSlides &&
         !currentPreview ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取预览')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取预览')} />
         ) : null}
         {selected.format === 'pptx' &&
           selected.manifestStatus !== 'pending' &&

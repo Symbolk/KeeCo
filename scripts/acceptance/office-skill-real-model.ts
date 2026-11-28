@@ -644,7 +644,7 @@ try {
       (call) =>
         call.receipt?.outcome === 'succeeded' &&
         (call.providerOrTool === `office.${operation}` ||
-          (call.providerOrTool === 'session.office' && operationOf(call.intent) === operation))
+          (call.providerOrTool === 'office.use' && operationOf(call.intent) === operation))
     );
   report.operations = {
     create: succeeded('create').length,
@@ -679,7 +679,7 @@ try {
   if (task.seed === 'formula-errors') {
     const input = exported.intent?.arguments as Record<string, unknown> | undefined;
     const args =
-      exported.providerOrTool === 'session.office'
+      exported.providerOrTool === 'office.use'
         ? (input?.arguments as Record<string, unknown> | undefined)
         : input;
     if (succeeded('create').length || args?.documentId !== seedDocument?.documentId)

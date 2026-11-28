@@ -188,9 +188,7 @@ it('opens a template from the row and creates a document', async () => {
   expect(create.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '用此模板新建' }));
   expect(await screen.findByText('已打开doc-1')).toBeTruthy();
-  expect(JSON.parse(localStorage.getItem(homeRecentScope(owner)!) ?? 'null')).toEqual([
-    { kind: 'template', id: theme.templateId, name: '商务汇报' }
-  ]);
+  expect(localStorage.getItem(homeRecentScope(owner)!)).toBeNull();
   expect(invokeOffice).toHaveBeenCalledWith(
     'create',
     {

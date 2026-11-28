@@ -156,7 +156,7 @@ for (let version = 1; version <= 4; version++) {
 const items = await json('GET', `/api/v1/sessions/${sessionId}/items?limit=1000`);
 await writeFile(resolve(evidence, 'real-agent-items.json'), JSON.stringify(items, null, 2));
 const calls = items.items.filter(
-  (item) => item.kind === 'call' && item.payload.tool === 'session.office'
+  (item) => item.kind === 'call' && item.payload.tool === 'office.use'
 );
 assert.equal(calls.filter((item) => item.payload.status !== 'succeeded').length, 0);
 const transaction = calls

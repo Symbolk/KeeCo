@@ -16,16 +16,16 @@ import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
   SqliteApplicationInvocation,
-  createRunPrincipalReader,
-  localSessionOfficeTool
+  createRunPrincipalReader
 } from '@keeco/execution-plane';
+import { createSqliteOfficeUseTool } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 
-it.each(['office.create', 'session.office', 'office.startgeneration', 'office.listthemes'])(
+it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listthemes'])(
   'checks original %s native dispatch, declaration, args and current document policy',
   async (capability) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-documents-dispatch-'));
@@ -212,7 +212,7 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
       }
       if (capability === 'office.listthemes') arguments_ = { format: 'pptx' };
       const args = {
-        ...(capability === 'session.office' ? { operation: 'create' } : {}),
+        ...(capability === 'office.use' ? { operation: 'create' } : {}),
         arguments: arguments_
       };
       const permissions = new CapabilityPermissions(
@@ -292,8 +292,8 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
       const authorize = async (...args: Parameters<SqliteApplicationInvocation['invocation']>) =>
         (await invocation.invocation(...args)).invocation;
       const tool =
-        capability === 'session.office'
-          ? localSessionOfficeTool(
+        capability === 'office.use'
+          ? createSqliteOfficeUseTool(
               db,
               (context, operation, body, key) =>
                 host.runtime.context.office.invokeWithContext(

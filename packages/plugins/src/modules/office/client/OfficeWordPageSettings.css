@@ -148,10 +148,6 @@
 .office-sheet-find-popover {
   padding-inline: 18px;
 }
-.office-sheet-find-popover .ant-popover-content {
-  width: fit-content;
-  max-width: calc(100vw - 48px);
-}
 .office-sheet-find {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 90px;

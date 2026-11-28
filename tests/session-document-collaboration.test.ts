@@ -3,12 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand, SessionDocumentReference } from '@keeco/contracts';
 import { ComputeHost, OfficeService } from '@keeco/office';
 import { InMemoryDocumentStore } from '@keeco/document';
-import {
-  createCollaborationOfficeTarget,
-  createAgentRunSessionExecutionPort
-} from '@keeco/execution-plane';
+import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import { createOfficeUseTarget } from '@keeco/plugins/documents';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
-import { verifySessionDocumentReferences } from '../packages/execution-plane/src/session-document-context.js';
+import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 
 const actor = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -75,7 +73,7 @@ async function fixture(pdfSource?: Uint8Array) {
     },
     annotations: []
   };
-  const target = createCollaborationOfficeTarget({
+  const target = createOfficeUseTarget({
     pool: {
       query: vi.fn(async () => ({ rowCount: 1, rows: [{ document_references: [reference] }] }))
     } as unknown as Pool,
@@ -96,7 +94,7 @@ async function fixture(pdfSource?: Uint8Array) {
       callId,
       attemptId: `attempt-${callId}`,
       leaseGeneration: 1,
-      capabilityId: 'session.office',
+      capabilityId: 'office.use',
       capabilityVersion: '1.0.0',
       input: {
         operation,
@@ -119,7 +117,7 @@ async function fixture(pdfSource?: Uint8Array) {
           modelSemanticDigest: null,
           agentReleaseId: null,
           tool: {
-            capability: 'session.office',
+            capability: 'office.use',
             capabilityVersion: '1.0.0',
             plugin: null,
             operations: []
@@ -134,7 +132,7 @@ async function fixture(pdfSource?: Uint8Array) {
         subject: actor.userId,
         grants: []
       },
-      target: { id: 'collaboration-office', kind: 'local-trusted' }
+      target: { id: 'office-use', kind: 'local-trusted' }
     };
   }
   return { store, service, target, reference, saved, command };
@@ -535,7 +533,7 @@ describe('document human and AI collaboration boundary', () => {
     ).toMatchObject({ outcome: 'failed', error: { code: 'review_scope_denied' } });
   });
 
-  it('limits a selected-document run to the native Office tool and refuses plugin or agent bypasses', async () => {
+  it('limits a selected-document run to discovered scoped tools and refuses unscoped tool or agent bypasses', async () => {
     const { store, reference } = await fixture();
     const runStore = new InMemoryRunStore();
     const runs = new AgentRunService({
@@ -552,8 +550,14 @@ describe('document human and AI collaboration boundary', () => {
       runs,
       runStore,
       workspaceId: 'workspace-1',
-      nativeTools: ['session.office', 'session.delegate'],
-      session: { documents: store, store: {} as never, admission: {} as never }
+      documentReferenceTools: ['documents.other', 'documents.unavailable'],
+      nativeTools: ['documents.other', 'office.use', 'session.delegate'],
+      session: {
+        store: {} as never,
+        admission: {} as never,
+        verifyDocumentReferences: (actor, references) =>
+          verifySessionDocumentReferences(store, actor, references)
+      }
     });
     const input = {
       idempotencyKey: 'test',
@@ -567,7 +571,7 @@ describe('document human and AI collaboration boundary', () => {
       }
     };
     await port.preflight(input);
-    expect(prepare.mock.calls[0]?.[0].tools).toEqual(['session.office']);
+    expect(prepare.mock.calls[0]?.[0].tools).toEqual(['documents.other']);
     expect(await port.preflight({ ...input, agentId: 'agent' })).toMatchObject({ ok: false });
     expect(
       await port.preflight({

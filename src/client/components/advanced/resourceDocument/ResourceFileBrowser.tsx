@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
@@ -97,9 +98,7 @@ export function ResourceFileBrowser({
     <ConfigProvider theme={treeTheme}>
       <nav aria-label={interfaceCopy('文档文件')}>
         {loading ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取文件…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取文件…')} />
         ) : files.length === 0 ? (
           <StatusNotice as="p" tone="neutral">
             {interfaceCopy('暂无文件')}

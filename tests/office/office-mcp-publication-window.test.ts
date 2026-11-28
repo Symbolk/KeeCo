@@ -1,17 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { officeBuiltinTools } from '../../packages/plugins/src/modules/office/tools.js';
 import { callBuiltinMcp } from '../../packages/execution-plane/src/builtin-mcp.js';
-import { localSessionOfficeTool } from '@keeco/execution-plane';
+import { createSqliteOfficeUseTool } from '@keeco/plugins/documents';
 
 afterEach(() => vi.useRealTimers());
 
-it.each(['office.export', 'session.office'])(
+it.each(['office.export', 'office.use'])(
   'keeps %s alive past the former 90-second MCP timeout during publication review',
   async (surface) => {
     vi.useFakeTimers();
     const tool =
-      surface === 'session.office'
-        ? localSessionOfficeTool({} as never, vi.fn())
+      surface === 'office.use'
+        ? createSqliteOfficeUseTool({} as never, vi.fn())
         : officeBuiltinTools({ invokeWithContext: vi.fn() } as never).find(
             (item) => item.id === 'office.export'
           )!;
@@ -23,7 +23,7 @@ it.each(['office.export', 'session.office'])(
     const pending = callBuiltinMcp(
       tool,
       {
-        ...(surface === 'session.office' ? { operation: 'export' } : {}),
+        ...(surface === 'office.use' ? { operation: 'export' } : {}),
         arguments: { documentId: 'saved-document' }
       },
       dispatch

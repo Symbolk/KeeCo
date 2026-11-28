@@ -18,6 +18,7 @@ import {
   SessionEventReader,
   withSessionActivity,
   SessionItemProjection,
+  ITEM_PROJECTION_KIND,
   SessionPreviewHub,
   readingPositionOf,
   type SessionEventAccess,
@@ -520,42 +521,63 @@ export function registerSessionEventRoutes(
         accessFor(scope, principal.userId, sessionId)
       );
       if (!('ok' in probed)) return failure(request, reply, probed);
-      // Catch the fold up before reading: items must never trail the log the
-      // client just paged through.
-      await Promise.all([
-        measure('reconcile', () => reconcileMessages(scope, sessionId)),
-        measure('activity', () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve())
-      ]);
-      const projected = await measure('projection', () => projection.advance(scope, sessionId));
       const query = request.query as Record<string, string | undefined>;
       const after = Number(query['after']);
       const before = Number(query['before']);
       const limit = Number(query['limit']);
+      const conversation = query['conversation'] === '1';
+      const beforeSeq = Number.isSafeInteger(before) && before >= 0 ? before : undefined;
+      const readHistory =
+        conversation &&
+        query['history'] === '1' &&
+        beforeSeq !== undefined &&
+        beforeSeq < Number.MAX_SAFE_INTEGER;
+      const projectedThrough = readHistory
+        ? await measure('projectionOffset', () =>
+            store.projectionOffset(scope, sessionId, ITEM_PROJECTION_KIND)
+          )
+        : undefined;
+      // A backward cursor from the authorized snapshot only needs the already
+      // folded prefix. Current approvals and run changes arrive on the live path.
+      const coveredHistory = projectedThrough !== undefined && projectedThrough >= before - 1;
+      let through = projectedThrough ?? -1;
+      if (!coveredHistory) {
+        await Promise.all([
+          measure('reconcile', () => reconcileMessages(scope, sessionId)),
+          measure(
+            'activity',
+            () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve()
+          )
+        ]);
+        through = (await measure('projection', () => projection.advance(scope, sessionId)))
+          .throughSeq;
+      }
       const page = await measure('page', () =>
         reader.items(scope, sessionId, probed.access, store, {
           ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
-          ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
-          ...(before === Number.MAX_SAFE_INTEGER && query['conversation'] === '1'
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+          ...(beforeSeq === Number.MAX_SAFE_INTEGER && conversation
             ? { includeActivePlugins: true }
             : {}),
+          ...(coveredHistory ? { includeActionable: false } : {}),
+          ...(conversation && query['roundBoundary'] === '1' ? { extendToQuestion: true } : {}),
           ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
         })
       );
       const items = await measure('hydrate', () =>
         options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items)
       );
-      const conversationEvents =
-        query['conversation'] === '1'
-          ? await measure('conversation', () =>
-              reader.conversationWindow(
-                scope,
-                sessionId,
-                probed.access,
-                items,
-                Math.max(projected.throughSeq, ...items.map((item) => Number(item.throughCursor)))
-              )
+      const conversationEvents = conversation
+        ? await measure('conversation', () =>
+            reader.conversationWindow(
+              scope,
+              sessionId,
+              probed.access,
+              items,
+              Math.max(through, ...items.map((item) => Number(item.throughCursor)))
             )
-          : undefined;
+          )
+        : undefined;
       const current = await accessFor(scope, principal.userId, sessionId);
       if (!('ok' in current)) return failure(request, reply, current);
       if (
@@ -576,19 +598,12 @@ export function registerSessionEventRoutes(
           code: 'policy_changed',
           message: '会话权限已变化，请重新读取。'
         });
-      const finalCursor = await reader.cursorAt(
-        scope,
-        sessionId,
-        probed.access,
-        projected.throughSeq
-      );
+      const finalCursor = await reader.cursorAt(scope, sessionId, probed.access, through);
       const deniedAfter = await applicationDenied(request, principal, ['sessions.read']);
       if (deniedAfter) return failure(request, reply, deniedAfter);
       return reply.send({
         ...page,
-        ...(Number.isSafeInteger(before) && before >= 0
-          ? { through: Math.max(page.through, projected.throughSeq) }
-          : {}),
+        ...(beforeSeq !== undefined ? { through: Math.max(page.through, through) } : {}),
         items: items.map((item) =>
           withSessionActivity(
             item,

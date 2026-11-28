@@ -202,6 +202,8 @@ export class SessionEventReader {
       limit?: number;
       attentionOnly?: boolean;
       includeActivePlugins?: boolean;
+      includeActionable?: boolean;
+      extendToQuestion?: boolean;
     } = {}
   ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
@@ -209,8 +211,14 @@ export class SessionEventReader {
     if (options.beforeSeq !== undefined) {
       let before = options.beforeSeq;
       let hasMore = false;
-      while (items.length <= limit) {
-        const batchSize = Math.min(200, limit + 1 - items.length);
+      let foundBoundary = false;
+      // Look past the item budget for the question at the start of the oldest
+      // included round. Bound the extra rows when a single run has a long trace.
+      const scanLimit = options.extendToQuestion ? Math.max(limit, 200) : limit;
+      for (;;) {
+        const budget = items.length < limit ? limit : scanLimit;
+        const remaining = foundBoundary ? 1 : budget + 1 - items.length;
+        const batchSize = Math.min(200, remaining);
         const batch = await projection.listItems(scope, sessionId, {
           beforeSeq: before,
           limit: batchSize
@@ -218,11 +226,18 @@ export class SessionEventReader {
         if (!batch.length) break;
         for (const item of batch) {
           if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload))) {
-            if (items.length === limit) {
+            if (items.length === scanLimit || (items.length >= limit && foundBoundary)) {
               hasMore = true;
               break;
             }
             items.push(item);
+            if (options.extendToQuestion && items.length >= limit && item.kind === 'user_message') {
+              const status = (item.payload as { status?: string } | null)?.status;
+              foundBoundary =
+                item.process?.visibility !== 'trajectory' &&
+                status !== 'queued' &&
+                status !== 'withdrawn';
+            }
           }
           before = Number(item.throughCursor);
         }
@@ -232,7 +247,7 @@ export class SessionEventReader {
       // Old unanswered questions/approvals must remain reachable even when
       // their timeline position falls outside the recent message window.
       let after = -1;
-      for (;;) {
+      while (options.includeActionable !== false) {
         const active = await projection.listItems(scope, sessionId, {
           afterSeq: after,
           actionableOnly: true,

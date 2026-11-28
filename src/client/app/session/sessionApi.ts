@@ -609,6 +609,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       limit?: number;
       signal?: AbortSignal;
       conversation?: boolean;
+      roundBoundary?: boolean;
+      history?: boolean;
     } = {}
   ): Promise<{
     items: SessionItemView[];
@@ -631,6 +633,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       ...(options.signal ? { signal: options.signal } : {}),
       query: {
         ...(options.conversation ? { conversation: '1' } : {}),
+        ...(options.roundBoundary ? { roundBoundary: '1' } : {}),
+        ...(options.history ? { history: '1' } : {}),
         ...(options.after !== undefined ? { after: String(options.after) } : {}),
         ...(options.before !== undefined ? { before: String(options.before) } : {}),
         ...(options.limit ? { limit: String(options.limit) } : {})

@@ -94,7 +94,15 @@ export default function DesktopDownloadsPage() {
         <div className="mobile-downloads-list" aria-label={interfaceCopy('手机客户端下载')}>
           {publisher.mobilePlatforms.map((platform) => {
             const title = downloadPlatformNames[platform];
-            const url = mobileReleaseUrl(publisher, platform);
+            const notesUrl = mobileReleaseUrl(publisher, platform);
+            const directUrl =
+              platform === 'android'
+                ? publisher.androidApkPath && publisher.origin + publisher.androidApkPath
+                : publisher.iosTestFlightUrl;
+            const action =
+              platform === 'android'
+                ? interfaceCopy('扫码下载 APK')
+                : interfaceCopy('扫码加入 TestFlight');
             return (
               <article className="mobile-downloads-card" key={platform}>
                 <span className="desktop-downloads-face-icon" aria-hidden="true">
@@ -104,20 +112,25 @@ export default function DesktopDownloadsPage() {
                   {title}
                   {interfaceCopy(' 客户端')}
                 </h2>
-                <span className="desktop-downloads-unavailable">
-                  {interfaceCopy('测试版与安装说明')}
-                </span>
+                {directUrl ? (
+                  <a className="mobile-downloads-link mobile-downloads-qr" href={directUrl}>
+                    <QRCode value={directUrl} size={132} />
+                    <span>{action}</span>
+                  </a>
+                ) : (
+                  <span className="desktop-downloads-unavailable">
+                    {platform === 'ios'
+                      ? interfaceCopy('暂无 TestFlight 邀请链接')
+                      : interfaceCopy('暂未提供')}
+                  </span>
+                )}
                 <a
-                  href={url}
+                  className="mobile-downloads-link"
+                  href={notesUrl}
                   target="_blank"
                   rel="noreferrer"
-                  aria-label={interfaceCopy('{{v0}} 发布页', { v0: title })}
                 >
-                  <QRCode value={url} size={132} />
-                </a>
-                <p>{interfaceCopy('扫码查看发布状态')}</p>
-                <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">
-                  {interfaceCopy('在手机上查看')}
+                  {interfaceCopy('安装说明')}
                 </a>
               </article>
             );

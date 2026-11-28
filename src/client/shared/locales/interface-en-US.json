@@ -11450,5 +11450,9 @@
   "后台网页（{{v0}}）": "Background pages ({{v0}})",
   "未发送的会话": "Unsent conversation",
   "该后台网页已关闭或无法访问。": "This background page is closed or unavailable.",
-  "无法定位后台网页，请重新点击来源图标。": "Could not locate the background page. Select its source icon to retry."
+  "无法定位后台网页，请重新点击来源图标。": "Could not locate the background page. Select its source icon to retry.",
+  "扫码下载 APK": "Scan to download the APK",
+  "扫码加入 TestFlight": "Scan to join TestFlight",
+  "暂无 TestFlight 邀请链接": "TestFlight invitation unavailable",
+  "安装说明": "Installation instructions"
 }

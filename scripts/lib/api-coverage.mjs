@@ -550,8 +550,8 @@ export async function discoverFrontend(root) {
       continue;
     }
     for (const file of files) {
-      if (!isSourceFileName(file) || CLIENT_TEST_NOISE.test(file)) continue;
       const rel = relPath(root, file);
+      if (!isSourceFileName(file) || CLIENT_TEST_NOISE.test(rel)) continue;
       const sf = parseSource(file, await readFile(file, 'utf8'));
       const ctx = foldContext(sf);
       const covered = new Set(); // literal offsets already attributed to a call

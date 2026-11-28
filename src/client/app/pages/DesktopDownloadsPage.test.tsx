@@ -15,10 +15,16 @@ const publisher = {
 };
 const desktopDownloadRoot = rootFor(publisher);
 const parseDesktopDownloads = (value: unknown) => parse(value, publisher);
-function stubCatalog(fetcher: (url: RequestInfo | URL, options?: RequestInit) => unknown) {
+function stubCatalog(
+  fetcher: (url: RequestInfo | URL, options?: RequestInit) => unknown,
+  mobileLinks = {}
+) {
   vi.stubGlobal('fetch', (url: RequestInfo | URL, options?: RequestInit) =>
     url === downloadPublisherPath
-      ? Promise.resolve({ ok: true, json: async () => ({ publisher }) })
+      ? Promise.resolve({
+          ok: true,
+          json: async () => ({ publisher: { ...publisher, ...mobileLinks } })
+        })
       : fetcher(url, options)
   );
 }
@@ -130,20 +136,33 @@ it('rejects executable links outside the public release host and duplicate targe
   expect(() => parseDesktopDownloads({ ...catalog, downloads: [entry, entry] })).toThrow();
 });
 
-it('keeps mobile QR publication pages available when the desktop catalog fails', async () => {
-  vi.stubGlobal('keecoHost', undefined);
-  stubCatalog(vi.fn().mockRejectedValue(new Error('offline')));
+it('links mobile QR codes directly to the APK and TestFlight even when the desktop catalog fails', async () => {
+  const androidApkPath = '/downloads/mobile/android/v1/KeeCo.apk';
+  const iosTestFlightUrl = 'https://testflight.apple.com/join/AbC12d34';
+  stubCatalog(vi.fn().mockRejectedValue(new Error('offline')), {
+    androidApkPath,
+    iosTestFlightUrl
+  });
   render(<DesktopDownloadsPage />);
   await screen.findByRole('alert');
-  expect(screen.getAllByText('测试版与安装说明')).toHaveLength(2);
-  for (const [platform, title] of [
-    ['android', 'Android'],
-    ['ios', 'iOS']
-  ]) {
-    const link = screen.getByRole('link', { name: `${title} 发布页` });
-    expect(link.getAttribute('href')).toBe(`${publisher.origin}/downloads/mobile/${platform}/`);
+  for (const [label, url] of [
+    ['扫码下载 APK', publisher.origin + androidApkPath],
+    ['扫码加入 TestFlight', iosTestFlightUrl]
+  ] as const) {
+    const link = screen.getByRole('link', { name: label });
+    expect(link.getAttribute('href')).toBe(url);
     expect(link.querySelector('svg, canvas')).toBeTruthy();
   }
+});
+
+it('keeps installation notes available without advertising a download QR when no direct target exists', async () => {
+  stubCatalog(vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) })));
+  render(<DesktopDownloadsPage />);
+  const links = await screen.findAllByRole('link', { name: '安装说明' });
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(
+    publisher.mobilePlatforms.map((platform) => `${publisher.origin}/downloads/mobile/${platform}/`)
+  );
+  expect(screen.queryByRole('link', { name: /扫码/ })).toBeNull();
 });
 
 it('opens architecture choices with hover or keyboard and exposes unavailable platforms honestly', async () => {

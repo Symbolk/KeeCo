@@ -89,7 +89,7 @@ it('bounds long source pages, preserves exact text, and never truncates injected
   expect(data.completeTranscript).toBe(false);
   expect(data.totalSources).toBe(85);
   expect(data.recentTranscript).toEqual([w.meeting.sources[84]]);
-  expect(data.evidenceTool).toBe('session.meeting.read');
+  expect(data.evidenceTool).toBe('meeting.transcript.read');
 });
 
 it('pins draft revisions and rechecks authorization after reading', async () => {

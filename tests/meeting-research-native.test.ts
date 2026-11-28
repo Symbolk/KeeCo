@@ -1,3 +1,4 @@
+import { meetingResearchTools } from '@keeco/plugins/meeting';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 import { expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { MEETING_RESEARCH_TOOLS, MEETING_RESEARCH_BUDGET } from '@keeco/contracts';
+import { MEETING_RESEARCH_BUDGET } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
@@ -31,7 +32,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         body.tools?.find(
           (tool: { function: { name: string } }) => tool.function.name === name.replaceAll('.', '_')
         )?.function.name;
-      const names = ['tools.load', 'session.meeting.read'];
+      const names = ['tools.load', 'meeting.transcript.read'];
       let name = step === 0 ? find(names[0]!) : step < 3 ? find(names[1]!) : undefined;
       let args: object =
         step === 0
@@ -52,11 +53,11 @@ it('automatically researches a finalized meeting in a bounded native read-only r
             }
           });
         const last = observations.at(-1);
-        if (!find('session.meeting.next') || !find('session.meeting.update')) {
+        if (!find('meeting.transcript.wait') || !find('meeting.notes.update')) {
           name = find('tools.load');
-          args = { names: ['session.meeting.next', 'session.meeting.update'] };
+          args = { names: ['meeting.transcript.wait', 'meeting.notes.update'] };
         } else if (last?.section === 'transcript' && last.items?.length) {
-          name = find('session.meeting.update');
+          name = find('meeting.notes.update');
           args = {
             expectedRevision: last.revision,
             through: last.readThrough,
@@ -72,7 +73,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         } else if (last?.final) {
           name = undefined;
         } else {
-          name = find('session.meeting.next');
+          name = find('meeting.transcript.wait');
           args = { after: 0 };
         }
         step = -1; // The following research run starts its own bounded read sequence.
@@ -308,7 +309,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
     expect(run.binding?.budget).toMatchObject(MEETING_RESEARCH_BUDGET);
     expect(
       run.binding?.tools.every((tool) =>
-        (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool.capability)
+        (meetingResearchTools as readonly string[]).includes(tool.capability)
       )
     ).toBe(true);
     expect(results.some((result) => result.includes('用户流失可能因为价格'))).toBe(true);

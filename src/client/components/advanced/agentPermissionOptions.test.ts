@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import en from '../../shared/locales/interface-en-US.json';
 import zh from '../../shared/locales/interface-zh-CN.json';
-import { agentPermissionOptions } from './agentPermissionOptions';
+import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
 import { collaborationPermissionLabels } from '../../app/pages/userTaskDefaults';
 import { approvalModeLabels } from '../../app/genui/approvalPresentation';
 

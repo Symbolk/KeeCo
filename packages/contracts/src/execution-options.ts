@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { toolApprovalModes } from '@keeco/permission-control-policy';
+import { toolApprovalModes } from './permission-control-policy.js';
 export {
   allowedToolEffectsForMode,
   modeRequiresToolApproval,
@@ -7,7 +7,7 @@ export {
   toolPermissionRule,
   toolReviewApprovalPrefix,
   type ToolApprovalMode
-} from '@keeco/permission-control-policy';
+} from './permission-control-policy.js';
 
 export const toolApprovalModeSchema = z.enum(toolApprovalModes);
 /** User task intent. Authorization and approval policy remain independent. */

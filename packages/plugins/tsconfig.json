@@ -156,7 +156,6 @@
     }
   ],
   "exclude": [
-    "src/modules/permission-control/policy/**",
     "src/modules/knowledge/engine/**",
     "src/modules/websearch/service/**",
     "src/modules/memory/engine/**",

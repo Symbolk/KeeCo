@@ -6,7 +6,7 @@ import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { permissionCommandDefinition } from '../command';
+import { permissionCommandDefinition } from '@keeco/plugins/permission-control/command-definition';
 import { ApprovalCard } from './ApprovalCard';
 import { PermissionLevel } from './PermissionLevel';
 import { PermissionLevels } from './PermissionLevels';

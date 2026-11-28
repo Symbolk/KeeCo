@@ -16,7 +16,14 @@
     },
     "./projects/package.json": "./package.json"
   },
-  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs", "dist/mobile.mjs"],
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "dist/plugin.mjs",
+    "dist/mobile.mjs",
+    "docs/overview.md",
+    "en/docs/overview.md"
+  ],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,

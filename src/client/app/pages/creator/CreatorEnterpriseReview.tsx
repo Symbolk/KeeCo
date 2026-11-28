@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
@@ -130,11 +131,7 @@ export function CreatorEnterpriseReview({
             <div>{target.name}</div>
           </div>
         </div>
-        {history.isPending && (
-          <StatusNotice tone="loading" role="status">
-            {copy('读取中')}
-          </StatusNotice>
-        )}
+        {history.isPending && <ContentState busy title={copy('读取中')} />}
         {history.isError && (
           <LoadFailure title={copy('无法读取企业审核记录')} onRetry={history.refetch} />
         )}

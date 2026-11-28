@@ -42,7 +42,7 @@ const input = (entries: McpRegistryEntry[], installed = false): Input => ({
           revision: {
             packageKey: 'linkeemem',
             digest: linkeeMemOffer.agentPlugin.digest,
-            components: [{ id: 'mcp:linkeemem', kind: 'mcp-server' }]
+            components: linkeeMemOffer.agentPlugin.components
           }
         } as Input['installations'][number]
       ]

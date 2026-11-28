@@ -121,7 +121,11 @@ export default function MemoryPage({
           layout="fill"
           tone="error"
           title={interfaceCopy('记忆暂时无法加载，请刷新重试')}
-          actions={<Button onClick={() => void scopes.refetch()}>{interfaceCopy('重试')}</Button>}
+          actions={
+            <Button type="primary" onClick={() => void scopes.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
         />
       ) : scopes.isLoading ? (
         <ContentState layout="fill" busy title={interfaceCopy('正在读取记忆')} />

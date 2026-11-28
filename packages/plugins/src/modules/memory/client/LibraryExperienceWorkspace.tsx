@@ -311,7 +311,9 @@ export function LibraryExperienceWorkspace({
           title={errorText(query.error)}
           actions={
             <>
-              <Button onClick={() => void query.refetch()}>{copy('重试')}</Button>
+              <Button type="primary" onClick={() => void query.refetch()}>
+                {copy('重试')}
+              </Button>
               {onSettings && (
                 <Button variant="outlined" onClick={onSettings}>
                   {copy('连接设置')}

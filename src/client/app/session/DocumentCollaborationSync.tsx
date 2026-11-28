@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode
@@ -24,7 +25,7 @@ type LocalDraft = {
   baseline: DocumentCollaborationState;
   state: DocumentCollaborationState;
 };
-type Sync = { ready: boolean; saveNow: () => Promise<void> };
+type Sync = { ready: boolean; saveNow: () => Promise<void>; notice?: ReactNode };
 const SyncContext = createContext<Sync>({ ready: true, saveNow: async () => {} });
 export const useDocumentCollaborationSync = () => useContext(SyncContext);
 
@@ -237,41 +238,45 @@ function DocumentSyncWorker({
     return () => window.clearTimeout(timer);
   }, [documentId, ready, officeCollaborationState, saveNow, writeDraft]);
 
-  useLayoutEffect(() => {
-    onSync({ ready, saveNow });
-  }, [onSync, ready, saveNow]);
-  return (
-    <>
-      {documentId && (!ready || saving || error) ? (
+  const notice = useMemo(
+    () =>
+      documentId && (!ready || saving || error) ? (
         <StatusNotice
           as="div"
-          tone={error ? 'error' : 'info'}
+          tone={error ? 'error' : 'loading'}
+          placement="overlay"
           className="sess-document-sync"
           role={error ? 'alert' : 'status'}
+          actions={
+            error && (
+              <>
+                <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
+                  重试
+                </ControlButton>
+                <ConfirmActionButton
+                  htmlType="button"
+                  confirmTitle="重新加载服务端记录？"
+                  confirmContent="重新加载会替换当前未保存的批注。"
+                  onConfirm={() => {
+                    failedState.current = undefined;
+                    baseline.current = undefined;
+                    removeDraft();
+                    setRetry((value) => value + 1);
+                  }}
+                >
+                  重新加载服务端记录
+                </ConfirmActionButton>
+              </>
+            )
+          }
         >
           {error || (saving ? '正在保存文档修改记录…' : '正在恢复文档修改记录…')}
-          {error ? (
-            <>
-              <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
-                重试
-              </ControlButton>
-              <ConfirmActionButton
-                htmlType="button"
-                confirmTitle="重新加载服务端记录？"
-                confirmContent="重新加载会替换当前未保存的批注。"
-                onConfirm={() => {
-                  failedState.current = undefined;
-                  baseline.current = undefined;
-                  removeDraft();
-                  setRetry((value) => value + 1);
-                }}
-              >
-                重新加载服务端记录
-              </ConfirmActionButton>
-            </>
-          ) : null}
         </StatusNotice>
-      ) : null}
-    </>
+      ) : undefined,
+    [documentId, error, ready, removeDraft, saving]
   );
+  useLayoutEffect(() => {
+    onSync({ ready, saveNow, notice });
+  }, [notice, onSync, ready, saveNow]);
+  return null;
 }

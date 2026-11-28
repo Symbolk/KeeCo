@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
@@ -147,14 +148,8 @@ export function TemplateDraftDialog({
           </div>
         ) : null}
         <div className="office-draft-files">
-          {files.isPending && (
-            <StatusNotice as="p" tone="loading" role="status">
-              {copy('正在读取资料…')}
-            </StatusNotice>
-          )}
-          {files.isError && (
-            <LoadFailure title={copy('资料读取失败')} onRetry={files.refetch} />
-          )}
+          {files.isPending && <ContentState busy title={copy('正在读取资料…')} />}
+          {files.isError && <LoadFailure title={copy('资料读取失败')} onRetry={files.refetch} />}
           {files.isSuccess && !items.length && (
             <StatusNotice as="p" tone="neutral">
               {copy(query ? '没有匹配的资料' : '暂无资料')}

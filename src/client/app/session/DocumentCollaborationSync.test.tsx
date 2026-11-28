@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DocumentCollaborationState } from '@keeco/contracts';
 import { useEffect } from 'react';
@@ -66,6 +66,7 @@ function Controls() {
         修改批注
       </button>
       <button onClick={() => void sync.saveNow().catch(() => {})}>立即保存</button>
+      <section aria-label="文档面板">{sync.notice}</section>
     </>
   );
 }
@@ -92,7 +93,10 @@ it('preserves conversation and file-browser state while replacing only the docum
   const input = screen.getByLabelText('保留的草稿');
   fireEvent.change(input, { target: { value: '继续讨论' } });
   view.rerender(page('doc'));
+  const panel = within(screen.getByRole('region', { name: '文档面板' }));
+  expect(panel.getByRole('status').classList.contains('status-notice--overlay')).toBe(true);
   await waitFor(() => expect(screen.getByLabelText('协作就绪').textContent).toBe('true'));
+  expect(panel.queryByRole('status')).toBeNull();
   expect(screen.getByLabelText('保留的草稿')).toBe(input);
   expect(input).toHaveProperty('value', '继续讨论');
   view.rerender(page('another-document'));

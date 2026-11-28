@@ -27,20 +27,21 @@ it('keeps font drafts across categories, makes exclusive effects exclusive, and 
   expect((within(dialog).getByRole('checkbox', { name: '下标' }) as HTMLInputElement).checked).toBe(
     true
   );
-  expect((within(dialog).getByRole('button', { name: '确定' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
+  const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: '确定' });
+  expect(confirm.disabled).toBe(true);
+  expect(confirm.classList.contains('ant-btn-variant-text')).toBe(true);
   expect(within(dialog).getByText('仅预览设置，暂不应用到文档')).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it('shows the three observed paragraph categories and does not offer a working apply action', () => {
+  const close = vi.fn();
   render(
     <OfficeWordSettingsDialog
       kind="paragraph"
       format={{ align: 'center', lineSpacingPercent: 150 }}
-      onClose={() => {}}
+      onClose={close}
     />
   );
   const dialog = screen.getByRole('dialog', { name: '段落' });
@@ -62,4 +63,9 @@ it('shows the three observed paragraph categories and does not offer a working a
   expect((within(dialog).getByRole('button', { name: '确定' }) as HTMLButtonElement).disabled).toBe(
     true
   );
+  const closeIcon = within(dialog).getByRole('button', { name: 'Close' });
+  expect(closeIcon.classList.contains('ant-modal-close')).toBe(true);
+  expect(closeIcon.classList.contains('ant-btn-variant-outlined')).toBe(false);
+  fireEvent.click(closeIcon);
+  expect(close).toHaveBeenCalledOnce();
 });

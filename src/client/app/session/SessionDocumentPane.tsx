@@ -35,6 +35,7 @@ export function SessionDocumentPane({
         agentEditing={editable && sync.ready}
         actionsContainer={actionsContainer}
       />
+      {sync.notice}
     </>
   );
 }

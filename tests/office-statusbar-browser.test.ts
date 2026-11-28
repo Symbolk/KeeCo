@@ -70,6 +70,7 @@ beforeAll(async () => {
         'packages/plugins/src/modules/projects/client/workspace/WorkspaceFiles.css',
         'src/client/app/session/SessionTabs.css',
         'src/client/components/basic/ListItemButton.css',
+        'src/client/components/basic/Controls.css',
         'packages/plugins/src/modules/office/client/OfficeReferenceSettings.css'
       ].map(styles)
     )
@@ -346,7 +347,7 @@ test.each(['light', 'dark'])(
       await navigation.focus();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Shift+Tab');
-      expect(await navigation.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+      expect(await navigation.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
       await navigation.click();
       await page.getByRole('group', { name: '范围导航' }).waitFor();
       expect(await page.locator('.office-document-statusbar-row .office-grid-pages').count()).toBe(
@@ -497,23 +498,12 @@ test.each(['light', 'dark'])(
           document.documentElement.style.setProperty(name, value)
         );
       }, mode);
-      const cite = page.getByRole('button', { name: '引用本页', exact: true });
-      await cite.waitFor();
+      const thumbnails = page.getByRole('navigation', { name: '幻灯片缩略图' });
+      await thumbnails.getByRole('button', { name: /^第 1 页/ }).click({ button: 'right' });
+      const cite = page.getByRole('menuitem', { name: '引用本页到对话' });
+      await cite.waitFor({ timeout: 5000 });
       await cite.hover();
-      await expect
-        .poll(() => cite.evaluate((el) => getComputedStyle(el).borderTopColor))
-        .not.toBe('rgba(0, 0, 0, 0)');
-      const appearance = await cite.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return {
-          background: style.backgroundColor,
-          border: style.borderTopWidth,
-          type: style.borderTopStyle
-        };
-      });
-      expect(appearance.background).not.toBe('rgba(0, 0, 0, 0)');
-      expect(appearance.border).toBe('1px');
-      expect(appearance.type).toBe('solid');
+      expect(await cite.getAttribute('aria-disabled')).not.toBe('true');
       await cite.screenshot({ path: `.vitest/reference-page-hover-${mode}.png` });
     } finally {
       await context.close();

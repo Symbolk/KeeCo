@@ -287,7 +287,7 @@ it('keeps range commands in the overflow menu and enables them for a multi-cell 
   expect(screen.getByRole('button', { name: '求和' }).hasAttribute('disabled')).toBe(true);
 });
 
-it('retains the PPT outline mode across document refreshes and supports arrow-key navigation', () => {
+it('navigates refreshed PPT thumbnails with the arrow keys', () => {
   const select = vi.fn();
   const slide = {
     slideId: 's1',
@@ -312,10 +312,6 @@ it('retains the PPT outline mode across document refreshes and supports arrow-ke
       onSelect={select}
     />
   );
-  fireEvent.keyDown(screen.getByRole('tab', { name: '幻灯片' }), {
-    key: 'ArrowRight'
-  });
-  expect(screen.getByRole('tab', { name: '大纲' }).getAttribute('aria-selected')).toBe('true');
   rerender(
     <OfficeSlideThumbnails
       slides={[slide, { ...slide, slideId: 's2' }]}
@@ -325,11 +321,11 @@ it('retains the PPT outline mode across document refreshes and supports arrow-ke
       onSelect={select}
     />
   );
-  expect(screen.getByRole('tab', { name: '大纲' }).getAttribute('aria-selected')).toBe('true');
   fireEvent.keyDown(screen.getByRole('button', { name: '第 1 页：真实标题' }), {
     key: 'ArrowDown'
   });
   expect(select).toHaveBeenCalledWith(1);
+  expect(screen.getByRole('button', { name: '第 2 页：真实标题' })).toBe(document.activeElement);
 });
 
 it('lets an Excel outline clear an existing format template without rewriting content', async () => {

@@ -62,7 +62,7 @@ export function OfficeSheetSizeDialog({
             {interfaceCopy('取消')}
           </Button>
           <Button
-            type="text"
+            type="primary"
             disabled={locked || value === null}
             title={locked ? interfaceCopy('请先保存当前草稿') : undefined}
             onClick={apply}

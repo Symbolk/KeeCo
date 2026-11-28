@@ -1485,6 +1485,7 @@ function EditableOfficeDocument({
           action={
             uncertain ? (
               <Button
+                variant="outlined"
                 size="small"
                 disabled={Boolean(busy)}
                 onClick={() => void session.retryPending()}

@@ -140,10 +140,10 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       sideEffect: 'idempotent'
     }));
     catalogue.push({
-      id: 'session.office',
+      id: 'office.use',
       title: 'Office',
       domain: '办公文档',
-      capability: 'session.office',
+      capability: 'office.use',
       schema: { type: 'object' },
       registered: true,
       sideEffect: 'idempotent'
@@ -257,7 +257,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     delete scope.officeTask.attachment;
     scope.officeTask.actions = Object.fromEntries(
       Object.entries(scope.officeTask.actions).filter(
-        ([id]) => id === 'session.office' || PPT_TASK_OPERATIONS.some((op) => id === 'office.' + op)
+        ([id]) => id === 'office.use' || PPT_TASK_OPERATIONS.some((op) => id === 'office.' + op)
       )
     );
     db.prepare('UPDATE capability_task_delegations SET scope=?').run(JSON.stringify(scope));
@@ -273,8 +273,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     delete scope.officeTask.attachment;
     scope.officeTask.actions = Object.fromEntries(
       Object.entries(scope.officeTask.actions).filter(
-        ([id]) =>
-          id === 'session.office' || WORD_TASK_OPERATIONS.some((op) => id === 'office.' + op)
+        ([id]) => id === 'office.use' || WORD_TASK_OPERATIONS.some((op) => id === 'office.' + op)
       )
     );
     db.prepare('UPDATE capability_task_delegations SET scope=?').run(JSON.stringify(scope));
@@ -456,19 +455,19 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
   });
   it('uses the same scope for native and registered operation envelopes', async () => {
     expect(
-      await permissions.officeTaskAllows(root, 'session.office', {
+      await permissions.officeTaskAllows(root, 'office.use', {
         operation: writeOperation,
         arguments: { documentId }
       })
     ).toBe(true);
     expect(
-      await permissions.officeTaskAllows(root, 'session.office', {
+      await permissions.officeTaskAllows(root, 'office.use', {
         operation: 'confirm',
         arguments: { documentId }
       })
     ).toBe(false);
     expect(
-      await permissions.officeTaskAllows(root, 'session.office', {
+      await permissions.officeTaskAllows(root, 'office.use', {
         operation: writeOperation,
         arguments: { documentId: newEntityId() }
       })
@@ -479,7 +478,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       'tool',
       'completed',
       JSON.stringify({
-        executionPin: { capability: 'session.office' },
+        executionPin: { capability: 'office.use' },
         arguments: { operation: writeOperation, arguments: { documentId } }
       }),
       JSON.stringify({
@@ -645,7 +644,8 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       root.binding = {
         agent: { agentId: newEntityId(), installationId: newEntityId() }
       } as unknown as RunRecord['binding'];
-    expect(await allows()).toBe(false);
+    // The mode and resource policy are rechecked. A revision bump alone does not revoke the task grant.
+    expect(await allows()).toBe(boundary === 'policy');
   });
   it('requires the original successful creation receipt, not a latest edit/read or copied result', async () => {
     db.exec("UPDATE agent_call_correlations SET receipt=json_set(receipt,'$.outcome','failed')");

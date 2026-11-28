@@ -20,7 +20,7 @@ import { withDataHistoryEvidence } from '../apps/api/src/local-data-history-evid
 
 // Session and source-authority protocol tests; the native host suite covers
 // actual Office document bytes, permissions, cropper and production assembly.
-async function world(tool = 'session.office') {
+async function world(tool = 'office.use') {
   const f = await evidenceFixture();
   const trace = {
     ...f.trace,
@@ -29,7 +29,7 @@ async function world(tool = 'session.office') {
       ...f.trace.invocation,
       name: tool,
       arguments:
-        tool === 'session.office'
+        tool === 'office.use'
           ? f.trace.invocation.arguments
           : JSON.stringify({ arguments: JSON.parse(f.trace.invocation.arguments).arguments })
     },
@@ -79,7 +79,7 @@ it('rejects original Office history before native text assembly when its source 
 });
 
 it.each(['office.create', 'office.inspect', 'office.export', 'office.capabilities'])(
-  'checks historical %s through the same source authority as session.office',
+  'checks historical %s through the same source authority as office.use',
   async (tool) => {
     const w = await world(tool);
     w.authorizeSource.mockResolvedValue(false);
@@ -233,7 +233,7 @@ it('delegates summary-only input to the original summary source reader before di
   // Protocol routing test; original Session item/ledger verification belongs to the real reader suites.
   const check = vi.fn(
     async (_run: unknown, _summary: unknown, accepts: (tool: string) => boolean) => {
-      expect(accepts('session.office')).toBe(true);
+      expect(accepts('office.use')).toBe(true);
       expect(accepts('office.inspect')).toBe(true);
       expect(accepts('data.read')).toBe(false);
     }
@@ -272,7 +272,7 @@ it('revalidates current Run authority after awaited summary source authorization
 async function copyWorld(
   part: 'result' | 'arguments',
   withLineage = true,
-  sourceTool = 'session.office'
+  sourceTool = 'office.use'
 ) {
   const w = await world();
   const original: RunToolEvidence = {
@@ -465,7 +465,7 @@ it.each([false, true])(
 it.each(['office', 'data'] as const)(
   'rechecks a %s copy after a direct source tail check revokes it',
   async (domain) => {
-    const sourceTool = domain === 'office' ? 'session.office' : 'data.read';
+    const sourceTool = domain === 'office' ? 'office.use' : 'data.read';
     const w = await copyWorld('result', true, sourceTool);
     const copy = sessionToolEvidence(w.run.input.sessionContext!.sections)[0]!;
     const direct = {

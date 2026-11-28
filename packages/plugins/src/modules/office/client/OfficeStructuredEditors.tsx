@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { DocumentCellInput } from '@keeco/components/basic';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -3551,7 +3552,6 @@ export function OfficeSheetEditor({
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
-  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
@@ -4385,14 +4385,15 @@ export function OfficeSheetEditor({
               onSelection({ sheetId: item.sheetId, label: item.name });
             }}
             type="text"
-            className={item.tabColor ? 'office-sheet-tab-colored' : undefined}
-            style={
-              item.tabColor
-                ? ({ '--office-sheet-tab-color': item.tabColor } as CSSProperties)
-                : undefined
-            }
           >
             {item.name}
+            {(item.tabColor || item.sheetId === sheet.sheetId) && (
+              <span
+                aria-hidden="true"
+                className="office-sheet-tab-indicator"
+                style={item.tabColor ? { backgroundColor: item.tabColor } : undefined}
+              />
+            )}
           </TextButton>
         </Dropdown>
       ))}
@@ -4842,9 +4843,11 @@ export function OfficeSheetEditor({
         </StatusNotice>
       ) : null}
       {sheetWindow.loading ? (
-        <StatusNotice as="p" tone="loading" className="office-grid-status" role="status">
-          {interfaceCopy('正在加载此区域…')}
-        </StatusNotice>
+        <ContentState
+          busy
+          title={interfaceCopy('正在加载此区域…')}
+          className="office-grid-status"
+        />
       ) : null}
       {sheetWindow.error ? (
         <StatusNotice as="div" tone="error" className="office-grid-status" role="alert">
@@ -5313,6 +5316,7 @@ export function OfficeSheetEditor({
                 }}
               >
                 <TextInput
+                  size="small"
                   aria-label={interfaceCopy('跳转到单元格')}
                   title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
                   value={address}
@@ -5323,6 +5327,7 @@ export function OfficeSheetEditor({
               <MultilineInput
                 aria-label={interfaceCopy('单元格值或公式')}
                 className="office-sheet-formula-value"
+                size="small"
                 autoSize={{ minRows: 1, maxRows: 1 }}
                 value={valueOf(activeCell)}
                 disabled={cellLocked}
@@ -5404,6 +5409,7 @@ export function OfficeSheetEditor({
               onOpenChange={setRangeOpen}
               trigger={(open) => (
                 <TextButton
+                  hoverStyle="highlight"
                   type="text"
                   htmlType="button"
                   ref={rangeTrigger}
@@ -5428,6 +5434,7 @@ export function OfficeSheetEditor({
                     })}
                   </strong>
                   <TextButton
+                    hoverStyle="highlight"
                     htmlType="button"
                     type="text"
                     aria-label={interfaceCopy('关闭范围')}
@@ -5444,6 +5451,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('行步长：50，列步长：20')}
                 </small>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-up"
                   aria-label={interfaceCopy('上一段')}
                   title={interfaceCopy('上一段')}
@@ -5455,6 +5463,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('上一段')}
                 </TextButton>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-down"
                   aria-label={interfaceCopy('下一段')}
                   title={interfaceCopy('下一段')}
@@ -5466,6 +5475,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('下一段')}
                 </TextButton>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-left"
                   aria-label={interfaceCopy('前一组列')}
                   title={interfaceCopy('前一组列')}
@@ -5477,6 +5487,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('前一组列')}
                 </TextButton>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-right"
                   aria-label={interfaceCopy('后一组列')}
                   title={interfaceCopy('后一组列')}

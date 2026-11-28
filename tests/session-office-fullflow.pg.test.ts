@@ -43,7 +43,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
     );
     if (!loaded.database) throw new Error('Integration database required');
-    const schema = `session_office_flow_${randomBytes(8).toString('hex')}`;
+    const schema = `office_use_flow_${randomBytes(8).toString('hex')}`;
     const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => {});
     const directory = await mkdtemp(join(tmpdir(), 'keeco-office-flow-'));
@@ -55,7 +55,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const body = JSON.parse(raw) as Request;
       requests.push(body);
       const office = body.tools?.find((tool) =>
-        ['session_office', 'session.office'].includes(tool.function.name)
+        ['office_use', 'office.use'].includes(tool.function.name)
       );
       const finish = body.tools?.find((tool) =>
         ['agent_finish', 'agent.finish'].includes(tool.function.name)
@@ -75,7 +75,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       if ((!office || !finish) && discover) {
         message = tool(
           discover.function.name,
-          { names: ['session.office', 'agent.finish'] },
+          { names: ['office.use', 'agent.finish'] },
           'discover-document-tools'
         );
       } else if (office && finish) {
@@ -278,7 +278,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           [sessionId]
         )
       ).rows;
-      const officeCalls = calls.filter((call) => call.capability_id === 'session.office');
+      const officeCalls = calls.filter((call) => call.capability_id === 'office.use');
       expect(officeCalls).toHaveLength(2);
       expect(officeCalls.map((call) => [call.status, call.attempt_count])).toEqual([
         ['succeeded', 1],
@@ -331,9 +331,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       expect((await built.app.inject({ url: contentUrl('v2') })).statusCode).toBe(401);
       expect(
         requests.filter((request) =>
-          request.tools?.some((tool) =>
-            ['session_office', 'session.office'].includes(tool.function.name)
-          )
+          request.tools?.some((tool) => ['office_use', 'office.use'].includes(tool.function.name))
         )
       ).toHaveLength(3);
       // Replaying the same client token after a process restart cannot create
@@ -386,7 +384,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       expect(
         (
           await pool.query(
-            "SELECT count(*)::int AS n FROM agent_calls WHERE capability_id='session.office' AND run_id IN (SELECT id FROM agent_runs WHERE session_id=$1)",
+            "SELECT count(*)::int AS n FROM agent_calls WHERE capability_id='office.use' AND run_id IN (SELECT id FROM agent_runs WHERE session_id=$1)",
             [sessionId]
           )
         ).rows[0]?.n

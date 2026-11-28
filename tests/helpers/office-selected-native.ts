@@ -22,11 +22,11 @@ import {
   SessionEvidenceReader,
   SessionModelMessages,
   SqliteSessionMessageEvidenceSource,
-  nativeSessionHistoryContext,
-  createSqliteSessionOfficeAuthorizer
+  nativeSessionHistoryContext
 } from '@keeco/execution-plane';
+import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 import { createRunToolApprovalPolicyCore } from '../../packages/execution-plane/src/harness/approval-core.js';
-import { verifySessionDocumentReferences } from '../../packages/execution-plane/src/session-document-context.js';
+import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { setLocalPluginAvailability } from './local-application-permissions.js';
 import { hostPluginBinding } from './host-plugin.js';
@@ -228,7 +228,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
               capability,
               capabilityVersion: '1.0.0',
               plugin: null,
-              ...(capability === 'session.office' ? { component: documentComponent } : {}),
+              ...(capability === 'office.use' ? { component: documentComponent } : {}),
               operations: []
             })),
             targetRequirements: {
@@ -244,8 +244,8 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           sections: { role: 'notice'; inputId: null; text: string }[] = []
         ) => {
           const capabilities = sections.length
-            ? ['session.office', 'session.evidence.read']
-            : ['session.office'];
+            ? ['office.use', 'session.evidence.read']
+            : ['office.use'];
           const binding = bindingFor(capabilities);
           const draft = await sessions.admission.createDraft(
             owner.tenantId,
@@ -316,7 +316,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
           const run = (await store.getRun(runId))!;
           const invoke = async (callId: string, args: Record<string, unknown>) => {
-            const definition = permissions.definition('session.office', run)!;
+            const definition = permissions.definition('office.use', run)!;
             if (!('schema' in definition) || !('sideEffect' in definition))
               throw new Error('definition missing');
             const reference = {
@@ -339,8 +339,8 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
                 runId,
                 tenantId: owner.tenantId,
                 callId,
-                capabilityId: 'session.office',
-                toolName: 'session.office',
+                capabilityId: 'office.use',
+                toolName: 'office.use',
                 toolSchema: definition.schema,
                 arguments: args,
                 sideEffect: definition.sideEffect,
@@ -357,17 +357,17 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
                 ownership,
                 callId: dispatch.callId,
                 attemptId: dispatch.attemptId,
-                providerOrTool: 'session.office',
+                providerOrTool: 'office.use',
                 kind: 'tool',
                 intent: {
-                  executionPin: { capability: 'session.office' },
+                  executionPin: { capability: 'office.use' },
                   arguments: args,
                   sideEffect: definition.sideEffect,
                   schemaDigest: `sha256:${createHash('sha256').update(JSON.stringify(definition.schema)).digest('hex')}`
                 }
               })
             ).toMatchObject({ state: 'new' });
-            const value = await native.invokeTool('session.office', args, run, undefined, {
+            const value = await native.invokeTool('office.use', args, run, undefined, {
               callId,
               native: dispatch
             });
@@ -376,7 +376,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
                 runId,
                 callId: dispatch.callId,
                 attemptId: dispatch.attemptId,
-                providerOrTool: 'session.office',
+                providerOrTool: 'office.use',
                 kind: 'tool',
                 writerFence: ownership.writerFence
               },
@@ -653,7 +653,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
                 kind: 'tool',
                 runId: origin.run.id,
                 callId,
-                tool: 'session.office',
+                tool: 'office.use',
                 sourceInputSeq: origin.run.input.sessionContext!.sourceInputSeq
               },
               now: new Date()
@@ -819,7 +819,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           ]
         );
         const execution = await openRun(references);
-        const authorize = createSqliteSessionOfficeAuthorizer(db);
+        const authorize = createSqliteOfficeUseAuthorizer(db);
         expect(
           await authorize({
             runId: execution.run.id,
@@ -939,7 +939,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
               kind: 'tool',
               runId: execution.run.id,
               callId: 'tool:inspect',
-              tool: 'session.office',
+              tool: 'office.use',
               sourceInputSeq: 1
             },
             now: new Date()

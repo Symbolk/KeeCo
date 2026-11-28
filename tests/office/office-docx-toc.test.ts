@@ -80,9 +80,7 @@ it('still inserts a table of contents when the body has ordinary internal links'
   // entry" (a non-heading paragraph that is one internal link), not on `_Toc_`.
   const entries = (engine.inspect(result).metadata.blocks as Block[]).filter(
     (b) =>
-      !/^Heading/i.test(b.style ?? '') &&
-      b.runs?.length === 1 &&
-      b.runs[0]?.link?.startsWith('#')
+      !/^Heading/i.test(b.style ?? '') && b.runs?.length === 1 && b.runs[0]?.link?.startsWith('#')
   );
   expect(entries.map((b) => b.text)).toEqual(['第一章', '第一节']);
   expect(entries[0]!.runs![0]!.link).toBe('#Jump');
@@ -97,7 +95,14 @@ it('rejects a document without headings', () => {
 
 it('reuses a heading that already carries a bookmark instead of adding a second', () => {
   const withBookmark = engine.apply(headingsDoc(), [
-    { type: 'setBookmark', blockId: 'p2', start: 0, count: 3, expectedText: '第一章', name: 'Intro' }
+    {
+      type: 'setBookmark',
+      blockId: 'p2',
+      start: 0,
+      count: 3,
+      expectedText: '第一章',
+      name: 'Intro'
+    }
   ]).document;
   const result = engine.apply(withBookmark, [{ type: 'insertTableOfContents' }]).document;
   const blocks = engine.inspect(result).metadata.blocks as Block[];

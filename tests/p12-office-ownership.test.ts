@@ -18,10 +18,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand } from '@keeco/contracts';
 import type { OfficeInvocationContext } from '@keeco/office';
 import {
-  COLLABORATION_OFFICE_CAPABILITY,
-  createCollaborationOfficeTarget,
+  OFFICE_USE_CAPABILITY,
+  createOfficeUseTarget,
   type OfficeReleaseReporter
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/documents';
 import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 
 function command(attemptId = 'attempt-1'): ExecutionCommand {
@@ -29,7 +29,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
     callId: 'call-1',
     attemptId,
     leaseGeneration: 1,
-    capabilityId: COLLABORATION_OFFICE_CAPABILITY,
+    capabilityId: OFFICE_USE_CAPABILITY,
     capabilityVersion: '1.0.0',
     input: {
       operation: 'create',
@@ -52,7 +52,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
         modelSemanticDigest: null,
         agentReleaseId: null,
         tool: {
-          capability: COLLABORATION_OFFICE_CAPABILITY,
+          capability: OFFICE_USE_CAPABILITY,
           capabilityVersion: '1.0.0',
           plugin: null,
           operations: []
@@ -67,7 +67,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
       subject: 'user-1',
       grants: []
     },
-    target: { id: 'collaboration-office', kind: 'local-trusted' }
+    target: { id: 'office-use', kind: 'local-trusted' }
   };
 }
 
@@ -82,7 +82,7 @@ const BUSINESS_RESULT = { documentId: 'office-document', version: 2 };
 describe('P12/B05 — per-call release failures never forge the business receipt (V87)', () => {
   it('business success + scope release failure: receipt stays succeeded, failure recorded beside it', async () => {
     const failures: string[] = [];
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       invoke: async (
@@ -117,7 +117,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
 
   it('business failure + release failure: the receipt keeps the business code; the release is recorded separately', async () => {
     const failures: string[] = [];
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       invoke: async (
@@ -147,7 +147,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
 
   it('a call-lease release failure is reported without touching the settled result', async () => {
     const failures: string[] = [];
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       acquireCallLease: async () => ({
@@ -178,7 +178,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
 
   it('a missing scope report is a visible contract breach, never a silent confirmation', async () => {
     const failures: string[] = [];
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       invoke: async () => BUSINESS_RESULT
@@ -194,7 +194,7 @@ describe('P12/B05 — per-call release failures never forge the business receipt
 
   it('all resources released: the receipt confirms release and nothing is diagnosed', async () => {
     const failures: string[] = [];
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: authorizedPool(),
       onResourceFailure: (message) => failures.push(message),
       acquireCallLease: async () => ({
@@ -226,7 +226,7 @@ describe('P12/B05 — one installation revocation never closes other resources (
     // per-call scopes come and go, it is never released by a call.
     const sharedService = { invocations: 0, released: false };
     const perCallScopes: { released: boolean }[] = [];
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: authorizedPool(),
       invoke: async (
         _context: OfficeInvocationContext,

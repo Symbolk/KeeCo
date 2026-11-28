@@ -140,7 +140,7 @@ export interface UseSessionViewResult {
   archive: () => Promise<void>;
   refresh: () => Promise<void>;
   reconnect: () => Promise<void>;
-  loadOlder: () => Promise<void>;
+  loadOlder: (until?: 'question') => Promise<void>;
   hasOlder: boolean;
   loadingOlder: boolean;
   olderHistoryFailed: boolean;
@@ -159,6 +159,7 @@ export function useSessionView(
   const sessionApi = useSessionApi();
   const { sendSessionInput } = useSessionSubmission();
   const remoteSession = useRemoteSession();
+  const localTimeline = !remoteSession;
   const {
     archiveSession,
     getSessionDetail,
@@ -350,6 +351,7 @@ export function useSessionView(
         getSessionItems(sessionId, {
           conversation: true,
           limit: replace ? TIMELINE_PAGE_SIZE : 200,
+          ...(replace && localTimeline ? { roundBoundary: true } : {}),
           ...(replace ? { before: Number.MAX_SAFE_INTEGER } : { after }),
           signal: controller.signal
         });
@@ -501,7 +503,15 @@ export function useSessionView(
       }
       controller.abort();
     }
-  }, [sessionId, userId, identity, applyTailEnvelope, revokeAccess, completeOpening]);
+  }, [
+    sessionId,
+    userId,
+    identity,
+    localTimeline,
+    applyTailEnvelope,
+    revokeAccess,
+    completeOpening
+  ]);
 
   useEffect(() => {
     accessEpoch.current += 1;
@@ -616,122 +626,129 @@ export function useSessionView(
     return () => window.clearTimeout(timer);
   }, [state.needsResync, state.itemsBehind, state.status, sessionId, loadDetail, loadItems]);
 
-  const loadOlder = useCallback(async () => {
-    if (!sessionId || olderLoad.current || !hasOlder || accessRevoked.current) return;
-    const controller = new AbortController();
-    olderLoad.current = controller;
-    setLoadingOlder(true);
-    setOlderHistoryFailed(false);
-    let before = oldest.current;
-    let hasNativeOlder = nativeHasOlder.current;
-    const inheritedBefore = originBefore.current;
-    const policy = loadedPolicy.current;
-    const current = () =>
-      !controller.signal.aborted &&
-      activeSession.current === sessionId &&
-      activeIdentity.current === identity;
-    try {
-      const items = new Map<string, SessionItemView>();
-      const conversationEvents: import('@keeco/contracts').SessionConversationEvent[] = [];
-      const knownReplies = new Set(
-        Object.values(stateRef.current.items).flatMap((item) => {
-          const reply = historyReply(item);
-          return reply?.runId ? [reply.runId] : [];
-        })
-      );
-      let foundEarlierMessage = false;
-      let limit = TIMELINE_PAGE_SIZE;
-      // A window can contain only steps from an already visible turn. Keep
-      // reading under the same request until there is another message or the start.
-      while (hasNativeOlder && !foundEarlierMessage) {
-        const page = await getSessionItems(sessionId, {
-          conversation: true,
-          before,
-          limit,
-          signal: controller.signal
-        });
+  const loadOlder = useCallback(
+    async (until?: 'question') => {
+      if (!sessionId || olderLoad.current || !hasOlder || accessRevoked.current) return;
+      const controller = new AbortController();
+      olderLoad.current = controller;
+      setLoadingOlder(true);
+      setOlderHistoryFailed(false);
+      let before = oldest.current;
+      let hasNativeOlder = nativeHasOlder.current;
+      const inheritedBefore = originBefore.current;
+      const policy = loadedPolicy.current;
+      const current = () =>
+        !controller.signal.aborted &&
+        activeSession.current === sessionId &&
+        activeIdentity.current === identity;
+      try {
+        const items = new Map<string, SessionItemView>();
+        const conversationEvents: import('@keeco/contracts').SessionConversationEvent[] = [];
+        const knownReplies = new Set(
+          Object.values(stateRef.current.items).flatMap((item) => {
+            const reply = historyReply(item);
+            return reply?.runId ? [reply.runId] : [];
+          })
+        );
+        let foundEarlierMessage = false;
+        let limit = TIMELINE_PAGE_SIZE;
+        // Folded process steps do not make a new slice of chat history. To restore
+        // a visible round, continue past earlier replies until reaching its question.
+        while (hasNativeOlder && !foundEarlierMessage) {
+          const page = await getSessionItems(sessionId, {
+            conversation: true,
+            ...(localTimeline ? { history: true, roundBoundary: true } : {}),
+            before,
+            limit,
+            signal: controller.signal
+          });
+          if (!current()) return;
+          if (
+            policy !== loadedPolicy.current ||
+            (page.policyRevision !== undefined && page.policyRevision !== policy)
+          ) {
+            await loadDetail();
+            return;
+          }
+          if (
+            page.hasMore &&
+            (before === undefined || page.before === undefined || page.before >= before)
+          ) {
+            setOlderHistoryFailed(true);
+            return;
+          }
+          for (const item of page.items) {
+            const known = items.get(item.itemId);
+            if (!known || item.revision > known.revision) items.set(item.itemId, item);
+            if (stateRef.current.items[item.itemId]) continue;
+            const reply = historyReply(item);
+            const status = (item.payload as { status?: string } | null)?.status;
+            if (
+              (item.kind === 'user_message' &&
+                item.process?.visibility !== 'trajectory' &&
+                status !== 'queued' &&
+                status !== 'withdrawn') ||
+              (until !== 'question' && reply && (!reply.runId || !knownReplies.has(reply.runId)))
+            )
+              foundEarlierMessage = true;
+          }
+          if (page.conversationEvents) conversationEvents.push(...page.conversationEvents);
+          before = page.before;
+          hasNativeOlder = page.hasMore === true;
+          limit = HISTORY_SCAN_PAGE_SIZE;
+        }
+        const originLimit = foundEarlierMessage
+          ? TIMELINE_PAGE_SIZE - items.size
+          : TIMELINE_PAGE_SIZE;
+        const inherited =
+          !hasNativeOlder && originLimit > 0 && inheritedBefore > 0
+            ? await getSessionForkOrigin(sessionId, {
+                before: inheritedBefore,
+                limit: originLimit,
+                signal: controller.signal
+              })
+            : undefined;
         if (!current()) return;
         if (
           policy !== loadedPolicy.current ||
-          (page.policyRevision !== undefined && page.policyRevision !== policy)
+          (inherited !== undefined && inherited.policyRevision !== policy)
         ) {
           await loadDetail();
           return;
         }
-        if (
-          page.hasMore &&
-          (before === undefined || page.before === undefined || page.before >= before)
-        ) {
+        if (inherited && inherited.before >= inheritedBefore) {
           setOlderHistoryFailed(true);
           return;
         }
-        for (const item of page.items) {
-          const known = items.get(item.itemId);
-          if (!known || item.revision > known.revision) items.set(item.itemId, item);
-          if (stateRef.current.items[item.itemId]) continue;
-          const reply = historyReply(item);
-          const status = (item.payload as { status?: string } | null)?.status;
-          if (
-            (item.kind === 'user_message' && status !== 'queued' && status !== 'withdrawn') ||
-            (reply && (!reply.runId || !knownReplies.has(reply.runId)))
-          )
-            foundEarlierMessage = true;
+        oldest.current = before;
+        nativeHasOlder.current = hasNativeOlder;
+        if (inherited) {
+          originBefore.current = inherited.before;
+          setInheritedMessages((previous) => [...inherited.messages, ...previous]);
         }
-        if (page.conversationEvents) conversationEvents.push(...page.conversationEvents);
-        before = page.before;
-        hasNativeOlder = page.hasMore === true;
-        limit = HISTORY_SCAN_PAGE_SIZE;
+        setShowForkOrigin(!hasNativeOlder);
+        setHasOlder(hasNativeOlder || originBefore.current > 0);
+        dispatch({
+          type: 'olderItemsLoaded',
+          items: [...items.values()].sort(
+            (a, b) => Number(a.throughCursor) - Number(b.throughCursor)
+          ),
+          conversationEvents: conversationEvents.length ? conversationEvents : undefined
+        });
+      } catch (error) {
+        if (current()) {
+          if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
+          else setOlderHistoryFailed(true);
+        }
+      } finally {
+        if (olderLoad.current === controller) {
+          olderLoad.current = null;
+          setLoadingOlder(false);
+        }
       }
-      const originLimit = foundEarlierMessage
-        ? TIMELINE_PAGE_SIZE - items.size
-        : TIMELINE_PAGE_SIZE;
-      const inherited =
-        !hasNativeOlder && originLimit > 0 && inheritedBefore > 0
-          ? await getSessionForkOrigin(sessionId, {
-              before: inheritedBefore,
-              limit: originLimit,
-              signal: controller.signal
-            })
-          : undefined;
-      if (!current()) return;
-      if (
-        policy !== loadedPolicy.current ||
-        (inherited !== undefined && inherited.policyRevision !== policy)
-      ) {
-        await loadDetail();
-        return;
-      }
-      if (inherited && inherited.before >= inheritedBefore) {
-        setOlderHistoryFailed(true);
-        return;
-      }
-      oldest.current = before;
-      nativeHasOlder.current = hasNativeOlder;
-      if (inherited) {
-        originBefore.current = inherited.before;
-        setInheritedMessages((previous) => [...inherited.messages, ...previous]);
-      }
-      setShowForkOrigin(!hasNativeOlder);
-      setHasOlder(hasNativeOlder || originBefore.current > 0);
-      dispatch({
-        type: 'olderItemsLoaded',
-        items: [...items.values()].sort(
-          (a, b) => Number(a.throughCursor) - Number(b.throughCursor)
-        ),
-        conversationEvents: conversationEvents.length ? conversationEvents : undefined
-      });
-    } catch (error) {
-      if (current()) {
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) revokeAccess();
-        else setOlderHistoryFailed(true);
-      }
-    } finally {
-      if (olderLoad.current === controller) {
-        olderLoad.current = null;
-        setLoadingOlder(false);
-      }
-    }
-  }, [sessionId, identity, hasOlder, loadDetail, revokeAccess]);
+    },
+    [sessionId, identity, localTimeline, hasOlder, loadDetail, revokeAccess]
+  );
 
   // ---- SSE tail ------------------------------------------------------------------
 
@@ -1050,9 +1067,13 @@ export function useSessionView(
           query.delete('project');
           query.delete('prompt');
           const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
-          if (result.disposition === 'scheduled' && actor === entryActor.current && home) {
-            if (beginOpening) beginOpening(result.sessionId, text);
-            else firstMessageHandoff = { actor, sessionId: result.sessionId, text };
+          if (
+            result.disposition === 'scheduled' &&
+            actor === entryActor.current &&
+            !remoteSession
+          ) {
+            firstMessageHandoff = { actor, sessionId: result.sessionId, text };
+            if (home) beginOpening?.(result.sessionId, text);
           }
           await navigate(
             `/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`,

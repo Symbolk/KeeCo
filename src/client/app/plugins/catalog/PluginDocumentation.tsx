@@ -9,7 +9,10 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { omitPluginImplementationSections, pluginUsageFiles } from './pluginUsageDocumentation';
 import './PluginDocumentation.css';
+
+const usagePlugins = [omitPluginImplementationSections];
 
 const ResourceFrontmatter = lazy(
   () => import('@keeco/components/advanced/resourceDocument/ResourceFrontmatter')
@@ -41,7 +44,7 @@ export function resolvePluginDocument(
 }
 
 export function PluginDocumentation({
-  files,
+  files: providedFiles,
   markdown,
   documentTitle,
   initialPath = 'README.md',
@@ -54,6 +57,7 @@ export function PluginDocumentation({
   presentation?: 'files' | 'reading';
 }) {
   const { i18n } = useTranslation();
+  const files = presentation === 'reading' ? pluginUsageFiles(providedFiles) : providedFiles;
   const locale = i18n.language.startsWith('en') ? 'en' : 'zh';
   const [selected, setSelected] = useState(initialPath);
   const article = useRef<HTMLElement>(null);
@@ -69,7 +73,8 @@ export function PluginDocumentation({
     article.current?.focus({ preventScroll: true });
   }, [selected, presentation]);
   const requested = files.find((file) => file.path === selected);
-  const logicalPath = requested?.documentPath ?? selected;
+  const logicalPath =
+    requested?.documentPath ?? requested?.path ?? files[0]?.documentPath ?? files[0]?.path;
   const localized = files.find(
     (file) => (file.documentPath ?? file.path) === logicalPath && file.language === locale
   );
@@ -87,7 +92,7 @@ export function PluginDocumentation({
           localizedAssetField(current, 'title', i18n.language) || interfaceCopy('插件说明')
         }
       >
-        {frontmatter && (
+        {frontmatter && presentation === 'files' && (
           <Suspense
             fallback={
               <p className="plugin-documentation-source">{interfaceCopy('正在读取技能信息…')}</p>
@@ -104,6 +109,7 @@ export function PluginDocumentation({
           <ResourceDocument
             showContents={presentation !== 'reading'}
             markdown={markdownBody}
+            remarkPlugins={presentation === 'reading' ? usagePlugins : undefined}
             documentTitle={documentTitle}
             components={{
               a({ href, children }) {
@@ -175,8 +181,7 @@ export function PluginDocumentation({
                     aria-current={file.path === current?.path ? 'page' : undefined}
                     onClick={() => openDocument(file.path)}
                   >
-                    {localizedAssetField(file, 'title', i18n.language) || file.path}
-                    <span className="plugin-documentation-path">{file.path}</span>
+                    {localizedAssetField(file, 'title', i18n.language) || interfaceCopy('插件说明')}
                   </ControlButton>
                 </li>
               ))}

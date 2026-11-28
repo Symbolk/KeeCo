@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
-import { UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import {
+  UIAvailabilityContext,
+  UISurfaceProvider,
+  UISurfaceRegistry
+} from '@keeco/shared/pluginUI/index';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import {
   MeetingUIContext,
   MeetingUIRegistry,
@@ -8,8 +13,51 @@ import {
 } from '@keeco/plugins/meeting/client';
 import { createApplicationUI, type UIPluginSnapshot } from './runtime';
 import type { ClientModuleDescriptor } from './clientModules';
-import type { Context } from '@keeco/cordis';
+import { Context } from '@keeco/cordis';
 import { pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
+
+it('loads root runtime contributions without placing a pending item in the application layout', async () => {
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  let finish!: () => void;
+  const load = vi.fn(
+    () =>
+      new Promise<() => React.ReactNode>((resolve) => {
+        finish = () => resolve(() => <output aria-label="运行模块就绪" />);
+      })
+  );
+  const fiber = registry
+    .scope(root, {
+      bundledPluginKey: 'keeco.test',
+      moduleId: 'test',
+      version: '1.0.0',
+      generation: 'test'
+    })
+    .plugin({
+      apply(ctx) {
+        ctx.slots.register({ name: 'application.runtime', id: 'test-runtime' }, load);
+      }
+    });
+  await fiber;
+  const view = render(
+    <UISurfaceProvider value={registry}>
+      <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+      <nav aria-label="主导航" />
+    </UISurfaceProvider>
+  );
+  try {
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    const navigation = screen.getByRole('navigation', { name: '主导航' });
+    expect(screen.queryByText('加载中…')).toBeNull();
+    finish();
+    expect(await screen.findByLabelText('运行模块就绪')).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: '主导航' })).toBe(navigation);
+  } finally {
+    view.unmount();
+    await fiber.dispose();
+  }
+});
+
 it('disposes only changed bindings, restores stopped plugins, and rejects unknown UI versions', async () => {
   const runtime = createApplicationUI();
   const state = (routing: boolean, generation = 'one'): UIPluginSnapshot => ({
@@ -32,31 +80,29 @@ it('disposes only changed bindings, restores stopped plugins, and rejects unknow
   });
   const permissionEntries = () =>
     runtime.registry.core.snapshot().filter((entry) => entry.name === 'permission.records');
+  const routing = () =>
+    runtime.registry.core
+      .snapshot()
+      .find((entry) => entry.name === 'plugin.settings' && entry.key === 'model-routing')?.value;
   try {
     await runtime.ready;
     await runtime.reconcile(state(true));
     const memory = runtime.registry.snapshot().find((b) => b.id === 'memory.calls');
-    const route = runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')!;
+    const route = routing()!;
     expect(permissionEntries().map((entry) => entry.id)).toEqual(['link', 'activity']);
     await runtime.reconcile(state(false));
     expect(route.signal.aborted).toBe(true);
     expect(permissionEntries()).toEqual([]);
-    expect(
-      runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')
-    ).toBeUndefined();
+    expect(routing()).toBeUndefined();
     expect(runtime.registry.snapshot().find((b) => b.id === 'memory.calls')).toBe(memory);
     expect(memory?.signal.aborted).toBe(false);
     await runtime.reconcile(state(true, 'two'));
     expect(permissionEntries()).toHaveLength(2);
-    expect(
-      runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')?.signal.aborted
-    ).toBe(false);
+    expect(routing()?.signal.aborted).toBe(false);
     const unsupported = state(true, 'three');
     unsupported.bindings[2]!.version = '99.0.0';
     await runtime.reconcile(unsupported);
-    expect(
-      runtime.registry.snapshot().find((b) => b.id === 'model-routing.settings')
-    ).toBeUndefined();
+    expect(routing()).toBeUndefined();
     await runtime.reconcile({ bindings: [] });
     expect(runtime.registry.snapshot()).toHaveLength(0);
   } finally {
@@ -226,9 +272,11 @@ it('isolates failed external clients, drains replaced modules, and fences a late
   try {
     await runtime.reconcile(state('failed'));
     expect(runtime.clientFailures().get(id)).toBe('client_load_failed');
-    expect(runtime.registry.snapshot().some((entry) => entry.id === 'model-routing.settings')).toBe(
-      true
-    );
+    expect(
+      runtime.registry.core
+        .snapshot()
+        .some((entry) => entry.name === 'plugin.settings' && entry.key === 'model-routing')
+    ).toBe(true);
     await runtime.reconcile(state('one'));
     await runtime.reconcile(state('one'));
     expect(loader.load).toHaveBeenCalledTimes(2);

@@ -1,6 +1,6 @@
 /** Source port of DSH TurnProcessNodeView. The host supplies persisted turn
  * settlement and elapsed time; successful turns alone can fold their process. */
-import { ChevronRight } from 'lucide-react';
+import { DisclosureChevron } from './process-icons';
 import css from './ChatTurnProcess.module.css';
 export function ChatTurnProcess({
   turnKey,
@@ -29,7 +29,7 @@ export function ChatTurnProcess({
       }}
     >
       <span className={css.label}>{label}</span>
-      {foldable && <ChevronRight className={css.chevron} aria-hidden />}
+      {foldable && <DisclosureChevron expanded={open} className={css.chevron} />}
     </button>
   );
 }

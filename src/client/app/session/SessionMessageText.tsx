@@ -119,14 +119,13 @@ function SessionMessageText({
         return (
           <code className={props.className}>
             {open ? (
-              <button
-                type="button"
+              <Button
                 className="sess-project-file-reference"
                 title={copy('打开文件内容', {}, language)}
                 onClick={open}
               >
                 {children}
-              </button>
+              </Button>
             ) : (
               children
             )}

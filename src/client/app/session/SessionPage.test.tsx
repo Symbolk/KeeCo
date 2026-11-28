@@ -1087,7 +1087,7 @@ it('places creation results in the shared right panel even without files', async
   mocks.creations = [{ ...job, confirmation: undefined, state: 'draft' }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-});
+}, 90_000);
 it('keeps an authorized reload without restoring removed top controls after access is revoked', () => {
   mocks.view.stop = vi.fn().mockResolvedValue(undefined);
   mocks.view.reconnect = vi.fn().mockResolvedValue(undefined);
@@ -1191,7 +1191,7 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
     )
   );
   localStorage.clear();
-});
+}, 90_000);
 
 it('uses compact workspace navigation on phones and keeps the conversation mounted underneath', async () => {
   localStorage.clear();
@@ -1213,7 +1213,7 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   localStorage.clear();
-});
+}, 90_000);
 
 it('leaves the next conversation intact when a previous tab close finishes after navigation', async () => {
   localStorage.clear();

@@ -1,20 +1,17 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { z } from 'zod';
+import { linkeeMemConnection } from '@keeco/plugins/memory/public';
 import type { AuthUser } from '../auth/AuthContext';
 import { authSubjectId } from '../auth/subject';
-
-export const recentHomeApplications = ['memory', 'knowledge', 'whiteboard', 'automation'] as const;
 
 const identity = z.string().min(1);
 const named = { name: identity };
 const entrySchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('application'), id: z.enum(recentHomeApplications) }),
   z.object({
     kind: z.literal('plugin'),
     packageKey: identity,
     installationId: identity.optional(),
-    icon: identity.optional(),
-    ...named
+    entry: z.literal('workspace').optional()
   }),
   z.object({
     kind: z.literal('agent'),
@@ -23,10 +20,18 @@ const entrySchema = z.discriminatedUnion('kind', [
     installationRevisionId: identity.optional(),
     entry: z.enum(['card', 'workspace']).optional(),
     ...named
-  }),
-  z.object({ kind: z.literal('template'), id: identity, projectId: identity.optional(), ...named })
+  })
 ]);
 export type HomeRecentEntry = z.infer<typeof entrySchema>;
+const storedEntrySchema = entrySchema.or(
+  z
+    .object({ kind: z.literal('application'), id: z.literal('memory') })
+    .transform((): HomeRecentEntry => ({
+      kind: 'plugin',
+      packageKey: linkeeMemConnection.serverName,
+      entry: 'workspace'
+    }))
+);
 
 const limit = 6;
 const changed = 'keeco:home-recent-usage';
@@ -40,14 +45,10 @@ export function homeRecentScope(user: AuthUser | null | undefined) {
 
 export function homeRecentKey(entry: HomeRecentEntry) {
   switch (entry.kind) {
-    case 'application':
-      return JSON.stringify([entry.kind, entry.id]);
     case 'plugin':
       return JSON.stringify([entry.kind, entry.packageKey]);
     case 'agent':
       return JSON.stringify([entry.kind, entry.id, entry.installationId, entry.entry]);
-    case 'template':
-      return JSON.stringify([entry.kind, entry.id, entry.projectId]);
   }
 }
 
@@ -63,10 +64,14 @@ function parseSnapshot(snapshot: string | null) {
   try {
     const value: unknown = JSON.parse(snapshot ?? 'null');
     if (Array.isArray(value)) {
-      return value.flatMap((item) => {
-        const entry = entrySchema.safeParse(item);
-        return entry.success ? [entry.data] : [];
-      });
+      const entries = new Map<string, HomeRecentEntry>();
+      for (const item of value) {
+        const entry = storedEntrySchema.safeParse(item);
+        if (!entry.success) continue;
+        const key = homeRecentKey(entry.data);
+        if (!entries.has(key)) entries.set(key, entry.data);
+      }
+      return [...entries.values()];
     }
   } catch {
     // A malformed shortcut cache can be replaced by the next successful use.
@@ -78,7 +83,10 @@ export function recordHomeUsage(scope: string | undefined, entries: readonly Hom
   if (!scope || !entries.length) return;
   const snapshot = readSnapshot(scope);
   const recent = new Map<string, HomeRecentEntry>();
-  for (const entry of [...entries, ...parseSnapshot(snapshot)]) {
+  for (const value of [...entries, ...parseSnapshot(snapshot)]) {
+    const parsed = entrySchema.safeParse(value);
+    if (!parsed.success) continue;
+    const entry = parsed.data;
     const key = homeRecentKey(entry);
     if (!recent.has(key)) recent.set(key, entry);
     if (recent.size === limit) break;

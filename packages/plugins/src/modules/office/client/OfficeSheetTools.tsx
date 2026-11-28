@@ -410,7 +410,7 @@ export function OfficeSheetTools({
     !selected ||
     sortUnloaded ||
     selected.top === selected.bottom ||
-    !commands.includes('setRangeValues');
+    !commands.includes('reorderRangeRows');
   const sortDisabled =
     sortOptionDisabled || Boolean(sortHasHeader && selected && selected.bottom - selected.top < 2);
   const sort = (descending: boolean, sortColumn = 0) => {
@@ -528,14 +528,14 @@ export function OfficeSheetTools({
       run: () => execute({ type: 'unmergeCells' }, unmergeRanges)
     },
     {
-      command: 'setRangeValues',
+      command: 'reorderRangeRows',
       sort: true as const,
       label: interfaceCopy('按选区首列升序排序'),
       icon: ArrowDownAZ,
       run: () => sort(false)
     },
     {
-      command: 'setRangeValues',
+      command: 'reorderRangeRows',
       sort: true as const,
       label: interfaceCopy('按选区首列降序排序'),
       icon: ArrowUpAZ,

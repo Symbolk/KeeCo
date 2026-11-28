@@ -376,7 +376,9 @@ export function scopeAuthorizeCommand(
     )
       return Boolean(command.cell && xlsxScopeContainsCell(scope, command.sheetId, command.cell));
     if (
-      !['setRangeValues', 'setRangeStyle', 'setTable', 'insertChart'].includes(command.type) ||
+      !['setRangeValues', 'reorderRangeRows', 'setRangeStyle', 'setTable', 'insertChart'].includes(
+        command.type
+      ) ||
       !command.range
     )
       return false;

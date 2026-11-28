@@ -151,6 +151,7 @@ type CellEdit =
       values: Array<Array<string | number | boolean | null>>;
       parseFormulas?: boolean;
     }
+  | { type: 'reorderRangeRows'; sheetId: string; range: string; sourceRows: number[] }
   | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number }
   | { type: 'moveSheet'; sheetId: string; toIndex: number };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
@@ -184,6 +185,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'moveChart',
         'deleteChart',
         'setRangeValues',
+        'reorderRangeRows',
         'freezePanes',
         'addSheet',
         'renameSheet',
@@ -406,6 +408,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['type'] === 'mergeCells' ||
       command['type'] === 'unmergeCells' ||
       command['type'] === 'setAutoFilter' ||
+      command['type'] === 'reorderRangeRows' ||
       command['type'] === 'setRangeValues'
     ) {
       const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
@@ -416,6 +419,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               'type',
               'sheetId',
               'range',
+              ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
               ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : [])
             ].includes(key)
@@ -424,6 +428,19 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !bounds
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet range is invalid.');
+      if (command['type'] === 'reorderRangeRows') {
+        const rows = command['sourceRows'];
+        if (
+          !Array.isArray(rows) ||
+          rows.length !== bounds.bottom - bounds.top + 1 ||
+          rows.some((row) => !Number.isInteger(row) || row < bounds.top || row > bounds.bottom) ||
+          new Set(rows).size !== rows.length
+        )
+          throw new OfficeError(
+            'operationInvalid',
+            'Source rows must be a permutation of the selected rows.'
+          );
+      }
       if (command['type'] === 'setRangeValues') {
         const values = command['values'];
         if (
@@ -4374,7 +4391,7 @@ function patchRangeStyle(
 
 function patchRangeValues(
   source: Uint8Array,
-  command: Extract<CellEdit, { type: 'setRangeValues' }>,
+  command: Extract<CellEdit, { type: 'setRangeValues' | 'reorderRangeRows' }>,
   parsed: ParsedSheet
 ): Uint8Array {
   const bounds = rangeBounds(command.range)!;
@@ -4403,6 +4420,8 @@ function patchRangeValues(
       bounds.top <= current.bottom &&
       bounds.bottom >= current.top
     ) {
+      if (command.type === 'reorderRangeRows')
+        throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
       // Clearing does not unmerge or introduce hidden values in covered cells.
       // Reject writes into merged ranges, but permit nulls so Delete drafts save.
       for (
@@ -4419,13 +4438,15 @@ function patchRangeValues(
             throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
     }
   }
-  for (let row = bounds.top; row <= bounds.bottom; row += 1) {
-    for (let column = bounds.left; column <= bounds.right; column += 1) {
-      const value = command.values[row - bounds.top]?.[column - bounds.left];
-      const replacingWithFormula =
-        command.parseFormulas === true && typeof value === 'string' && value.startsWith('=');
-      if (value !== null && !replacingWithFormula)
-        refuseFormulaValue(parsed, cellName(row, column));
+  if (command.type === 'setRangeValues') {
+    for (let row = bounds.top; row <= bounds.bottom; row += 1) {
+      for (let column = bounds.left; column <= bounds.right; column += 1) {
+        const value = command.values[row - bounds.top]?.[column - bounds.left];
+        const replacingWithFormula =
+          command.parseFormulas === true && typeof value === 'string' && value.startsWith('=');
+        if (value !== null && !replacingWithFormula)
+          refuseFormulaValue(parsed, cellName(row, column));
+      }
     }
   }
   const root = parseXml(source);
@@ -4442,6 +4463,35 @@ function patchRangeValues(
   const decoder = new TextDecoder();
   const raw = (element: XmlElement): string =>
     decoder.decode(source.subarray(element.start, element.end));
+  // Resolve implicit row and column references before moving anything. The source
+  // nodes belong to the original worksheet, including any rich or shared strings.
+  const sourceCells = new Map<string, XmlElement>();
+  if (command.type === 'reorderRangeRows') {
+    let row = 0;
+    for (const rowNode of directChildren(data, SHEET, 'row')) {
+      row = Number(attr(rowNode, 'r') ?? row + 1);
+      if (row < bounds.top || row > bounds.bottom) continue;
+      if (
+        rowNode.attrs.some(
+          (item) =>
+            item.rawName === 'xmlns' ||
+            item.rawName.startsWith('xmlns:') ||
+            item.rawName.startsWith('xml:')
+        )
+      )
+        throw new OfficeError(
+          'operationUnsupported',
+          'Cannot move cells with row-local XML context.'
+        );
+      let column = 0;
+      for (const cell of directChildren(rowNode, SHEET, 'c')) {
+        const ref = attr(cell, 'r');
+        column = ref ? cellPosition(ref)!.column : column + 1;
+        if (column >= bounds.left && column <= bounds.right)
+          sourceCells.set(cellName(row, column), cell);
+      }
+    }
+  }
   const valueMarkup = (
     row: number,
     column: number,
@@ -4462,7 +4512,7 @@ function patchRangeValues(
         style,
         prefix
       );
-    if (command.parseFormulas && value.startsWith('='))
+    if (command.type === 'setRangeValues' && command.parseFormulas && value.startsWith('='))
       return cellMarkup(
         { type: 'setCellFormula', sheetId: command.sheetId, cell, formula: value },
         style,
@@ -4491,6 +4541,22 @@ function patchRangeValues(
     let previousColumn = 0;
     let nextTarget = bounds.left;
     const writeTarget = (column: number, style = ''): void => {
+      if (command.type === 'reorderRangeRows') {
+        const sourceRow = command.sourceRows[rowNumber - bounds.top]!;
+        const cell = sourceCells.get(cellName(sourceRow, column));
+        if (!cell) {
+          result.push(valueMarkup(rowNumber, column, null, style, cellPrefix));
+        } else {
+          // Only the value moves. Keep destination formatting and the source's
+          // original type, text runs, raw numeric precision, and formula markup.
+          const opening = openMarkupWithout(cell, ['s'], {
+            r: cellName(rowNumber, column),
+            ...(style ? { s: style } : {})
+          });
+          result.push(opening + decoder.decode(source.subarray(cell.openEnd, cell.end)));
+        }
+        return;
+      }
       const value = command.values[rowNumber - bounds.top]![column - bounds.left]!;
       result.push(valueMarkup(rowNumber, column, value, style, cellPrefix));
     };
@@ -5622,6 +5688,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       style: { type: 'object' }
     }
   },
+  reorderRangeRows: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'sourceRows'],
+    additionalProperties: false,
+    description:
+      'Move cell values within a rectangle. sourceRows lists each original worksheet row once in destination order. Destination cell formatting stays in place.',
+    properties: {
+      type: { const: 'reorderRangeRows' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      sourceRows: { type: 'array', items: { type: 'integer', minimum: 1 }, uniqueItems: true }
+    }
+  },
   setRangeValues: {
     type: 'object',
     required: ['type', 'sheetId', 'range', 'values'],
@@ -5815,6 +5894,7 @@ export class XlsxFormatEngine {
         'setCellStyle',
         'setRangeStyle',
         'setRangeValues',
+        'reorderRangeRows',
         'setColumnWidth',
         'setColumnHidden',
         'setRowHidden',
@@ -6493,6 +6573,7 @@ export class XlsxFormatEngine {
       const tableEdit =
         command.type === 'setTableCell' ||
         command.type === 'setCellFormula' ||
+        command.type === 'reorderRangeRows' ||
         command.type === 'setRangeValues' ||
         command.type === 'setCellStyle' ||
         command.type === 'setRangeStyle' ||
@@ -6617,7 +6698,7 @@ export class XlsxFormatEngine {
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         continue;
-      } else if (command.type === 'setRangeValues') {
+      } else if (command.type === 'setRangeValues' || command.type === 'reorderRangeRows') {
         recalculate = true;
         const bounds = rangeBounds(command.range)!;
         const cells: Array<{ row: number; column: number }> = [];

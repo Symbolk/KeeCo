@@ -1,6 +1,6 @@
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './process-icons';
+import { DisclosureChevron } from './process-icons';
 import { TextShimmer } from './TextShimmer.tsx';
 import css from './DisclosureRow.module.css';
 
@@ -19,7 +19,7 @@ export interface DisclosureRowProps {
   running?: boolean | undefined;
   /** Makes the title row the disclosure target; with an accessory, it shrinks to its content width. */
   expandOnRowClick?: boolean | undefined;
-  /** Replaces the collapsed icon with a chevron while the row is hovered. */
+  /** Replaces the collapsed icon with a chevron on hover or keyboard focus. */
   previewChevron?: boolean | undefined;
   /** Keeps `collapsedContent` inline while open. */
   keepContentWhenOpen?: boolean | undefined;
@@ -88,15 +88,20 @@ export const DisclosureRow = memo(function DisclosureRow({
   const collapsedLeading = previewChevron ? (
     <>
       <span className={css.iconIdle}>{icon}</span>
-      <IconChevronDownOutlineRegular className={clsx(chevronClassName, css.chevronHover)} />
+      <DisclosureChevron expanded={false} className={clsx(chevronClassName, css.chevronHover)} />
     </>
   ) : (
     icon
   );
   const leading = open ? (
-    <IconChevronUpOutlineRegular className={chevronClassName} />
+    <DisclosureChevron expanded className={chevronClassName} />
   ) : (
     collapsedLeading
+  );
+  const trailing = trailingChevron && expandable && (
+    <span className={clsx(css.trailing, open && css.trailingOpen)} data-summary-chevron aria-hidden>
+      <DisclosureChevron expanded={open} />
+    </span>
   );
 
   return (
@@ -143,17 +148,16 @@ export const DisclosureRow = memo(function DisclosureRow({
             <TextShimmer className={clsx(css.title, titleClassName)}>{title}</TextShimmer>
             {(keepContentWhenOpen || !open) && collapsedContent}
           </TextShimmer>
-          {trailingChevron && expandable ? (
-            <span
-              className={clsx(css.trailing, open && css.trailingOpen)}
-              data-summary-chevron
-              aria-hidden
-            >
-              <IconChevronDownOutlineRegular />
-            </span>
-          ) : null}
+          {!headerAccessory && trailing}
         </div>
-        {headerAccessory}
+        {headerAccessory && trailing ? (
+          <span className={css.accessory}>
+            {headerAccessory}
+            {trailing}
+          </span>
+        ) : (
+          headerAccessory
+        )}
       </div>
       {open && children}
     </div>

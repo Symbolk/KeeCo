@@ -176,11 +176,42 @@ it('records the activity a tool declared for itself on its native call and its a
         operations: [],
         activity: 'fileWrite'
       },
-      { capability: 'files.read', capabilityVersion: '1', plugin: null, operations: [] }
+      { capability: 'files.read', capabilityVersion: '1', plugin: null, operations: [] },
+      {
+        capability: 'plugin.sample',
+        capabilityVersion: '1',
+        plugin: null,
+        operations: ['scan', 'refresh'],
+        operationActivities: { scan: 'fileFind', refresh: 'fileWrite' }
+      }
     ],
     nativeCalls: [
       settled('tool:runtime-call', 'files.write', 'notes.md'),
-      settled('tool:runtime-read', 'files.read', 'a.md')
+      settled('tool:runtime-read', 'files.read', 'a.md'),
+      {
+        ...settled('tool:scan', 'model-facing-alias', 'src'),
+        intent: {
+          ...settled('tool:scan', 'model-facing-alias', 'src').intent,
+          executionPin: { capability: 'plugin.sample', operation: 'scan' }
+        }
+      },
+      {
+        ...settled('tool:refresh', 'model-facing-alias', 'src'),
+        intent: {
+          ...settled('tool:refresh', 'model-facing-alias', 'src').intent,
+          executionPin: { capability: 'plugin.sample', operation: 'refresh' },
+          activity: 'resourceRead'
+        },
+        receipt: {
+          outcome: 'succeeded',
+          toolResultVersion: 'native-tool-result-v1',
+          result: {
+            isError: false,
+            value: {},
+            meta: { sessionOutcome: { label: '需核对', tone: 'warning' } }
+          }
+        }
+      }
     ],
     nativeApprovals: [
       {
@@ -215,16 +246,23 @@ it('records the activity a tool declared for itself on its native call and its a
   const payloads = (await store.listItems(scope, sessionId))
     .filter((item) => item.itemId.startsWith('native-call:'))
     .map((item) => item.payload as Record<string, unknown>);
-  expect(payloads).toHaveLength(3);
+  expect(payloads).toHaveLength(5);
   for (const payload of payloads.filter((payload) => payload['tool'] === 'files.write'))
     expect(payload['toolActivity']).toBe('fileWrite');
   // A tool that declared none leaves nothing behind for the host to guess.
   expect(payloads.find((payload) => payload['tool'] === 'files.read')).not.toHaveProperty(
     'toolActivity'
   );
+  expect(payloads.find(({ callId }) => callId === 'tool:scan')).toMatchObject({
+    toolActivity: 'fileFind'
+  });
+  expect(payloads.find(({ callId }) => callId === 'tool:refresh')).toMatchObject({
+    toolActivity: 'resourceRead',
+    toolOutcome: { label: '需核对', tone: 'warning' }
+  });
 });
 
-it('projects bridged tool approval status onto native call items', async () => {
+it('projects permission review only for an admitted native tool call', async () => {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -248,6 +286,26 @@ it('projects bridged tool approval status onto native call items', async () => {
       cancelRun: async () => true
     }
   });
+  const applicationDeclaration = {
+    id: newEntityId(),
+    capability: 'project.shell.run',
+    destination: '本机项目与代码'
+  };
+  const refusedDeclaration = { ...applicationDeclaration, id: newEntityId() };
+  const command = {
+    runId: 'run-native',
+    callId: 'call-native',
+    attemptId: 'attempt-native',
+    providerOrTool: 'project.shell.run',
+    kind: 'tool' as const,
+    intentRecordedAt: '2026-10-12T01:00:00.000Z',
+    intent: {
+      schemaDigest: 'schema',
+      arguments: { script: 'pwd' },
+      sideEffect: 'external-unknown' as const,
+      applicationDeclaration
+    }
+  };
   const advance = new SessionAdvance({
     store,
     admission,
@@ -261,19 +319,19 @@ it('projects bridged tool approval status onto native call items', async () => {
         output: null,
         failure: null,
         nativeCalls: [
+          { ...command, dispatchState: 'in-flight' },
           {
-            runId: 'run-native',
-            callId: 'call-native',
-            attemptId: 'attempt-native',
-            providerOrTool: 'workspace.write',
-            kind: 'tool',
-            dispatchState: 'in-flight',
-            intentRecordedAt: '2026-10-12T01:00:00.000Z',
+            ...command,
+            callId: 'refused',
+            attemptId: 'refused-attempt',
+            dispatchState: 'completed',
+            receiptRecordedAt: '2026-10-12T01:00:03.000Z',
             intent: {
-              schemaDigest: 'schema',
-              arguments: { path: 'notes.md' },
-              sideEffect: 'idempotent'
-            }
+              ...command.intent,
+              applicationDeclaration: refusedDeclaration,
+              notDispatched: true
+            },
+            receipt: { outcome: 'failed', reason: 'permission_denied' }
           }
         ],
         nativeApprovals: [
@@ -292,9 +350,8 @@ it('projects bridged tool approval status onto native call items', async () => {
 
   await advance.refreshActivity(scope, 'session');
   await new SessionItemProjection({ store }).advance(scope, 'session');
-  const item = (await store.listItems(scope, 'session')).find(
-    (candidate) => candidate.itemId === 'native-call:run-native:call-native'
-  );
+  const items = await store.listItems(scope, 'session');
+  const item = items.find((candidate) => candidate.itemId === 'native-call:run-native:call-native');
   expect(item?.payload).toMatchObject({
     approval: {
       status: 'approved',
@@ -302,6 +359,12 @@ it('projects bridged tool approval status onto native call items', async () => {
       decidedBy: 'owner'
     }
   });
+  const refused = items.find((candidate) => candidate.itemId === 'native-call:run-native:refused');
+  const admittedDetail = JSON.parse(String((item?.payload as Record<string, unknown>)['detail']));
+  const refusedDetail = JSON.parse(String((refused?.payload as Record<string, unknown>)['detail']));
+  expect(admittedDetail).toMatchObject({ applicationDeclaration, permissionReview: 'passed' });
+  expect(refusedDetail).toHaveProperty('applicationDeclaration', refusedDeclaration);
+  expect(refusedDetail).not.toHaveProperty('permissionReview');
 });
 
 it('coalesces a slow publication backlog while sharing the answer and tool name', async () => {

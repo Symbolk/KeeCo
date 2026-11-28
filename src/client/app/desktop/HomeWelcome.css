@@ -18,7 +18,7 @@
   flex-direction: column;
   gap: var(--keeco-space-8);
   width: min(100%, var(--keeco-width-form));
-  margin-block: auto;
+  margin-block: clamp(var(--keeco-space-8), 16vh, calc(var(--keeco-space-12) * 3)) 0;
 }
 .home-welcome-compose,
 .home-apps {
@@ -29,6 +29,21 @@
 }
 .home-apps {
   gap: var(--keeco-space-3);
+}
+.home-welcome-title {
+  position: relative;
+}
+.home-welcome-loading {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  display: grid;
+  justify-items: center;
+  margin-block-start: var(--keeco-space-1);
+  pointer-events: none;
+}
+.home-welcome[data-inline-composer] .home-welcome-compose {
+  gap: var(--keeco-space-6);
 }
 .home-welcome h1 {
   margin: 0;
@@ -66,77 +81,43 @@
   .agent-home-composer-actions {
   padding: 0;
 }
-.home-shortcuts {
+.home-apps .capability-list-section {
+  width: 100%;
+}
+.home-apps .capability-list {
+  margin-block-start: 0;
+}
+.home-capability-mention,
+.home-capability-mention-mark {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+.home-capability-mention {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--keeco-space-2) var(--keeco-space-3);
-}
-.home-shortcuts-cards[data-recommended] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.home-shortcut {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
-  min-width: 0;
-  min-height: 44px;
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  border: 1px solid var(--keeco-color-split);
+  place-items: center;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
+  padding: 0;
+  border: 0;
   border-radius: var(--keeco-radius-md);
-  color: inherit;
-  font-family: inherit;
-  text-align: start;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-  font-size: var(--keeco-font-body);
-  line-height: var(--keeco-leading-body);
-  background: var(--keeco-color-bg-container);
-}
-.home-shortcut:enabled {
+  background: transparent;
   cursor: pointer;
 }
-.home-shortcut:disabled {
-  color: var(--keeco-color-text-secondary);
+.home-capability-mention:hover {
+  background: var(--keeco-color-bg-fill);
 }
-.home-shortcut > :first-child {
-  flex-shrink: 0;
-}
-.home-shortcut-name {
-  min-width: 0;
-}
-.home-shortcut-action {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--keeco-color-text-secondary);
-}
-.home-shortcut:not(:disabled):hover {
-  background: var(--keeco-color-primary-soft);
-}
-.home-shortcut:focus-visible {
+.home-capability-mention:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
 }
-.home-shortcuts-list {
-  grid-template-columns: minmax(0, 1fr);
-}
-.home-shortcuts-list .home-shortcut {
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--keeco-color-split);
-  border-radius: 0;
+@container home-welcome (min-width: 960px) {
+  .home-welcome-content {
+    width: min(100%, var(--keeco-width-reading));
+  }
 }
 @container home-welcome (max-width: 840px) {
   .home-welcome-content {
     max-width: 560px;
-  }
-  .home-shortcuts-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container home-welcome (max-width: 380px) {
-  .home-shortcuts-cards,
-  .home-shortcuts-cards[data-recommended] {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 /* Plugin pages pinned from a capability card. The host draws the frame and title for all of them. */
@@ -146,7 +127,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: var(--keeco-space-3);
   width: 100%;
-  max-width: var(--keeco-width-form);
   text-align: start;
 }
 .home-panels-list {
@@ -181,4 +161,7 @@
 .mobile-home-overview .home-welcome {
   overflow: visible;
   padding-inline: var(--keeco-space-4);
+}
+.mobile-home-overview .home-welcome-content {
+  margin-block-start: 0;
 }

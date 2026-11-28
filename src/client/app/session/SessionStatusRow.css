@@ -19,16 +19,16 @@
   align-items: center;
   gap: var(--keeco-space-2);
   padding: var(--keeco-space-1) var(--keeco-space-2);
-  border: 1px solid var(--keeco-color-split);
+  border: 1px solid var(--sess-border);
   border-radius: var(--keeco-radius-pill);
   background: var(--sess-surface);
-  color: var(--keeco-color-text-body);
+  color: var(--sess-text);
   font-size: var(--keeco-font-label);
   line-height: 1.4;
   white-space: nowrap;
 }
 .sess-status-run .sess-live-elapsed {
-  color: var(--keeco-color-text-secondary);
+  color: var(--sess-muted);
 }
 .sess-status-actions {
   display: flex;

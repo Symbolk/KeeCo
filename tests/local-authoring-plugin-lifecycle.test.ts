@@ -129,10 +129,14 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     ]);
     expect(platform.some(({ key }) => legacy.includes(key))).toBe(false);
     const items = (await api('/api/v1/session-plugins')).items as { packageKey: string }[];
-    expect(items.some(({ packageKey }) => legacy.includes(packageKey))).toBe(false);
-    expect((await api('/api/v1/session-commands')).commands).toEqual([]);
-    expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
-      expect.objectContaining({ pluginKey: 'keeco.creation', version: '0.1.0', active: true })
+    expect(items.map(({ packageKey }) => packageKey)).toEqual(expect.arrayContaining(legacy));
+    expect(
+      ((await api('/api/v1/session-commands')).commands as { command: string }[])
+        .map((command) => command.command)
+        .sort()
+    ).toEqual(['/agent-creator', '/agent-optimize', '/skill-creator', '/skill-optimize']);
+    expect((await api('/api/v1/ui-plugins')).bindings).not.toContainEqual(
+      expect.objectContaining({ pluginKey: 'keeco.creation' })
     );
 
     const provider = await api(

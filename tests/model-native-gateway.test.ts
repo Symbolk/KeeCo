@@ -38,10 +38,20 @@ async function fixture(
 ) {
   const captured: { url: string; body: Record<string, unknown>; auth: string | undefined }[] = [];
   const server: Server = createServer((req, res) => {
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
     const chunks: Buffer[] = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString());
+      let body: Record<string, unknown>;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString());
+      } catch {
+        res.writeHead(400).end();
+        return;
+      }
       captured.push({ url: req.url!, body, auth: req.headers.authorization });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(

@@ -1,5 +1,5 @@
 import type { ModelOrigin } from '@keeco/contracts';
-import { Building2, Cloud, Monitor, UserRound } from 'lucide-react';
+import { Building2, Cloud, UserRound } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ModelOriginMark.css';
 
@@ -13,10 +13,9 @@ export function ModelOriginMark({
 }) {
   useInterfaceLanguage();
   const resolved = origin ?? (enterpriseProvided === true ? 'cloud-enterprise' : undefined);
-  if (!resolved) return null;
+  if (!resolved || resolved === 'local-personal') return null;
   const label = interfaceCopy(
     {
-      'local-personal': '本地个人模型',
       'cloud-enterprise': '云端企业模型',
       'cloud-personal': '云端个人模型'
     }[resolved]
@@ -29,9 +28,7 @@ export function ModelOriginMark({
       aria-label={label}
       title={label}
     >
-      {resolved === 'local-personal' ? (
-        <Monitor size={16} aria-hidden />
-      ) : resolved === 'cloud-enterprise' ? (
+      {resolved === 'cloud-enterprise' ? (
         <Building2 size={16} aria-hidden />
       ) : (
         <>

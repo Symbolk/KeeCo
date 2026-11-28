@@ -34,7 +34,7 @@ export default function WorkflowCapsule({
       onOpenChange={setOpen}
       trigger="click"
       placement="topLeft"
-      overlaySize="standard"
+      overlaySize="wide"
       destroyOnHidden
       afterOpenChange={(visible) => {
         if (visible && keyboard.current) dialog.current?.focus();

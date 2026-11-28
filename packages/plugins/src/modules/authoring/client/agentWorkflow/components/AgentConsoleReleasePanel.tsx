@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Link } from 'react-router-dom';
 import { ShareAgentCard } from './ShareAgentCard';
@@ -192,11 +193,7 @@ export function AgentConsoleReleasePanel({
           )}
         </StatusNotice>
       ) : null}
-      {!releases && !releasesFailed ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在读取发布版本…
-        </StatusNotice>
-      ) : null}
+      {!releases && !releasesFailed ? <ContentState busy title={'正在读取发布版本…'} /> : null}
       {releases && rows.length === 0 && !releasesFailed ? (
         <StatusNotice as="p" tone="neutral" className="agent-console-empty">
           尚未发布

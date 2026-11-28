@@ -234,6 +234,8 @@ export class SlotCore<T> {
       installationId?: string;
       bundledPluginKey?: string;
       eligible?: (entry: SlotEntry<T>) => boolean;
+      /** Optional list consumers can omit an ambiguous cell without losing unrelated entries. */
+      onConflict?: (cell: string) => void;
     } = {}
   ): readonly SlotEntry<T>[] {
     if (!this.isLive(handle)) throw new Error('Slot render handle is no longer owned');
@@ -247,11 +249,20 @@ export class SlotCore<T> {
         (!options.eligible || options.eligible(entry))
     );
     const cells = new Map<string, SlotEntry<T>>();
+    const conflicts = new Set<string>();
     for (const entry of candidates) {
       const cell = handle.kind === 'single' ? '' : handle.kind === 'keyed' ? entry.key! : entry.id;
+      if (conflicts.has(cell)) continue;
       const previous = cells.get(cell);
-      if (previous && providerIdentity(previous.source) !== providerIdentity(entry.source))
+      if (previous && providerIdentity(previous.source) !== providerIdentity(entry.source)) {
+        if (handle.kind === 'list' && options.onConflict) {
+          cells.delete(cell);
+          conflicts.add(cell);
+          options.onConflict(cell);
+          continue;
+        }
         throw new Error(`Slot provider selection required: ${handle.name}`);
+      }
       if (!previous || entry.priority < previous.priority) cells.set(cell, entry);
     }
     return [...cells.values()].sort(

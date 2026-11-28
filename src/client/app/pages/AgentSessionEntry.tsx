@@ -65,6 +65,7 @@ export function AgentSessionEntry({
           <>
             {error.retryable ? (
               <Button
+                type="primary"
                 onClick={() => {
                   if (pending.current) return;
                   pending.current = true;

@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 import { useId, useState, type ReactNode } from 'react';
 import {
   Check,
@@ -58,8 +59,7 @@ export default function WorkflowSteps({
                       : Circle;
             return (
               <li key={node.id} data-state={node.state} data-connected={connected || undefined}>
-                <button
-                  type="button"
+                <Button
                   className="sess-workflow-step-select"
                   aria-pressed={selected}
                   aria-controls={panelId}
@@ -78,7 +78,7 @@ export default function WorkflowSteps({
                     <span className="sess-plan-text">{node.id}</span>
                     <span className="sess-workflow-step-meta">{copy(stateLabels[node.state])}</span>
                   </span>
-                </button>
+                </Button>
                 {node.depends_on.length ? (
                   <div className="sess-workflow-step-relation">
                     {node.depends_on.length > 1 ? <GitMerge size={12} aria-hidden /> : null}
@@ -99,8 +99,7 @@ export default function WorkflowSteps({
         </ol>
         {prerequisite ? (
           <div className="sess-workflow-prerequisite">
-            <button
-              type="button"
+            <Button
               className="sess-workflow-step-select"
               aria-pressed={globalSelected}
               aria-controls={panelId}
@@ -111,7 +110,7 @@ export default function WorkflowSteps({
                 <span className="sess-plan-text">{prerequisite.title}</span>
                 <span className="sess-workflow-step-meta">{copy('待补证')}</span>
               </span>
-            </button>
+            </Button>
           </div>
         ) : null}
       </nav>

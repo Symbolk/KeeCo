@@ -44,8 +44,6 @@ import {
   WhiteboardSurface,
   useWhiteboardCommands
 } from '@keeco/plugins/whiteboard/client';
-import { PersonalFileTree } from '../workspace/PersonalFileTree';
-import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import { useSessionExtensions } from './useSessionExtensions';
 import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
 import McpInputRequests from '../genui/McpInputRequests';
@@ -132,12 +130,8 @@ import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import { getProject, getProjectWorkspace } from '@keeco/plugins/projects/client/projectApi';
-import {
-  ProjectFilesNavigation,
-  ProjectFilesHome
-} from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
+import { ProjectFilesHome } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
 import { ProjectReferencePreview } from '@keeco/plugins/projects/client/workspace/ProjectReferencePreview';
-import { projectReferenceKey } from '@keeco/plugins/projects/client/workspace/useProjectReferences';
 import { nativeAgentNames } from '../permissions/nativeAgentCatalog';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { readSkillLaunchSelectionsState } from '../skillLaunchNavigation';
@@ -631,26 +625,6 @@ function SessionPageContent() {
     );
     return () => setProjectFilesOpener?.(undefined);
   }, [setProjectFilesOpener, openTab]);
-  const activeWorkspaceTab = tabs.tabs.find((tab) => tab.key === tabs.active);
-  const fileTreeTab =
-    activeWorkspaceTab &&
-    (activeWorkspaceTab.kind === 'project-file' ||
-      activeWorkspaceTab.kind === 'project-reference' ||
-      activeWorkspaceTab.kind === 'project-environment')
-      ? activeWorkspaceTab
-      : undefined;
-  const catalogParents = useMemo(() => new Map<string, string | null>(), [workspaceScope]);
-  const officeTreeFile =
-    activeWorkspaceTab?.kind === 'document' ? activeWorkspaceTab.file : undefined;
-  const officeEntry = officeTreeFile?.attachmentId
-    ? { id: officeTreeFile.attachmentId, kind: 'attachment' as const }
-    : officeTreeFile?.documentId
-      ? { id: officeTreeFile.documentId, kind: 'document' as const }
-      : undefined;
-  const readingFile =
-    activeWorkspaceTab?.kind === 'file'
-      ? activeWorkspaceTab.entry
-      : officeEntry && { ...officeEntry, parentId: catalogParents.get(fileEntryKey(officeEntry)) };
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
     (open: boolean) => {
@@ -720,7 +694,6 @@ function SessionPageContent() {
       )
         return false;
       if (filePreviewPresentation(entry).office) {
-        catalogParents.set(fileEntryKey(entry), entry.parentId ?? null);
         const file = {
           name: entry.name,
           documentId: entry.kind === 'document' ? entry.id : undefined,
@@ -736,13 +709,7 @@ function SessionPageContent() {
       openTab({ key: fileEntryKey(entry), kind: 'file', title: entry.name, entry }, options);
       return true;
     },
-    [
-      catalogParents,
-      office.openOfficePreview,
-      openTab,
-      session.state.connection,
-      tabs.isTargetCurrent
-    ]
+    [office.openOfficePreview, openTab, session.state.connection, tabs.isTargetCurrent]
   );
   const consumedDocumentLink = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -2455,26 +2422,6 @@ function SessionPageContent() {
                   onCloseMany={closeSelectedTabs}
                   onEmptyFocus={() => workspaceOpener.current?.focus()}
                   onOpen={() => setOpenDocument({})}
-                  navigationPane={
-                    fileTreeTab ? (
-                      <FileNavigationRail key={fileTreeTab.projectId} defaultCollapsed>
-                        <ProjectFilesNavigation
-                          projectId={fileTreeTab.projectId}
-                          selectedPath={
-                            fileTreeTab.kind === 'project-file'
-                              ? fileTreeTab.path
-                              : fileTreeTab.kind === 'project-reference'
-                                ? projectReferenceKey(fileTreeTab.materialId)
-                                : undefined
-                          }
-                        />
-                      </FileNavigationRail>
-                    ) : readingFile && !remoteSession && state.connection !== 'revoked' ? (
-                      <FileNavigationRail defaultCollapsed>
-                        <PersonalFileTree readingFile={readingFile} />
-                      </FileNavigationRail>
-                    ) : undefined
-                  }
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}
                   documentPane={(actionsContainer) => (

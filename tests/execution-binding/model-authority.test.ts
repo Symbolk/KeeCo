@@ -75,11 +75,11 @@ describe('execution-binding authority: model authority is mandatory (round-4 def
   it('narrows default Office with the selection and rechecks live availability before dispatch', async () => {
     let available = true;
     const tool = {
-      capability: 'session.office',
+      capability: 'office.use',
       capabilityVersion: '1.0.0',
       sessionPlugin: {
         cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
-        operations: ['session.office#inspect']
+        operations: ['office.use#inspect']
       },
       plugin: null,
       operations: ['inspect']
@@ -92,15 +92,15 @@ describe('execution-binding authority: model authority is mandatory (round-4 def
         }
       })
     });
-    fixture.target.register({ ...echoCapability, id: 'session.office' });
+    fixture.target.register({ ...echoCapability, id: 'office.use' });
     const result = await fixture.service.submit(
-      { idempotencyKey: 'office-selection', prompt: 'inspect', tools: ['session.office'] },
+      { idempotencyKey: 'office-selection', prompt: 'inspect', tools: ['office.use'] },
       {
         principal: PRINCIPAL,
         plugins: [
           {
             cordis: { sourceNamespace: 'bundled', packageKey: 'office' },
-            operations: ['session.office#inspect']
+            operations: ['office.use#inspect']
           }
         ]
       }

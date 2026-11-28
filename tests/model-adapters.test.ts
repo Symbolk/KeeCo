@@ -1021,6 +1021,40 @@ describe('provider failure behavior', () => {
     );
     expect(mock.requests).toHaveLength(1);
   });
+  it.each([
+    [429, { code: 'insufficient_quota' }, 'provider_quota_exceeded'],
+    [429, { type: 'insufficient_quota' }, 'provider_quota_exceeded'],
+    [402, { code: 'billing_hard_limit_reached' }, 'provider_quota_exceeded'],
+    [402, { code: 'monthly_quota_exceeded' }, 'provider_quota_exceeded'],
+    [429, { code: 'rate_limit_exceeded' }, 'provider_http_error']
+  ])(
+    'classifies structured HTTP %i / %j without exposing upstream details',
+    async (status, detail, expected) => {
+      const mock = await mockServer((_request, response) =>
+        respondJson(
+          response,
+          { error: { ...detail, message: 'sk-private and private-prompt' } },
+          status
+        )
+      );
+      const adapter = new OpenAIChatModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'm',
+        apiKey: 'sk-private'
+      });
+      await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+        () => {
+          throw new Error('expected failure');
+        },
+        (error: unknown) => {
+          expectPublicFailure(error, expected, ['sk-private', 'private-prompt']);
+          expect(error).toMatchObject({ status });
+        }
+      );
+      expect(mock.requests).toHaveLength(1);
+    }
+  );
+
   it('reports an explicit invalid subscription without copying upstream account details or retrying', async () => {
     const mock = await mockServer((_request, response) =>
       respondJson(
@@ -2560,7 +2594,9 @@ describe('tool calls that repeat an earlier wire id', () => {
       ])
     );
     const provider = new OpenAIChatModelAdapter(options(mock.baseUrl));
-    await expect(governedIds(provider)).rejects.toMatchObject({ code: 'provider_invalid_response' });
+    await expect(governedIds(provider)).rejects.toMatchObject({
+      code: 'provider_invalid_response'
+    });
   });
 });
 
@@ -3323,7 +3359,8 @@ describe('streaming SSE per protocol', () => {
       // One call per streamed response, two per plain response.
       expect(ids).toHaveLength(6);
       expect(new Set(ids).size).toBe(ids.length);
-      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      for (const id of ids)
+        expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     });
   });
 

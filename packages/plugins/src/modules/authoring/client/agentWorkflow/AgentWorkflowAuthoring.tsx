@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   AgentDebugConversationContext,
@@ -17,6 +18,7 @@ import {
   Alert,
   App,
   Button,
+  IconButton,
   Drawer,
   Form,
   Grid,
@@ -57,6 +59,7 @@ import {
   type WorkflowSecurityMaterial
 } from '@keeco/shared/api/types/agentLifecycle';
 import { queryKeys, useSelfModelsAuthoring } from '@keeco/shared/hooks';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useSelfSkills, useTenantSkills } from '@keeco/plugins/skills/client/hooks/skills';
 import {
@@ -83,7 +86,7 @@ import {
   useWorkflows
 } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Focus, LayoutGrid, Link2, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, Focus, LayoutGrid, Link2, Sparkles } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -1836,7 +1839,7 @@ function AuthoringWorkbench({
       >
         {leaveGuard}
         <div className="agent-workbench-loading">
-          <Spin description={interfaceCopy('正在转入智能体工作台…')} />
+          <ContentState busy title={interfaceCopy('正在转入智能体工作台…')} />
         </div>
       </ProPageContainer>
     );
@@ -2856,6 +2859,15 @@ function AuthoringWorkbench({
     activatePersonalUse: agentLifecycleApi.activatePersonalUse
   };
 
+  async function refreshAgentReleases(id: string) {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.releases(id) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.agents }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.agent(id) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentCenter.tenantAll })
+    ]);
+  }
+
   async function publishCurrentAgent(input: {
     releaseNotes: string;
     i18n?: import('@keeco/contracts').AssetI18n | undefined;
@@ -2886,16 +2898,19 @@ function AuthoringWorkbench({
         skills: skillResult.data ?? []
       });
     }
-    return executeAgentPublishFlow({
+    const result = await executeAgentPublishFlow({
       client: publishFlowClient,
       agentId: target.agentId,
       draftVersion: draft.version,
       digest: draft.digest,
       releaseNotes: input.releaseNotes,
       i18n: input.i18n,
+      ...(consoleAuthoring && tenantId ? { publicationTarget: 'enterprise' } : {}),
       pluginProviderSelections,
       onProgress: input.onProgress
     });
+    await refreshAgentReleases(target.agentId);
+    return result;
   }
 
   /**
@@ -3502,6 +3517,14 @@ function AuthoringWorkbench({
                     dirty={draftDirty || identityDirty}
                     releases={releasesQuery.data}
                     releasesFailed={releasesQuery.isError}
+                    onRetry={() => void releasesQuery.refetch()}
+                    onRevoke={async (releaseId, reasonCode) => {
+                      await agentLifecycleApi.revokeRelease(target.agentId, releaseId, {
+                        reasonCode,
+                        idempotencyKey: createClientIdempotencyKey('agent-release-revoke')
+                      });
+                      await refreshAgentReleases(target.agentId);
+                    }}
                     grantsPending={grantsQuery.isLoading}
                     grantsFailed={grantsQuery.isError}
                     grant={findAgentGrant(target.agentId, grantsQuery.data)}
@@ -3640,9 +3663,11 @@ function AuthoringWorkbench({
             ) : (
               <>
                 <div className="workflow-console-editor-bar">
-                  <Button type="text" onClick={() => navigate(navigation.workflowLibraryHref)}>
-                    {interfaceCopy('返回列表')}
-                  </Button>
+                  <IconButton
+                    label={interfaceCopy('返回列表')}
+                    icon={<ChevronLeft size={20} aria-hidden />}
+                    onClick={() => navigate(navigation.workflowLibraryHref)}
+                  />
                   <h1>{displayName}</h1>
                   <div className="workflow-console-editor-actions">
                     <Button
@@ -4015,7 +4040,9 @@ function AuthoringWorkbench({
             sandboxEnabled={requireAgentSpec(activeSpec).executionRequirements.sandbox === true}
             onClose={() => setReleaseOpen(false)}
             onPublish={publishCurrentAgent}
-            onUsePersonal={useCurrentAgentForSession}
+            {...(consoleAuthoring && tenantId
+              ? { enterprise: true }
+              : { onUsePersonal: useCurrentAgentForSession })}
           />
         </Suspense>
       ) : null}
@@ -4031,9 +4058,19 @@ function AuthoringWorkbench({
           }
         >
           <LazyWorkflowReleaseDrawer
+            key={target.workflowId}
             open={releaseOpen}
             workflowId={target.workflowId}
             prepareCandidate={prepareWorkflowProductionCandidate}
+            onReleaseChanged={async () => {
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.workflows }),
+                queryClient.invalidateQueries({ queryKey: queryKeys.agentLifecycle.selfWorkflows }),
+                queryClient.invalidateQueries({
+                  queryKey: queryKeys.agentLifecycle.workflowInstallations
+                })
+              ]);
+            }}
             onClose={() => setReleaseOpen(false)}
           />
         </Suspense>

@@ -365,7 +365,8 @@ describePg('native construction (isolated PostgreSQL)', () => {
       headers: personal,
       payload: { ...payload, idempotencyKey: 'other-agent' }
     });
-    expect(forbidden.statusCode, forbidden.body).toBe(404);
+    expect(forbidden.statusCode, forbidden.body).toBe(403);
+    expect(forbidden.json().error.code).toBe('resource_denied');
     const left = await app.inject({
       method: 'POST',
       url: '/api/v1/account/contexts/leave',

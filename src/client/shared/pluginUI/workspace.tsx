@@ -14,6 +14,7 @@ export interface PluginWorkspaceTab {
 export interface PluginWorkspaceHost {
   active: string | null;
   open: (tab: PluginWorkspaceTab) => void;
+  attach?: (tab: PluginWorkspaceTab, presentation: 'foreground' | 'background') => void;
   hideIfActive: (key: string) => void;
 }
 

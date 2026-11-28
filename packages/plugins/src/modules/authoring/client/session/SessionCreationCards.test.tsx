@@ -224,7 +224,9 @@ describe('same-conversation creation results', () => {
     const { rerender } = render(
       <SessionCreationCards creations={[job]} onDecision={decide} onPrepare={prepare} />
     );
-    fireEvent.click(screen.getByRole('button', { name: '仅准备发布技能：增长率' }));
+    const prepareSkill = screen.getByRole('button', { name: '仅准备发布技能：增长率' });
+    expect(prepareSkill.classList.contains('ant-btn-variant-text')).toBe(true);
+    fireEvent.click(prepareSkill);
     expect(prepare).toHaveBeenCalledWith(job, ['skill']);
     expect(decide).not.toHaveBeenCalled();
     const selected = { ...job, confirmation: { ...job.confirmation!, artifactKeys: ['skill'] } };

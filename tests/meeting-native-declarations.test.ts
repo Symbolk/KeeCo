@@ -16,14 +16,17 @@ import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
   SqliteApplicationInvocation,
-  createRunPrincipalReader,
-  createMeetingTaskPort,
-  createSessionMeetingTaskTools,
-  createSessionMeetingEvidenceReader
+  createRunPrincipalReader
 } from '@keeco/execution-plane';
 import { SessionService } from '@keeco/plugins/sessions';
-import { createSqliteMeetingStore, createMeetingService } from '@keeco/plugins/meeting';
-import { meetingToolContributions } from '../packages/plugins/src/modules/meeting/tools.js';
+import {
+  createSqliteMeetingStore,
+  createMeetingService,
+  createMeetingTaskPort,
+  createSessionMeetingTaskTools,
+  createSessionMeetingEvidenceReader,
+  meetingToolContributions
+} from '@keeco/plugins/meeting';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
@@ -32,7 +35,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 it.each(['organizer', 'research'])(
   'checks original %s producer, Session admission, declaration, native dispatch and meeting policy',
   async (lane) => {
-    const capability = lane === 'organizer' ? 'session.meeting.update' : 'session.meeting.read';
+    const capability = lane === 'organizer' ? 'meeting.notes.update' : 'meeting.transcript.read';
     const root = await mkdtemp(join(tmpdir(), 'keeco-meetings-dispatch-'));
     const key = randomBytes(32);
     const host = await startPersonalLocal(
@@ -340,8 +343,8 @@ it.each(['organizer', 'research'])(
         meetingTask: createSessionMeetingTaskTools(
           permissions,
           () => host.runtime.context.meeting,
-          async (run, input, native) =>
-            (await invocation.invocation(run, 'session.meeting.update', input, native)).invocation
+          async (run, capability, input, native) =>
+            (await invocation.invocation(run, capability, input, native)).invocation
         ),
         meetingEvidence: createSessionMeetingEvidenceReader(
           permissions,

@@ -25,7 +25,7 @@ export function isMeetingContextSection(section: Section) {
   if (section.meetingSource) return true;
   if (section.role !== 'notice' || section.inputId !== null) return false;
   return (
-    /"(?:evidenceTool|updateTool|waitForTranscriptTool)"\s*:\s*"session\.meeting\./.test(
+    /"(?:evidenceTool|updateTool|waitForTranscriptTool)"\s*:\s*"(?:session\.)?meeting\./.test(
       section.text
     ) ||
     (section.text.startsWith(header) &&

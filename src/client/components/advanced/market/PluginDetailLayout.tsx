@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
-import { Button } from '@keeco/components/basic';
+import { Button, IconButton } from '@keeco/components/basic';
 import { pluginReferencesSchema, type PluginReference } from '@keeco/contracts';
 import { ChevronLeft, Settings2 } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -18,6 +18,7 @@ export function CapabilityRecordHeader({
   description,
   status,
   actions,
+  back,
   headingRef,
   compact = false
 }: {
@@ -28,12 +29,14 @@ export function CapabilityRecordHeader({
   description?: string | undefined;
   status?: ReactNode;
   actions?: ReactNode;
+  back?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
   compact?: boolean;
 }) {
   const Heading = compact ? 'h2' : 'h1';
   return (
     <header className="plugin-detail-header" data-compact={compact || undefined}>
+      {back}
       <div className="plugin-detail-icon" aria-hidden>
         {icon}
       </div>
@@ -101,12 +104,12 @@ export function PluginDetailLayout({
 }) {
   useInterfaceLanguage();
   const labels = {
-    plugin: ['插件', '插件详情', '插件详情正文'],
-    skill: ['技能', '技能详情', '技能详情正文'],
-    mcp: ['MCP', 'MCP 服务', 'MCP 服务详情'],
-    agent: ['智能体', '智能体详情', '智能体详情正文']
+    plugin: ['插件详情', '插件详情正文'],
+    skill: ['技能详情', '技能详情正文'],
+    mcp: ['MCP 服务', 'MCP 服务详情'],
+    agent: ['智能体详情', '智能体详情正文']
   } as const;
-  const [kind, detailTitle, bodyTitle] = labels[resourceKind];
+  const [detailTitle, bodyTitle] = labels[resourceKind];
   const links = references && pluginReferencesSchema.safeParse(references).data;
   const [managing, setManaging] = useState(false);
   const [visited, setVisited] = useState(false);
@@ -142,27 +145,19 @@ export function PluginDetailLayout({
     if (element) element.scrollTop = positions.current[managing ? 'management' : 'detail'];
     title.current?.focus({ preventScroll: true });
   }, [managing]);
+  const back = managing ? (
+    <IconButton
+      label={interfaceCopy(detailTitle)}
+      icon={<ChevronLeft size={20} aria-hidden />}
+      onClick={() => switchView(false)}
+    />
+  ) : onBack ? (
+    <MarketDetailBack placement="heading" onBack={onBack} label={backLabel} />
+  ) : null;
   return (
     <div className="plugin-detail-document" ref={root}>
-      {managing ? (
-        <nav className="market-detail-navigation is-inline" aria-label={interfaceCopy('详情导航')}>
-          <Button
-            type="text"
-            aria-label={interfaceCopy(detailTitle)}
-            icon={<ChevronLeft size={16} />}
-            onClick={() => switchView(false)}
-          >
-            {name}
-          </Button>
-        </nav>
-      ) : onBack ? (
-        <MarketDetailBack
-          onBack={onBack}
-          label={backLabel}
-          inlineLabel={backInlineLabel ?? interfaceCopy(kind)}
-        />
-      ) : null}
       <CapabilityRecordHeader
+        back={back ? <div className="plugin-detail-return">{back}</div> : undefined}
         name={name}
         icon={icon}
         titleTags={titleTags}

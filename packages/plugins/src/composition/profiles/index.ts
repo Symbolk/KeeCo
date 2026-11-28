@@ -218,7 +218,7 @@ export const personalLocalProfile = [
   { id: 'KeeCoMem', name: '@keeco/plugins/memory' },
   { id: 'keeco-speech', name: '@keeco/plugins/speech' },
   { id: 'keeco-meeting', name: '@keeco/plugins/meeting', disabled: true },
-  { id: 'keeco-model-routing', name: '@keeco/plugins/model-routing' },
+  { id: 'keeco-model-routing', name: '@keeco/plugins/model-routing', disabled: true },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/agenda', disabled: true },
   { id: 'keeco-personal-todos', name: '@keeco/plugins/todos', disabled: true },
   { id: 'keeco-notifications', name: '@keeco/plugins/notifications', disabled: true },

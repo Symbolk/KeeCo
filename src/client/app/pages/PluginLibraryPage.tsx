@@ -1,11 +1,12 @@
-import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { bundledCatalogOwnsLifecycle } from '../plugins/catalog/bundledDetail';
 import { catalogRefreshKeys } from '../plugins/catalog/managementContributions';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
-import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import {
   CapabilityList,
-  CapabilityListItem
+  CapabilityListItem,
+  CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
 import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -88,7 +89,7 @@ import {
   type InventoryRow
 } from './capabilityInventory';
 import { CapabilityMemberSection, StandaloneSkillRecord } from './CapabilityMemberRecord';
-import { CordisCatalogRecord, CordisPackageModules } from './CordisCatalog';
+import { CordisCatalogRecord } from './CordisCatalog';
 import { FrameworkSkillDisclosure, useSkillFrameworkTargets } from './FrameworkSkills';
 import { MarketplaceTagFilter } from './MarketplaceTagFilter';
 import { McpDiscoveryServices } from './McpDiscoveryServices';
@@ -396,7 +397,7 @@ export function PluginLibraryPage({
     setError('');
     try {
       await run();
-      await client.invalidateQueries({ queryKey: key });
+      if (!pkg) await client.invalidateQueries({ queryKey: key });
       if (pkg)
         await client.invalidateQueries({
           queryKey: [
@@ -417,15 +418,9 @@ export function PluginLibraryPage({
             : undefined
         )
       );
-      // A server failure can follow a successful package installation.
-      if (catalogRefreshKeys(pkg).length || pkg?.servicePanel)
-        await client.invalidateQueries({ queryKey: key });
     } finally {
-      if (pkg?.hostKey === 'permission-control')
-        await Promise.all([
-          refreshUIPlugins(client),
-          client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current })
-        ]);
+      // A server failure can follow a successful package installation.
+      if (pkg) await refreshUIPlugins(client);
       for (const queryKey of catalogRefreshKeys(pkg)) await client.invalidateQueries({ queryKey });
       if (pkg?.servicePanel)
         await client.invalidateQueries({ queryKey: ['managed-plugin-service', pkg.builtin] });
@@ -628,13 +623,8 @@ export function PluginLibraryPage({
   const pluginSettings =
     isPluginDirectory && !!requestedPackage && params.get('panel') === 'settings';
   const status = browsing ? (params.get('status') ?? '') : '';
-  const showModuleDetails = isPluginDirectory && !management && !community;
-  const searchModules =
-    showModuleDetails &&
-    !installedOnly &&
-    !selected &&
-    (!!search.trim() || status.startsWith('cordis-'));
-  const readCordis = showModuleDetails && (!!selected || searchModules);
+  const readCordis =
+    isPluginDirectory && !management && !community && !!selected?.startsWith('cordis:');
   const cordisQuery = useQuery({
     queryKey: ['cordis-inventory', authSubjectId(user), user?.tenantId],
     enabled: !!user && readCordis,
@@ -821,7 +811,6 @@ export function PluginLibraryPage({
     states: catalogStates
   } = catalogSections(
     candidates,
-    searchModules ? cordisEntries : [],
     language,
     { purpose, origin: sourceFilter, search, status },
     packageStatus
@@ -836,18 +825,16 @@ export function PluginLibraryPage({
   const cordisProduct = cordisDetail && catalog.find((pkg) => belongsToPackage(cordisDetail, pkg));
   const moduleFromProduct =
     !!cordisProduct && location.state?.fromPluginDigest === cordisProduct.digest;
-  const cordisProductHref =
-    href(cordisProduct?.packageKey ?? null, false, null, cordisProduct?.digest ?? null) +
-    (moduleFromProduct ? '#runtime-modules' : '');
+  const cordisProductHref = href(
+    cordisProduct?.packageKey ?? null,
+    false,
+    null,
+    cordisProduct?.digest ?? null
+  );
   const cordisRoot = cordisDetail?.rootKey
     ? cordisEntries.find((row) => row.key === cordisDetail.rootKey)
     : undefined;
   const moduleFromRoot = !!cordisRoot && location.state?.fromCordisRoot === cordisRoot.key;
-  const cordisChildren = cordisDetail
-    ? cordisEntries.filter((row) => row.rootKey === cordisDetail.key)
-    : [];
-  const detailModules =
-    detail && readCordis ? cordisEntries.filter((row) => belongsToPackage(row, detail)) : [];
   const selectionQuery = selected?.startsWith('cordis:')
     ? cordisQuery
     : category === 'skills' && selected?.startsWith('skill:')
@@ -862,6 +849,12 @@ export function PluginLibraryPage({
     (localRows?.length ?? 0) +
     registeredRows.length +
     authoredRows.length;
+  const catalogLoading =
+    browsing &&
+    resultCount === 0 &&
+    (query.isPending ||
+      resources.isLoading ||
+      (showInstalledSkills && installedSkillsQuery.isLoading));
   const states = [
     ...new Set([
       ...(showInstalledSkills ? installedSkills.map((row) => row.state) : []),
@@ -1396,6 +1389,31 @@ export function PluginLibraryPage({
     });
   };
   const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
+  const catalogFeedback = (
+    <>
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+      {(browsing || registry) && query.isError && (
+        <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
+      )}
+      {readCordis && cordisQuery.isError && (
+        <LoadFailure title={copy('无法读取 Cordis 插件')} onRetry={cordisQuery.refetch} />
+      )}
+      {browsing && (!selected || selected.startsWith('resource:')) && resources.isError && (
+        <LoadFailure title={copy('无法读取已发布的技能和智能体')} onRetry={resources.refetch} />
+      )}
+      {(showInstalledSkills || (category === 'skills' && selected?.startsWith('skill:'))) &&
+        (installedSkillsQuery.isError || !!installedSkillsQuery.data?.unavailable.length) && (
+          <LoadFailure
+            title={copy(installedSkillsQuery.isError ? '技能目录读取失败' : '部分技能加载失败')}
+            onRetry={installedSkillsQuery.refetch}
+          />
+        )}
+    </>
+  );
   const page = externalSelected ? (
     <ProPageContainer title={false} className="application-store plugin-library-page">
       {error && (
@@ -1414,34 +1432,7 @@ export function PluginLibraryPage({
       title={false}
       breadcrumbRender={false}
     >
-      {error && (
-        <StatusNotice as="p" tone="error" role="alert">
-          {error}
-        </StatusNotice>
-      )}
-      {browsing &&
-        !selected &&
-        (query.isPending ||
-          (resources.isLoading && !catalog.length) ||
-          (showInstalledSkills && installedSkillsQuery.isLoading)) && (
-          <ContentState busy title={copy('正在读取目录')} />
-        )}
-      {(browsing || registry) && query.isError && (
-        <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
-      )}
-      {readCordis && cordisQuery.isError && (
-        <LoadFailure title={copy('无法读取 Cordis 插件')} onRetry={cordisQuery.refetch} />
-      )}
-      {browsing && (!selected || selected.startsWith('resource:')) && resources.isError && (
-        <LoadFailure title={copy('无法读取已发布的技能和智能体')} onRetry={resources.refetch} />
-      )}
-      {(showInstalledSkills || (category === 'skills' && selected?.startsWith('skill:'))) &&
-        (installedSkillsQuery.isError || !!installedSkillsQuery.data?.unavailable.length) && (
-          <LoadFailure
-            title={copy(installedSkillsQuery.isError ? '技能目录读取失败' : '部分技能加载失败')}
-            onRetry={installedSkillsQuery.refetch}
-          />
-        )}
+      {selected && catalogFeedback}
       {selected ? (
         memberPanel && detail ? (
           <PluginMemberManagement
@@ -1466,18 +1457,8 @@ export function PluginLibraryPage({
             fromParent={moduleFromProduct || moduleFromRoot}
             product={cordisProduct}
             productHref={cordisProductHref}
-            runtimeModules={
-              cordisChildren.length > 0 && (
-                <CordisPackageModules
-                  rows={cordisChildren}
-                  href={href}
-                  rootKey={cordisDetail.key}
-                />
-              )
-            }
             onBack={() => {
-              if (moduleFromRoot)
-                go(href(cordisRowKey(cordisRoot)) + '#runtime-modules', { state });
+              if (moduleFromRoot) go(href(cordisRowKey(cordisRoot)), { state });
               else go(moduleFromProduct ? cordisProductHref : href(null), { state });
             }}
           />
@@ -1579,9 +1560,6 @@ export function PluginLibraryPage({
                 : undefined
             }
             busy={busy || query.isError}
-            runtimeModules={
-              detailModules.length > 0 && <CordisPackageModules rows={detailModules} href={href} />
-            }
           />
         ) : selectionQuery.isError ? (
           <Button onClick={() => go(href(null), { state })}>{copy('返回目录')}</Button>
@@ -1726,6 +1704,7 @@ export function PluginLibraryPage({
               )}
             </ListToolbar>
           )}
+          <LoadFailureScope>{catalogFeedback}</LoadFailureScope>
           {showFrameworkSkills && (
             <FrameworkSkillDisclosure
               key={frameworkOrigin ?? String(frameworkBookmark)}
@@ -1788,11 +1767,10 @@ export function PluginLibraryPage({
               />
             ) : connection.isError ? (
               <LoadFailure title={copy('无法读取社区目录')} onRetry={connection.refetch} />
+            ) : connection.isLoading ? (
+              <CapabilityListSkeleton heading label={copy('正在读取目录')} />
             ) : (
-              <ContentState
-                busy={connection.isLoading}
-                title={copy(connection.isLoading ? '正在读取目录' : '请先在插件中心启用灵玑社区。')}
-              />
+              <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
             )
           ) : (
             browsing &&
@@ -1967,9 +1945,8 @@ export function PluginLibraryPage({
                                   }
                                 />
                               )}
-                              {/* The memory client and server have independent lifecycle controls in their detail view. */}
                               {!pkg.resource &&
-                                pkg.builtin !== 'memory' &&
+                                !bundledCatalogOwnsLifecycle(pkg) &&
                                 preferredInstall(installations) && (
                                   <PluginEnableSwitch
                                     row={describeInstall(
@@ -2026,6 +2003,14 @@ export function PluginLibraryPage({
               </div>
             )
           )}
+          {catalogLoading && !(mcpView === 'discover' && registryQuery.isPending) && (
+            <CapabilityListSkeleton
+              heading={
+                isPluginDirectory && !management && !search && !group && !status && !sourceFilter
+              }
+              label={copy('正在读取目录')}
+            />
+          )}
           {browsing && !skillRegistry && !management && !mcpServiceList && resultCount > 0 && (
             <p className="plugin-directory-count">
               {copy(isPluginDirectory ? '共 {{count}} 个插件' : '共 {{count}} 项', {
@@ -2034,6 +2019,7 @@ export function PluginLibraryPage({
             </p>
           )}
           {browsing &&
+            !catalogLoading &&
             !resultCount &&
             (category !== 'agents' || !registrations.query.isError) &&
             (!listAuthoredAgents || (!authoredAgents.isPending && !authoredAgents.isError)) &&
@@ -2050,7 +2036,6 @@ export function PluginLibraryPage({
               (!skillRecords.linkedRows.length &&
                 !skillRecords.links.isLoading &&
                 !skillRecords.links.isError)) &&
-            (!searchModules || (!cordisQuery.isLoading && !cordisQuery.isError)) &&
             !query.isPending &&
             !query.isError &&
             !resources.isError &&

@@ -9,20 +9,21 @@ it('keeps contributions with the same local keys distinct and only projects curr
     actions: [{ key: 'open', label: key, onExecute: i ? second : first }],
     timelineEntries: [{ key: 'record', at: '2026-10-29T00:00:00Z', node: key }],
     backgroundRunIds: ['shared-run', key],
-    composer: { key, slotDisabledReason: key },
+    composer: { key: 'controls', slotDisabledReason: key },
     workspace: [{ pluginKey: key, view: 'record', render: () => key }],
     overlay: <p>{key}</p>
   }));
   const projected = composeSessionUI(entries);
   expect(new Set(projected.actions.map((action) => action.key)).size).toBe(2);
   expect(new Set(projected.timelineEntries.map((entry) => entry.key)).size).toBe(2);
+  expect(new Set(projected.composer.map((entry) => entry.key)).size).toBe(2);
   projected.actions[1].onExecute();
   expect(second).toHaveBeenCalledOnce();
   expect(first).not.toHaveBeenCalled();
   expect(projected.backgroundRunIds).toEqual(['shared-run', 'one', 'two']);
   const remaining = composeSessionUI(entries.slice(0, 1));
   expect(remaining.actions).toEqual(projected.actions.slice(0, 1));
-  expect(remaining.composer).toEqual([entries[0].composer]);
+  expect(remaining.composer).toEqual(projected.composer.slice(0, 1));
   expect(remaining.workspace).toEqual(entries[0].workspace);
   expect(remaining.overlays.map((entry) => entry.key)).toEqual(['one']);
   expect(remaining.backgroundRunIds).toEqual(['shared-run', 'one']);

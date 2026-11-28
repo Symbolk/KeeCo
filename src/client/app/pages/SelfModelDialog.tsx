@@ -1,3 +1,5 @@
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -13,7 +15,6 @@ import {
   Modal,
   Radio,
   Select,
-  Spin,
   Switch,
   UnifiedSearchInput
 } from '@keeco/components/basic';
@@ -415,7 +416,9 @@ export function SelfModelDialog({
                       }
                     />
                   ) : discovery.isPending ? (
-                    <Spin />
+                    <ContentLoadingIsolation>
+                      <ContentState busy title={interfaceCopy('读取中')} />
+                    </ContentLoadingIsolation>
                   ) : !discovered.length ? (
                     <p className="self-model-list-note" role="status">
                       {interfaceCopy('服务未返回模型列表')}

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { resolve } from 'node:path';
 import { renderHostVideo } from '../apps/api/src/host-video-render.js';
 
 /** Contract tests with deterministic fixtures; no real FFmpeg is invoked. */
 describe('host video renderer boundaries', () => {
   const base = {
-    ffmpeg: 'C:\\tools\\ffmpeg.exe',
-    ffprobe: 'C:\\tools\\ffprobe.exe',
+    ffmpeg: resolve('fixture-ffmpeg'),
+    ffprobe: resolve('fixture-ffprobe'),
     signal: new AbortController().signal,
     assertCurrent: async () => {}
   };

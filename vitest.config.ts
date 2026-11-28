@@ -44,6 +44,7 @@ const SERIAL_FILES = [
   'tests/api-auth.test.ts',
   'tests/api-authz.test.ts',
   'tests/meeting-research-worker.pg.test.ts',
+  'tests/model-tools-web-worker.pg.test.ts',
   'tests/knowledge-subscription-plugin.test.ts',
   'tests/api-batch30-residual-contracts.test.ts',
   'tests/identity-account-purge.test.ts',

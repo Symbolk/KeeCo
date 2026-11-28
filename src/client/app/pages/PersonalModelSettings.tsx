@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice, type NoticeTone } from '@keeco/components/basic/StatusNotice';
 import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
@@ -27,7 +28,6 @@ import {
   ListItemButton,
   Modal,
   Select,
-  Spin,
   Switch,
   Tooltip,
   UnifiedSearchInput
@@ -298,7 +298,7 @@ export function PersonalModelSettings({
               }
             />
           ) : models.isPending ? (
-            <Spin />
+            <ContentState busy title={interfaceCopy('读取中')} />
           ) : (
             <ul className="personal-model-list">
               {providerModels.map((model) => {
@@ -533,7 +533,7 @@ export function PersonalModelSettings({
                       }
                     />
                   ) : providers.isPending ? (
-                    <Spin />
+                    <ContentState busy title={interfaceCopy('读取中')} />
                   ) : (
                     <ul className="personal-model-list personal-provider-cards">
                       {filteredServices.map((service) => (
@@ -792,7 +792,7 @@ function AuthorizedModelSources({
         const content = (
           <>
             {pending ? (
-              <Spin />
+              <ContentState busy title={interfaceCopy('读取中')} />
             ) : (
               <ul className="personal-model-list">
                 {rows.map((model) => {

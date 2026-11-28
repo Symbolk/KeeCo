@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import {
   createServer,
   request as httpRequest,
@@ -10,7 +10,7 @@ import {
 } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { ChildProcess } from 'node:child_process';
 import type { Duplex, Readable, Writable } from 'node:stream';
@@ -153,6 +153,7 @@ export interface IsolatedStdioLaunch {
   readonly profile: IsolationProfileRequest;
   readonly principal: IsolatedPrincipal;
   readonly workspace: IsolatedWorkspaceRoots;
+  readonly cwd?: string;
   readonly envRefs?: readonly string[];
   readonly allowedEnv?: Readonly<Record<string, string>>;
   readonly denyReadPaths?: readonly string[];
@@ -375,6 +376,20 @@ export class IsolatedStdioHost {
       }
     }
     const workspaceRoot = canonicalExistingPath(launch.workspace.root, 'workspace.root');
+    let childCwd = workspaceRoot;
+    if (launch.cwd !== undefined) {
+      childCwd = canonicalExistingPath(launch.cwd, 'cwd');
+      if (!statSync(childCwd).isDirectory()) {
+        throw new IsolationPolicyError('invalid_path', `cwd is not a directory: ${launch.cwd}`);
+      }
+      const rel = relative(workspaceRoot, childCwd);
+      if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+        throw new IsolationPolicyError(
+          'invalid_args',
+          'stdio spawn cwd must stay within workspace.root'
+        );
+      }
+    }
     const extraRead = (launch.workspace.extraReadRoots ?? []).map((path) =>
       canonicalExistingPath(path, 'workspace.extraReadRoots')
     );
@@ -494,9 +509,10 @@ export class IsolatedStdioHost {
       this.throwIfNotAdmitting(launch, localAbort, deadlineAt);
       const confined = [...seatbelt.argvPrefix, executable, ...launch.args];
       const argv = wrapWithResourceLimits(confined, normalized.limits);
-      const child = spawnOwned(argv, { env, cwd: workspaceRoot, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawnOwned(argv, { env, cwd: childCwd, stdio: ['pipe', 'pipe', 'pipe'] });
       const pid = child.pid;
       if (pid === undefined) {
+        child.once('error', () => undefined);
         rmSync(scratch, { recursive: true, force: true });
         throw new IsolationPolicyError('spawn_failed', 'stdio child did not receive a pid');
       }
@@ -1601,7 +1617,10 @@ export function createOsIsolatedAgentHost(
         profile,
         principal: input.principal,
         workspace: {
-          root: config.cwd ?? input.workspace.root,
+          root: input.workspace.root,
+          ...(input.workspace.protectProject !== undefined
+            ? { protectProject: input.workspace.protectProject }
+            : {}),
           ...(input.workspace.extraReadRoots
             ? { extraReadRoots: input.workspace.extraReadRoots }
             : {}),
@@ -1609,6 +1628,7 @@ export function createOsIsolatedAgentHost(
             ? { extraWriteRoots: input.workspace.extraWriteRoots }
             : {})
         },
+        ...(config.cwd !== undefined ? { cwd: config.cwd } : {}),
         ...(config.env ? { allowedEnv: config.env } : {}),
         ...(envRefs.length > 0 ? { envRefs } : {}),
         ...(input.denyReadPaths ? { denyReadPaths: input.denyReadPaths } : {}),

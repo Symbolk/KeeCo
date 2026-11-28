@@ -186,6 +186,13 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
 
   const BASE = '/api/v1';
 
+  async function getSessionContextStatistics(sessionId: string, signal?: AbortSignal) {
+    return apiGet<import('@keeco/contracts').SessionContextStatistics>(
+      `${BASE}/sessions/${encodeURIComponent(sessionId)}/context-statistics`,
+      { signal }
+    );
+  }
+
   async function getSessionConnectionRequests(sessionId: string, signal?: AbortSignal) {
     const path = `${BASE}/sessions/${encodeURIComponent(sessionId)}/connection-requests`;
     if (apiGet !== localTransport.apiGet) {
@@ -609,6 +616,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       limit?: number;
       signal?: AbortSignal;
       conversation?: boolean;
+      roundBoundary?: boolean;
+      history?: boolean;
     } = {}
   ): Promise<{
     items: SessionItemView[];
@@ -631,6 +640,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       ...(options.signal ? { signal: options.signal } : {}),
       query: {
         ...(options.conversation ? { conversation: '1' } : {}),
+        ...(options.roundBoundary ? { roundBoundary: '1' } : {}),
+        ...(options.history ? { history: '1' } : {}),
         ...(options.after !== undefined ? { after: String(options.after) } : {}),
         ...(options.before !== undefined ? { before: String(options.before) } : {}),
         ...(options.limit ? { limit: String(options.limit) } : {})
@@ -924,6 +935,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     compactSessionContext,
     getSessionItems,
     getSessionEventsPage,
+    getSessionContextStatistics,
     renameSession,
     archiveSession,
     restoreSession,
@@ -968,6 +980,7 @@ export const {
   compactSessionContext,
   getSessionItems,
   getSessionEventsPage,
+  getSessionContextStatistics,
   renameSession,
   archiveSession,
   restoreSession,

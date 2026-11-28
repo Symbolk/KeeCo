@@ -4,7 +4,7 @@ import {
   sessionDocumentAnnotationSchema,
   documentCollaborationStateSchema
 } from '@keeco/contracts';
-import { verifySessionDocumentReferences } from '../packages/execution-plane/src/session-document-context.js';
+import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
 
 const actor = { tenantId: 'test', userId: 'test' };
 const content = Buffer.from('isolated annotation authority test');

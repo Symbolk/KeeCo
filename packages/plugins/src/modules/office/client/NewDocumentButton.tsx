@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -199,11 +200,7 @@ export function NewDocumentButton({
         <p>
           {interfaceCopy('位置')}：{folderLabel || interfaceCopy('会话产物')}
         </p>
-        {loading && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在加载文档格式…')}
-          </StatusNotice>
-        )}
+        {loading && <ContentState busy title={interfaceCopy('正在加载文档格式…')} />}
         {error && (
           <StatusNotice as="p" tone="error" role="alert">
             {error}

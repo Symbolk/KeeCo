@@ -30,12 +30,7 @@ const updated = {
 it.each(['transact', 'compose', 'undo'])(
   'keeps the sealed %s baseline for the same declared document',
   (operation) => {
-    const scope = documentDeclarationScope(
-      'session.office',
-      { ...args, operation },
-      declared,
-      updated
-    );
+    const scope = documentDeclarationScope('office.use', { ...args, operation }, declared, updated);
     expect(scope).toEqual(declared);
     expect(updated.officeTask.document.version).toBe(2);
   }
@@ -43,7 +38,7 @@ it.each(['transact', 'compose', 'undo'])(
 
 it('retains permission changes and refuses to project a different or unproven baseline', () => {
   const changed = { ...updated, contextIds: ['other-owner'] };
-  expect(documentDeclarationScope('session.office', args, declared, changed)).toMatchObject({
+  expect(documentDeclarationScope('office.use', args, declared, changed)).toMatchObject({
     contextIds: ['other-owner']
   });
   for (const input of [
@@ -53,7 +48,7 @@ it('retains permission changes and refuses to project a different or unproven ba
     { ...args, arguments: { ...args.arguments, baseDigest: 'different' } },
     { ...args, arguments: { ...args.arguments, documentId: 'other' } }
   ])
-    expect(documentDeclarationScope('session.office', input, declared, updated)).toEqual(updated);
+    expect(documentDeclarationScope('office.use', input, declared, updated)).toEqual(updated);
   expect(documentDeclarationScope('project.files.edit', args, declared, updated)).toEqual(updated);
   const other = {
     ...updated,
@@ -62,7 +57,7 @@ it('retains permission changes and refuses to project a different or unproven ba
       document: { ...updated.officeTask.document, documentId: 'other' }
     }
   };
-  expect(documentDeclarationScope('session.office', args, declared, other)).toEqual(other);
+  expect(documentDeclarationScope('office.use', args, declared, other)).toEqual(other);
 });
 
 it('uses the original native Office arguments envelope', () => {

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -237,11 +238,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           {error || previewError}
         </StatusNotice>
       ) : null}
-      {!document && !error ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取文件…')}
-        </StatusNotice>
-      ) : null}
+      {!document && !error ? <ContentState busy title={interfaceCopy('正在读取文件…')} /> : null}
       {document && source && typeof inspect?.text === 'string' ? (
         <>
           <FileTextPreview
@@ -443,11 +440,7 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
     : undefined;
   return (
     <>
-      {window.loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取文件…')}
-        </StatusNotice>
-      ) : null}
+      {window.loading ? <ContentState busy title={interfaceCopy('正在读取文件…')} /> : null}
       {window.error ? (
         <StatusNotice as="p" tone="error" role="alert">
           {window.error}

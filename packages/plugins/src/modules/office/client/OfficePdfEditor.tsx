@@ -1021,7 +1021,7 @@ export default function OfficePdfEditor({
               autoInsertSpace={false}
               htmlType="submit"
               disabled={locked || !note.text.trim()}
-              type="text"
+              type="primary"
             >
               {interfaceCopy('完成批注')}
             </TextButton>

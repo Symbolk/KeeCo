@@ -96,14 +96,6 @@
   box-shadow: 0 3px 12px #2534490c;
   zoom: var(--office-document-zoom, 1);
 }
-.office-word-page-number {
-  position: absolute;
-  bottom: 24px;
-  left: 0;
-  right: 0;
-  text-align: center;
-}
-.office-word-page-number,
 .office-word-story [data-word-page-field] {
   font:
     10pt Georgia,
@@ -127,9 +119,6 @@
 }
 .office-word-story p {
   margin: 0;
-}
-.office-word-paper:has(.office-word-story.is-footer) > .office-word-page-number {
-  display: none;
 }
 .office-word-paragraph[contenteditable] {
   min-height: 1.25em;

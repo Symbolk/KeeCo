@@ -125,6 +125,37 @@ describe('office HTTP plugin-tool invoker', () => {
       });
       expect(response.statusCode, response.body).toBe(200);
       expect(response.json()).toMatchObject({ documentId, version: version + 1 });
+      const receipt = response.json();
+      const removed = await app.inject({
+        method: 'POST',
+        url: `${OFFICE}/tools/transact`,
+        headers: { ...AUTHED, 'idempotency-key': `page-number-remove-${theme}` },
+        payload: {
+          input: {
+            documentId,
+            baseVersion: receipt.version,
+            baseDigest: receipt.digest,
+            commands: [{ type: 'removePageNumber', target: 'header' }]
+          }
+        }
+      });
+      expect(removed.statusCode, removed.body).toBe(200);
+      expect(removed.json()).toMatchObject({ documentId, version: version + 2 });
+      const inspected = await app.inject({
+        method: 'POST',
+        url: `${OFFICE}/tools/inspect`,
+        headers: AUTHED,
+        payload: { input: { documentId } }
+      });
+      expect(inspected.statusCode, inspected.body).toBe(200);
+      expect(
+        inspected
+          .json()
+          .result.inspect.pageStories.at(-1)
+          .header.some((paragraph: { runs: Array<{ field?: string }> }) =>
+            paragraph.runs.some((run) => run.field === 'page')
+          )
+      ).toBe(false);
     }
   );
 

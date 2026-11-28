@@ -1102,12 +1102,21 @@ export function OfficeTextEditor({
   // A page number is a whole-section command, so it needs no selection; it is
   // disabled only while locked or without a document.
   const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
-  const insertPageNumber = (target: 'header' | 'footer') => {
+  const pageNumberStories = session.document?.result?.inspect?.pageStories?.at(-1);
+  const hasPageNumber = (target: 'header' | 'footer') =>
+    pageNumberStories?.[target]?.some((paragraph) =>
+      paragraph.runs.some((run) => 'field' in run)
+    ) ?? false;
+  const togglePageNumber = (target: 'header' | 'footer') => {
     if (pageNumberUnavailable) return;
     cancelPainter();
     setSplittingParagraph(true);
     void session
-      .run('transact', { commands: [{ type: 'insertPageNumber', target }] })
+      .run('transact', {
+        commands: [
+          { type: hasPageNumber(target) ? 'removePageNumber' : 'insertPageNumber', target }
+        ]
+      })
       .then((saved) => {
         if (!saved) pendingParagraphFocus.current = undefined;
         setSplittingParagraph(false);
@@ -2566,13 +2575,15 @@ export function OfficeTextEditor({
       title={
         pageNumberUnavailable
           ? interfaceCopy('文档就绪后可插入页码')
-          : interfaceCopy('在页脚居中插入自动页码')
+          : hasPageNumber('footer')
+            ? interfaceCopy('取消页脚自动页码')
+            : interfaceCopy('在页脚居中插入自动页码')
       }
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => insertPageNumber('footer')}
+      onClick={() => togglePageNumber('footer')}
     >
       <Hash size={15} aria-hidden />
-      {interfaceCopy('位于页脚')}
+      {hasPageNumber('footer') ? interfaceCopy('取消页脚') : interfaceCopy('设置页脚')}
     </TextButton>
   );
   const pageNumberHeaderTool = (
@@ -2582,13 +2593,15 @@ export function OfficeTextEditor({
       title={
         pageNumberUnavailable
           ? interfaceCopy('文档就绪后可插入页码')
-          : interfaceCopy('在页眉居中插入自动页码')
+          : hasPageNumber('header')
+            ? interfaceCopy('取消页眉自动页码')
+            : interfaceCopy('在页眉居中插入自动页码')
       }
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => insertPageNumber('header')}
+      onClick={() => togglePageNumber('header')}
     >
       <Hash size={15} aria-hidden />
-      {interfaceCopy('位于页眉')}
+      {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
     </TextButton>
   );
   const columnBreakTool = (
@@ -3234,7 +3247,6 @@ export function OfficeTextEditor({
                 paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`
               }}
             >
-              <span className="office-word-page-number">{pageIndex + 1}</span>
               <OfficeWordPageStory
                 kind="header"
                 label={interfaceCopy('页眉')}

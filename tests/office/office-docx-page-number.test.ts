@@ -12,6 +12,81 @@ const templateHeaders = (content: Uint8Array) =>
   (engine.inspect(content).metadata.templateProfile as { headers: Header[] }).headers;
 
 describe('insertPageNumber', () => {
+  it.each(['header', 'footer'] as const)(
+    'removes only %s PAGE fields and can set them again',
+    (target) => {
+      const inserted = engine.apply(blank(), [
+        { type: 'insertPageNumber', target: 'header' },
+        { type: 'insertPageNumber', target: 'footer' }
+      ]).document;
+      const part = `word/${target}1.xml`;
+      const original = new OoxmlPackage(inserted);
+      const xml = decode(original.part(part)).replace(
+        /(<w:(?:hdr|ftr)[^>]*>)/,
+        '$1<w:p><w:r><w:t>原有文字</w:t></w:r></w:p>'
+      );
+      const source = original.replace(part, new TextEncoder().encode(xml));
+      const removed = engine.apply(source, [{ type: 'removePageNumber', target }]).document;
+      const after = new OoxmlPackage(removed);
+      expect(decode(after.part(part))).toContain('原有文字');
+      expect(decode(after.part(part))).not.toContain('PAGE');
+      const before = new OoxmlPackage(source);
+      expect(after.names()).toEqual(before.names());
+      for (const name of before.names())
+        if (name !== part) expect(after.part(name)).toEqual(before.part(name));
+      expect(engine.apply(removed, [{ type: 'removePageNumber', target }]).document).toEqual(
+        removed
+      );
+      const reset = engine.apply(removed, [{ type: 'insertPageNumber', target }]).document;
+      expect(decode(new OoxmlPackage(reset).part(part))).toBe(xml);
+    }
+  );
+
+  it.each(['simple', 'complex'])(
+    'removes a %s PAGE field inside a mixed paragraph without removing other fields',
+    (kind) => {
+      const inserted = engine.apply(blank(), [
+        { type: 'insertPageNumber', target: 'header' }
+      ]).document;
+      const field =
+        kind === 'simple'
+          ? '<w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple>'
+          : '<w:r><w:t>前缀</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> PA</w:instrText></w:r>' +
+            '<w:r><w:instrText>GE </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>7</w:t><w:fldChar w:fldCharType="end"/><w:t>后缀</w:t></w:r>';
+      const xml =
+        '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p>' +
+        '<w:r><w:t>第</w:t></w:r>' +
+        field +
+        '<w:r><w:t>页</w:t></w:r>' +
+        '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p></w:hdr>';
+      const source = new OoxmlPackage(inserted).replace(
+        'word/header1.xml',
+        new TextEncoder().encode(xml)
+      );
+      const result = engine.apply(source, [
+        { type: 'removePageNumber', target: 'header' }
+      ]).document;
+      const output = decode(new OoxmlPackage(result).part('word/header1.xml'));
+      expect(output).toContain('<w:t>第</w:t>');
+      expect(output).toContain('<w:t>页</w:t>');
+      expect(output).toContain(' NUMPAGES ');
+      expect(output).not.toContain('<w:t>7</w:t>');
+      if (kind === 'complex') {
+        expect(output).toContain('前缀');
+        expect(output).toContain('后缀');
+        expect(output).not.toContain('fldChar');
+      }
+      expect(engine.inspect(result).metadata['pageStories']).toBeDefined();
+    }
+  );
+
+  it('removing an absent page number does not create package parts', () => {
+    const source = blank();
+    expect(engine.apply(source, [{ type: 'removePageNumber', target: 'header' }]).document).toEqual(
+      source
+    );
+  });
+
   it('exposes uncached PAGE fields and existing story text for the editor', () => {
     const source = engine.apply(blank(), [{ type: 'insertPageNumber', target: 'header' }]).document;
     const part =
@@ -162,6 +237,11 @@ describe('insertPageNumber', () => {
     expect(validate({ type: 'insertPageNumber' })).toBe(false);
     expect(validate({ type: 'insertPageNumber', target: 'current' })).toBe(false);
     expect(validate({ type: 'insertPageNumber', target: 'footer', blockId: 'p1' })).toBe(false);
+    const remove = new Ajv().compile(schemas['removePageNumber']!);
+    expect(remove({ type: 'removePageNumber', target: 'header' })).toBe(true);
+    expect(remove({ type: 'removePageNumber', target: 'footer' })).toBe(true);
+    expect(remove({ type: 'removePageNumber' })).toBe(false);
+    expect(remove({ type: 'removePageNumber', target: 'current' })).toBe(false);
   });
 
   it('writes a real PAGE field header when target is header', () => {

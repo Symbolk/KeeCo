@@ -1175,11 +1175,16 @@ interface PageLayoutCommand {
   };
 }
 
-interface PageNumberCommand {
-  type: 'insertPageNumber';
-  /** Default header or footer story; both write a real PAGE field. */
-  target: 'header' | 'footer';
-}
+type PageNumberCommand =
+  | {
+      type: 'insertPageNumber';
+      /** Default header or footer story; both write a real PAGE field. */
+      target: 'header' | 'footer';
+    }
+  | {
+      type: 'removePageNumber';
+      target: 'header' | 'footer';
+    };
 
 interface RunStyleFields {
   clearFormatting?: true;
@@ -1694,7 +1699,7 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as PageLayoutCommand);
       continue;
     }
-    if (command['type'] === 'insertPageNumber') {
+    if (command['type'] === 'insertPageNumber' || command['type'] === 'removePageNumber') {
       if (
         Object.keys(command).some((key) => !['type', 'target'].includes(key)) ||
         (command['target'] !== 'footer' && command['target'] !== 'header')
@@ -3032,20 +3037,112 @@ function pageNumberParagraphXml(): string {
 }
 
 /** True when the header/footer part already renders an automatic page number. */
+function pageFieldNodes(root: XmlElement): XmlElement[] {
+  const result: XmlElement[] = [];
+  const stack: Array<{ instruction: string; nodes: XmlElement[] }> = [];
+  const isPage = (value: string) => /^\s*PAGE(?:\s|$)/i.test(value);
+  const visit = (node: XmlElement): void => {
+    if (node.ns === WORD && node.localName === 'fldSimple' && isPage(attribute(node, 'instr'))) {
+      result.push(node);
+      return;
+    }
+    if (node.ns === WORD && node.localName === 'fldChar') {
+      const type = attribute(node, 'fldCharType');
+      if (type === 'begin') stack.push({ instruction: '', nodes: [] });
+      for (const field of stack) field.nodes.push(node);
+      if (type === 'end') {
+        const field = stack.pop();
+        if (field && isPage(field.instruction)) result.push(...field.nodes);
+      }
+      return;
+    }
+    if (node.ns === WORD && node.localName === 'rPr') return;
+    if (node.ns === WORD && node.localName === 'instrText') {
+      const field = stack.at(-1);
+      if (field) field.instruction += nodeText(node);
+    }
+    // Record run payloads as whole nodes, preserving their run wrappers and
+    // any text before/after the field, including text in the same run.
+    if (
+      node.ns === WORD &&
+      ['instrText', 't', 'tab', 'br', 'cr', 'drawing', 'pict'].includes(node.localName)
+    ) {
+      for (const field of stack) field.nodes.push(node);
+      return;
+    }
+    for (const item of node.children) if (item.kind === 'element') visit(item);
+  };
+  visit(root);
+  return result.filter(
+    (node, index) =>
+      !result.some(
+        (other, otherIndex) =>
+          otherIndex !== index &&
+          other.start <= node.start &&
+          other.end >= node.end &&
+          (other.start !== node.start || other.end !== node.end || otherIndex < index)
+      )
+  );
+}
+
 function storyHasPageField(archive: OoxmlPackage, part: string): boolean {
-  const root = parseXml(archive.part(part));
-  let found = false;
-  walkElements(root, (node) => {
-    if (found || node.ns !== WORD) return;
-    const instruction =
-      node.localName === 'instrText'
-        ? nodeText(node)
-        : node.localName === 'fldSimple'
-          ? attribute(node, 'instr')
-          : '';
-    if (/^\s*PAGE(?:\s|$)/i.test(instruction)) found = true;
+  return pageFieldNodes(parseXml(archive.part(part))).length > 0;
+}
+
+function removeDefaultPageNumber(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer'
+) {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const reference = wordSections(body)
+    .flatMap((section) =>
+      directChildren(section, WORD, `${target}Reference`).filter(
+        (node) => (attribute(node, 'type') || 'default') === 'default'
+      )
+    )
+    .at(-1);
+  const parts: Record<string, Uint8Array> = {};
+  if (!reference) return { document: documentPart, parts };
+  const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
+  if (!part) throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+  const content = archive.part(part);
+  const story = parseXml(content);
+  if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
+    throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+  let nodes = pageFieldNodes(story);
+  const removed = new Set(nodes);
+  const hasOtherContent = (node: XmlElement): boolean => {
+    if (removed.has(node)) return false;
+    if (node.ns !== WORD) return true;
+    if (['pPr', 'rPr'].includes(node.localName)) return false;
+    if (['p', 'r'].includes(node.localName))
+      return node.children.some((item) => item.kind === 'element' && hasOtherContent(item));
+    return true;
+  };
+  walkElements(story, (node) => {
+    if (
+      node.ns === WORD &&
+      node.localName === 'p' &&
+      nodes.some((item) => item.start >= node.start && item.end <= node.end) &&
+      !hasOtherContent(node)
+    ) {
+      nodes = nodes.filter((item) => item.start < node.start || item.end > node.end);
+      nodes.push(node);
+    }
   });
-  return found;
+  if (nodes.length)
+    parts[part] = applyBytePatches(
+      content,
+      nodes.map((node) => ({
+        start: node.start,
+        end: node.end,
+        bytes: new Uint8Array()
+      }))
+    );
+  return { document: documentPart, parts };
 }
 
 /** Insert a real `PAGE` field into the default header or footer story. Never
@@ -4635,6 +4732,7 @@ export class DocxFormatEngine {
         'insertTable',
         'insertTableOfContents',
         'insertPageNumber',
+        'removePageNumber',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4670,6 +4768,17 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             expectedText: { type: 'string' },
             breakType: { type: 'string', enum: ['nextPage', 'continuous', 'evenPage', 'oddPage'] }
+          }
+        },
+        removePageNumber: {
+          type: 'object',
+          required: ['type', 'target'],
+          additionalProperties: false,
+          description:
+            'Remove automatic PAGE fields from the default header or footer while preserving other story content and relationships. Repeated removal is a no-op.',
+          properties: {
+            type: { const: 'removePageNumber' },
+            target: { type: 'string', enum: ['header', 'footer'] }
           }
         },
         insertPageNumber: {
@@ -5247,8 +5356,11 @@ export class DocxFormatEngine {
         documentPart = applyColumnBreak(documentPart, command);
         continue;
       }
-      if (command.type === 'insertPageNumber') {
-        const updated = applyDefaultPageNumber(archive, documentPart, command.target);
+      if (command.type === 'insertPageNumber' || command.type === 'removePageNumber') {
+        const updated =
+          command.type === 'removePageNumber'
+            ? removeDefaultPageNumber(archive, documentPart, command.target)
+            : applyDefaultPageNumber(archive, documentPart, command.target);
         documentPart = updated.document;
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;

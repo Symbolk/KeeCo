@@ -471,3 +471,42 @@ it('normal-agent media operations recheck owned multipart input and persist bina
   ).rejects.toThrow('model_attachment_version_changed');
   expect(call).toHaveBeenCalledTimes(1);
 });
+
+it('preserves failed tool receipts across provider transcript formats', () => {
+  const transcript: ModelMessage[] = [
+    {
+      role: 'assistant',
+      content: '',
+      toolCalls: [
+        { id: 'a', name: 'read', arguments: '{}' },
+        { id: 'b', name: 'read', arguments: '{}' }
+      ]
+    },
+    { role: 'tool', toolCallId: 'a', content: 'unavailable', isError: true },
+    { role: 'tool', toolCallId: 'b', content: 'found' }
+  ];
+  const chat = toOpenAiMessages(transcript);
+  expect(chat[1]).toMatchObject({ tool_call_id: 'a', content: '[tool_error: true]\nunavailable' });
+  expect(chat[2]).toMatchObject({ tool_call_id: 'b', content: 'found' });
+  const responses = toOpenAiResponseItems(transcript);
+  expect(responses[2]).toMatchObject({ call_id: 'a', output: '[tool_error: true]\nunavailable' });
+  expect(responses[3]).toMatchObject({ call_id: 'b', output: 'found' });
+  const anthropic = toAnthropicMessages(transcript);
+  expect(anthropic[1]).toMatchObject({
+    role: 'user',
+    content: [{ tool_use_id: 'a', content: 'unavailable', is_error: true }]
+  });
+  expect(anthropic[2]).toMatchObject({
+    role: 'user',
+    content: [{ tool_use_id: 'b', content: 'found' }]
+  });
+  const gemini = toGeminiContents(transcript);
+  expect(gemini[1]).toMatchObject({
+    role: 'user',
+    parts: [{ functionResponse: { name: 'read', response: { error: 'unavailable' } } }]
+  });
+  expect(gemini[2]).toMatchObject({
+    role: 'user',
+    parts: [{ functionResponse: { name: 'read', response: { content: 'found' } } }]
+  });
+});

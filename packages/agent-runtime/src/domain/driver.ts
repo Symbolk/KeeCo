@@ -434,14 +434,14 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
               ? { contentParts: [{ type: 'text' as const, text: outcome.output }, ...media] }
               : {};
           })()
-        : {}),
+        : { isError: true as const }),
       content: outcome ? outcome.output : 'tool result unavailable',
       toolCallId: pending.toolCallId,
       toolName: pending.name
     });
   }
   // An update batched with work reviews PREVIOUS receipts, not work in that same batch.
-  if (plan?.length && state.pendingTools.some((tool) => isPlanWorkTool(tool.name)))
+  if (plan?.length && state.pendingTools.some((tool) => isPlanWorkTool(tool.name, byCall.get(tool.toolCallId)?.sessionRole)))
     planReviewRequired = true;
   const next = {
     ...state,

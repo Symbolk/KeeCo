@@ -1,5 +1,5 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { scopedMemoryApi } from './api/scopedMemory';
@@ -16,6 +16,8 @@ import {
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
+import { linkeeMemConnection } from '../public';
 import MemoryPage from './MemoryPage';
 import { MemoryLibraryBrowser } from './MemoryLibraryBrowser';
 import { MemoryLibraries } from './MemoryLibraries';
@@ -23,10 +25,20 @@ import { MemoryManagementDialog } from './MemoryManagementDialog';
 
 export default function LinkeeMemWorkspace({ librariesOnly }: { librariesOnly: boolean }) {
   const [params] = useSearchParams();
-  const { user } = useAuth();
-  if (!hasMobileNativeCarrier() && (params.has('library') || params.get('view') === 'libraries'))
-    return <MemoryLibraries />;
-  if (librariesOnly && (params.has('scope') || params.has('section')))
+  const { user, status } = useAuth();
+  const recentScope = status === 'authenticated' ? homeRecentScope(user) : undefined;
+  const openLibraries =
+    !hasMobileNativeCarrier() && (params.has('library') || params.get('view') === 'libraries');
+  const unsupportedScope =
+    !openLibraries && librariesOnly && (params.has('scope') || params.has('section'));
+  useEffect(() => {
+    if (!unsupportedScope)
+      recordHomeUsage(recentScope, [
+        { kind: 'plugin', packageKey: linkeeMemConnection.serverName, entry: 'workspace' }
+      ]);
+  }, [recentScope, unsupportedScope]);
+  if (openLibraries) return <MemoryLibraries />;
+  if (unsupportedScope)
     return (
       <ContentState
         title={copy('记忆服务尚未启动')}
@@ -203,7 +215,9 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
             title={copy('本机 LinkeeMem 引擎尚未就绪')}
             actions={
               <>
-                <Button onClick={() => void libraries.refetch()}>{copy('重试')}</Button>
+                <Button type="primary" onClick={() => void libraries.refetch()}>
+                  {copy('重试')}
+                </Button>
                 <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
                   {copy('管理本机服务')}
                 </Link>

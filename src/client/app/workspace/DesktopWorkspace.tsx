@@ -1,7 +1,6 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Activity, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   matchRoutes,
@@ -24,6 +23,7 @@ import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { CapabilitySidebarProvider } from './CapabilitySidebarContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import {
   MaterialsMobileHead,
@@ -33,12 +33,6 @@ import {
 } from './MaterialsNavigation';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
-import {
-  homeRecentScope,
-  recentHomeApplications,
-  recordHomeUsage
-} from '@keeco/shared/systemAppearance/homeRecentUsage';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -75,10 +69,11 @@ export default function DesktopWorkspace(props: { routes: RouteObject[] }) {
     );
   // Clear retained pages when ownership or the available product surface changes.
   return (
-    <WorkspaceHost
+    <CapabilitySidebarProvider
       key={`${authSubjectId(user) ?? user?.id}:${user?.tenantId}:${managementEnabled}`}
-      {...props}
-    />
+    >
+      <WorkspaceHost {...props} />
+    </CapabilitySidebarProvider>
   );
 }
 
@@ -91,15 +86,6 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   // native carrier, so web/desktop behavior stays byte-for-byte the same.
   useNativeBackIntentController();
   const current = surfaceFor(location);
-  const recentScope = homeRecentScope(user);
-  const openApplication = recentHomeApplications.find((id) => {
-    const root = applicationCatalog[id].href.split('/')[1];
-    return location.pathname === `/${root}` || location.pathname.startsWith(`/${root}/`);
-  });
-  useEffect(() => {
-    if (openApplication)
-      recordHomeUsage(recentScope, [{ kind: 'application', id: openApplication }]);
-  }, [recentScope, openApplication]);
   const homeActive = current.id === 'home' || current.id === 'session';
   const [opening, setOpening] = useState<{
     sourceKey: string;
@@ -239,23 +225,16 @@ function SurfacePanel({
           resetKey={surface.location.key}
           onError={onOpenFailed}
           collectLoadFailures={!home && surface.id !== 'session'}
+          loadingScope={home || surface.id === 'session' ? 'module' : 'initial'}
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }
         >
-          <Suspense
-            fallback={
-              <StatusNotice as="p" tone="loading" className="unified-loading" role="status">
-                {interfaceCopy('正在打开…')}
-              </StatusNotice>
-            }
-          >
-            {home ? (
-              <DesktopHome unified openingText={openingText} />
-            ) : (
-              <RouteContent routes={routes} location={surface.location} />
-            )}
-          </Suspense>
+          {home ? (
+            <DesktopHome unified openingText={openingText} />
+          ) : (
+            <RouteContent routes={routes} location={surface.location} />
+          )}
         </PageErrorBoundary>
       </div>
     </>

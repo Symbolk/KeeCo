@@ -22,6 +22,8 @@ import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { sessionModelRouteSchema } from '@keeco/contracts';
+import { ModelRoutingDecisionRow } from '@keeco/plugins/model-routing/client';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -57,6 +59,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -100,6 +103,7 @@ import {
   assembleSessionConversation,
   turnAgentProfile,
   liveRootRunId,
+  runInputStartTimes,
   timeOf,
   type PresentationEntry,
   type TimelineEntry,
@@ -120,7 +124,7 @@ import { taskHandoffLabel, taskHandoffOf } from './taskHandoff';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachmentGroup } from './SessionAttachment';
 import {
-  SessionMessagePluginText,
+  SessionMessagePlugins,
   SessionMessageApplications
 } from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
@@ -128,6 +132,8 @@ import { TurnProjectFiles, useTurnProjectFiles, type ProjectFileAction } from '.
 import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
+import { firstTimelineEdgeAfter } from './sessionScrollGeometry';
+import type { UseSessionViewResult } from './useSessionView';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
 import type {
   SessionForkOriginView,
@@ -163,8 +169,11 @@ interface SessionTimelineProps {
   openBrowserResource?: (resourceId: string) => Promise<void>;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
-  /** Renders the scroll hint and the current turn's progress above the composer. */
-  tail?: (scrollHint: ReactNode, runningTurn?: Pick<TurnEntry, 'key' | 'startedAt'>) => ReactNode;
+  /** Renders the scroll hint and active run timer above the composer. */
+  tail?: (
+    scrollHint: ReactNode,
+    runningTurn?: Pick<TurnEntry, 'key' | 'startedAt' | 'runStartedAt' | 'runIds'>
+  ) => ReactNode;
   state: SessionViewState;
   draft: boolean;
   sessionKey?: string;
@@ -174,7 +183,7 @@ interface SessionTimelineProps {
   hasOlder?: boolean;
   loadingOlder?: boolean;
   olderHistoryFailed?: boolean;
-  onLoadOlder?: () => Promise<void>;
+  onLoadOlder?: UseSessionViewResult['loadOlder'];
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
   onOpenArtifact?: (resourceId: string, versionRef: string, mode?: 'snapshot') => void;
@@ -536,15 +545,17 @@ function UserMessageItem({
           )}
         </span>
       )}
-      <SessionUserBubble>
-        <SessionMessagePluginText
-          value={payload.plugins}
-          text={
-            text ??
-            (item ? messageTextOf(item) : undefined) ??
-            interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })
-          }
+      <SessionMessagePlugins value={payload.plugins} />
+      <SessionMessageApplications value={payload.applications} />
+      {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
+        <SessionAttachmentGroup
+          ids={payload.attachmentVersionIds.filter((id) => typeof id === 'string')}
         />
+      ) : null}
+      <SessionUserBubble>
+        {text ??
+          (item ? messageTextOf(item) : undefined) ??
+          interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
       </SessionUserBubble>
       {!remote &&
         !hasMobileNativeCarrier() &&
@@ -559,11 +570,6 @@ function UserMessageItem({
             inputId={author.inputId}
           />
         )}
-      {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
-        <SessionAttachmentGroup
-          ids={payload.attachmentVersionIds.filter((id) => typeof id === 'string')}
-        />
-      ) : null}
       {payload.rejected ? (
         <StatusNotice
           as="span"
@@ -605,7 +611,6 @@ function UserMessageItem({
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
         </StatusNotice>
       ) : null}
-      <SessionMessageApplications value={payload.applications} />
     </SessionUserMessage>
   );
 }
@@ -774,7 +779,6 @@ function AgentMessageItem({
   const streaming =
     (preview !== undefined && phase === 'streaming') ||
     (!!payload.externalActivity && payload.status === 'running');
-  const thinking = streaming && !String(text ?? '').trim();
   // Each thinking block keeps its own reading choice; the surrounding turn's
   // disclosure never expands it.
   const [reasoningOpen, setReasoningOpen] = useSessionDisclosure(
@@ -816,8 +820,8 @@ function AgentMessageItem({
       {reasoning && !compactFailure ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
-          title={interfaceCopy(thinking ? '正在思考' : '思考')}
-          running={thinking}
+          title={interfaceCopy('思考')}
+          running={false}
           settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
           onToggle={() => setReasoningOpen(!reasoningOpen)}
@@ -1072,10 +1076,17 @@ function PlanItem({
             {steps.length > 0 && (
               <progress aria-hidden="true" max={steps.length} value={summary.done} />
             )}
-            {steps.length ? `${summary.done}/${steps.length}` : null}
-            {!expanded && summaryText
-              ? ` · ${summaryText}${!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}`
-              : ''}
+            {steps.length > 0 && (
+              <span>
+                {summary.done}/{steps.length}
+              </span>
+            )}
+            {!expanded && summaryText && (
+              <span className="sess-plan-summary-text">
+                {summaryText}
+                {!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}
+              </span>
+            )}
           </span>
         }
       />
@@ -1172,7 +1183,7 @@ function AgentTurn({
       compact
       showProgress={showInlineProgress}
       live={turn.live ?? { kind: 'thinking' }}
-      startedAt={turn.startedAt}
+      startedAt={turn.runStartedAt ?? turn.startedAt}
       runIds={turn.runIds}
       state={state}
       items={items}
@@ -1191,7 +1202,7 @@ function AgentTurn({
           indicator: showInlineProgress && (
             <>
               <span className="sess-live-dot" aria-hidden />
-              <LiveElapsed startedAt={turn.startedAt} />
+              <LiveElapsed startedAt={turn.runStartedAt ?? turn.startedAt} />
             </>
           ),
           fallback: liveStatus
@@ -1284,6 +1295,10 @@ const EMPTY_BACKGROUND_RUN_IDS: readonly string[] = [];
 const EMPTY_CONNECTION_REQUESTS: readonly ConnectionInteractionView[] = [];
 const EMPTY_INHERITED_MESSAGES: NonNullable<SessionForkOriginView['messages']> = [];
 const EMPTY_SUPPLEMENTAL_ENTRIES: readonly SessionTimelineEntry[] = [];
+const readingAnchorAttributes = ['data-process-item-id', 'data-item-id', 'data-chat-anchor-key'];
+const readingAnchorSelector = readingAnchorAttributes
+  .map((attribute) => `[${attribute}]`)
+  .join(', ');
 const EMPTY_MEMBER_ROWS: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]> =
   new Map();
 const EMPTY_TOOL_PREVIEWS: ReadonlySet<string> = new Set();
@@ -1461,7 +1476,7 @@ function renderTurnActions(params: {
   if (presentation === 'assistant') return null;
   const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
   const text = answer?.text ?? answer?.summary;
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.usageRunIds ?? []);
   const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
   const usage = hasUsage ? (
     <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
@@ -1657,9 +1672,11 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     a.foregroundContinuation === b.foregroundContinuation &&
     a.running === b.running &&
     a.startedAt === b.startedAt &&
+    a.runStartedAt === b.runStartedAt &&
     a.inputSeq === b.inputSeq &&
     a.throughInputSeq === b.throughInputSeq &&
     sameStringArray(a.runIds ?? [], b.runIds ?? []) &&
+    sameStringArray(a.usageRunIds ?? [], b.usageRunIds ?? []) &&
     (a.answer === b.answer ||
       (!!a.answer && !!b.answer && sameTimelineEntry(a.answer, b.answer))) &&
     (a.plan === b.plan || (!!a.plan && !!b.plan && sameTimelineEntry(a.plan, b.plan))) &&
@@ -1857,6 +1874,13 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     }
     const item = entry.item;
     const payload = payloadOf(item);
+    if (payload.lastEventType === 'model.routing.applied') {
+      // A saved routing decision remains readable after the runtime is stopped.
+      const route = sessionModelRouteSchema.safeParse(record(item.payload)?.modelRoute);
+      return route.success ? (
+        <ModelRoutingDecisionRow key={item.itemId} route={route.data} />
+      ) : null;
+    }
     const taskReport = failureCards.taskReports.get(item.itemId);
     if (taskReport) {
       const message = payload.failure?.message?.trim();
@@ -2399,8 +2423,10 @@ export default function SessionTimeline({
   const previousScrollTop = useRef(0);
   const touchStartY = useRef<number | undefined>(undefined);
   const historyWheel = useRef<{ at: number; requested: boolean } | undefined>(undefined);
+  const prefetchingHistory = useRef(false);
   const previousSessionKey = useRef(sessionKey);
   const setFollowing = (following: boolean) => {
+    if (following) prefetchingHistory.current = false;
     pinnedRef.current = following;
     setPinned(following);
   };
@@ -2415,13 +2441,30 @@ export default function SessionTimeline({
   };
   const followBottom = () => {
     const node = scrollRef.current;
-    if (node && pinnedRef.current) moveTo(node.scrollHeight);
+    if (!node || !pinnedRef.current) return;
+    const bottom = node.scrollHeight - node.clientHeight;
+    const projection = contentRef.current?.lastElementChild;
+    const lastRound = projection?.classList.contains('sess-chat-projection')
+      ? projection.lastElementChild
+      : null;
+    if (bottom > 0 && lastRound?.matches('.sess-round')) {
+      const round = lastRound.getBoundingClientRect();
+      const tailHeight = node.lastElementChild?.getBoundingClientRect().height ?? 0;
+      // The column's bottom padding should not push a question out of a viewport
+      // that can show the entire latest exchange above the status row.
+      if (round.height > 0 && round.height <= node.clientHeight - tailHeight) {
+        const start = node.scrollTop + round.top - node.getBoundingClientRect().top;
+        moveTo(Math.min(bottom, start));
+        return;
+      }
+    }
+    moveTo(bottom);
   };
   const [newContent, setNewContent] = useState(false);
   const olderRequest = useRef<Promise<void> | undefined>(undefined);
+  const olderRequestBoundary = useRef<'question' | undefined>(undefined);
   const readingPosition = useRef<{
-    anchor?: HTMLElement;
-    offset: number;
+    anchors: { element: HTMLElement; attribute: string; key: string; offset: number }[];
     height: number;
     top: number;
   }>(undefined);
@@ -2429,29 +2472,47 @@ export default function SessionTimeline({
     const node = scrollRef.current;
     if (!node) return;
     const rootTop = node.getBoundingClientRect().top;
-    const anchor = Array.from(node.querySelectorAll<HTMLElement>('[data-timeline-anchor]')).find(
-      (element) => element.getBoundingClientRect().bottom > rootTop
+    const rootBottom = rootTop + node.clientHeight;
+    const rounds = contentRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > .sess-chat-projection > .sess-round[data-timeline-anchor]'
     );
-    readingPosition.current = {
-      anchor,
-      offset: anchor ? anchor.getBoundingClientRect().top - rootTop : 0,
-      height: node.scrollHeight,
-      top: node.scrollTop
-    };
+    const round = rounds?.[firstTimelineEdgeAfter(rounds, rootTop, 'bottom')];
+    const anchors: NonNullable<typeof readingPosition.current>['anchors'] = [];
+    if (round) {
+      // A prepended question may regroup or replace the round. Keep the identities of
+      // the visible message and process rows so they survive that reconstruction.
+      for (const element of round.querySelectorAll<HTMLElement>(readingAnchorSelector)) {
+        const rect = element.getBoundingClientRect();
+        if (rect.bottom <= rootTop || rect.top >= rootBottom || rect.bottom <= rect.top) continue;
+        const attribute = readingAnchorAttributes.find((name) => element.hasAttribute(name))!;
+        const key = element.getAttribute(attribute)!;
+        if (anchors.some((anchor) => anchor.key === key)) continue;
+        anchors.push({ element, attribute, key, offset: rect.top - rootTop });
+        if (anchors.length === 2) break;
+      }
+      anchors.push({
+        element: round,
+        attribute: 'data-timeline-anchor',
+        key: round.dataset.timelineAnchor!,
+        offset: round.getBoundingClientRect().top - rootTop
+      });
+    }
+    readingPosition.current = { anchors, height: node.scrollHeight, top: node.scrollTop };
   };
   const previousContent = useRef<{
     items: SessionItemView[];
+    firstItemId: string | undefined;
     previews: Record<string, string>;
     ready: boolean;
     inheritedCount: number;
   }>(undefined);
   const followThreshold = 96;
-  const historyThreshold = 240;
   const wheelIdleMs = 180;
-  const requestOlder = () => {
+  const requestOlder = (until?: 'question') => {
     if (!hasOlder || loadingOlder || olderRequest.current || !onLoadOlder) return false;
-    const request = onLoadOlder();
+    const request = onLoadOlder(until);
     olderRequest.current = request;
+    olderRequestBoundary.current = until;
     const release = () => {
       if (olderRequest.current === request) olderRequest.current = undefined;
     };
@@ -2481,6 +2542,7 @@ export default function SessionTimeline({
         return;
     }
     setFollowing(false);
+    prefetchingHistory.current = true;
     rememberPosition();
     request();
   };
@@ -2594,6 +2656,7 @@ export default function SessionTimeline({
       previousSessionKey.current = sessionKey;
       previousContent.current = undefined;
       olderRequest.current = undefined;
+      olderRequestBoundary.current = undefined;
       programmaticTop.current = undefined;
       previousScrollTop.current = scrollRef.current?.scrollTop ?? 0;
       touchStartY.current = undefined;
@@ -2613,13 +2676,17 @@ export default function SessionTimeline({
     previousScrollTop.current = top;
     if ((expected !== undefined && Math.abs(top - expected) <= 1) || delta === 0) return;
 
-    const readingEarlier = delta < 0 && hasOlder && top <= historyThreshold;
+    const readingEarlier = delta < 0 && hasOlder && top <= Math.max(240, node.clientHeight);
+    if (delta > 0) prefetchingHistory.current = false;
     const following =
       !readingEarlier && node.scrollHeight - top - node.clientHeight <= followThreshold;
     setFollowing(following);
     if (following) setNewContent(false);
     else rememberPosition();
-    if (readingEarlier && !olderHistoryFailed) requestOlderForScroll();
+    if (readingEarlier && !olderHistoryFailed) {
+      prefetchingHistory.current = true;
+      requestOlderForScroll();
+    }
   };
 
   useLayoutEffect(() => {
@@ -2627,24 +2694,25 @@ export default function SessionTimeline({
     if (!node) return;
     const previous = previousContent.current;
     const position = readingPosition.current;
-    const firstKnownIndex = previous?.items.length
-      ? items.findIndex((item) => item.itemId === previous.items[0].itemId)
-      : -1;
-    if (
-      (firstKnownIndex > 0 || inheritedMessages.length > (previous?.inheritedCount ?? 0)) &&
-      position &&
-      !pinnedRef.current
-    ) {
-      // Use the existing round's position: a reply may also grow at the bottom
-      // while history loads, and the browser may already have anchored the scroll.
-      moveTo(
-        position.anchor?.isConnected
-          ? node.scrollTop +
-              position.anchor.getBoundingClientRect().top -
-              node.getBoundingClientRect().top -
-              position.offset
-          : position.top + node.scrollHeight - position.height
-      );
+    const historyPrepended =
+      (previous?.firstItemId !== undefined && state.itemOrder.indexOf(previous.firstItemId) > 0) ||
+      inheritedMessages.length > (previous?.inheritedCount ?? 0);
+    if (historyPrepended && position && !pinnedRef.current) {
+      // Measure the same visible row after pagination, independently of changes below it.
+      const rootTop = node.getBoundingClientRect().top;
+      let target = position.top + node.scrollHeight - position.height;
+      for (const { element, attribute, key, offset } of position.anchors) {
+        const current = element.isConnected
+          ? element
+          : Array.from(node.querySelectorAll(`[${attribute}]`)).find(
+              (candidate) => candidate.getAttribute(attribute) === key
+            );
+        const rect = current?.getBoundingClientRect();
+        if (!rect || rect.bottom <= rect.top) continue;
+        target = node.scrollTop + rect.top - rootTop - offset;
+        break;
+      }
+      moveTo(target);
       rememberPosition();
     }
     if (previous?.ready && !pinnedRef.current) {
@@ -2667,25 +2735,24 @@ export default function SessionTimeline({
     }
     previousContent.current = {
       items,
+      firstItemId: state.itemOrder[0],
       previews: receivedPreviews,
       ready: state.status === 'ready',
       inheritedCount: inheritedMessages.length
     };
-  }, [items, receivedPreviews, state.status, state.previews, pinned, inheritedMessages]);
+  }, [
+    items,
+    receivedPreviews,
+    state.itemOrder,
+    state.status,
+    state.previews,
+    pinned,
+    inheritedMessages
+  ]);
 
   useLayoutEffect(() => {
     followBottom();
   }, [state.items, state.inputs, inheritedMessages.length]);
-
-  // File names/previews can resolve after the timeline item itself. Preserve
-  // bottom-follow for that layout change without moving a reader who scrolled up.
-  useEffect(() => {
-    if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(followBottom);
-    observer.observe(contentRef.current);
-    if (scrollRef.current) observer.observe(scrollRef.current);
-    return () => observer.disconnect();
-  }, []);
 
   const streamingItemIds = Object.keys(state.previews);
   const lastEntry = entries.at(-1);
@@ -2702,8 +2769,11 @@ export default function SessionTimeline({
             input.id === record(lastEntry.item.payload)?.inputId
         ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
-  const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
   const awaitingRunId = liveRootRunId(state);
+  const awaitingSince =
+    (awaitingReply && awaitingRunId
+      ? runInputStartTimes(state.inputs).get(awaitingRunId)
+      : undefined) ?? (lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined);
   const awaitingTurn: TurnEntry | undefined = awaitingReply
     ? {
         kind: 'turn',
@@ -2758,22 +2828,95 @@ export default function SessionTimeline({
     () => (memberRows.length ? new Map(memberRows.map((r) => [r.key, r])) : EMPTY_MEMBER_ROWS),
     [memberRows]
   );
-  // A newest-first history window can begin halfway through a collaboration. Fetch the
-  // preceding page once so its initiating message and early delegates can appear together.
   const rosterHistoryKey = useRef<string | undefined>(undefined);
-  useEffect(() => {
+  const fillHistory = useEffectEvent(() => {
+    const node = scrollRef.current;
     if (
+      draft ||
+      presentation !== 'full' ||
+      state.status !== 'ready' ||
       !hasOlder ||
       loadingOlder ||
-      !onLoadOlder ||
-      !memberRows.length ||
-      rounds[0]?.key !== 'lead' ||
-      rosterHistoryKey.current === sessionKey
+      olderHistoryFailed ||
+      !node?.clientHeight
     )
       return;
-    rosterHistoryKey.current = sessionKey;
-    void onLoadOlder();
-  }, [hasOlder, loadingOlder, memberRows.length, rounds, onLoadOlder, sessionKey]);
+
+    // Keep a screen of history available on open. While browsing, replenish before
+    // reaching the top and leave room for more than one scroll gesture.
+    const needsHistoryBuffer = pinnedRef.current
+      ? node.scrollHeight < 2 * node.clientHeight
+      : prefetchingHistory.current && node.scrollTop < 2 * node.clientHeight;
+    if (!needsHistoryBuffer) prefetchingHistory.current = false;
+    const lead = rounds[0]?.key === 'lead' ? rounds[0] : undefined;
+    const leadBounds =
+      pinnedRef.current && lead
+        ? node.querySelector('[data-timeline-anchor="lead"]')?.getBoundingClientRect()
+        : undefined;
+    // The visible start can be a reply whose admitted question is on an older page.
+    const leadTurns = lead?.entries.filter(
+      (entry): entry is TurnEntry => entry.kind === 'turn' && !entry.background
+    );
+    const needsRoundStart =
+      leadBounds !== undefined &&
+      leadBounds.bottom > node.getBoundingClientRect().top &&
+      (needsHistoryBuffer || leadBounds.bottom - leadBounds.top <= node.clientHeight) &&
+      !!leadTurns?.length &&
+      (leadTurns.some(
+        (turn) =>
+          turn.inputSeq !== undefined &&
+          !rounds.some(
+            ({ head }) =>
+              head && (head.process?.inputSeq ?? payloadOf(head).inputSeq) === turn.inputSeq
+          )
+      ) ||
+        (rounds.length === 1 &&
+          state.inputs.some(
+            (input) =>
+              input.kind !== 'context' &&
+              input.status !== 'queued' &&
+              input.status !== 'withdrawn' &&
+              !state.items[`input:${input.id}`]
+          )));
+    // A collaboration can start before the visible window even if the viewport is full.
+    const needsRosterContext =
+      memberRows.length > 0 && lead && rosterHistoryKey.current !== sessionKey;
+    if (
+      (needsHistoryBuffer || needsRoundStart || needsRosterContext) &&
+      requestOlder(needsRoundStart ? 'question' : undefined) &&
+      needsRosterContext
+    )
+      rosterHistoryKey.current = sessionKey;
+  });
+
+  // Each page can change the cursor without changing geometry. Check again once it settles.
+  useEffect(() => {
+    fillHistory();
+  }, [
+    draft,
+    presentation,
+    sessionKey,
+    state.status,
+    rounds,
+    inheritedMessages,
+    loadingOlder,
+    hasOlder,
+    olderHistoryFailed,
+    memberRows.length,
+    onLoadOlder
+  ]);
+
+  // Files and previews can resolve later, and the available height changes with the window.
+  useEffect(() => {
+    if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      followBottom();
+      fillHistory();
+    });
+    observer.observe(contentRef.current);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   const inheritedRounds = useMemo(() => {
     const grouped: {
@@ -2947,21 +3090,25 @@ export default function SessionTimeline({
   useEffect(() => {
     setPinnedQuestion(undefined);
     const root = scrollRef.current;
-    if (!root) return;
-    const questions = Array.from(root.querySelectorAll<HTMLElement>('.sess-round-question'));
+    const questions = contentRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > .sess-chat-projection > .sess-round > .sess-round-question'
+    );
+    if (!root || !questions?.length) return;
     let frame: number | undefined;
     const update = () => {
       const viewport = root.getBoundingClientRect();
-      let previous: HTMLElement | undefined;
-      for (const question of questions) {
-        const rect = question.getBoundingClientRect();
-        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
-          setPinnedQuestion(undefined);
-          return;
-        }
-        if (rect.height > 0 && rect.bottom <= viewport.top) previous = question;
+      const first = firstTimelineEdgeAfter(questions, viewport.top, 'bottom');
+      const next = questions[first]?.getBoundingClientRect();
+      if (next && next.top < viewport.bottom) {
+        setPinnedQuestion(undefined);
+        return;
       }
-      setPinnedQuestion(previous?.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor);
+      const previous = questions[first - 1];
+      setPinnedQuestion(
+        previous && previous.getBoundingClientRect().height > 0
+          ? previous.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor
+          : undefined
+      );
     };
     const scheduleUpdate = () => {
       if (frame !== undefined) return;
@@ -2970,8 +3117,7 @@ export default function SessionTimeline({
         update();
       });
     };
-    // Read every question together, including on scroll: a large scroll jump can
-    // move a question from below to above without changing its intersection ratio.
+    // A jump can move a question past both edges without an intersection callback.
     update();
     root.addEventListener('scroll', scheduleUpdate, { passive: true });
     const observer =
@@ -3101,7 +3247,11 @@ export default function SessionTimeline({
                 <StatusNotice as="span" tone="error" role="status">
                   {interfaceCopy('历史消息加载失败')}
                 </StatusNotice>
-                <ActionButton size="small" htmlType="button" onClick={requestOlder}>
+                <ActionButton
+                  size="small"
+                  htmlType="button"
+                  onClick={() => requestOlder(olderRequestBoundary.current)}
+                >
                   {interfaceCopy('重试')}
                 </ActionButton>
               </>
@@ -3173,7 +3323,11 @@ export default function SessionTimeline({
                         })}
                       >
                         {round.replies.map((message) => (
-                          <div className="sess-inherited-reply" key={message.index}>
+                          <div
+                            className="sess-inherited-reply"
+                            key={message.index}
+                            data-chat-anchor-key={`inherited:${message.index}`}
+                          >
                             <AgentMessageItem text={message.text} />
                             <div className="sess-turn-actions">
                               <CopyButton text={message.text} label={interfaceCopy('复制回复')} />

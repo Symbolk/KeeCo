@@ -276,6 +276,7 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
   skillLoad: ['加载技能', 'read'],
   pluginLoad: ['加载工具', 'plugin'],
   search: ['搜索网页', 'search'],
+  webOpen: ['打开网页', 'web'],
   webRead: ['阅读网页', 'web'],
   fileFind: ['查找文件', 'search'],
   fileRead: ['读取文件', 'read'],

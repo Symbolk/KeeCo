@@ -137,6 +137,8 @@ export function mountLocalInteraction(
           canResumeRun: (runId) =>
             canResumeInteractionRun(runs, local.directory, runId, subjectId, local.activeBrowsers),
           authorizeResourceUse: guard,
+          nativePresentation: async (id, interactive, expiresAt) =>
+            provider.nativePresentation(await binding(id), interactive, expiresAt),
           browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {
             const closed = await new ResourceManager({ store, provider }).close({
@@ -180,7 +182,8 @@ export function mountLocalInteraction(
           frameAvailable: (id, attachmentId) => hub.ring(id)?.hasDataRef(attachmentId) ?? false,
           openAttachment: (input) => attachments.open(input),
           currentSurfaceRevision: (id) => human.currentTransformRevision(id),
-          onFenceMoved: (id, fence, discard) => {
+          onFenceMoved: async (id, fence, discard) => {
+            await provider.inhibitNative(id);
             gateway.fenceMoved(id, fence);
             hub.fenceMoved(id, discard);
           }

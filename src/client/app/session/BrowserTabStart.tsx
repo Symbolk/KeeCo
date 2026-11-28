@@ -41,7 +41,11 @@ export function BrowserTabStart({
         url,
         ...(sessionId ? { sessionId } : {})
       });
-      if (!mounted.current || !onOpen({ ...resource, title: url, url }))
+      const address = resource.url ?? url;
+      if (
+        !mounted.current ||
+        !onOpen({ ...resource, title: resource.title ?? address, url: address })
+      )
         await interactionsApi.stop(resource.resourceId, 'browser-tab-closed-during-launch');
     } catch (cause) {
       if (mounted.current)

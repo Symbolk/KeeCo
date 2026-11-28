@@ -5,6 +5,7 @@ import {
   writeCustomThemeColor
 } from '@keeco/shared/theme';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
 import { AuthChallengeProvider } from '@keeco/components/advanced/auth/AuthChallenge';
@@ -32,7 +33,7 @@ import {
   type ThemeMode,
   type ThemeSelectionId
 } from '@keeco/shared/theme';
-import { BrandLoading } from '@keeco/components/basic';
+import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useBranding } from '@keeco/shared/branding';
 import {
   App as AntApp,
@@ -47,6 +48,7 @@ import { readHostBridge } from '../shared/host/hostBridge';
 import { useCompactViewport } from '../shared/hooks/useCompactViewport';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
+import { NativeBrowserPool } from './session/NativeBrowserPool';
 import SessionCommandCatalog from './session/SessionCommandCatalog';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
@@ -303,13 +305,20 @@ export default function AppRoot() {
               setFontSize
             }}
           >
-            <div className={shellClassName} style={rootStyle}>
+            <div className={`app-root ${shellClassName}`} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
-                <Suspense fallback={<BrandLoading />}>
-                  <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                <LoadFailureScope placement="overlay">
+                  <Suspense fallback={null}>
+                    <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                  </Suspense>
+                </LoadFailureScope>
+                <ContentLoadingBoundary mode="module">
                   <SessionCommandCatalog>
                     <Outlet />
                   </SessionCommandCatalog>
+                </ContentLoadingBoundary>
+                <NativeBrowserPool />
+                <Suspense fallback={null}>
                   <ModelSetupGuide />
                 </Suspense>
               </AuthChallengeProvider>

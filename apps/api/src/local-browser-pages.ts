@@ -188,7 +188,7 @@ export async function openLocalBrowserPages(
               : {})
       };
     },
-    async manual<T extends { resourceId: string }>(
+    async manual<T extends { resourceId: string; url?: string }>(
       id: string,
       owner: string,
       sessionId: string,
@@ -242,8 +242,9 @@ export async function openLocalBrowserPages(
         if (!webAddress(address))
           throw new ClientPortError('view_not_negotiable', '无法恢复此网页地址。');
         const resource = await launch(address);
-        await record(resource.resourceId, null, address, id);
-        return { ...resource, url: address };
+        const committedAddress = webAddress(resource.url) ? resource.url : address;
+        await record(resource.resourceId, null, committedAddress, id);
+        return { ...resource, url: committedAddress };
       });
     }
   };

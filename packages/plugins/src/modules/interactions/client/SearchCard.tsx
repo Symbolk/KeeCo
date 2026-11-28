@@ -46,7 +46,7 @@ function BaiduSearchCard({ query: initialQuery }: { query: string }) {
         </div>
         <p>{interfaceCopy('将在新标签页打开百度，仅发送你提交的搜索词。')}</p>
         <footer className="genui-search-actions">
-          <ControlButton htmlType="submit" color="primary" disabled={!query.trim()}>
+          <ControlButton htmlType="submit" type="primary" disabled={!query.trim()}>
             {interfaceCopy('百度一下')}
           </ControlButton>
         </footer>

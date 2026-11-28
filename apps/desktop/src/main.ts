@@ -78,6 +78,7 @@ import {
   type WindowActivitySnapshot
 } from './desktop-lifecycle-policy.js';
 import { AgendaNotifications } from './agenda-notifications.js';
+import { NativeBrowserHost } from './native-browser.js';
 import { HostControlServer } from './host-control.js';
 import {
   HOST_IPC,
@@ -111,7 +112,8 @@ import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
 
 const APP_NAME = 'KeeCo';
-const STARTUP_TIMEOUT_MS = 60_000;
+// The backend verifies an online SQLite backup before applying a migration.
+const STARTUP_TIMEOUT_MS = 120_000;
 const DRAIN_TIMEOUT_MS = 15_000;
 const RENDERER_QUIT_TIMEOUT_MS = 2_000;
 const MAX_BACKEND_RESTARTS = 3;
@@ -194,6 +196,7 @@ class DesktopHost {
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
   private control: HostControlServer | null = null;
+  private nativeBrowser = new NativeBrowserHost(() => this.window);
   private vault: OsKeyVault | null = null;
   private folderGrants: SecurityScopedFolders | null = null;
   private layout: DesktopLayout | null = null;
@@ -312,7 +315,16 @@ class DesktopHost {
         app.removeListener('did-become-active', onDidBecomeActive);
       }
     });
-    installWebContentsGuards(app, () => this.origin);
+    installWebContentsGuards(
+      app,
+      () => this.origin,
+      (contents) => this.nativeBrowser.owns(contents),
+      (contents, preferences, params) =>
+        this.nativeBrowser.allowWebview(contents, preferences, params)
+    );
+    app.once('will-quit', () => {
+      void this.nativeBrowser.dispose();
+    });
     const systemAudio = installSystemAudio(
       session.defaultSession,
       () => this.window?.webContents,
@@ -541,6 +553,9 @@ class DesktopHost {
     );
     app.once('will-quit', () => systemCalendar.dispose());
     this.control = await HostControlServer.start({
+      ...(!this.args.devBrowser || this.args.withDesktopWindow
+        ? { nativeBrowser: this.nativeBrowser }
+        : {}),
       socketPath: this.layout.socketPath,
       noncePath: this.layout.noncePath,
       vault: this.vault,
@@ -723,21 +738,27 @@ class DesktopHost {
         nodeIntegrationInWorker: false,
         // Active recording temporarily lifts throttling through its trusted capture lease.
         backgroundThrottling: true,
-        webviewTag: false,
+        webviewTag: true,
         spellcheck: false,
         webSecurity: true,
         allowRunningInsecureContent: false
       }
     });
     this.window = window;
+    window.webContents.on('did-attach-webview', (_event, contents) =>
+      this.nativeBrowser.attachGuest(contents)
+    );
     window.on('show', () => this.publishWindowActivity(true));
     window.on('hide', () => this.publishWindowActivity(false));
     window.on('minimize', () => this.publishWindowActivity(false));
     window.on('restore', () => this.publishWindowActivity(true));
     let navigation = 0;
 
+    window.on('hide', () => this.nativeBrowser.hideAll());
+    window.webContents.on('render-process-gone', () => this.nativeBrowser.hideAll());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
       if (mainFrame && !inPlace) {
+        this.nativeBrowser.hideAll();
         navigation++;
         this.localFiles?.close();
         this.cancelRendererExitConfirmation?.();
@@ -1141,6 +1162,9 @@ class DesktopHost {
       }
     });
     this.window = window;
+    window.webContents.on('did-attach-webview', (_event, contents) =>
+      this.nativeBrowser.attachGuest(contents)
+    );
     window.on('closed', () => {
       this.window = null;
     });
@@ -1346,6 +1370,16 @@ class DesktopHost {
         return this.updates?.[action]();
       });
     }
+
+    ipcMain.handle(HOST_IPC.nativeBrowserPages, (event) => {
+      this.assertSender(guard(event));
+      return this.nativeBrowser.pages();
+    });
+
+    ipcMain.handle(HOST_IPC.nativeBrowserPresent, (event, input: unknown) => {
+      this.assertSender(guard(event));
+      return this.nativeBrowser.present(input);
+    });
 
     ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));

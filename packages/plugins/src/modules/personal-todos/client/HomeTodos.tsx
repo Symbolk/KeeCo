@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TodoApiProvider, useTodoApi } from './TodoApi';
 import { Dropdown, Select } from '@keeco/components/basic';
@@ -341,9 +342,7 @@ function HomeTodosInner({
           </Button>
         </StatusNotice>
       ) : query.isPending ? (
-        <StatusNotice as="p" tone="loading" className="home-section-status" role="status">
-          {interfaceCopy('正在读取待办…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取待办…')} className="home-section-status" />
       ) : (
         <>
           {!todos.length && (

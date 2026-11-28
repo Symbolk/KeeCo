@@ -1,3 +1,5 @@
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
@@ -461,9 +463,9 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
           ))}
         </div>
         {loading ? (
-          <StatusNotice as="p" tone="loading" className="os-search-status" role="status">
-            {interfaceCopy('正在搜索…')}
-          </StatusNotice>
+          <ContentLoadingIsolation>
+            <ContentState busy title={interfaceCopy('正在搜索…')} className="os-search-status" />
+          </ContentLoadingIsolation>
         ) : null}
         {!signedIn ? (
           <p className="os-search-status">

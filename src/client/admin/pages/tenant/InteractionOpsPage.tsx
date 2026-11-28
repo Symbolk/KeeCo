@@ -185,7 +185,7 @@ export default function TenantInteractionOpsPage() {
           tone="error"
           description={denied ? '请确认当前账号的管理授权。' : '当前无法读取运行状态，请稍后重试。'}
           actions={
-            <Button type="text" onClick={refresh}>
+            <Button type="primary" onClick={refresh}>
               重试
             </Button>
           }

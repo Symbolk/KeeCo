@@ -73,7 +73,7 @@ export function ProPageContainer({
         breadcrumb={shellOwnsHeader ? undefined : breadcrumb}
         breadcrumbRender={shellOwnsHeader ? false : breadcrumbRender}
       >
-        <LoadFailureScope>{children}</LoadFailureScope>
+        {workspace ? <LoadFailureScope placement="overlay">{children}</LoadFailureScope> : children}
       </PageContainer>
     </>
   );

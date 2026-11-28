@@ -32,7 +32,7 @@ export default function FailedView({ degraded, failureCode }: Props) {
       actions={
         !unwired && (
           <Button
-            type="text"
+            type="primary"
             icon={<RefreshCw size={14} />}
             onClick={() => window.location.reload()}
           >

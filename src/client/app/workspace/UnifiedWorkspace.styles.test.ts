@@ -41,7 +41,7 @@ describe('unified workspace keyboard-resize usable height', () => {
     // The workspace root itself follows that chain instead of the
     // keyboard-immune 100dvh.
     expect(compactLayout).toMatch(
-      /\.unified-workspace\.sess-root\s*\{[^}]*height:\s*var\(--mobile-viewport-height, 100%\)/s
+      /\.unified-workspace-frame\s*\{[^}]*height:\s*var\(--mobile-viewport-height, 100%\)/s
     );
   });
 

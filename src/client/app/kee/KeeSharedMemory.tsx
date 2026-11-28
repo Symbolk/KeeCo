@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure, Select } from '@keeco/components/basic';
 import { useState } from 'react';
@@ -85,9 +86,7 @@ export function KeeSharedMemory({ snapshots, scope, load }: Props) {
             暂时无法读取这份记录。<Button onClick={() => void query.refetch()}>重试</Button>
           </StatusNotice>
         ) : query.isPending ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            正在读取…
-          </StatusNotice>
+          <ContentState busy title={'正在读取…'} />
         ) : (
           <>
             <p>

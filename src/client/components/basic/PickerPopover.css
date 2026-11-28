@@ -23,3 +23,10 @@
   box-shadow: none;
   background: transparent;
 }
+
+.ant-popover .keeco-picker-popover-wide {
+  width: min(34rem, calc(100vw - 24px));
+  padding: 0;
+  border-radius: var(--keeco-radius-lg);
+  overflow: hidden;
+}

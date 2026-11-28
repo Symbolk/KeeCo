@@ -26,7 +26,7 @@ export function moveSidebarMenuFocus(event: KeyboardEvent<HTMLElement>) {
 export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
-    kind?: 'entry' | 'project' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
+    kind?: 'entry' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
   }
 >(function SidebarLink({ kind = 'entry', className, ...props }, ref) {
   return (

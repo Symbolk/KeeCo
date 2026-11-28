@@ -56,6 +56,7 @@ export interface ColorInputProps {
   'aria-label'?: string;
   title?: string;
   children?: ReactNode;
+  inline?: boolean;
   placement?: 'bottom' | 'right' | 'rightTop';
 }
 export function ColorInput({
@@ -65,6 +66,7 @@ export function ColorInput({
   'aria-label': label = interfaceCopy('选择颜色'),
   title,
   children,
+  inline,
   placement = 'bottom'
 }: ColorInputProps) {
   useInterfaceLanguage();
@@ -103,6 +105,7 @@ export function ColorInput({
       <Button
         ref={trigger}
         disabled={disabled}
+        inline={inline}
         aria-label={label}
         title={title ?? label}
         icon={children ? undefined : <Palette size={16} />}

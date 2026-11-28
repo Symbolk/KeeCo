@@ -547,6 +547,7 @@ export default function WhiteboardEditor({
       if (active.current && currentId.current === started) setError(message(e));
     });
   };
+  const libraryEmpty = !library.loading && !error && !library.error && !library.items.length;
   if (!boardId)
     return (
       <section
@@ -565,9 +566,11 @@ export default function WhiteboardEditor({
             <Button type="text" disabled={library.loading} onClick={library.refresh}>
               刷新
             </Button>
-            <Button type="primary" disabled={saving} onClick={() => act(create)}>
-              新建白板
-            </Button>
+            {!libraryEmpty && (
+              <Button type="primary" disabled={saving} onClick={() => act(create)}>
+                新建白板
+              </Button>
+            )}
             <Button
               variant="outlined"
               disabled={saving}
@@ -578,7 +581,6 @@ export default function WhiteboardEditor({
             <FilePicker
               ref={backupInput}
               hidden
-
               accept="application/json,.json"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -606,12 +608,12 @@ export default function WhiteboardEditor({
           />
         )}
         {library.loading && !library.items.length && <ContentState busy title="正在读取白板…" />}
-        {!library.loading && !error && !library.error && !library.items.length && (
+        {libraryEmpty && (
           <ContentState
             title="暂无白板"
             description="用白板整理想法、绘制流程，或与会话一起推敲方案。"
             actions={
-              <Button onClick={() => act(create)} loading={saving}>
+              <Button type="primary" disabled={saving} onClick={() => act(create)} loading={saving}>
                 创建白板
               </Button>
             }
@@ -634,23 +636,20 @@ export default function WhiteboardEditor({
           ))}
         </div>
         {library.nextCursor && (
-          <Button type="text" disabled={library.loading} onClick={() => void library.more()}>
+          <Button type="text" loading={library.loading} onClick={() => void library.more()}>
             加载更多
           </Button>
-        )}
-        {library.loading && library.items.length > 0 && (
-          <StatusNotice as="p" tone="loading" role="status">
-            正在读取白板…
-          </StatusNotice>
         )}
       </section>
     );
   if (!board || board.id !== boardId)
     return (
       <section className="wb-library">
-        <StatusNotice as="p" tone={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}>
-          {error || '正在打开白板…'}
-        </StatusNotice>
+        <ContentState
+          busy={!error}
+          tone={error ? 'error' : 'neutral'}
+          title={error || '正在打开白板…'}
+        />
       </section>
     );
   const historyActions = drawingHistory(board.operations);
@@ -864,7 +863,7 @@ export default function WhiteboardEditor({
             maxLength={160}
             onChange={(e) => setTitleDraft(e.target.value)}
           />
-          <Button type="text" htmlType="submit" disabled={saving || !titleDraft.trim()}>
+          <Button variant="outlined" htmlType="submit" disabled={saving || !titleDraft.trim()}>
             保存
           </Button>
           <Button type="text" disabled={saving} onClick={() => setTitleDraft(undefined)}>
@@ -878,7 +877,7 @@ export default function WhiteboardEditor({
           {failed && (
             <>
               <Button
-                type="text"
+                variant="outlined"
                 disabled={saving}
                 onClick={() =>
                   act(async () => {
@@ -890,7 +889,7 @@ export default function WhiteboardEditor({
                 重试原操作
               </Button>
               <Button
-                type="text"
+                variant="outlined"
                 onClick={() => {
                   setFailed(undefined);
                   setError('');
@@ -911,7 +910,7 @@ export default function WhiteboardEditor({
               (id) => !board.objects.some((o) => o.id === id && o.version <= note.sourceVersion)
             ) && <span>来源已更新 · 笔记内容保留</span>}
             <Button
-              type="text"
+              variant="outlined"
               disabled={!noteDirty || saving}
               onClick={() =>
                 act(async () => {
@@ -1160,7 +1159,7 @@ export default function WhiteboardEditor({
                   }
                 }}
               />
-              <Button type="text" disabled={saving} onClick={() => act(saveText)}>
+              <Button variant="outlined" disabled={saving} onClick={() => act(saveText)}>
                 保存文字
               </Button>
               <Button type="text" disabled={saving} onClick={() => setEditing(undefined)}>

@@ -280,7 +280,13 @@ export default function ModelSpecsPage() {
               ? '模型目录加载失败'
               : '当前环境未提供模型目录'
         }
-        actions={hub.error && <Button onClick={() => void hub.refetch()}>重试</Button>}
+        actions={
+          hub.error && (
+            <Button type="primary" onClick={() => void hub.refetch()}>
+              重试
+            </Button>
+          )
+        }
       />
     );
   const meta = hub.data.meta;

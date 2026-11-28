@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ScanLine, MonitorSmartphone } from 'lucide-react';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
@@ -266,14 +267,12 @@ export function PeerConnectDialog({
           />
         </label>
       ) : services.isPending ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取连接服务…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取连接服务…')} />
       ) : null}
       {!services.isPending && !services.isError && !matching.length && (
         <StatusNotice as="p" tone="neutral">
           {interfaceCopy('尚未连接双方都能使用的服务。')}{' '}
-          <Button type="text" onClick={() => setAuthorizing(true)}>
+          <Button variant="outlined" onClick={() => setAuthorizing(true)}>
             {interfaceCopy('连接服务')}
           </Button>
         </StatusNotice>
@@ -371,9 +370,7 @@ export function PeerConnectDialog({
                 />
               ))}
               {pairingId && !activePair && !progress.isError && (
-                <StatusNotice as="p" tone="loading" role="status">
-                  {interfaceCopy('正在读取连接状态…')}
-                </StatusNotice>
+                <ContentState busy title={interfaceCopy('正在读取连接状态…')} />
               )}
               {activePair && (
                 <div className="local-peer-connect-result">
@@ -658,7 +655,7 @@ export function PeerConnectDialog({
               )}
               {preview && (
                 <Button
-                  type="text"
+                  variant="outlined"
                   disabled={busy}
                   onClick={() => {
                     previewVersion.current += 1;
@@ -676,7 +673,7 @@ export function PeerConnectDialog({
             <div className="local-peer-connection-options">
               {tab === 'invite' && invitation && remoteAvailable && !remote && (
                 <Button
-                  type="text"
+                  variant="outlined"
                   disabled={busy}
                   onClick={() =>
                     void work(async () => {

@@ -6,10 +6,14 @@ import { connectionCatalogDetail } from '@keeco/plugins/connections/client/catal
 import { feishuCatalogDetail } from '@keeco/plugins/feishu/client/catalogDetail';
 import { knowledgeSubscriptionCatalogDetail } from '@keeco/plugins/knowledge-subscription/client';
 import { communityCatalogDetail } from '@keeco/plugins/linkee-community/client/catalogDetail';
-import { memoryCatalogDetail } from '@keeco/plugins/memory/client/catalogDetail';
+import {
+  memoryCatalogDetail,
+  memoryOwnsCatalogLifecycle
+} from '@keeco/plugins/memory/client/catalogDetail';
 import { officeCatalogDetail } from '@keeco/plugins/office/client/catalogDetail';
 import { permissionCatalogDetail } from '@keeco/plugins/permission-control/client';
 import { creationCatalogDetail } from '@keeco/plugins/authoring/client/creation';
+import { modelRoutingCatalogDetail } from '@keeco/plugins/model-routing/client';
 import type {
   CatalogDetailContext,
   CatalogDetailContribution
@@ -19,6 +23,8 @@ import type {
 // Recording settings must be discoverable before the first capture; the bridge renders an active slot.
 const providers = [
   creationCatalogDetail,
+  // Preferences and retained routing records remain available while inactive; active views use the slot.
+  modelRoutingCatalogDetail,
   // The default for new tasks can be edited while the installed permission plugin is inactive.
   permissionCatalogDetail,
   recordingCatalogDetail,
@@ -38,4 +44,10 @@ export function bundledCatalogDetail(context: CatalogDetailContext): CatalogDeta
     if (detail) return detail;
   }
   return {};
+}
+
+export function bundledCatalogOwnsLifecycle(
+  pkg: Pick<CatalogDetailContext['pkg'], 'builtin'>
+): boolean {
+  return memoryOwnsCatalogLifecycle(pkg);
 }

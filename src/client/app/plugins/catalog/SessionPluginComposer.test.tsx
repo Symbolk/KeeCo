@@ -48,7 +48,8 @@ function Entry({
 function pluginAction(home: boolean, count: number) {
   const label = `插件，当前 ${count} 项`;
   if (!home) return screen.getByRole('button', { name: label });
-  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '消息输入' });
+  fireEvent.change(input, { target: { value: input.value.trimEnd() + ' /' } });
   return screen.getByRole('option', { name: new RegExp(`插件.*已选择 ${count} 项`) });
 }
 afterEach(() => {
@@ -93,7 +94,7 @@ describe('shared Cordis composition entry', () => {
       );
       if (home) {
         expect(pluginAction(true, 2)).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+        fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Escape' });
       } else {
         await waitFor(() => expect(pluginAction(false, 2)).toBeTruthy());
       }

@@ -99,7 +99,7 @@ export function FeishuCalendarField(props: {
         </StatusNotice>
       )}
       <Button
-        type="text"
+        variant="outlined"
         disabled={disabled}
         loading={load.isPending}
         onClick={() => load.mutate()}
@@ -113,7 +113,7 @@ export function FeishuCalendarField(props: {
       )}
       {!props.credentialChanged && load.error instanceof ApiError && load.error.status === 403 && (
         <Button
-          type="default"
+          variant="outlined"
           disabled={disabled || authorize.isPending}
           loading={authorize.isPending}
           onClick={() => authorize.mutate()}

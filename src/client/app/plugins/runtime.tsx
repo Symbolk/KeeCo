@@ -29,17 +29,17 @@ import { linkeeMemConnection, memoryManagement } from '@keeco/plugins/memory/pub
 import { createLinkeeMemLibraryUIPlugin, createMemoryUIPlugin } from '@keeco/plugins/memory/client';
 import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
+import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/creation';
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
 import { createKleinUIPlugin } from '@keeco/plugins/klein/client';
 import { createPermissionRecordsUIPlugin } from '@keeco/plugins/permission-control/client';
-import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/creation';
 import { PermissionActivityView } from '../permissions/PermissionActivityRoute';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
-import { keecoCreationPlugin, pluginClientModuleSchema } from '@keeco/contracts';
+import { pluginClientModuleSchema } from '@keeco/contracts';
 import { ClientModuleLoader, type ClientModuleDescriptor } from './clientModules';
 import { dshClientPlugin } from './dshClientAdapter';
 import { ClientPluginFailuresContext } from './clientStatus';
@@ -66,10 +66,7 @@ export function createApplicationUI(
   const root = new Context(),
     registry = new UISurfaceRegistry(root);
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
-    [
-      keecoCreationPlugin.uiKey,
-      { versions: [keecoCreationPlugin.version], create: createKeeCoCreationUIPlugin }
-    ],
+    ['keeco.creation', { versions: ['0.1.0'], create: createKeeCoCreationUIPlugin }],
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
     [
       memoryManagement.key,

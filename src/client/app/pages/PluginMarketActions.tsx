@@ -29,6 +29,7 @@ export function PluginMarketActions({
   installations = [],
   busy,
   onDetail,
+  detailLabel = copy('查看详情'),
   triggerRef,
   onManage,
   manageLabel,
@@ -39,6 +40,7 @@ export function PluginMarketActions({
   installations?: CatalogInstall[] | undefined;
   busy: boolean;
   onDetail(): void;
+  detailLabel?: string;
   triggerRef?: Ref<HTMLButtonElement | HTMLAnchorElement>;
   onManage?: () => void;
   manageLabel?: string;
@@ -86,7 +88,7 @@ export function PluginMarketActions({
             onClick: () => go('/session', { state: { launchPrompt: trial } })
           }
         : null,
-      { key: 'detail', label: copy('查看详情'), icon: <BookOpen size={16} />, onClick: onDetail },
+      { key: 'detail', label: detailLabel, icon: <BookOpen size={16} />, onClick: onDetail },
       onManage
         ? { key: 'manage', label: manageLabel, icon: <Settings2 size={16} />, onClick: onManage }
         : null,

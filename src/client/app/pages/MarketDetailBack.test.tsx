@@ -75,6 +75,19 @@ describe('market detail window navigation', () => {
     unmount();
     host.remove();
   });
+  it('places an icon-only chevron beside a detail heading', () => {
+    const fallback = vi.fn();
+    render(
+      <MemoryRouter>
+        <MarketDetailBack placement="heading" onBack={fallback} label="返回插件目录" />
+      </MemoryRouter>
+    );
+    const back = screen.getByRole('button', { name: '返回插件目录' });
+    expect(back.textContent).toBe('');
+    expect(back.querySelector('svg')).toBeTruthy();
+    fireEvent.click(back);
+    expect(fallback).toHaveBeenCalledOnce();
+  });
   it('falls back to its directory when opened directly', () => {
     const fallback = vi.fn();
     render(

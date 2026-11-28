@@ -313,7 +313,7 @@ describe('native Agent tools through the execution ledger', () => {
       versionRef: 'v1',
       format: 'binary',
       next: {
-        tool: 'session.office',
+        tool: 'office.use',
         input: { operation: 'inspect', arguments: { documentId: 'existing-doc', targetVersion: 1 } }
       }
     });

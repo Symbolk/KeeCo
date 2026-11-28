@@ -107,7 +107,8 @@ export function localFilesAuthority(options: {
         });
         if (decision.effect !== 'allow') throw failure(403, '文件访问未获授权。');
         const needsRead =
-          capability === 'session.attachment.read' ||
+          (capability !== 'files.read' &&
+            applicationPolicyCapability(capability) === 'files.read') ||
           capability === 'files.list' ||
           (capability === 'files.manage' &&
             (args.operation as { action?: string } | undefined)?.action === 'copy') ||

@@ -224,7 +224,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
     expect(
       await policy.waiver({
         ...input,
-        capabilityId: 'session.office',
+        capabilityId: 'office.use',
         arguments: { operation: 'confirm' }
       })
     ).toBe('confirmation-required');

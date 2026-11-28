@@ -1,5 +1,6 @@
+import { sessionAttachmentReader } from './attachment-tool.js';
+export { sessionAttachmentReader, sessionAttachmentReadSchema } from './attachment-tool.js';
 import { sessionPlanTools, type SessionPlanHost } from './execute-plan.js';
-import { meetingToolContributions } from '../meeting/tools.js';
 import { z } from 'zod';
 import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -26,7 +27,6 @@ import {
 } from '@keeco/contracts';
 import { INTENT_GUIDANCE, type IntentRouterService } from '@keeco/intent-router';
 import { type GenuiService, sessionA2uiToolGuidance } from '@keeco/genui';
-import type { EmbeddingRequest, EmbeddingResponse } from '@keeco/model-gateway';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
@@ -35,33 +35,12 @@ import { goalCompletionEvidence } from './goal-completion-evidence.js';
 import { defaultEvidenceCharacters, evidencePage } from './evidence-page.js';
 import { validateAgentResultIndex } from './result-index.js';
 import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
-import { type MeetingEvidencePage, type MeetingEvidenceQuery } from '../meeting/service.js';
 
 /**
  * `agent.*` and `session.*`: the shared operations of the session runtime.
  * Identity, permissions, results and retries stay ledger-owned; the module
  * only declares the model-facing surface and delegates through host ports.
  */
-
-export interface SessionMediaRequest {
-  model: string;
-  protocol:
-    | 'openai.images.generations'
-    | 'openai.images.edits'
-    | 'openai.images.variations'
-    | 'openai.audio.speech'
-    | 'openai.audio.transcriptions'
-    | 'openai.audio.translations'
-    | 'video.generations'
-    | 'cohere.rerank';
-  parameters: Record<string, unknown>;
-  files?: Array<{
-    field: 'file' | 'image' | 'image[]' | 'mask';
-    attachmentId: string;
-    digest: string;
-    mediaType: string;
-  }>;
-}
 
 export interface SessionAttachmentRequest {
   attachmentId: string;
@@ -105,27 +84,6 @@ export interface SessionLedgerPort {
 export interface SessionRuntimeHost {
   planRuntime?: SessionPlanHost;
   revisionTasks?: RevisionTasks;
-  meetingTask?: {
-    next(
-      run: RunRecord,
-      after: number,
-      signal: AbortSignal,
-      callId: string
-    ): Promise<Record<string, unknown>>;
-    update(
-      run: RunRecord,
-      input: import('../meeting/service.js').MeetingUpdate,
-      signal: AbortSignal,
-      callId: string,
-      native?: import('@keeco/contracts').NativeToolDispatchReference
-    ): Promise<Record<string, unknown>>;
-  };
-  meetingEvidence?(
-    run: RunRecord,
-    query: MeetingEvidenceQuery,
-    signal?: AbortSignal,
-    callId?: string
-  ): Promise<MeetingEvidencePage>;
   genui: GenuiService;
   intentRouter?: IntentRouterService;
   remoteDelegation?: {
@@ -149,18 +107,11 @@ export interface SessionRuntimeHost {
   delegations: SessionDelegation;
   resources: SessionResources;
   titles?: Pick<SessionTitles, 'rename'>;
-  media?(
-    run: RunRecord,
-    request: SessionMediaRequest,
-    signal?: AbortSignal,
-    dispatch?: Parameters<BuiltinToolContribution['run']>[3]
-  ): Promise<Record<string, unknown>>;
-  embeddings?(run: RunRecord, model: string, request: EmbeddingRequest): Promise<EmbeddingResponse>;
   attachments?(
     run: RunRecord,
     input: SessionAttachmentRequest,
     signal?: AbortSignal,
-    dispatch?: Parameters<BuiltinToolContribution['run']>[3]
+    dispatch?: NonNullable<Parameters<BuiltinToolContribution['run']>[3]> & { capability: string }
   ): Promise<Record<string, unknown>>;
   evidence?: {
     read(
@@ -188,18 +139,8 @@ function contextOf(
   return { owners, ctx };
 }
 
-export const sessionAttachmentReadSchema = z.strictObject({
-  attachmentId: z.string().min(1),
-  digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  mode: z.enum(['structure', 'pages']).default('structure'),
-  target: z.record(z.string(), z.unknown()).optional(),
-  fromPage: z.number().int().min(1).optional(),
-  count: z.number().int().min(1).max(4).optional()
-});
-
 /**
- * `session.prompt`, `intent.suggest`, `session.continuation`, the model and
- * attachment reads, evidence and resource access, and the title entry.
+ * Session prompts, suggested destinations, attachments, evidence and lifecycle operations.
  * `interactions` is spliced at its historical position in the list.
  */
 export function sessionRuntimeTools(options: {
@@ -254,7 +195,6 @@ export function sessionRuntimeTools(options: {
     };
   };
   return [
-    ...meetingToolContributions(resolve),
     ...sessionPlanTools(resolve),
     {
       id: 'session.prompt',
@@ -275,121 +215,13 @@ export function sessionRuntimeTools(options: {
       run: publishSuggestion
     },
     {
-      id: 'session.continuation',
-      sideEffect: 'idempotent',
-      description:
-        'Compatibility entry for existing bindings. Prefer intent.suggest. Search authorized conversations and publish a clickable suggestion; never create or navigate automatically.',
-      schema: z.strictObject({
-        query: z.string().trim().min(1).max(120),
-        summary: z.string().trim().min(1).max(2000)
-      }),
-      async run(input, run, signal, dispatch) {
-        return publishSuggestion(
-          { kind: 'open_session', query: input['query'], summary: input['summary'] },
-          run,
-          signal,
-          dispatch
-        );
-      }
-    },
-    {
-      id: 'session.model.media',
-      sideEffect: 'external-unknown',
-      description:
-        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, rerank, or durable video jobs. For video.generations use parameters.action=create with prompt, seconds, size and a stable requestKey; action=get or cancel uses jobId. Keep the returned job ID and poll it; do not resubmit pending/unknown jobs. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
-      schema: z.strictObject({
-        model: z.string().min(1),
-        protocol: z.enum([
-          'openai.images.generations',
-          'openai.images.edits',
-          'openai.images.variations',
-          'openai.audio.speech',
-          'openai.audio.transcriptions',
-          'openai.audio.translations',
-          'cohere.rerank',
-          'video.generations'
-        ]),
-        parameters: z.record(z.string(), z.unknown()),
-        files: z
-          .array(
-            z.strictObject({
-              field: z.enum(['file', 'image', 'image[]', 'mask']),
-              attachmentId: z.string().min(1),
-              digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-              mediaType: z.string().min(1)
-            })
-          )
-          .optional()
-      }),
-      async run(input, run, signal, dispatch) {
-        const { owners } = contextOf(resolve, run, dispatch);
-        if (!owners.media) throw new Error('media_gateway_unavailable');
-        return owners.media(run, input as unknown as SessionMediaRequest, signal, dispatch);
-      }
-    },
-    {
-      id: 'session.model.embed',
+      id: sessionAttachmentReader.id,
+      sessionRole: sessionAttachmentReader.sessionRole,
+      display: sessionAttachmentReader.display,
       sideEffect: 'none',
       description:
-        'Generate text or multimodal embeddings with an explicitly selected, authorized embedding model. Structured input is an array of text/media items; a multimodal item with content fuses its parts into one vector. Media sources use HTTPS URLs or bounded base64 for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
-      schema: z.strictObject({
-        model: z.string().min(1),
-        input: z.union([
-          z.string().min(1),
-          z.array(z.string().min(1)).min(1),
-          z.array(z.number().int().nonnegative()).min(1),
-          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1),
-          z
-            .array(
-              z.union([
-                z.strictObject({ type: z.literal('text'), text: z.string() }),
-                z.strictObject({
-                  type: z.enum(['image', 'audio', 'video', 'document']),
-                  source: z.union([
-                    z.strictObject({ type: z.literal('url'), url: z.string().url() }),
-                    z.strictObject({
-                      type: z.literal('base64'),
-                      media_type: z.string(),
-                      data: z.string()
-                    })
-                  ])
-                }),
-                z.strictObject({
-                  type: z.literal('multimodal'),
-                  content: z.array(z.record(z.string(), z.unknown())).min(1).max(32)
-                })
-              ])
-            )
-            .min(1)
-            .max(32)
-        ]),
-        task: z
-          .enum([
-            'retrieval.query',
-            'retrieval.passage',
-            'classification',
-            'clustering',
-            'semantic_similarity'
-          ])
-          .optional(),
-        dimensions: z.number().int().positive().optional(),
-        encodingFormat: z.enum(['float', 'base64']).optional()
-      }),
-      async run(input, run, signal, dispatch) {
-        const { owners } = contextOf(resolve, run, dispatch);
-        if (!owners.embeddings) throw new Error('embedding_gateway_unavailable');
-        const { model, ...request } = input as unknown as { model: string } & EmbeddingRequest;
-        return {
-          ...(await owners.embeddings(run, model, { ...request, ...(signal ? { signal } : {}) }))
-        };
-      }
-    },
-    {
-      id: 'session.attachment.read',
-      sideEffect: 'none',
-      description:
-        'Read an authorized attachment at its exact content digest. structure returns Document/Office blocks, cells, page scope and coverage. pages renders one to four PDF pages as images for visual reading of scans, layout and charts; nextPage identifies remaining pages. Use original attachmentId/contentDigest from the supplied attachment. Does not edit the document.',
-      schema: sessionAttachmentReadSchema,
+        'Read an authorized attachment at its exact content digest. Use supplied complete text directly; read again only for missing content or an explicit reread. structure returns Document/Office blocks, cells, page scope and coverage. For text or JSON attachments it returns bounded text; target {offset,maxCharacters} uses UTF-16 offsets (default 0 and 24000, maximum 65536), and nextOffset identifies remaining text. pages renders one to four PDF pages as images for visual reading of scans, layout and charts; nextPage identifies remaining pages. Use original attachmentId/contentDigest from the supplied attachment. Does not edit the document.',
+      schema: sessionAttachmentReader.schema,
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
         if (!owners.attachments) throw new Error('attachment_reader_unavailable');
@@ -397,7 +229,7 @@ export function sessionRuntimeTools(options: {
           run,
           input as unknown as SessionAttachmentRequest,
           signal,
-          dispatch
+          dispatch ? { ...dispatch, capability: sessionAttachmentReader.id } : undefined
         );
       }
     },
@@ -788,7 +620,7 @@ export function sessionRuntimeTools(options: {
       id: 'session.resource.read',
       activity: 'resourceRead',
       description:
-        'Read a fixed resource version linked to this conversation. Text is paginated; binary Office content returns metadata and an exact next document read when available. Use that documentId and targetVersion with session.office inspect; do not read the current head or import another copy. Never infer content from a filename.',
+        'Read a fixed resource version linked to this conversation. Text is paginated. For a binary document, discover a plugin that reads saved versions and use the documentId and documentVersion in documentReference. Use the referenced version. Never infer content from a filename.',
       schema: z.strictObject({
         resourceId: z.string().min(1).max(200),
         versionRef: z.string().min(1).max(200),
@@ -815,15 +647,9 @@ export function sessionRuntimeTools(options: {
           requiresDocumentTool: true,
           ...(value.documentId && value.documentVersion
             ? {
-                next: {
-                  tool: 'session.office',
-                  input: {
-                    operation: 'inspect',
-                    arguments: {
-                      documentId: value.documentId,
-                      targetVersion: value.documentVersion
-                    }
-                  }
+                documentReference: {
+                  documentId: value.documentId,
+                  documentVersion: value.documentVersion
                 }
               }
             : {})
@@ -933,7 +759,8 @@ export function agentRuntimeTools(options: {
     evidence: RunToolEvidence,
     signal?: AbortSignal
   ) => Promise<void>;
-  meetingEvidence?: (
+  resourceRunEvidence?: (
+    owner: string,
     run: RunRecord,
     evidence: RunToolEvidence,
     signal?: AbortSignal
@@ -983,9 +810,9 @@ export function agentRuntimeTools(options: {
       if (!options.memoryEvidence) throw new Error('core_memory_evidence_unavailable');
       await options.memoryEvidence(run, evidence, signal);
     }
-    if (owner === 'meeting') {
-      if (!options.meetingEvidence) throw new Error('meeting_evidence_unavailable');
-      await options.meetingEvidence(run, evidence, signal);
+    if (!['run', 'readback', 'office', 'memory'].includes(owner)) {
+      if (!options.resourceRunEvidence) throw new Error('resource_evidence_unavailable');
+      await options.resourceRunEvidence(owner, run, evidence, signal);
     }
     signal?.throwIfAborted();
   };
@@ -1163,7 +990,12 @@ export function agentRuntimeTools(options: {
           await options.goalCompletionPreflight(run, report, signal);
         }
         const evidence = report
-          ? await goalCompletionEvidence(report, (id) => store.readToolEvidence!(run.id, id))
+          ? await goalCompletionEvidence(
+              report,
+              (id) => store.readToolEvidence!(run.id, id),
+              undefined,
+              (id) => run.binding?.tools.find((tool) => tool.capability === id)?.sessionRole
+            )
           : undefined;
         const handoff =
           input['handoff'] === undefined
@@ -1181,7 +1013,7 @@ export function agentRuntimeTools(options: {
     {
       id: 'agent.result',
       description:
-        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (Office catalog results in this run default to 768 and return at most 1536 per page; other results default to 4096; continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
+        'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. If a historical source is unsupported, do not retry that receipt or enumerate unrelated calls; discover the original source operation and read its current authorized state. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (Office catalog results in this run default to 768 and return at most 1536 per page; other results default to 4096; continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z

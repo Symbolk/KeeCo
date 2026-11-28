@@ -3,12 +3,13 @@ kind: Plugin
 metadata:
   name: keeco-creation
   version: 0.1.0
+  icon: icon.svg
   title: KeeCo 创作
-  description: 在会话里创建和改进 KeeCo 的各类能力：技能、智能体、插件和工作流。KeeCo 根据你的需求整理出可检查的候选版本，运行验证，并列出它与现有版本的差异；发布或采用都由你在会话里确认。
+  description: 在会话里创建和改进 KeeCo 的各类能力：技能、智能体、插件和工作流。KeeCo 根据你的需求整理出可检查的候选版本，完成结构校验，并列出它与现有版本的差异；发布或采用都由你在会话里确认。
   i18n:
     en:
       title: KeeCo-Creation
-      description: 'Create and improve KeeCo capabilities in a conversation: skills, agents, plugins and workflows. KeeCo turns your requirements into a candidate you can inspect, runs verification and lists how it differs from the existing version; publishing or adopting it is always confirmed by you in the conversation.'
+      description: 'Create and improve KeeCo capabilities in a conversation: skills, agents, plugins and workflows. KeeCo turns your requirements into a candidate you can inspect, validates its structure and lists how it differs from the existing version; publishing or adopting it is always confirmed by you in the conversation.'
   tags:
     zh-CN:
       - 智能体

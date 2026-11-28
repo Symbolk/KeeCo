@@ -3,6 +3,7 @@ import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import { withSessionProcess } from '@keeco/session/process-projection';
 import { sessionMemberFacts } from './session-member-participation.js';
+import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import {
   readLegacySessionModelMessage,
   readSessionAssistantMessage,
@@ -53,6 +54,23 @@ function memoizeRead<T>(read: (key: string) => Promise<T>): (key: string) => Pro
     }
     return value;
   };
+}
+
+/** Native call details written before review status was projected still carry the declaration. */
+function oldDeclarationDetail(value: unknown) {
+  if (typeof value !== 'string' || !value.includes('"applicationDeclaration"')) return undefined;
+  try {
+    const detail = JSON.parse(value) as {
+      applicationDeclaration?: { id?: unknown };
+      permissionReview?: unknown;
+    } | null;
+    const id = detail?.applicationDeclaration?.id;
+    return detail && detail.permissionReview === undefined && typeof id === 'string'
+      ? { detail, id }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function hydrateSessionItems(
@@ -147,6 +165,27 @@ export async function hydrateSessionItems(
       ) {
         run = candidate;
         payload = { ...payload, agentProfile: run.agentProfile ?? null };
+        if (
+          item.kind === 'call' &&
+          payload.kind === 'tool' &&
+          !payload.externalActivity &&
+          typeof payload.callId === 'string' &&
+          item.itemId === `native-call:${run.id}:${payload.callId}`
+        ) {
+          const old = oldDeclarationDetail(payload.detail);
+          if (old) {
+            const call = (await getCalls(run.id)).find(
+              (candidate) => candidate.callId === payload.callId
+            );
+            const declaration = reviewedApplicationDeclaration(call);
+            if (declaration?.id === old.id)
+              payload.detail = JSON.stringify({
+                ...old.detail,
+                applicationDeclaration: declaration,
+                permissionReview: 'passed'
+              });
+          }
+        }
         if (
           run.runRole === 'child' &&
           item.kind === 'call' &&

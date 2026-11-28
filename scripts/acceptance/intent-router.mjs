@@ -465,7 +465,7 @@ try {
     await import('../../packages/agent-runtime/dist/store/session-authorization.js');
   const mutated = {
     ...hrun.binding,
-    tools: [...hrun.binding.tools, { capability: 'session.office' }]
+    tools: [...hrun.binding.tools, { capability: 'office.use' }]
   };
   await pool.query('UPDATE agent_runs SET binding=$2 WHERE id=$1', [hrun.id, mutated]);
   assert.equal(

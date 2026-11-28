@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteRunStore } from '@keeco/agent-runtime';
+import { buildExecutionBinding, SqliteRunStore } from '@keeco/agent-runtime';
 import { PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime/portable';
 import { SqliteSessionStore } from '@keeco/session';
 import { SqliteSessionDelegationStore } from '@keeco/session/portable';
@@ -13,7 +13,8 @@ import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
   createRunToolApprovalPolicy,
-  createSessionApprovalPolicy
+  createSessionApprovalPolicy,
+  permissionDigest
 } from '@keeco/execution-plane';
 import { browserNativeToolSpecs } from '../apps/api/src/interaction-compose.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -49,17 +50,32 @@ it('opens and reads pages after consecutive answers under the original interacti
     const runs = await SqliteRunStore.open(db, {
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
-    const catalog = browserNativeToolSpecs().map((tool) => ({
-      ...tool,
-      capability: tool.id,
-      domain: 'browser',
-      title: tool.id,
-      registered: true
-    }));
+    const catalog = [
+      ...browserNativeToolSpecs().map((tool) => ({
+        ...tool,
+        provider: { id: 'browser-use', name: 'Browser', kind: 'builtin' as const },
+        domain: 'browser'
+      })),
+      {
+        id: 'report.html',
+        provider: { id: '@keeco/research', name: 'Research', kind: 'builtin' as const },
+        domain: 'research',
+        schema: { type: 'object' },
+        sideEffect: 'idempotent' as const
+      },
+      {
+        id: 'files.read',
+        provider: { id: '@keeco/files', name: 'Files', kind: 'builtin' as const },
+        domain: 'files',
+        schema: { type: 'object' },
+        sideEffect: 'none' as const
+      }
+    ].map((tool) => ({ ...tool, capability: tool.id, title: tool.id, registered: true }));
     const storage = await SqliteCapabilityPermissionStorage.open(db, runs);
     const permissions = new CapabilityPermissions(storage, () => catalog);
     const policy = createRunToolApprovalPolicy(runs, createSessionApprovalPolicy({}), permissions);
     const ids = [newEntityId(), newEntityId(), newEntityId()];
+    const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 };
     for (const [index, runId] of ids.entries()) {
       const prior = ids[index - 1];
       const questionId = newEntityId(),
@@ -89,12 +105,30 @@ it('opens and reads pages after consecutive answers under the original interacti
         authority: 'test',
         idempotencyKey: `session-input:${inputId}`,
         idempotencyDigest: inputId,
-        budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 },
+        budget,
         prompt: 'Read the public pages',
         tools: catalog.map((tool) => tool.id),
         approvalMode: 'full_access',
         principal,
-        binding: null,
+        binding: buildExecutionBinding({
+          principal,
+          agent: null,
+          model: null,
+          tools: catalog.map(({ id }) => ({
+            capability: id,
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: []
+          })),
+          skills: [],
+          budget,
+          targetRequirements: {
+            networkPolicy: null,
+            deploymentTarget: null,
+            sandboxProvider: null
+          },
+          compilerVersion: '1'
+        }),
         history: null,
         now: new Date()
       });
@@ -154,6 +188,116 @@ it('opens and reads pages after consecutive answers under the original interacti
       kind: 'allow'
     });
     expect(await permissions.records(userId)).toHaveLength(3);
+
+    // Both effectful tools and tab reads use the same original task authority.
+    // All three runs start in Auto-review, without a separate capability grant.
+    await db.query(
+      "UPDATE agent_runs SET input=json_set(input,'$.approvalMode','on_risk') WHERE session_id=?",
+      [sessionId]
+    );
+    const run = (await runs.getRun(runId))!;
+    const review = vi.fn<() => Promise<{ choice: 'allow' | 'ask' | 'deny'; reason: string }>>(
+      async () => ({ choice: 'allow', reason: 'Within the task' })
+    );
+    const autoReview = (
+      toolName: string,
+      args: Record<string, unknown> = {},
+      mandatoryReason?: string
+    ) =>
+      policy({
+        runId,
+        tenantId,
+        callId: newEntityId(),
+        toolName,
+        capabilityId: toolName,
+        arguments: args,
+        sideEffect: catalog.find((tool) => tool.id === toolName)!.sideEffect,
+        signal: new AbortController().signal,
+        review,
+        ...(mandatoryReason ? { mandatoryReason } : {})
+      });
+    const page = { url: 'https://example.org/search?q=AgentOS' };
+    expect(await autoReview('browser.open', page)).toMatchObject({ kind: 'allow' });
+    expect(await autoReview('report.html')).toMatchObject({ kind: 'allow' });
+    expect(await autoReview('browser.tabs')).toMatchObject({ kind: 'allow' });
+    expect(await autoReview('browser.read', { budgetChars: 12000 })).toMatchObject({
+      kind: 'allow'
+    });
+    expect(review).toHaveBeenCalledTimes(2);
+    review.mockResolvedValueOnce({ choice: 'ask', reason: 'Check the destination' });
+    expect(await autoReview('browser.open', page)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'operation-confirmation',
+      reason: 'Check the destination'
+    });
+    review.mockResolvedValueOnce({ choice: 'deny', reason: 'Outside the requested work' });
+    expect(await autoReview('report.html')).toMatchObject({
+      kind: 'deny',
+      reason: 'Outside the requested work'
+    });
+    expect(await autoReview('browser.open', page, 'Host requires approval')).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'mandatory-confirmation'
+    });
+    const files = (await permissions.offer(run, 'files.read', {}))!;
+    expect(await permissions.allows(userId, files, run, {})).toBe(false);
+
+    // Persisted narrow grants keep their original meaning for callers that cannot
+    // establish the current interactive baseline.
+    const grantId = newEntityId();
+    const sourceCallId = newEntityId();
+    const offer = (await permissions.offer(run, 'browser.open', page))!;
+    await db.query(
+      `INSERT INTO capability_task_delegations
+      (id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,created_at,resource_key)
+      VALUES(?,?,?,?,?,?,?,?,?,'')`,
+      [
+        grantId,
+        runId,
+        offer.executorKey,
+        offer.capability,
+        JSON.stringify({
+          ...offer.scope,
+          browserPublicOpen: { expiresAt: new Date(Date.now() + 60_000).toISOString() }
+        }),
+        offer.settingsRevision ?? 0,
+        0,
+        sourceCallId,
+        new Date().toISOString()
+      ]
+    );
+    expect(await permissions.matchesTaskGrant(run, offer, page)).toBe(true);
+    expect(await permissions.matchesTaskGrant(run, offer, { ...page, attachRef: 'shared' })).toBe(
+      false
+    );
+    await permissions.revokeTaskDelegation(userId, grantId, sourceCallId);
+    expect(await permissions.matchesTaskGrant(run, offer, page)).toBe(false);
+
+    // A real per-tool prohibition or a false continuation never reaches the reviewer.
+    const browserDefinition = permissions.definition('browser.open')!;
+    const setting = {
+      capability: 'browser.open',
+      definitionDigest: permissionDigest(browserDefinition)
+    };
+    await permissions.setMode(userId, { ...setting, revision: 0 }, 'deny');
+    expect(await autoReview('browser.open', page)).toMatchObject({
+      kind: 'deny',
+      info: { code: 'CAPABILITY_DISABLED' }
+    });
+    await permissions.setMode(userId, { ...setting, revision: 1 }, 'unset');
+    await db.query(
+      "UPDATE agent_runs SET input=json_set(input,'$.principal.source','automation') WHERE id=?",
+      [ids[0]!]
+    );
+    expect(await autoReview('browser.open', page)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'delegation-required'
+    });
+    expect(review).toHaveBeenCalledTimes(4);
+    await db.query(
+      "UPDATE agent_runs SET input=json_set(input,'$.principal.source','trusted-local') WHERE id=?",
+      [ids[0]!]
+    );
 
     await db.query(
       "UPDATE agent_runs SET input=json_set(input,'$.approvalMode','on_demand') WHERE id=?",

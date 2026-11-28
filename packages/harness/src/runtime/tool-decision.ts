@@ -198,8 +198,20 @@ export async function reviewToolExecution(
     );
     signal.throwIfAborted();
     const outcome = record.outcome;
-    if (record.binding.policy.mode !== 'enforce' || outcome?.status !== 'resolved')
-      return { choice: 'ask', reason: '自动审查未得出可执行结论，请确认本次操作。' };
+    if (record.binding.policy.mode !== 'enforce' || outcome?.status !== 'resolved') {
+      const reason = outcome && 'reason' in outcome ? outcome.reason : undefined;
+      return {
+        choice: 'ask',
+        reason:
+          reason === 'decision_timed_out'
+            ? `自动审查超过 ${record.binding.policy.timeoutMs / 1000} 秒未完成，请确认本次操作。`
+            : reason === 'decision_provider_failed' || reason === 'decision_provider_unloaded'
+              ? '自动审查服务中断，未能完成判断，请确认本次操作。'
+              : reason && !reason.startsWith('decision_')
+                ? reason
+                : '自动审查未得出可执行结论，请确认本次操作。'
+      };
+    }
     const choice = outcome.choice as 'allow' | 'ask' | 'deny';
     if (!record.applied)
       await service.markApplied(agent.session, record.id, choice, agent.session.seq - 1);

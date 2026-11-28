@@ -463,14 +463,15 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       });
       expect(route.outcome).toBe('created');
 
+      const warn = vi.spyOn(runtime.app.log, 'warn');
       const submissionToken = await draftToken(runtime, auth);
       const accepted = await submitInput(
         runtime,
-        auth,
+        { ...auth, prefer: 'respond-async' },
         submissionToken,
         'Reply with the lane number.'
       );
-      expect(accepted.statusCode).toBeLessThan(300);
+      expect(accepted.statusCode).toBe(202);
       expect(accepted.json().status).toBe('accepted');
       const sessionId = accepted.json().sessionId as string;
 
@@ -482,6 +483,29 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       expect(run.status).toBe('succeeded');
       expect(seen.length).toBeGreaterThanOrEqual(1);
       expect(seen[0]!.authorization).toBe(`Bearer ${WIRE_KEY}`);
+      expect(warn.mock.calls.flat()).not.toContainEqual(
+        expect.objectContaining({ code: 'sqlite_lifecycle_revoked' })
+      );
+      warn.mockRestore();
+
+      const history = await runtime.app.inject({
+        method: 'GET',
+        url: `/api/v1/sessions/${sessionId}/items?conversation=1&before=${Number.MAX_SAFE_INTEGER}&limit=40`,
+        headers: auth
+      });
+      expect(history.statusCode).toBe(200);
+      expect(history.json().items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'user_message',
+            payload: expect.objectContaining({ text: 'Reply with the lane number.' })
+          }),
+          expect.objectContaining({
+            kind: 'agent_message',
+            payload: expect.objectContaining({ text: 'lane answer 11' })
+          })
+        ])
+      );
 
       // Crash boundary: persist the next input without submitting its run.
       // The fresh owner must resume it well before the normal 30-second grace.

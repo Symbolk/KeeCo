@@ -323,9 +323,9 @@ export function meetingContextProjection(meeting: SessionMeeting) {
     includedFrom: recentTranscript[0]?.position,
     includedThrough: recentTranscript.at(-1)?.position,
     completeTranscript: recentTranscript.length === meeting.sources.length,
-    evidenceTool: 'session.meeting.read',
-    updateTool: 'session.meeting.update',
-    waitForTranscriptTool: 'session.meeting.next',
+    evidenceTool: 'meeting.transcript.read',
+    updateTool: 'meeting.notes.update',
+    waitForTranscriptTool: 'meeting.transcript.wait',
     recentTranscript
   };
 }

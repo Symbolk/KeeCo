@@ -1,11 +1,37 @@
+import type { ReactNode } from 'react';
+import { Trans } from 'react-i18next';
+import { Link, useInRouterContext, useLocation } from 'react-router-dom';
 import type { PermissionLevelOwner } from '@keeco/shared/pluginUI/permissionControl';
+import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Popover } from '@keeco/components/basic';
 import { Hand, Pencil, ShieldAlert, ShieldCheck, Check, ChevronDown } from 'lucide-react';
 import { AgentFullAccessConfirmation } from '@keeco/components/advanced/AgentFullAccessConfirmation';
-import { agentPermissionOptions, permissionLevelsBoundary } from './options';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import { agentPermissionOptions } from './options';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { useUserTaskDefaults } from '@keeco/shared/userTaskDefaults';
+
+const permissionPluginHref = capabilityHref(
+  new URLSearchParams(),
+  { plugin: '@keeco/plugins/permission-control' },
+  '/market/plugins'
+);
+
+function PermissionPluginLink({
+  children,
+  onClick
+}: {
+  children?: ReactNode;
+  onClick: () => void;
+}) {
+  const location = useLocation();
+  return (
+    <Link to={permissionPluginHref} state={marketDetailOrigin(location)} onClick={onClick}>
+      {children}
+    </Link>
+  );
+}
 
 export function PermissionLevel({
   permission,
@@ -21,6 +47,7 @@ export function PermissionLevel({
 }: PermissionLevelOwner) {
   useInterfaceLanguage();
   const [defaults] = useUserTaskDefaults();
+  const inRouter = useInRouterContext();
   if (permissionStatus === 'remote')
     return (
       <span className="agent-home-permission" title={interfaceCopy('执行权限由远端设备管理')}>
@@ -33,6 +60,7 @@ export function PermissionLevel({
     permissionStatus === 'unconfirmed'
       ? interfaceCopy('权限待核实')
       : interfaceCopy(selected.label);
+  const closePermissionMenu = () => setPermissionOpen(false);
   function requestFullAccess() {
     setPermissionOpen(false);
     setFullAccessConfirmOpen(true);
@@ -145,7 +173,19 @@ export function PermissionLevel({
                 </button>
               );
             })}
-            <p className="agent-home-permission-note">{interfaceCopy(permissionLevelsBoundary)}</p>
+            <p className="agent-home-permission-note">
+              <Trans
+                ns="interface"
+                i18nKey="由「<plugin>权限许可</plugin>」插件提供。"
+                components={{
+                  plugin: inRouter ? (
+                    <PermissionPluginLink onClick={closePermissionMenu} />
+                  ) : (
+                    <a href={permissionPluginHref} onClick={closePermissionMenu} />
+                  )
+                }}
+              />
+            </p>
           </div>
         }
       >

@@ -1,4 +1,6 @@
-import type { Context, Plugin } from '@keeco/cordis';
+import type { Context } from '@keeco/cordis';
+import { sessionCapabilityModule, type PluginObject } from '@keeco/plugin-metadata';
+import { meetingTools } from './tool-contract.js';
 import type { SkillService } from '@keeco/skills';
 import { provideMeetingSkills, type MeetingSkillDefinition } from './skills.js';
 export { meetingSkillDefinitions, MEETING_SKILL_ACTOR } from './skills.js';
@@ -25,9 +27,10 @@ export interface MeetingPluginOptions extends MeetingServiceOptions {
   skills?: SkillService;
   skillDefinitions?: readonly MeetingSkillDefinition[];
 }
-export function createMeetingPlugin(options: MeetingPluginOptions): Plugin.Object {
+export function createMeetingPlugin(options: MeetingPluginOptions): PluginObject {
   return {
     name: 'keeco-meeting',
+    session: sessionCapabilityModule('meeting-session', Object.values(meetingTools)),
     provide: ['meeting', ...(options.skills ? ['meetingSkills'] : [])],
     async apply(ctx: Context) {
       const service = await createMeetingService(options);
@@ -44,3 +47,15 @@ export function createMeetingPlugin(options: MeetingPluginOptions): Plugin.Objec
     }
   };
 }
+
+export * from './tool-contract.js';
+export { meetingToolContributions, type MeetingToolOwners } from './tools.js';
+export {
+  authorizeSessionMeetingReceipt,
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools,
+  meetingRunEvidence
+} from './tool-authority.js';
+export { meetingApplicationLaneGuards } from './application-lane.js';
+export { createMeetingTaskPort } from './task-port.js';
+export * from './research-tool-scope.js';

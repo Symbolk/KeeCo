@@ -76,6 +76,7 @@ interface CreatorTool {
 export function creatorMcpTools(options: CreatorMcpOptions, commandName: string): CreatorTool[] {
   const command = options.registry.commands().find((entry) => entry.name === commandName);
   if (!command) throw new CreatorError('creator_command_unavailable');
+  const inputSchema = options.registry.resolve(command.capability, command.pin).schema;
   const prefix = commandName.replaceAll('-', '_');
   const entityId = z.string().uuid();
   const versioned = z.strictObject({
@@ -113,7 +114,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       name: `${prefix}_create`,
       display: { provider: command.title, operation: '保存草稿' },
       mutates: true,
-      schema: creatorCreationArgumentsSchema,
+      schema: creatorCreationArgumentsSchema.extend({ input: inputSchema }),
       description: `通过 /${commandName} 保存一个私有草稿。按 ${prefix}_catalog 返回的 command.inputSchema 和指令填写 input。每个草稿调用一次；重试时复用同一个 requestKey（非秘密请求别名，不是实体 ID）。以返回的草稿回执为准，此操作不会发布。`,
       async run(actor, input, signal, sourceInputSeq, creation) {
         return {
@@ -155,7 +156,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     {
       name: `${prefix}_record_requirements`,
       display: { provider: command.title, operation: '记录需求' },
-      description: `保存本会话简短的任务需求、约束、待澄清项、用户明确拒答的事项及假设。这些是模型整理的笔记，不是发布授权或长期偏好。先读取已有笔记，不重复追问已拒答的问题，不写入秘密或隐藏评测用例。修改笔记会使旧测试及确认失效。此操作不会向用户提问。`,
+      description: `保存本会话简短的任务需求、约束、待澄清项、用户明确拒答的事项及假设。这些是模型整理的笔记，不是发布授权或长期偏好。jobId 必须来自 create 或 read 返回的已有草稿，不能使用 runId；尚无草稿时先 create。先读取已有笔记，不重复追问已拒答的问题，不写入秘密或隐藏评测用例。修改笔记会使旧测试及确认失效。此操作不会向用户提问。`,
       schema: z.strictObject({
         jobId: z.string().uuid(),
         expectedVersion: z.number().int().nonnegative(),
@@ -182,7 +183,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       name: `${prefix}_revise`,
       display: { provider: command.title, operation: '修订草稿' },
       mutates: true,
-      schema: versioned.extend({ input: z.record(z.string(), z.unknown()) }),
+      schema: versioned.extend({ input: inputSchema }),
       description: `按命令输入结构修订已有私有草稿，保留实体身份，使旧测试及确认失效。input 是完整替换而非局部补丁：先用 read(jobId, detail="full") 取得完整 input 和实时版本，再只修改必要字段；必须保留未要求修改的 newSkills、skillIds、研究范围和样例，省略未发布技能会移除其关联。仅发布技能后仍可修订保留的智能体：保持已发布 newSkills 项不变以复用精确修订，修改技能草稿则使用新的 key。不会覆盖已发布内容，省略的已发布资源仍在结果中显示。未确定结果的写入必须先收敛。`,
       async run(actor, input, signal) {
         await ownJob(actor, String(input['jobId']));
@@ -203,14 +204,16 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       name: `${prefix}_test`,
       display: { provider: command.title, operation: '测试草稿' },
       mutates: true,
-      schema: versioned,
-      description: `通过已授权运行环境执行冻结的草稿样例，先测试新增依赖技能，再测试智能体。这可能消耗模型预算；只有返回的执行证据才能证明结果。`,
+      schema: versioned.extend({ automaticRepair: z.boolean().default(false) }),
+      description: `通过已授权运行环境执行冻结的草稿样例，先测试新增依赖技能，再测试智能体。默认只测试并保留失败证据，不修改草稿；仅在用户允许自动修复时设置 automaticRepair=true，要求只测试或不自动优化时必须为 false。这可能消耗模型预算；只有返回的执行证据才能证明结果。`,
       async run(actor, input, signal) {
         await ownJob(actor, String(input['jobId']));
         return {
           creation: await options
             .service()
-            .test(actor, String(input['jobId']), Number(input['expectedVersion']), signal)
+            .test(actor, String(input['jobId']), Number(input['expectedVersion']), signal, {
+              automaticRepair: input['automaticRepair'] === true
+            })
         };
       }
     },

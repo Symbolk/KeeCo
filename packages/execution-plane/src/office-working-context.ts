@@ -6,7 +6,7 @@ import type { AgentReferenceRequest, RunStore, WorkingRunIdentity } from '@keeco
 import type { DocumentRevisionMetadata, DocumentStore } from '@keeco/document';
 import { sessionOfficeWorkingResourceSource } from './office-history-resources.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
-import { authorizeSessionOffice } from './collaboration-office.js';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
 
 import {
   isOfficeCommittedReceiptOperation,
@@ -233,7 +233,7 @@ export function pgOfficeWorkingResourceSource(pool: Pool): OfficeWorkingResource
     async read(run) {
       const principal = run.input.principal;
       if (principal?.subject.kind !== 'user' || !run.input.sessionContext) return null;
-      const scopes = await authorizeSessionOffice(pool, {
+      const scopes = await authorizeOfficeUse(pool, {
         runId: run.id,
         principal: {
           tenantId: run.tenantId,
@@ -257,18 +257,18 @@ export function pgOfficeWorkingResourceSource(pool: Pool): OfficeWorkingResource
         `WITH run AS (
           SELECT id, execution_kind FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND workspace_id=$3
             AND status='running' AND binding->'principal'=$4::jsonb
-            AND binding->'tools' @> '[{"capability":"session.office"}]'::jsonb
+            AND binding->'tools' @> '[{"capability":"office.use"}]'::jsonb
         ), receipts AS (
           SELECT c.id AS call_id, c.input->>'operation' AS operation,
             c.input->'arguments'->>'documentId' AS input_document_id, c.result AS value, c.updated_at AS recorded_at
           FROM agent_calls c JOIN run r ON r.id=c.run_id
           WHERE (r.execution_kind IS NULL OR r.execution_kind='legacy') AND c.kind='tool'
-            AND c.status='succeeded' AND c.capability_id='session.office'
+            AND c.status='succeeded' AND c.capability_id='office.use'
           UNION ALL
           SELECT c.call_id, c.intent->'arguments'->>'operation',
             c.intent->'arguments'->'arguments'->>'documentId', c.receipt->'result'->'value', c.receipt_recorded_at
           FROM agent_call_correlations c JOIN run r ON r.id=c.run_id
-          WHERE r.execution_kind='harness' AND c.kind='tool' AND c.provider_or_tool='session.office'
+          WHERE r.execution_kind='harness' AND c.kind='tool' AND c.provider_or_tool='office.use'
             AND c.dispatch_state='completed' AND c.receipt->>'outcome'='succeeded'
             AND COALESCE(c.receipt->'result'->>'isError','false')='false'
         ), valid AS (

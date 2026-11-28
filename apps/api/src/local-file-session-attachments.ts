@@ -17,10 +17,12 @@ export function createLocalFileSessionAttachmentReader(options: {
   const read = createSessionAttachmentReader(options.attachments, options.office);
   return async (run, input, signal, dispatch) => {
     const native = dispatch?.native,
+      capability = dispatch?.capability,
       invocation = options.invocation(),
       admission = options.admission();
     if (
       !native ||
+      !capability ||
       native.callId !== `tool:${dispatch?.callId}` ||
       native.runId !== run.id ||
       !invocation ||
@@ -28,15 +30,15 @@ export function createLocalFileSessionAttachmentReader(options: {
     )
       throw new Error('application_native_dispatch_required');
     const args = input as unknown as Record<string, unknown>;
-    const access = await invocation.invocation(run, 'session.attachment.read', args, native);
+    const access = await invocation.invocation(run, capability, args, native);
     const actor = { tenantId: run.tenantId, userId: run.input.principal!.subject.id };
-    return admission(access.invocation, actor, 'session.attachment.read', args, () =>
+    return admission(access.invocation, actor, capability, args, () =>
       options.documentAccess(
         actor,
         'read',
         async () => {
           signal?.throwIfAborted();
-          await invocation.invocation(run, 'session.attachment.read', args, native);
+          await invocation.invocation(run, capability, args, native);
         },
         () => read(run, input, signal)
       )

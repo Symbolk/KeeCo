@@ -1361,6 +1361,9 @@ export class AgentRunService {
           ).map((call) => call.idempotencyKey)
         );
         const sealedTools = run.binding?.tools ?? [];
+        const declared = new Set(
+          run.binding ? sealedTools.map((tool) => tool.capability) : run.input.tools
+        );
         const pending = action.tools
           .map((tool) => {
             // A model may emit the provider-sanitized wire name for a sealed
@@ -1370,6 +1373,7 @@ export class AgentRunService {
             return {
               tool,
               capabilityId,
+              declared: declared.has(capabilityId),
               prepared: prepareToolInput(
                 { ...tool, name: capabilityId },
                 state.iteration,
@@ -1382,8 +1386,8 @@ export class AgentRunService {
           .filter(({ idempotencyKey }) => !existingKeys.has(idempotencyKey));
         if (pending.length) {
           const waivers = await Promise.all(
-            pending.map(({ capabilityId, prepared }) =>
-              this.approvalWaiverOf(run, capabilityId, prepared.input)
+            pending.map(({ capabilityId, prepared, declared }) =>
+              declared ? this.approvalWaiverOf(run, capabilityId, prepared.input) : null
             )
           );
           // Trusted correlation metadata first, the verbatim model payload under
@@ -1395,7 +1399,7 @@ export class AgentRunService {
             expectedGeneration: run.leaseGeneration,
             patch: { driverState: state },
             now: this.now(),
-            calls: pending.map(({ prepared, capabilityId, idempotencyKey }, index) => ({
+            calls: pending.map(({ prepared, capabilityId, idempotencyKey, declared }, index) => ({
               callId: this.makeId('call'),
               kind: 'tool',
               capabilityId,
@@ -1411,6 +1415,14 @@ export class AgentRunService {
                 run.binding?.targetRequirements ?? null
               ),
               approvalWaiver: waivers[index] ?? null,
+              ...(!declared
+                ? {
+                    preDispatchError: {
+                      code: 'tool_not_allowed',
+                      message: `Tool ${capabilityId} is not in the run's allowed tool set`
+                    }
+                  }
+                : {}),
               deadlineAt: null
             }))
           });
@@ -1875,7 +1887,13 @@ export class AgentRunService {
     );
     const tools =
       !selectedTools && isDriverState(run.driverState)
-        ? discoveredModelTools(availableTools, run.driverState)
+        ? discoveredModelTools(
+            availableTools,
+            run.driverState,
+            sealedTools
+              ?.filter((tool) => tool.sessionRole === 'humanInput')
+              .map((tool) => tool.capability) ?? []
+          )
         : availableTools;
     let modelCapacity: ContextModelCapacity | null = null;
     if (this.modelCapacity && binding?.model?.modelCatalogId) {
@@ -3346,9 +3364,13 @@ export class AgentRunService {
           succeeded: false,
           output: 'tool result unavailable'
         };
+      const sessionRole = run.binding?.tools.find(
+        (tool) => tool.capability === call.capabilityId
+      )?.sessionRole;
       return {
         toolCallId: pending.toolCallId,
         succeeded: call.status === 'succeeded',
+        ...(sessionRole ? { sessionRole } : {}),
         output:
           call.status === 'succeeded'
             ? this.toolOutputText(call)

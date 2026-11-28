@@ -1,4 +1,6 @@
+import { modelToolContributions } from '@keeco/plugins/model-routing';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
@@ -23,6 +25,7 @@ import {
   conversationAutomationSchema
 } from '@keeco/automation';
 import { interactionNativeTools } from '@keeco/plugins/interactions';
+import { meetingToolContributions } from '@keeco/plugins/meeting';
 import {
   agentRuntimeTools,
   searchToolCatalog,
@@ -147,14 +150,13 @@ describe('builtin module catalogue', () => {
   it('binds the added operation ids to executable owner contributions and schemas', async () => {
     const additions = {
       sessions: [
-        'session.meeting.next',
-        'session.meeting.update',
         'session.targets',
         'session.delegation.events',
         'session.delegation.respond',
         'session.delegation.cancel',
         'session.continue.remote'
       ],
+      meeting: ['meeting.transcript.read', 'meeting.transcript.wait', 'meeting.notes.update'],
       'project-files': [
         'device.files.devices',
         'device.files.grants',
@@ -202,6 +204,7 @@ describe('builtin module catalogue', () => {
     try {
       const owners = {
         sessions: sessionRuntimeTools({ resolve: () => null, interactions: [] }),
+        meeting: meetingToolContributions(() => null),
         'project-files': [
           ...peerFileNativeTools(
             { execute } as unknown as Parameters<typeof peerFileNativeTools>[0],
@@ -219,8 +222,8 @@ describe('builtin module catalogue', () => {
       };
       expect(attachSync).toHaveBeenCalledWith(sync);
       expect(attachHandoff).toHaveBeenCalledWith(handoff);
-      expect(Object.values(additions).flat()).toHaveLength(26);
-      for (const module of ['sessions', 'project-files', 'skills'] as const) {
+      expect(Object.values(additions).flat()).toHaveLength(27);
+      for (const module of ['sessions', 'meeting', 'project-files', 'skills'] as const) {
         const registered = builtinModule(module)!;
         const actual = owners[module].filter((tool) => additions[module].includes(tool.id));
         expect(actual.map((tool) => tool.id).sort()).toEqual([...additions[module]].sort());
@@ -242,10 +245,13 @@ describe('builtin module catalogue', () => {
   it('marks migrated modules as owner-complete and leaves pending loaders refusing', async () => {
     const migrated = migratedBuiltinModules();
     expect(migrated.map((entry) => entry.module)).toEqual([
+      'authoring',
       'files',
       'knowledge',
       'directory',
       'sessions',
+      'meeting',
+      'model-routing',
       'interactions',
       'session-management',
       'projects',
@@ -343,18 +349,20 @@ describe('builtin session runtime tools', () => {
       interactions: interactionNativeTools(() => null)
     });
 
-  it('adds meeting evidence while preserving the existing session operation order', () => {
+  it('preserves the existing session operation order with meeting tools supplied separately', () => {
+    expect(builtinModule('meeting')?.capabilities).toEqual([
+      'meeting.transcript.read',
+      'meeting.transcript.wait',
+      'meeting.notes.update'
+    ]);
+    expect(builtinModules.flatMap((entry) => entry.capabilities ?? [])).not.toContain(
+      'session.meeting.read'
+    );
     expect(sessions().map((entry) => entry.id)).toEqual([
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update',
       'session.member.result',
       'agent.executePlan',
       'session.prompt',
       'intent.suggest',
-      'session.continuation',
-      'session.model.media',
-      'session.model.embed',
       'session.attachment.read',
       'session.evidence.read',
       'session.question',
@@ -516,9 +524,7 @@ describe('builtin session runtime tools', () => {
         callId: 'call-session'
       })
     ).rejects.toThrow('session_tool_context_required');
-    const media = sessionRuntimeTools({ resolve: () => ({}) as never, interactions: [] }).find(
-      (entry) => entry.id === 'session.model.media'
-    )!;
+    const media = modelToolContributions(() => null).find((entry) => entry.id === 'model.media')!;
     await expect(
       media.run(
         { model: 'image-1', protocol: 'openai.images.generations', parameters: {} },
@@ -594,7 +600,7 @@ describe('builtin session runtime tools', () => {
       },
       {
         callId: 'tool:office',
-        tool: 'session.office',
+        tool: 'office.use',
         value: { secret: 'office contents must not be listed' }
       },
       {
@@ -827,7 +833,7 @@ describe('builtin session runtime tools', () => {
     const catalog = [
       { id: 'office.listthemes', description: 'List Office themes' },
       { id: 'office.setdefaults', description: 'Choose a theme from listthemes' },
-      { id: 'session.office', description: 'Office operations including listthemes' }
+      { id: 'office.use', description: 'Office operations including listthemes' }
     ];
     expect(
       searchToolCatalog(catalog, { names: ['listthemes', 'office.listthemes'] }).loadedTools
@@ -889,7 +895,7 @@ describe('builtin session runtime tools', () => {
         listCalls: async () => [],
         readToolEvidence: async () => ({
           callId: 'tool:catalog',
-          tool: 'session.office',
+          tool: 'office.use',
           arguments: {
             content: JSON.stringify({ operation: 'listthemes' }),
             encoding: 'stored-json'
@@ -1314,7 +1320,10 @@ describe('builtin authoring command bindings', () => {
   });
   const creatorOptions = (names: readonly string[]) =>
     ({
-      registry: { commands: () => names.map(command) },
+      registry: {
+        commands: () => names.map(command),
+        resolve: () => ({ schema: z.strictObject({ instruction: z.string() }) })
+      },
       service: () => ({}) as never,
       catalog: async () => ({})
     }) as never;
@@ -1473,10 +1482,10 @@ describe('builtin project workspace tools', () => {
       'project.process.run'
     ]);
     expect(tools.map((entry) => entry.sideEffect)).toEqual([
-      undefined,
-      undefined,
       'none',
-      undefined,
+      'none',
+      'none',
+      'none',
       'external-unknown',
       'external-unknown',
       'external-unknown',
@@ -1981,15 +1990,13 @@ describe('builtin office module', () => {
     const entry = builtinModule('office')!;
     expect(entry.status).toBe('migrated');
     expect(entry.operationCount).toBe(17);
-    expect(entry.capabilities?.filter((id) => id.startsWith('office.'))).toEqual(
-      operations.map((operation) => `office.${operation}`)
-    );
-    expect(entry.capabilities?.filter((id) => !id.startsWith('office.'))).toEqual([
-      'session.office'
+    expect(entry.capabilities).toEqual([
+      ...operations.map((operation) => `office.${operation}`),
+      'office.use'
     ]);
     expect(operations.every((operation) => isOfficeOperation(operation))).toBe(true);
     // The session surface is a capability, never an Office operation.
-    expect(isOfficeOperation('session.office')).toBe(false);
+    expect(isOfficeOperation('office.use')).toBe(false);
   });
 
   it('keeps the pinned deployment identity and the plugin key', () => {

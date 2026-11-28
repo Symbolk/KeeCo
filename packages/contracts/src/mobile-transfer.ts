@@ -25,7 +25,8 @@ export const MOBILE_RESULT_SOURCE_ENTRIES = new Set([
   'run.approvals',
   'memory.document.get',
   'memory.document.history',
-  'memory.call'
+  'memory.call',
+  'plugin.installations.list'
 ]);
 export const mobileResultTransferSchema = z.strictObject({
   kind: z.literal('keeco.result-transfer'),

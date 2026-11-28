@@ -3,6 +3,7 @@ kind: Plugin
 metadata:
   name: permission-control
   version: 0.1.0
+  icon: icon.svg
   documentation:
     - path: docs/overview.md
       title: KeeCo 权限许可说明

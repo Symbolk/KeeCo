@@ -43,7 +43,7 @@ export function scoreHarnessTask({ id, turns, tools }) {
     (tool) =>
       tool.ok &&
       (tool.name === 'office.listthemes' ||
-        (tool.name === 'session.office' && tool.operation === 'listthemes'))
+        (tool.name === 'office.use' && tool.operation === 'listthemes'))
   );
   // These fixtures request one specific catalog lookup. A different operation,
   // a second discovery or another lookup is measurable wasted work here.

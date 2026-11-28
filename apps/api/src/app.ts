@@ -18,6 +18,12 @@ import type { AutomationHost } from '@keeco/automation';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import { permissionControlProjection } from '@keeco/plugins/permission-control';
 import {
+  createModelMediaOperation,
+  modelRoutingProjection,
+  modelToolContributions,
+  type ModelToolOwners
+} from '@keeco/plugins/model-routing';
+import {
   channelRoutingIdentity,
   migrateChannelAccounts,
   ChannelCredentialSource,
@@ -46,7 +52,6 @@ import {
   NativeAutomationExecution,
   PgCoreMemoryProvider,
   PgWorkflowRuntime,
-  SESSION_OFFICE_CAPABILITY,
   SessionWorkflowProjection,
   WorkflowAgentPinAuthority,
   WorkflowTaskTarget,
@@ -77,9 +82,6 @@ import {
   createRunPrincipalReader,
   createSandboxPlugin,
   createSessionAutoCompaction,
-  createSessionMeetingEvidenceReader,
-  createSessionMeetingTaskTools,
-  createSessionOfficeTarget,
   createSkillEvaluationComposition,
   createWorkflowRunsPlugin,
   graphRuntimeRequirements,
@@ -139,7 +141,6 @@ import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco
 import {
   ModelDescriptorRevisionService,
   PgVideoJobStore,
-  createEmbeddingClient,
   modelCheckRequest,
   startVideoGatewayPump
 } from '@keeco/model-gateway';
@@ -182,11 +183,13 @@ import {
 import {
   artifactTemplateBlobs,
   createDocumentOfficePlugin,
+  createOfficeUseTarget,
   membershipVisibleTenants,
   officeManagement,
   officeProjection,
   officeTemplateBytesRetained,
   pgOfficeTemplateCatalog,
+  verifySessionDocumentReferences,
   type OfficeHost,
   type OfficePluginOptions
 } from '@keeco/plugins/documents';
@@ -208,7 +211,14 @@ import {
 import {
   createMeetingPlugin,
   createPgMeetingStore,
-  meetingProjection
+  meetingProjection,
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools,
+  createMeetingTaskPort,
+  meetingServiceToolScope,
+  meetingToolContributions,
+  meetingRunEvidence,
+  type MeetingToolOwners
 } from '@keeco/plugins/meeting';
 import { createNotificationsResourcePlugin } from '@keeco/plugins/notifications';
 import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
@@ -354,7 +364,6 @@ import {
 } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
-import { createMeetingTaskPort } from './meeting-task.js';
 import { pgModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { assertOfficeControlEnabled, followOfficeHost } from './office-host-follow.js';
@@ -506,11 +515,10 @@ import {
   createProjectProcessToolsAccess,
   createProjectToolsAccess,
   createSessionAttachmentReader,
-  createSessionMediaOperations,
   createSessionModelReceiptProjector,
   currentLocationContributor,
   defineExecutorToolDefinitions,
-  defineNativeTargetToolDefinitions,
+  discoverNativeTargetTools,
   defineNativeToolDefinitions,
   describeSessionSkills,
   documentModelMediaReader,
@@ -1986,7 +1994,10 @@ async function buildAppCore(
         }
       }
     : null;
-  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) => {
+  const loadSessionComposition = (
+    binding: import('@keeco/agent-runtime').ExecutionBinding,
+    lifecycle?: Parameters<typeof sessionPluginComposition>[5]
+  ) => {
     // Every entry in one composition resolves against the same actor-scoped
     // catalog, and the projection is a full directory recompute per call.
     // Read it once per composition load: the memo lives and dies with this
@@ -2034,7 +2045,8 @@ async function buildAppCore(
         const authority = runtime.context.get('executionBinding');
         if (!authority) throw new Error('execution_binding_authority_unavailable');
         return authority.withBindingCommitGuard(sealed, task, options);
-      }
+      },
+      lifecycle
     );
   };
   const graphSessionCompositions = new GraphSessionCompositions({
@@ -2089,17 +2101,18 @@ async function buildAppCore(
             if (run) await recordSessionDecisions(new PgSessionStore(pool!), run, agent);
           },
           sessionPlugins: loadSessionComposition,
-          pluginLifecycle: ({ runId, sessionId, tenantId }) =>
+          pluginLifecycle: ({ runId, sessionId, sourceInputSeq, tenantId }) =>
             sessionId
               ? (update) => {
-                  const { title, installationId, controlVersion } = update;
+                  const { title, ...checkpoint } = update;
+                  const { installationId, controlVersion } = checkpoint;
                   void pluginLifecycle!
                     .write(
                       { tenantId },
                       sessionId,
                       runId,
-                      { installationId, controlVersion, title },
-                      update,
+                      { installationId, controlVersion, title, sourceInputSeq },
+                      checkpoint,
                       new Date()
                     )
                     .catch((err: unknown) =>
@@ -2884,6 +2897,7 @@ async function buildAppCore(
       [
         'device-link',
         'permission-control',
+        'model-routing',
         'sessions',
         'projects',
         'todos',
@@ -4531,7 +4545,7 @@ async function buildAppCore(
   };
   const collaborationOfficeTarget =
     pool && officePluginOptions
-      ? createSessionOfficeTarget({
+      ? createOfficeUseTarget({
           pool,
           // B05/V87: per-call resource release failures are recorded — the
           // shared root Office mount and every other installation's scopes
@@ -4592,6 +4606,8 @@ async function buildAppCore(
   let workflowGraphResolver: import('@keeco/agent-runtime').ExecutionBindingAuthority | null = null;
   let workflowAgentPins: import('@keeco/agent-runtime').AgentPinAuthority | null = null;
   let workflowRunsHost: WorkflowRunHost | null = null;
+  let meetingOwners: MeetingToolOwners | null = null;
+  let modelToolOwners: ModelToolOwners | null = null;
   let nativeSessionCapabilities: import('@keeco/execution-plane').NativeSessionCapabilities | null =
     null;
   if (pool)
@@ -4698,7 +4714,9 @@ async function buildAppCore(
           pool,
           service: standardPlugins,
           host: nativeBundleOwner,
-          bundles: [...nativeBundles, ...accountBundles],
+          bundles: [...nativeBundles, ...accountBundles].filter(
+            (bundle) => bundle.supply.packageKey !== '@keeco/plugins/model-routing'
+          ),
           ownerContext: (id) => pgAccountPluginContext(pool, id)
         })
       : null;
@@ -4809,7 +4827,12 @@ async function buildAppCore(
       },
       ...(businessPermissions ? { permissions: businessPermissions } : {}),
       contributions: createBusinessToolContributions({
-        services: [...(businessModules?.tools ?? []), ...(webTodos?.tools ?? [])],
+        services: [
+          ...(businessModules?.tools ?? []),
+          ...(webTodos?.tools ?? []),
+          ...(pool ? meetingToolContributions(() => meetingOwners) : []),
+          ...(pool ? modelToolContributions(() => modelToolOwners) : [])
+        ],
         ...(pool && businessPermissions
           ? {
               authoring: {
@@ -5045,14 +5068,6 @@ async function buildAppCore(
       )
     );
   }
-  if (collaborationOfficeTarget)
-    runtime.harness.registerCapabilityTools(
-      defineNativeTargetToolDefinitions({
-        target: collaborationOfficeTarget,
-        capabilityId: SESSION_OFFICE_CAPABILITY,
-        runFor: nativeRunResolver
-      })
-    );
   // B01: the one canonical target assembly — the same order and validation
   // the Worker and ACP entries use. The API no longer builds its own fork.
   const recordRunObservation = (observation: import('@keeco/agent-runtime').ServiceObservation) => {
@@ -5459,10 +5474,12 @@ async function buildAppCore(
     pluginTarget,
     workflowTaskTarget,
     connectorTarget,
-    collaborationOfficeTarget,
+    publishedTargets: collaborationOfficeTarget ? [collaborationOfficeTarget] : [],
     sandbox
   });
   if (bundleSession) targets.push(bundleSession.target);
+  const discoveredProductTools = discoverNativeTargetTools(targets, nativeRunResolver);
+  runtime.harness.registerCapabilityTools(discoveredProductTools.definitions);
   if (standardPlugins && installedMcp && installedMcpStore)
     standardMcpSession = new StandardMcpSession(
       standardPlugins,
@@ -7840,7 +7857,19 @@ async function buildAppCore(
           ? await mountModelRouting({
               composition,
               app,
-              controls: runtimePluginControls!,
+              enabled: async (actor) => {
+                if (!standardPlugins || !actor.userId) return false;
+                const rows = await standardPlugins.installationContext(
+                  { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
+                  'bundle-host'
+                );
+                return rows.some(
+                  ({ installation, revision }) =>
+                    revision.packageKey === '@keeco/plugins/model-routing' &&
+                    installation.observedState === 'active' &&
+                    nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+                );
+              },
               context: runtime.context,
               store: await modelRoutingStore({ pool }),
               actor: async (request) => {
@@ -7868,11 +7897,7 @@ async function buildAppCore(
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
         ...(modelRouting
           ? {
-              modelSelection: {
-                select: (request, signal) =>
-                  runtime.context.get('modelRouting')?.select(request, signal) ??
-                  Promise.resolve(null)
-              }
+              modelSelection: modelRouting
             }
           : {}),
         ...(sessionModelCall && assemblyModelCapacity
@@ -7900,7 +7925,12 @@ async function buildAppCore(
         session: {
           store: unifiedSessionStore,
           admission: unifiedSessionAdmission,
-          documents: documentStore,
+          ...(documentStore
+            ? {
+                verifyDocumentReferences: (actor, references) =>
+                  verifySessionDocumentReferences(documentStore, actor, references)
+              }
+            : {}),
           attachments: documentAttachments,
           resources: sessionSurfaceResources,
           ...(officeHost
@@ -7960,11 +7990,13 @@ async function buildAppCore(
             ?.selections ?? [],
         defaultSessionPlugins: async (principal, nativeTools) =>
           readySessionSelections(await readCordisCatalog(catalogActor(principal)), nativeTools),
+        serviceToolScope: meetingServiceToolScope,
+        documentReferenceTools: discoveredProductTools.documentReferenceTools,
         nativeTools: [
-          ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
+          ...discoveredProductTools.ids,
           ...(identity
             ? nativeAgentTools.capabilities.filter(
-                (id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id)
+                (id) => !['research.fetch', 'report.html'].includes(id)
               )
             : []),
           // WP07: browser.* join the default session surface exactly when the
@@ -9179,12 +9211,7 @@ async function buildAppCore(
         })
       });
       sessionSurfaceRecovery = sessionSurfaceService;
-      nativeSessionCapabilities = {
-        planRuntime: {
-          store: runStore!,
-          sessions: unifiedSessionStore,
-          commandId: pgDelegationCommand(pool)
-        },
+      meetingOwners = {
         meetingTask: createSessionMeetingTaskTools(
           new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
           () => runtime.context.meeting
@@ -9192,7 +9219,32 @@ async function buildAppCore(
         meetingEvidence: createSessionMeetingEvidenceReader(
           new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
           (actor, sessionId, query) => runtime.context.meeting.evidence(actor, sessionId, query)
-        ),
+        )
+      };
+      modelToolOwners = nativeModelCall
+        ? {
+            call: nativeModelCall,
+            ...(documentAttachments
+              ? {
+                  media: createModelMediaOperation(
+                    nativeModelCall,
+                    documentAttachments,
+                    documentModelMediaReader(documentAttachments),
+                    documentModelOutputWriter(documentAttachments),
+                    undefined,
+                    videoGateway ?? undefined
+                  )
+                }
+              : {})
+          }
+        : null;
+      nativeSessionCapabilities = {
+        planRuntime: {
+          store: runStore!,
+          sessions: unifiedSessionStore,
+          commandId: pgDelegationCommand(pool)
+        },
+        resourceRunEvidence: meetingRunEvidence(meetingOwners),
         management: new WorkManagement({
           pool,
           permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
@@ -9208,30 +9260,6 @@ async function buildAppCore(
         }),
         h2h: runtime.context.h2h,
         intentRouter: runtime.context.intentRouter,
-        ...(nativeModelCall && documentAttachments
-          ? {
-              media: createSessionMediaOperations(
-                nativeModelCall,
-                documentAttachments,
-                undefined,
-                videoGateway ?? undefined
-              )
-            }
-          : {}),
-        ...(nativeModelCall
-          ? {
-              embeddings: async (run, modelIdentifier, request) => {
-                const principal = run.input.principal;
-                if (!principal || principal.subject.kind !== 'user')
-                  throw new Error('embedding_user_required');
-                return createEmbeddingClient(nativeModelCall, {
-                  tenantId: principal.tenantId,
-                  userId: principal.subject.id,
-                  modelIdentifier
-                }).embed(request);
-              }
-            }
-          : {}),
         ...(documentAttachments && officeHost
           ? { attachments: createSessionAttachmentReader(documentAttachments, officeHost) }
           : {}),
@@ -10150,7 +10178,8 @@ async function buildAppCore(
             ...nativeBundles.filter(
               (bundle) =>
                 bundle.supply.packageKey === '@keeco/plugins/device-link' ||
-                bundle.supply.packageKey === '@keeco/plugins/permission-control'
+                bundle.supply.packageKey === '@keeco/plugins/permission-control' ||
+                bundle.supply.packageKey === '@keeco/plugins/model-routing'
             )
           ].map((bundle) => ({
             key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
@@ -10777,29 +10806,39 @@ async function buildAppCore(
       clientBindings: async (request, bindings) => {
         const actor = await pluginActor(request);
         const clients = await memoryLibraryUIBindings(
-          bindings,
+          bindings.filter((binding) => binding.pluginKey !== modelRoutingProjection.key),
           standardMcpSession,
           () => actor,
           'http-session'
         );
         if (!actor || !standardPlugins) return clients;
         const rows = await standardPlugins.installationContext(actor, 'bundle-host');
-        const active = rows.find(
-          ({ installation, revision }) =>
-            revision.packageKey === '@keeco/plugins/permission-control' &&
-            installation.observedState === 'active' &&
-            nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
-        );
-        return active
-          ? [
-              ...clients,
-              {
-                pluginKey: permissionControlProjection.key,
-                version: permissionControlProjection.version,
-                generation: `${active.installation.id}:${active.installation.controlVersion}`
-              }
-            ]
-          : clients;
+        return [
+          ...clients,
+          ...[
+            {
+              packageKey: '@keeco/plugins/permission-control',
+              projection: permissionControlProjection
+            },
+            { packageKey: '@keeco/plugins/model-routing', projection: modelRoutingProjection }
+          ].flatMap(({ packageKey, projection }) => {
+            const active = rows.find(
+              ({ installation, revision }) =>
+                revision.packageKey === packageKey &&
+                installation.observedState === 'active' &&
+                nativeBundleOwner.lifetime(revision.packageKey, installation.id).active
+            );
+            return active
+              ? [
+                  {
+                    pluginKey: projection.key,
+                    version: projection.version,
+                    generation: `${active.installation.id}:${active.installation.controlVersion}`
+                  }
+                ]
+              : [];
+          })
+        ];
       },
       clientModules: (request) =>
         pluginClientAssets && standardPlugins && request.sessionPrincipal

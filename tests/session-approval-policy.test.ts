@@ -37,7 +37,7 @@ describe('session approval policy', () => {
       selectedEditAuthorized: async ({ documentId, baseVersion, baseDigest }) =>
         documentId === 'selected' && baseVersion === 3 && baseDigest === 'trusted'
     });
-    const input = ask('session.office', {
+    const input = ask('office.use', {
       operation: 'transact',
       arguments: {
         documentId: 'selected',
@@ -50,7 +50,7 @@ describe('session approval policy', () => {
     expect(await subject.waiver({ ...input, mode: 'always_ask' })).toBeNull();
     expect(
       await subject.waiver(
-        ask('session.office', {
+        ask('office.use', {
           operation: 'transact',
           arguments: {
             documentId: 'selected',
@@ -70,9 +70,9 @@ describe('session approval policy', () => {
       'tools.load',
       'agent.result',
       'session.evidence.read',
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update',
+      'meeting.transcript.read',
+      'meeting.transcript.wait',
+      'meeting.notes.update',
       'session.question',
       'session.prompt',
       'session.delegate',
@@ -94,9 +94,7 @@ describe('session approval policy', () => {
       'listproposals'
     ])
       expect(
-        await subject.waiver(
-          ask('session.office', { operation, arguments: { documentId: 'doc-x' } })
-        )
+        await subject.waiver(ask('office.use', { operation, arguments: { documentId: 'doc-x' } }))
       ).toBe('session-owned');
     expect(lookups).toEqual([]);
   });
@@ -104,7 +102,7 @@ describe('session approval policy', () => {
   it('does not treat same-session creation or latest-write provenance as task consent', async () => {
     const { policy: subject, lookups } = policy(['ai-doc']);
     const edit = (documentId: string) =>
-      ask('session.office', { operation: 'transact', arguments: { documentId, commands: [] } });
+      ask('office.use', { operation: 'transact', arguments: { documentId, commands: [] } });
     expect(await subject.waiver(edit('ai-doc'))).toBeNull();
     expect(await subject.waiver(edit('uploaded-doc'))).toBeNull();
     expect(
@@ -113,7 +111,7 @@ describe('session approval policy', () => {
     expect(lookups).toEqual([]);
     expect(
       await subject.waiver({
-        ...ask('session.office', { operation: 'create' }),
+        ...ask('office.use', { operation: 'create' }),
         mode: 'always_ask'
       })
     ).toBeNull();
@@ -123,12 +121,12 @@ describe('session approval policy', () => {
     const { policy: subject, lookups } = policy(['ai-doc']);
     expect(
       await subject.waiver(
-        ask('session.office', { operation: 'confirm', arguments: { documentId: 'ai-doc' } })
+        ask('office.use', { operation: 'confirm', arguments: { documentId: 'ai-doc' } })
       )
     ).toBe('confirmation-required');
     expect(
       await subject.waiver(
-        ask('session.office', {
+        ask('office.use', {
           operation: 'confirmtemplate',
           arguments: { revisionId: 'rev-1', purposes: [{ order: 1, purpose: '封面' }] }
         })
@@ -136,7 +134,7 @@ describe('session approval policy', () => {
     ).toBe('confirmation-required');
     expect(
       await subject.waiver(
-        ask('session.office', {
+        ask('office.use', {
           operation: 'revoketemplate',
           arguments: { revisionId: 'rev-1' }
         })
@@ -144,18 +142,18 @@ describe('session approval policy', () => {
     ).toBe('confirmation-required');
     expect(
       await subject.waiver(
-        ask('session.office', { operation: 'confirmbrand', arguments: { brandId: 'brand-1' } })
+        ask('office.use', { operation: 'confirmbrand', arguments: { brandId: 'brand-1' } })
       )
     ).toBe('confirmation-required');
     expect(
       await subject.waiver(
-        ask('session.office', { operation: 'revokebrand', arguments: { brandId: 'brand-1' } })
+        ask('office.use', { operation: 'revokebrand', arguments: { brandId: 'brand-1' } })
       )
     ).toBe('confirmation-required');
     expect(
-      await subject.waiver(ask('session.office', { operation: 'transact', arguments: {} }))
+      await subject.waiver(ask('office.use', { operation: 'transact', arguments: {} }))
     ).toBeNull();
-    expect(await subject.waiver(ask('session.office', { operation: 'unknown-op' }))).toBeNull();
+    expect(await subject.waiver(ask('office.use', { operation: 'unknown-op' }))).toBeNull();
     for (const tool of ['web.fetch', 'files.write', 'exec_command', 'mcp.remote.call'])
       expect(await subject.waiver(ask(tool, { path: '/tmp/x' }))).toBeNull();
     expect(lookups).toEqual([]);

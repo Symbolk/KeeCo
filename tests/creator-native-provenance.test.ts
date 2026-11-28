@@ -2,14 +2,13 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { SqliteSessionStore, SqliteRunBindingPort } from '@keeco/session';
 import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
-import { createCreatorNativeTools } from '@keeco/plugins/authoring';
+import { createCreatorNativeTools, creatorMcpTools } from '@keeco/plugins/authoring';
 import {
   createCreatorNativeProvenanceReader,
   createRunPrincipalReader
@@ -55,15 +54,19 @@ async function fixture(legacy = false, local = false) {
       localOwnerAuthentication: ceiling.facts.localOwnerAuthentication
     };
   }
+  const jobs = await SqliteCreatorStore.open(db);
+  const agents = await SqliteAgentPlatformStore.open(db);
+  const host = creatorNativeHost(jobs, agents);
+  const capability = 'agent_creator_create';
+  const { schema } = creatorMcpTools(host, 'agent-creator').find(
+    (tool) => tool.name === capability
+  )!;
   const f = await seedToolCreationDispatch(store, new SqliteRunLedgerPort(db), {
     ...(principal ? { principal } : {}),
     legacy,
     runtimeCallIds: true,
-    capability: 'agent_creator_create',
-    schema: z.strictObject({
-      requestKey: z.string().min(1).max(200),
-      input: z.record(z.string(), z.unknown())
-    }),
+    capability,
+    schema,
     args: {
       requestKey: 'native-origin',
       input: {
@@ -91,9 +94,6 @@ async function fixture(legacy = false, local = false) {
   );
   const run = (await store.getRun(f.run.id))!;
   expect(run.sessionId).toBe(sessionId);
-  const jobs = await SqliteCreatorStore.open(db);
-  const agents = await SqliteAgentPlatformStore.open(db);
-  const host = creatorNativeHost(jobs, agents);
   const principalOf = owners
     ? createRunPrincipalReader({
         store,
@@ -115,7 +115,7 @@ async function fixture(legacy = false, local = false) {
     (entry) => entry.id === f.capability
   )!;
   const actor = { tenantId: run.tenantId, userId: f.principal.subject.id, sessionId };
-  return { ...f, db, sessions, run, jobs, agents, host, actor, creation, tool };
+  return { ...f, db, sessions, run, jobs, agents, host, actor, creation, tool, schema };
 }
 
 it('refuses native Creator creation when no trusted dispatch reader is assembled', async () => {
@@ -180,7 +180,13 @@ it('refuses a changed Session context after asynchronous identity verification',
     }
   });
   await expect(
-    creation({ run: f.run, arguments: f.args, dispatch: f.dispatch, commandName: 'agent-creator' })
+    creation({
+      run: f.run,
+      arguments: f.args,
+      dispatch: f.dispatch,
+      commandName: 'agent-creator',
+      schema: f.schema
+    })
   ).rejects.toThrow('creator_creation_execution_unverifiable');
   expect(await f.jobs.list(f.actor)).toHaveLength(0);
 });
@@ -258,7 +264,8 @@ it.each(['proof', 'cancel', 'membership', 'unbound', 'writer'] as const)(
       run: f.run,
       arguments: f.args,
       dispatch: f.dispatch,
-      commandName: 'agent-creator'
+      commandName: 'agent-creator',
+      schema: f.schema
     });
     if (reason === 'proof') f.revokeProof();
     if (reason === 'cancel') await f.store.cancelRun(f.run.id, new Date());

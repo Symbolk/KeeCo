@@ -14,6 +14,7 @@ import type {
   ToolRuntime
 } from '@keeco/harness/runtime/tools';
 import type { LlmRuntime } from '@keeco/harness/runtime/models';
+import { HarnessError } from '@keeco/harness/runtime/types';
 
 /** Authority exists only during an admitted tool call; package arguments cannot mint it. */
 export const nativeInvocation = new AsyncLocalStorage<{
@@ -27,14 +28,24 @@ export const nativeInvocation = new AsyncLocalStorage<{
 }>();
 
 const websiteRefusals = {
-  select: '请在当前会话选择这个插件的目标网站标签，并用它的 resourceId 调用。',
-  human: '目标网站标签正在人工接管中，请交还代理后再试。',
-  busy: '目标网站标签正在运行其他任务，请等待当前任务结束后再试。'
+  select: {
+    code: 'WEBSITE_TAB_REQUIRED',
+    message: '未能从当前会话的已授权标签中定位目标网站标签。'
+  },
+  human: {
+    code: 'WEBSITE_TAB_HUMAN_CONTROL',
+    message: '目标网站标签正在人工接管中。'
+  },
+  busy: {
+    code: 'WEBSITE_TAB_BUSY',
+    message: '目标网站标签正在运行其他任务。'
+  }
 } as const;
 
-export class WebsiteAdmissionError extends Error {
+export class WebsiteAdmissionError extends HarnessError {
   constructor(reason: keyof typeof websiteRefusals) {
-    super(websiteRefusals[reason]);
+    const { message, code } = websiteRefusals[reason];
+    super(message, code);
   }
 }
 

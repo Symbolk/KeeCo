@@ -4,8 +4,11 @@ export {
   allowedToolEffectsForMode,
   modeRequiresToolApproval,
   permissionDisposition,
+  taskDraftCoversOperation,
   toolPermissionRule,
   toolReviewApprovalPrefix,
+  type TaskDraftProof,
+  type TaskDraftRevision,
   type ToolApprovalMode
 } from './permission-control-policy.js';
 

@@ -5,8 +5,7 @@ export const H2H_CAPABILITIES = [
   'memory.read',
   'memory.write',
   'session.prompt',
-  'intent.suggest',
-  'session.continuation'
+  'intent.suggest'
 ] as const;
 export function h2hAllows(capability: string): boolean {
   return (H2H_CAPABILITIES as readonly string[]).includes(capability);

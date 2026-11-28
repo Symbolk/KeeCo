@@ -1,12 +1,19 @@
-import { assetLocalization, localizedAssetField, type KeeCoCreationKind } from '@keeco/contracts';
+import {
+  assetLocalization,
+  localizedAssetField,
+  releasePluginDeclaration,
+  type KeeCoCreationKind
+} from '@keeco/contracts';
 import { creatorDigest } from '@keeco/creator-runtime';
 import { compileGraphSource } from '@keeco/agent-runtime/graph';
+import { assertSupportedJsonSchema } from '@keeco/harness/runtime/tools';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
   canonicalizeSpec,
   canonicalizeWorkflowSpec,
   isGraphAgentSpec,
+  isGraphWorkflowSpec,
   parseAgentSpec,
   parseWorkflowSpec,
   NATIVE_ARTIFACT_DEPENDENCY
@@ -247,16 +254,40 @@ export function keecoCreationPublisher(options: {
     fingerprint,
     validate(candidate) {
       const { asset, resource } = candidate.root;
-      // Use the publication compiler before review, including Agents inside plugin packages.
+      // Use the publication compiler before review for every graph, including bundled members.
       for (const part of candidate.assembly.parts.values()) {
-        if (part.asset.kind !== 'Agent' || !('definition' in part.asset)) continue;
-        const spec = parseAgentSpec(part.asset.definition);
-        if (!isGraphAgentSpec(spec)) continue;
+        if (!('definition' in part.asset)) continue;
+        const spec =
+          part.asset.kind === 'Agent'
+            ? parseAgentSpec(part.asset.definition)
+            : part.asset.kind === 'Workflow'
+              ? parseWorkflowSpec(part.asset.definition)
+              : null;
+        if (!isGraphAgentSpec(spec) && !isGraphWorkflowSpec(spec)) continue;
         const compiled = compileGraphSource(spec);
         if (!compiled.ok)
-          throw Error(compiled.diagnostics.map(({ message }) => message).join('; '));
+          throw Error(
+            compiled.diagnostics
+              .map(
+                ({ path, message }) =>
+                  `${part.resource.kind}/${part.resource.metadata.name}${path}: ${message}`
+              )
+              .join('; ')
+          );
       }
-      if (candidate.kind === 'Plugin') return;
+      if (candidate.kind === 'Plugin') {
+        for (const operation of releasePluginDeclaration(candidate.supply)?.capabilities ?? []) {
+          if (operation.kind !== 'tool') continue;
+          try {
+            assertSupportedJsonSchema(operation.output);
+          } catch (error) {
+            throw new Error(`操作 ${operation.id} 的 output：${(error as Error).message}`, {
+              cause: error
+            });
+          }
+        }
+        return;
+      }
       if (
         candidate.assembly.parts.size !== 1 ||
         candidate.dependencies.length ||

@@ -13,7 +13,6 @@ export interface SessionPluginRouteOptions {
   search?: ReturnType<typeof import('./session-catalog.js').createSessionCatalog>;
   cordis?: CordisCatalogReader;
   workspaceId: string;
-  hideBundledPackages?: readonly string[];
   compose?: (
     actor: { tenantId: string; userId: string },
     plugins: SessionPluginSelection[]
@@ -69,14 +68,7 @@ export function registerSessionPluginRoutes(
               200
             )
           : [];
-      const items = cordisSessionItems(
-        documents.filter(
-          (document) =>
-            document.product.sourceNamespace !== 'bundled' ||
-            !options.hideBundledPackages?.includes(document.product.packageKey)
-        ),
-        views
-      );
+      const items = cordisSessionItems(documents, views);
       return reply.send({ items });
     } catch {
       // A failed live binding/approval lookup is not an empty catalog. The

@@ -1,4 +1,5 @@
 import { draftModelCatalogIds, type DraftModelCatalog } from './draft-model-catalog.js';
+import { workflowGraphSummary, workflowPublication } from './workflow-catalog.js';
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -98,6 +99,7 @@ const ERROR_STATUS: Record<string, number> = {
   agent_spec_not_valid: 422,
   agent_approval_required: 422,
   agent_approval_revoked: 422,
+  agent_release_revoked: 409,
   plugin_resolution_binding_conflict: 409
 };
 
@@ -407,7 +409,12 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const views = [];
     for (const workflow of workflows) {
       const draft = await service.getDraft(who.tenantId, workflow.id).catch(() => null);
-      views.push(toWorkflowView(workflow, draft));
+      const publication = await workflowPublication(lifecycle, workflow);
+      views.push({
+        ...toWorkflowView(workflow, draft),
+        ...publication,
+        ...(draft ? { graph: workflowGraphSummary(draft) } : {})
+      });
     }
     return views;
   });

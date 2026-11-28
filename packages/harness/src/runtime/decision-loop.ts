@@ -252,22 +252,21 @@ export async function reviewAgentToolFailures(
     !results.some((event) => event.type === 'tool/result' && event.data.message.isError)
   )
     return;
-  const facts = loopDecisionEvidence(agent.session, turn);
-  const repeated = (facts as { repeatedFailureSteps?: number }).repeatedFailureSteps ?? 0;
-  const unresolved = (facts as { unresolvedFailureSteps?: number }).unresolvedFailureSteps ?? 0;
+  const repeated = repeatedToolFailureSteps(agent.session, turn);
   // A refusal is not a transient execution failure. Let the model explain the
   // actual denial or take an independently authorized action; do not fabricate
   // an automatic recovery decision. Changing query text cannot reset its loop.
   if (
     results.every((event) => event.type === 'tool/result' && authorizationFailure(event.data.error))
   ) {
-    if (repeated >= 3 || unresolved >= 6)
+    if (repeated >= 3 || unresolvedToolFailureSteps(agent.session, turn) >= 6)
       throw new DecisionBlockedError(null, 'repeated_authorization_denial');
     return;
   }
   signal.throwIfAborted();
-  if (repeated >= 3 || unresolved >= 6)
-    throw new DecisionBlockedError(null, 'tool_recovery_exhausted');
+  // Different ordinary failures are fresh receipts for the next model step.
+  // Stop only the exact retry loop, even if other attempts used the same tool.
+  if (repeated >= 3) throw new DecisionBlockedError(null, 'tool_recovery_exhausted');
 }
 
 export async function applyLoopDecision(

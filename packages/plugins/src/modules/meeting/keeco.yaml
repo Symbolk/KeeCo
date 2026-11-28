@@ -80,6 +80,39 @@ spec:
       hosts:
         - desktop
   operations:
+    meeting.transcript.read:
+      kind: session
+      entry: keeco-meeting
+      version: 1.0.0
+      title: meeting.transcript.read
+      description: meeting.transcript.read
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.transcript.wait:
+      kind: session
+      entry: keeco-meeting
+      version: 1.0.0
+      title: meeting.transcript.wait
+      description: meeting.transcript.wait
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.notes.update:
+      kind: session
+      entry: keeco-meeting
+      version: 1.0.0
+      title: meeting.notes.update
+      description: meeting.notes.update
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.organize
     meeting.get:
       kind: application
       entry: keeco-meeting

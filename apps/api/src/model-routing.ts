@@ -5,7 +5,7 @@ import {
   type PersonalDataOwner
 } from '@keeco/identity/portable';
 import { modelRoutingProjection } from '@keeco/plugins/model-routing';
-import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
+import type { Composition } from '@keeco/plugins/composition';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -116,6 +116,10 @@ function routingKey(model: ModelView) {
     ? model.modelId
     : model.id;
 }
+
+function routingModelName(model: ModelView) {
+  return model.name || model.upstreamModelId || model.modelId;
+}
 function resolveDefault(rows: ModelView[], identifier: string | null) {
   const exact = rows.find((row) => routingKey(row) === identifier);
   if (exact) return exact;
@@ -145,13 +149,13 @@ function comparablePrice(r: ModelView, baseCurrency: unknown) {
 }
 
 export async function mountModelRouting(options: {
-  controls?: RuntimePluginControls;
-  composition: Pick<Composition, 'mount'>;
+  composition: Pick<Composition, 'mountAll'>;
   app: FastifyInstance;
   context: Context;
   store: ModelRoutingStore;
   actor(request: FastifyRequest): Promise<CatalogActor & PersonalDataOwner>;
   executionActor(request: ModelSelectionRequest): Promise<CatalogActor & PersonalDataOwner>;
+  enabled(actor: CatalogActor & PersonalDataOwner): Promise<boolean>;
   models(actor: CatalogActor): Promise<ModelView[]>;
   defaultModel(actor: CatalogActor): Promise<{ effectiveModelId: string | null }>;
 }) {
@@ -175,6 +179,11 @@ export async function mountModelRouting(options: {
       return {
         role: request.role,
         defaultKey: routingKey(primary),
+        modelNames: new Map(rows.map((row) => [routingKey(row), routingModelName(row)])),
+        ...(typeof primary.pricing?.['currency'] === 'string'
+          ? { currency: primary.pricing['currency'] }
+          : {}),
+        inputEstimateMethod: 'utf8-bytes',
         allowUnknownDefaultCapacity: true,
         inputTokens: Math.max(1, Buffer.byteLength(request.prompt, 'utf8')),
         // Cost compares a common estimated response. Ordered selection only needs
@@ -204,11 +213,13 @@ export async function mountModelRouting(options: {
       };
     }
   });
-  await options.composition.mount({
-    name: '@keeco/plugins/model-routing',
-    plugin: options.controls?.wrap('keeco.model-routing', plugin) ?? plugin,
-    projection: modelRoutingProjection
-  });
+  await options.composition.mountAll([
+    {
+      name: '@keeco/plugins/model-routing',
+      plugin,
+      projection: modelRoutingProjection
+    }
+  ]);
   const handle =
     (
       work: (actor: CatalogActor & PersonalDataOwner, request: FastifyRequest) => Promise<unknown>
@@ -217,10 +228,8 @@ export async function mountModelRouting(options: {
       reply.header('cache-control', 'private, no-store');
       try {
         const actor = await options.actor(request);
-        if (!options.context.get('modelRouting')?.available)
-          return reply
-            .code(503)
-            .send({ error: { code: 'model_routing_unavailable', message: '模型路由暂不可用。' } });
+        // Owner-scoped preferences remain editable before the user enables routing.
+        // Only task selection below depends on the plugin's active lifetime.
         return await work(actor, request);
       } catch (error) {
         const code = error instanceof Error ? error.message : 'model_routing_unavailable';
@@ -243,7 +252,7 @@ export async function mountModelRouting(options: {
       defaultKey: primary ? routingKey(primary) : null,
       models: models.map((model) => ({
         value: routingKey(model),
-        label: model.name || model.upstreamModelId || model.modelId,
+        label: routingModelName(model),
         provider: model.providerName,
         modelOrigin: model.modelOrigin,
         capacityKnown: Boolean(model.contextLength && model.maxOutputTokens),
@@ -258,6 +267,10 @@ export async function mountModelRouting(options: {
     };
   };
   app.get('/api/self/v1/models/routing', handle(view));
+  app.get(
+    '/api/self/v1/models/routing/records',
+    handle(async (actor) => ({ records: await store.recent(personalDataOwnerId(actor)) }))
+  );
   app.post(
     '/api/self/v1/models/routing',
     handle(async (actor, request) => {
@@ -279,14 +292,15 @@ export async function mountModelRouting(options: {
         if (!resolveDefault(models, baseline.effectiveModelId))
           throw new Error('model_routing_default_unavailable');
       }
-      if (!options.context.get('modelRouting')?.available)
-        throw new Error('model_routing_unavailable');
       await store.save(owner, input);
       return view(actor);
     })
   );
   return {
-    select: (request: ModelSelectionRequest, signal: AbortSignal) =>
-      options.context.get('modelRouting')?.select(request, signal) ?? Promise.resolve(null)
+    select: async (request: ModelSelectionRequest, signal: AbortSignal) => {
+      const actor = await options.executionActor(request);
+      if (!(await options.enabled(actor))) return null;
+      return options.context.get('modelRouting')?.select(request, signal) ?? null;
+    }
   };
 }

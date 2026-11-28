@@ -8,7 +8,7 @@ export function codingDocumentApprovalAllowed(
   input: unknown,
   documentId: string | undefined
 ): boolean {
-  if (capability !== 'session.office' || !documentId || !input || typeof input !== 'object')
+  if (capability !== 'office.use' || !documentId || !input || typeof input !== 'object')
     return false;
   const row = input as Record<string, unknown>;
   if (

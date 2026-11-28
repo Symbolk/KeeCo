@@ -28,6 +28,7 @@ export function runtimeUsageToReceipt(usage: TokenUsage): ReceiptUsage {
 
 /** Assembled final result of one model stream — the replayable payload. */
 export interface StreamResult {
+  contextStatistics?: import('@keeco/contracts').ModelContextStatistics;
   text: string;
   media?: Array<
     | import('@keeco/harness/runtime/types').ImageBlock

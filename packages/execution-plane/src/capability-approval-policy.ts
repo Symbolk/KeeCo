@@ -67,6 +67,11 @@ export function withCapabilityApprovalPolicy(
             ? confirmation
             : 'authorization-required';
       if (offer.requiresConfirmation) return 'confirmation-required';
+      if (
+        confirmation !== 'confirmation-required' &&
+        (await permissions.taskCoversOperation(run, offer, input.arguments))
+      )
+        return 'session-owned';
       // Installation grants access to the provider. The run mode still decides
       // whether this particular registered operation needs confirmation.
       if (offer.providerEnabled) {
@@ -81,15 +86,6 @@ export function withCapabilityApprovalPolicy(
           return 'persistent-grant';
         return null;
       }
-      if (
-        confirmation !== 'confirmation-required' &&
-        (input.mode === 'on_demand' || input.mode === 'on_risk') &&
-        ((offer.scope.kind === 'resources' &&
-          offer.scope.recipient &&
-          (await permissions.matchesTaskGrant(run, offer))) ||
-          (await permissions.officeTaskAllows(run, definition.id, input.arguments)))
-      )
-        return 'session-owned';
       return confirmation;
     }
   };

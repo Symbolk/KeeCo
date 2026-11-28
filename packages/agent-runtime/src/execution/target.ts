@@ -30,6 +30,9 @@ export interface ToolCapability {
   >;
   readonly id: string;
   readonly version: string;
+  /** The owner enforces the document references sealed on this Session input. */
+  readonly sessionDocumentReferences?: true;
+  readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   /** Conservative bound used when an input cannot be classified. */
   readonly sideEffect: SideEffect;
   /** Trusted, deterministic classification of one parsed call's actual operation. */
@@ -74,6 +77,8 @@ export interface ExecutionTarget {
   readonly kind: 'local-trusted' | 'sandbox' | 'remote-device';
   readonly trusted: boolean;
   canExecute(capabilityId: string): boolean;
+  /** Plugin-owned inventory exposed to host discovery. */
+  discoverCapabilities?(): readonly ToolCapability[];
   /** Capability metadata lookup used for side-effect classification; null when unknown. */
   describeCapability(capabilityId: string): ToolCapability | null;
   execute(command: ExecutionCommand, runtime?: ExecutionRuntimeContext): Promise<ExecutionReceipt>;

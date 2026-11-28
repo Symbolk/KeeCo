@@ -7,6 +7,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { newEntityId } from '@keeco/ids';
+import { receiveMobileTransferredResult } from '@keeco/contracts/mobile-transfer';
 import type { TrustedPeerFacility } from '../apps/mobile/src/trusted-peer.js';
 
 import {
@@ -308,9 +309,13 @@ async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Pr
 }
 
 async function findLinkPlugin(host: TrustedEngineHost, domain: 'device-link' | 'enterprise-link') {
-  const listing = await host.invoke('plugin.installations.list', null);
-  if (!listing.ok) throw new Error('Plugin list unavailable');
-  const rows = listing.result as {
+  const entry = 'plugin.installations.list';
+  const listing = await ok(host, entry, null);
+  const rows = (await receiveMobileTransferredResult(listing, {
+    expectedEntry: entry,
+    read: (payload) => ok(host, 'result.read', payload),
+    release: (payload) => ok(host, 'result.release', payload)
+  })) as {
     installation: { id: string; controlVersion: number };
     revision: { packageKey: string };
   }[];

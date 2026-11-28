@@ -94,11 +94,11 @@
 }
 
 .message-file-card-info small {
-  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--keeco-space-2);
   color: var(--app-text-secondary, #7b8492);
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .message-file-card-actions {

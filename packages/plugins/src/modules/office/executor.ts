@@ -10,6 +10,7 @@ import {
   type DocumentStore
 } from '@keeco/document/portable';
 import type { Pool } from 'pg';
+import { officeOperationActivities } from './session-activity.js';
 import {
   FORMATS,
   OfficeService,
@@ -335,6 +336,9 @@ function officeExecutor(
 ): PluginOperationExecutor {
   const operations: PluginOperation[] = OPERATIONS.map((name) => ({
     name,
+    ...(Object.hasOwn(officeOperationActivities, name)
+      ? { activity: officeOperationActivities[name]! }
+      : {}),
     // Office effects are first-party: every mutation commits through the
     // Document receipt authority (replay-safe by construction), reads touch
     // nothing. No Office operation leaves an unobservable external effect —

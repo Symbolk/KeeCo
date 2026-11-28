@@ -1,5 +1,6 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Alert, Spin } from '@keeco/components/basic';
+import { Alert } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import {
   WORKSPACE_EMBEDDED_FRAME_POLICY,
@@ -83,7 +84,7 @@ export function WorkspaceEmbeddedFrame({
             zIndex: 1
           }}
         >
-          <Spin description={interfaceCopy('正在连接服务…')} />
+          <ContentState busy title={interfaceCopy('正在连接服务…')} />
         </div>
       ) : null}
       <iframe

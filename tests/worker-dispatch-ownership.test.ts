@@ -168,10 +168,10 @@ describe('capability ownership: session lane admission gate', () => {
       firstTurnCapabilities: () => ['skill.list_installed'],
       firstInputCapabilities: (input) =>
         input.actorType === 'service' && input.actorId === 'meeting-research'
-          ? ['session.meeting.read']
+          ? ['meeting.transcript.read']
           : null,
       canServeCapabilities: (capabilities) =>
-        capabilities.every((id) => id === 'session.meeting.read')
+        capabilities.every((id) => id === 'meeting.transcript.read')
     });
     expect(await gated.canExecuteSession!(scope, 'session')).toBe(true);
     expect(
@@ -317,7 +317,7 @@ describe('capability ownership: session lane admission gate', () => {
       model: null,
       tools: [
         {
-          capability: 'session.meeting.read',
+          capability: 'meeting.transcript.read',
           capabilityVersion: '1.0.0',
           plugin: null,
           operations: []
@@ -335,7 +335,7 @@ describe('capability ownership: session lane admission gate', () => {
       mainlineFacts: async () => null,
       firstTurnBinding: async () => current,
       firstTurnCapabilities: () => ['browser.open'],
-      canServeCapabilities: (tools) => tools.every((tool) => tool === 'session.meeting.read')
+      canServeCapabilities: (tools) => tools.every((tool) => tool === 'meeting.transcript.read')
     });
     expect(await gate.canExecuteSession(scope, 'session')).toBe(true);
     expect(await gate.canExecuteSession({ tenantId: 'another' }, 'session')).toBe(false);
@@ -363,7 +363,7 @@ describe('capability ownership: session lane admission gate', () => {
       model: null,
       tools: [
         {
-          capability: 'session.meeting.read',
+          capability: 'meeting.transcript.read',
           capabilityVersion: '1.0.0',
           plugin: null,
           operations: []
@@ -399,7 +399,7 @@ describe('capability ownership: session lane admission gate', () => {
         ((input ?? pending).authorityCeiling as { executionBinding: typeof binding })
           .executionBinding,
       firstTurnCapabilities: () => ['browser.open'],
-      canServeCapabilities: (tools) => tools.every((tool) => tool === 'session.meeting.read')
+      canServeCapabilities: (tools) => tools.every((tool) => tool === 'meeting.transcript.read')
     });
     expect(await gated.canExecuteSession!(scope, 'session')).toBe(true);
     expect(

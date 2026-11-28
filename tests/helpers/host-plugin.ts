@@ -47,7 +47,7 @@ export function hostPluginScope(
     destination,
     capabilities: applicationDomains[key],
     permission: (capability) =>
-      key === 'documents' && capability === 'session.office'
+      key === 'documents' && capability === 'office.use'
         ? 'documents.read'
         : applicationPolicyCapability(capability)
   });

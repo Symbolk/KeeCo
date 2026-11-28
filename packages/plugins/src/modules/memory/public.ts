@@ -23,6 +23,11 @@ export const linkeeMemConnection = {
   profile: '2025-06-18'
 } as const;
 
+export const linkeeMemWorkspaceSurface = {
+  slot: 'market.section',
+  id: 'linkeemem.workspace'
+} as const;
+
 export function linkeeMemWorkspaceHref(
   libraryId?: string | null,
   view?: LibrarySection,
@@ -83,8 +88,14 @@ export type MemoryServerStatus = {
   endpoint?: string;
   requiresAuthorization?: boolean;
   installationId?: string;
+  /** Where clients reach the service of this host: its MCP listener. */
   origin?: string;
-  localServer?: Pick<MemoryServerStatus, 'state' | 'origin' | 'reason' | 'libraryId' | 'activity'>;
+  /** Where the memory engine the host runs listens. It is the server of the hosted library, not an address for clients. */
+  engineOrigin?: string;
+  localServer?: Pick<
+    MemoryServerStatus,
+    'state' | 'origin' | 'engineOrigin' | 'reason' | 'libraryId' | 'activity'
+  >;
   /** The latest server-mode start this host process attempted, in progress or finished. */
   activity?: MemoryStartActivity;
 };

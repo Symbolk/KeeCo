@@ -77,9 +77,11 @@ export function creatorAgentSpec(input: {
   content: CreatorAgentContent;
   resources: CreatorAgentResources;
   newSkills: { id: string; digest: string }[];
+  output?: 'text';
 }): GraphAgentSpec {
   const { content, resources } = input;
   const string = scalar('string');
+  const answer = ref('agent-step.response.text');
   const base = { kindVersion: 'v1', failurePolicy: { mode: 'fail' } };
   // Unresolved graph-local port, not a model identity or fabricated revision.
   // Authoring may save this incomplete graph; candidate freezing refuses it.
@@ -109,7 +111,7 @@ export function creatorAgentSpec(input: {
       entryNodeId: 'start',
       schemas: [
         { name: 'Request', schema: object({ question: string }) },
-        { name: 'Response', schema: object({ answer: string }) },
+        { name: 'Response', schema: input.output === 'text' ? string : object({ answer: string }) },
         {
           name: 'ModelRequest',
           schema: object({
@@ -181,7 +183,7 @@ export function creatorAgentSpec(input: {
             {
               name: 'result',
               schemaRef: '#/schemas/Response',
-              expression: fields({ answer: ref('agent-step.response.text') })
+              expression: input.output === 'text' ? answer : fields({ answer })
             }
           ],
           outputs: [{ name: 'result', schemaRef: '#/schemas/Response' }],

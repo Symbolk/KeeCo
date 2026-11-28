@@ -2,6 +2,7 @@ import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
   WorkflowAuthoringService,
+  WorkflowDraftRecord,
   WorkflowLifecycleService,
   WorkflowRecord
 } from '@keeco/plugins/agents';
@@ -28,6 +29,42 @@ const querySchema = z
 const cursorSchema = z
   .object({ version: z.literal(1), beforeId: z.string().min(1).max(256) })
   .strict();
+
+export async function workflowPublication(
+  lifecycle: WorkflowLifecycleService,
+  workflow: WorkflowRecord
+) {
+  const releases = await lifecycle.listReleases(workflow.tenantId, workflow.id);
+  releases.sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)
+  );
+  for (const release of releases) {
+    if (!(await lifecycle.getRevocationForRelease(workflow.tenantId, release.id))) {
+      return {
+        releaseStatus: release.channel,
+        latestRelease: {
+          id: release.id,
+          channel: release.channel,
+          createdAt: release.createdAt.toISOString(),
+          releaseNotes: release.releaseNotes
+        }
+      };
+    }
+  }
+  return {
+    releaseStatus: releases.length ? ('revoked' as const) : ('not_released' as const),
+    latestRelease: null
+  };
+}
+
+export function workflowGraphSummary(draft: WorkflowDraftRecord) {
+  const kinds = new Map<string, number>();
+  for (const { kind } of draft.spec.graph.nodes) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+  return {
+    nodeCount: draft.spec.graph.nodes.length,
+    kinds: [...kinds].map(([kind, count]) => ({ kind, count }))
+  };
+}
 
 /** Read projection only. Publication is not installation or execution permission. */
 export function registerWorkflowCatalogRoutes(
@@ -83,34 +120,7 @@ export function registerWorkflowCatalogRoutes(
     const data = [];
     for (const { workflow, actor: resourceActor, canUse } of page) {
       const draft = await options.service.getDraft(workflow.tenantId, workflow.id);
-      const releases = await options.lifecycle.listReleases(workflow.tenantId, workflow.id);
-      releases.sort(
-        (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)
-      );
-      let releaseStatus: 'not_released' | 'revoked' | 'stable' | 'beta' | 'canary' = releases.length
-        ? 'revoked'
-        : 'not_released';
-      let latestRelease: {
-        id: string;
-        channel: string;
-        createdAt: string;
-        releaseNotes: string;
-      } | null = null;
-      for (const release of releases) {
-        if (!(await options.lifecycle.getRevocationForRelease(workflow.tenantId, release.id))) {
-          releaseStatus = release.channel;
-          latestRelease = {
-            id: release.id,
-            channel: release.channel,
-            createdAt: release.createdAt.toISOString(),
-            releaseNotes: release.releaseNotes
-          };
-          break;
-        }
-      }
-      const kinds = new Map<string, number>();
-      for (const node of draft.spec.graph.nodes)
-        kinds.set(node.kind, (kinds.get(node.kind) ?? 0) + 1);
+      const publication = await workflowPublication(options.lifecycle, workflow);
       data.push({
         id: workflow.id,
         ...assetLocalization(draft.spec.metadata),
@@ -120,14 +130,12 @@ export function registerWorkflowCatalogRoutes(
         createdBy: workflow.createdBy,
         updatedBy: workflow.updatedBy,
         updatedAt: workflow.updatedAt.toISOString(),
-        releaseStatus,
-        latestRelease,
+        ...publication,
         installable:
-          canUse && workflow.createdBy === resourceActor.userId && latestRelease !== null,
-        graph: {
-          nodeCount: draft.spec.graph.nodes.length,
-          kinds: [...kinds].map(([kind, count]) => ({ kind, count }))
-        }
+          canUse &&
+          workflow.createdBy === resourceActor.userId &&
+          publication.latestRelease !== null,
+        graph: workflowGraphSummary(draft)
       });
     }
     const last = page.at(-1);

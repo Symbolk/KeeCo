@@ -69,7 +69,12 @@
     },
     "./memory/keeco.yaml": "./src/modules/memory/keeco.yaml",
     "./memory/materials": "./dist/modules/memory/materials/index.js",
-    "./model-routing": "./dist/modules/model-routing/index.js",
+    "./model-routing": {
+      "types": "./dist/modules/model-routing/entry.d.ts",
+      "keeco-source": "./src/modules/model-routing/entry.ts",
+      "import": "./dist/releases/model-routing/dist/plugin.mjs"
+    },
+    "./model-routing/package.json": "./dist/releases/model-routing/package.json",
     "./permission-control": {
       "types": "./dist/modules/permission-control/index.d.ts",
       "keeco-source": "./src/modules/permission-control/index.ts",
@@ -186,6 +191,11 @@
       "types": "./src/modules/memory/client/index.tsx",
       "browser": "./src/modules/memory/client/index.tsx",
       "import": "./src/modules/memory/client/index.tsx"
+    },
+    "./model-routing/public": {
+      "types": "./src/modules/model-routing/public.ts",
+      "browser": "./src/modules/model-routing/public.ts",
+      "import": "./dist/modules/model-routing/public.js"
     },
     "./model-routing/client": {
       "types": "./src/modules/model-routing/client/index.tsx",
@@ -3078,7 +3088,6 @@
     "src/modules/meeting-agenda/occurrences.ts",
     "src/modules/memory/client",
     "src/modules/memory/keeco.yaml",
-    "src/modules/memory/plugin.json",
     "src/modules/memory/mcp.json",
     "src/modules/memory/icon.svg",
     "src/modules/memory/skills",
@@ -3103,6 +3112,7 @@
     "src/modules/memory/library-content.ts",
     "src/modules/memory/public.ts",
     "src/modules/model-routing/client",
+    "src/modules/model-routing/public.ts",
     "src/modules/office/client",
     "src/modules/agents/client",
     "src/modules/sessions/client",
@@ -3110,6 +3120,7 @@
     "src/modules/projects/client",
     "src/modules/authoring/client",
     "src/modules/authoring/keeco.yaml",
+    "src/modules/authoring/icon.svg",
     "src/modules/authoring/skills",
     "src/modules/command-plan/keeco.yaml",
     "src/modules/connections/keeco.yaml",

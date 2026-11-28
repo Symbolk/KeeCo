@@ -418,7 +418,7 @@ describe('real AgentLoop decision boundaries', () => {
   });
 
   it.each([false, true])(
-    'bounds changing failures despite successful diagnostics (repaired=%s)',
+    'keeps distinct failures available to the model after successful diagnostics (repaired=%s)',
     async (repaired) => {
       const h = await fixture();
       let writes = 0;
@@ -459,15 +459,15 @@ describe('real AgentLoop decision boundaries', () => {
         })
       );
       await a.agent.whenIdle();
-      expect(writes).toBe(repaired ? 7 : 6);
-      expect(model.calls).toBe(repaired ? 14 : 11);
+      expect(writes).toBe(7);
+      expect(model.calls).toBe(14);
       expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
         type: 'turn/end',
-        data: { reason: { kind: repaired ? 'completed' : 'blocked' } }
+        data: { reason: { kind: 'completed' } }
       });
       expect(
         foldInputProcessing(a.agent.session.workingEvents()).unresolved.has('recovery-budget-input')
-      ).toBe(!repaired);
+      ).toBe(false);
     }
   );
 
@@ -580,9 +580,7 @@ describe('real AgentLoop decision boundaries', () => {
       );
       await a.agent.whenIdle();
       expect(model.calls).toBe(maxRetries + 1);
-      expect(h.ctx.decision.records(a.agent.session).map((r) => r.applied?.choice)).toEqual(
-        Array(maxRetries).fill('retry')
-      );
+      expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
       expect(a.agent.session.workingEvents().at(-1)).toMatchObject({
         type: 'turn/end',
         data: { reason: { kind: 'error', error: { code: 'RATE_LIMIT' } } }

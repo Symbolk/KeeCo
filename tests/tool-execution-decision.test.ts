@@ -6,15 +6,17 @@ import {
   reviewToolExecution
 } from '@keeco/harness';
 import { newEntityId } from '@keeco/ids';
+import { GovernedLlmAdapter } from '@keeco/execution-plane';
 import { SessionId } from '@keeco/harness/runtime/session';
 import { LlmAdapter } from '@keeco/harness/runtime/models';
+import { TOOL_RUNTIME_SCHEDULER } from '@keeco/harness/runtime/tools';
 import {
   createUserMessage,
   type GenerateOptions,
   type StreamChunk
 } from '@keeco/harness/runtime/types';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
-import type { RunRecord } from '@keeco/agent-runtime';
+import type { ModelGenerateRequest, ModelResponse, RunRecord } from '@keeco/agent-runtime';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -111,6 +113,30 @@ it('uses a configured provider and preserves its decision rather than silently f
   expect(evaluate).toHaveBeenCalledOnce();
 });
 
+it('reports the actual timeout instead of a risk verdict', async () => {
+  const { ctx, agent } = await fixture();
+  ctx.decision.registerProvider({
+    id: 'timeout',
+    version: '1',
+    kind: 'specialized',
+    evaluate: async ({ signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      })
+  });
+  ctx.decision.configure(TOOL_EXECUTION_DECISION, {
+    version: '2',
+    provider: { id: 'timeout', version: '1' },
+    mode: 'enforce',
+    timeoutMs: 10,
+    maxContinuations: 0
+  });
+  expect(await reviewToolExecution(agent, invocation, new AbortController().signal)).toMatchObject({
+    choice: 'ask',
+    reason: '自动审查超过 0.01 秒未完成，请确认本次操作。'
+  });
+});
+
 it.each([
   'not json',
   '{"choice":"allow"}',
@@ -164,6 +190,97 @@ it('finishes an ordinary response without a completion decision', async () => {
     data: { reason: { kind: 'completed' } }
   });
 });
+
+it.each(['tool failures', 'identical retries', 'scheduler fault'] as const)(
+  'settles %s at its own boundary',
+  async (outcome) => {
+    const { ctx, agent } = await fixture();
+    ctx.provide('approval', {
+      check: async () => ({ kind: 'allow' }),
+      request: async () => 'unavailable'
+    });
+    const execute = vi.fn(async (input: unknown) => {
+      const { index } = input as { index: number };
+      if (index < 6) throw new Error(`Source ${index} is unavailable`);
+      return { index };
+    });
+    ctx.tools.register({
+      name: 'inspectSource',
+      description: 'Inspect a source',
+      parameters: { type: 'object', properties: { index: { type: 'integer' } } },
+      output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'available' }] },
+      execute
+    });
+    const requests: ModelGenerateRequest[] = [];
+    ctx.llm.registerAdapter(
+      ['fixture'],
+      new GovernedLlmAdapter({ fixture: { name: 'Tool receipt fixture' } }, () => ({
+        id: 'tool-receipt-fixture',
+        async generate(request): Promise<ModelResponse> {
+          const index = requests.push(request) - 1;
+          return index < 7
+            ? {
+                content: null,
+                toolCalls: [
+                  {
+                    id: `inspect-${index}`,
+                    name: 'inspectSource',
+                    arguments: JSON.stringify({
+                      index: outcome === 'identical retries' ? 0 : index
+                    })
+                  }
+                ]
+              }
+            : { content: 'Found a usable source.', toolCalls: [] };
+        }
+      }))
+    );
+    if (outcome === 'scheduler fault')
+      vi.spyOn(ctx.tools[TOOL_RUNTIME_SCHEDULER], 'prepare').mockRejectedValueOnce(
+        new Error('Fixture scheduler preparation failed')
+      );
+    agent.followup(
+      createUserMessage({
+        source: { kind: 'user' },
+        content: [{ type: 'text', text: 'Find a usable source' }]
+      })
+    );
+    await agent.whenIdle();
+    const events = agent.session.workingEvents();
+    if (outcome === 'scheduler fault') {
+      expect(requests).toHaveLength(1);
+      expect(execute).not.toHaveBeenCalled();
+      expect(events.findLast((event) => event.type === 'turn/end')).toMatchObject({
+        data: {
+          reason: { kind: 'error', error: { message: 'Fixture scheduler preparation failed' } }
+        }
+      });
+      return;
+    }
+    if (outcome === 'identical retries') {
+      expect(requests).toHaveLength(3);
+      expect(execute).toHaveBeenCalledTimes(3);
+      expect(events.findLast((event) => event.type === 'turn/end')).toMatchObject({
+        data: { reason: { kind: 'blocked', reason: 'decision_blocked:tool_recovery_exhausted' } }
+      });
+      return;
+    }
+    expect(requests).toHaveLength(8);
+    expect(execute).toHaveBeenCalledTimes(7);
+    expect(requests.at(-1)?.transcript.filter((message) => message.role === 'tool')).toEqual([
+      ...Array.from({ length: 6 }, (_, index) => ({
+        role: 'tool',
+        toolCallId: `inspect-${index}`,
+        isError: true,
+        content: `Error: Source ${index} is unavailable`
+      })),
+      { role: 'tool', toolCallId: 'inspect-6', content: 'available' }
+    ]);
+    expect(events.findLast((event) => event.type === 'turn/end')).toMatchObject({
+      data: { reason: { kind: 'completed' } }
+    });
+  }
+);
 
 it.each([
   ['project.files.delete', 'idempotent', 'allow'],
@@ -238,5 +355,5 @@ it('does not permit a review to waive mandatory confirmation or survive a mode c
         return { choice: 'allow', reason: 'ok' };
       }
     })
-  ).toMatchObject({ kind: 'deny' });
+  ).toMatchObject({ kind: 'ask', reason: '你选择了「始终询问」，此工具操作需要你的同意。' });
 });

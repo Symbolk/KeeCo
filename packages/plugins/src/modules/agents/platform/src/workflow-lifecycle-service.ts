@@ -500,7 +500,10 @@ export class WorkflowLifecycleService {
       pluginResolutionDigests: pluginClosure.digests,
       now: this.now()
     });
-    return this.store.commitWorkflowPublication(release, runtimeRevision);
+    const result = await this.store.commitWorkflowPublication(release, runtimeRevision);
+    if (result.replayed && (await this.getRevocationForRelease(input.tenantId, result.release.id)))
+      throw new AgentPlatformError('agent_release_revoked', '此版本已撤销，请生成新版本后发布。');
+    return result;
   }
 
   /** Revoke a release; revoking twice returns the original revocation. */

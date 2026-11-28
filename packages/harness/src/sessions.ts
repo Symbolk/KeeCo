@@ -1,4 +1,4 @@
-import type { AssetLocalization } from '@keeco/contracts';
+import type { AssetLocalization, SessionActivityAction } from '@keeco/contracts';
 /**
  * Agent/Session ownership junction (handoff C10, §3.3 sessions.ts; §27 R04).
  *
@@ -163,6 +163,7 @@ export interface ToolDispatchIntent {
     readonly operation: import('@keeco/contracts').AssetText;
   };
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
+  readonly activity?: SessionActivityAction;
   readonly schemaDigest: string;
   readonly arguments: Record<string, unknown>;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
@@ -792,6 +793,7 @@ export interface RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly explanation?: string | null;
     readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
@@ -838,6 +840,7 @@ export interface RunToolApprovalPort {
 
 /** One durable bridged approval row (P11), as persisted. */
 export interface BridgedToolApprovalRecord {
+  readonly explanation?: string | null;
   /** Trusted classification persisted in the existing reason column; old free text has no classification. */
   readonly approvalReason?:
     'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';

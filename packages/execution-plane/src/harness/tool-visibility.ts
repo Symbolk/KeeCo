@@ -103,8 +103,7 @@ export class NativeToolVisibility {
     'agent.result',
     'session.evidence.read',
     'agent.plan',
-    'agent.finish',
-    'session.question'
+    'agent.finish'
   ]);
 
   private readonly exactLookups = new Map<string, string>();

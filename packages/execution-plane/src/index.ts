@@ -7,7 +7,10 @@ export * from './connector-target.js';
 export * from './core-memory-evidence.js';
 export * from './core-memory-input.js';
 export * from './current-location-context.js';
-export { defineNativeTargetToolDefinitions } from './harness/native-tool-bridge.js';
+export {
+  defineNativeTargetToolDefinitions,
+  discoverNativeTargetTools
+} from './harness/native-tool-bridge.js';
 export * from './local-code-sandbox.js';
 export type {
   LocalSandboxReadiness,
@@ -37,7 +40,7 @@ export * from './project-shell.js';
 export * from './project-tools.js';
 export * from './project-workspace.js';
 export * from './session-continuation-tools.js';
-export * from './session-meeting-evidence.js';
+
 export * from './task-continuation-context.js';
 export * from './task-working-context.js';
 export * from './worker.js';
@@ -54,7 +57,6 @@ export * from './attachment-understanding.js';
 export * from './automation-sqlite.js';
 export * from './automation.js';
 export * from './candidate-resolution.js';
-export * from './collaboration-office.js';
 export * from './document-attachments.js';
 export * from './execution-plugin-scope.js';
 export * from './harness/approval.js';
@@ -66,8 +68,6 @@ export * from './model-selection-port.js';
 export * from './personal-local-bridge.js';
 export * from './session-approval-policy.js';
 export * from './session-attachment-reader.js';
-export { documentReviewScope } from './session-document-context.js';
-export * from './session-model-operations.js';
 
 export * from './budget-plugin.js';
 
@@ -169,7 +169,6 @@ export * from './authoring-execution.js';
 export * from './authoring-interaction.js';
 
 export * from './authoring-plugins.js';
-export { createMeetingTaskPort } from './meeting-task.js';
 export * from './memory-call-records.js';
 export { hydrateSessionItems, type HydrationSources } from './session-item-hydration.js';
 
@@ -186,10 +185,6 @@ export { StoredWorkflowInteractions } from './harness/workflow-interactions.js';
 export * from './agent-creation-provenance.js';
 export * from './creator-creation.js';
 export * from './creator-native-provenance.js';
-export {
-  createSqliteSessionOfficeAuthorizer,
-  localSessionOfficeTool
-} from './sqlite-session-office.js';
 
 export { SqliteApplicationInvocation } from './application-invocation.js';
 export {

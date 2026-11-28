@@ -587,7 +587,8 @@ function serviceContract(
       const submitted = await service.submit({
         idempotencyKey: 'admission-0001',
         prompt: 'x',
-        tools: []
+        tools: [],
+        approvalMode: 'always_ask'
       });
       await service.dispatchAll();
       expect(executions).toEqual([]);
@@ -595,6 +596,8 @@ function serviceContract(
       const refused = calls.find((call) => call.capabilityId === 'audit.private');
       expect(refused?.status).toBe('failed');
       expect(refused?.error?.code).toBe('tool_not_allowed');
+      expect(refused?.attemptCount).toBe(0);
+      expect(refused?.approval == null).toBe(true);
       const run = await handle.store.getRun(runOf(submitted).id);
       expect(run?.status).toBe('succeeded');
       expect(run?.output).toBe('done without the private tool');

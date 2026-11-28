@@ -1,38 +1,41 @@
 import { personalDataOwnerId, personalDataOwnerRef } from '@keeco/identity/portable';
-import type { SessionRuntimeHost } from '@keeco/plugins/sessions';
-import type {
-  MeetingActor,
-  MeetingEvidenceQuery,
-  MeetingEvidencePage
-} from '@keeco/plugins/meeting';
-import { permissionSource } from '@keeco/plugins/catalog';
-import type { CapabilityPermissions } from './capability-permissions.js';
-import { isDeepStrictEqual } from 'node:util';
+import type { MeetingToolOwners } from './tools.js';
+import type { MeetingActor, MeetingEvidenceQuery, MeetingEvidencePage } from './service.js';
+import { permissionSource } from '@keeco/plugin-permissions';
+import { meetingTools, isMeetingTool } from './tool-contract.js';
+
+type MeetingPermissions = {
+  assertCall(
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    callId?: string
+  ): Promise<unknown>;
+  identity(
+    source: ReturnType<typeof permissionSource>
+  ): Promise<Parameters<typeof personalDataOwnerRef>[0]>;
+};
+import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 import type { RunRecord, RunToolEvidence } from '@keeco/agent-runtime';
-import { meetingEvidenceQuery } from '@keeco/plugins/meeting';
+import { meetingEvidenceQuery } from './service.js';
 
 /** A receipt is not a permission grant. Re-read current authority before replaying it. */
 export async function authorizeSessionMeetingReceipt(
-  read: NonNullable<SessionRuntimeHost['meetingEvidence']>,
+  read: NonNullable<MeetingToolOwners['meetingEvidence']>,
   run: RunRecord,
   evidence: RunToolEvidence,
   signal?: AbortSignal
 ) {
-  if (
-    !['session.meeting.read', 'session.meeting.next', 'session.meeting.update'].includes(
-      evidence.tool
-    ) ||
-    !evidence.arguments
-  )
+  if (!isMeetingTool(evidence.tool) || !evidence.arguments)
     throw new Error('meeting_evidence_unsupported');
   const argumentsValue = JSON.parse(evidence.arguments.content);
   const recorded = JSON.parse(evidence.result.content) as MeetingEvidencePage;
-  if (evidence.tool === 'session.meeting.update' || String(recorded.status) === 'input_pending') {
+  if (evidence.tool === meetingTools.update || String(recorded.status) === 'input_pending') {
     await read(run, { after: 0, through: 0 }, signal, evidence.callId);
     return;
   }
   const query = meetingEvidenceQuery.parse(
-    evidence.tool === 'session.meeting.next'
+    evidence.tool === meetingTools.wait
       ? { after: argumentsValue.after, through: recorded.through }
       : argumentsValue
   );
@@ -40,30 +43,39 @@ export async function authorizeSessionMeetingReceipt(
   if (
     recorded.meetingId !== current.meetingId ||
     recorded.section !== current.section ||
-    !isDeepStrictEqual(recorded.captureIssues ?? [], current.captureIssues ?? []) ||
+    !jsonDomainDeepEqual(recorded.captureIssues ?? [], current.captureIssues ?? []) ||
     !Array.isArray(recorded.items) ||
-    !isDeepStrictEqual(recorded.items, current.items.slice(0, recorded.items.length)) ||
+    !jsonDomainDeepEqual(recorded.items, current.items.slice(0, recorded.items.length)) ||
     (recorded.section !== 'transcript' && recorded.revision !== current.revision)
   )
     throw new Error('meeting_evidence_source_changed');
 }
 
+export function meetingRunEvidence(owners: MeetingToolOwners) {
+  return {
+    async meeting(run: RunRecord, evidence: RunToolEvidence, signal?: AbortSignal) {
+      if (!owners.meetingEvidence) throw new Error('meeting_evidence_unavailable');
+      await authorizeSessionMeetingReceipt(owners.meetingEvidence, run, evidence, signal);
+    }
+  };
+}
+
 /** All scope comes from the sealed run and current identity authority, never model arguments. */
 export function createSessionMeetingEvidenceReader(
-  permissions: CapabilityPermissions,
+  permissions: MeetingPermissions,
   read: (
     actor: MeetingActor,
     sessionId: string,
     query: MeetingEvidenceQuery
   ) => Promise<MeetingEvidencePage>
-): NonNullable<SessionRuntimeHost['meetingEvidence']> {
+): NonNullable<MeetingToolOwners['meetingEvidence']> {
   return async (run, query, signal, callId) => {
     const principal = run.input.principal;
     const sessionId = run.input.sessionContext?.sessionId;
     if (!principal || principal.subject.kind !== 'user' || !sessionId)
       throw new Error('meeting_session_authority_required');
     signal?.throwIfAborted();
-    await permissions.assertCall(run, 'session.meeting.read', query, callId);
+    await permissions.assertCall(run, meetingTools.read, query, callId);
     const source = permissionSource(principal);
     const owner = personalDataOwnerRef(await permissions.identity(source));
     const result = await read(
@@ -79,7 +91,7 @@ export function createSessionMeetingEvidenceReader(
       query
     );
     signal?.throwIfAborted();
-    await permissions.assertCall(run, 'session.meeting.read', query, callId);
+    await permissions.assertCall(run, meetingTools.read, query, callId);
     if (personalDataOwnerId(await permissions.identity(source)) !== personalDataOwnerId(owner))
       throw new Error('meeting_account_authority_changed');
     return result;
@@ -88,14 +100,15 @@ export function createSessionMeetingEvidenceReader(
 
 /** Native meeting tools use the same per-call authorization as the existing read tool. */
 export function createSessionMeetingTaskTools(
-  permissions: CapabilityPermissions,
-  resolve: () => Pick<import('@keeco/plugins/meeting').MeetingService, 'next' | 'update'>,
+  permissions: MeetingPermissions,
+  resolve: () => Pick<import('./service.js').MeetingService, 'next' | 'update'>,
   nativeGuard?: (
     run: RunRecord,
+    capability: string,
     input: Record<string, unknown>,
     native: import('@keeco/contracts').NativeToolDispatchReference | undefined
   ) => Promise<{ withCommitGuard<T>(action: () => Promise<T>): Promise<T> }>
-): NonNullable<SessionRuntimeHost['meetingTask']> {
+): NonNullable<MeetingToolOwners['meetingTask']> {
   const authorize = async (
     run: RunRecord,
     tool: string,
@@ -123,10 +136,10 @@ export function createSessionMeetingTaskTools(
   return {
     async next(run, after, signal, callId) {
       const input = { after };
-      const { actor, sessionId } = await authorize(run, 'session.meeting.next', input, callId);
+      const { actor, sessionId } = await authorize(run, meetingTools.wait, input, callId);
       const revalidate = async () => {
         signal.throwIfAborted();
-        const current = await authorize(run, 'session.meeting.next', input, callId);
+        const current = await authorize(run, meetingTools.wait, input, callId);
         if (personalDataOwnerId(current.actor) !== personalDataOwnerId(actor))
           throw new Error('meeting_account_authority_changed');
       };
@@ -136,11 +149,11 @@ export function createSessionMeetingTaskTools(
     },
     async update(run, input, signal, callId, native) {
       signal.throwIfAborted();
-      const { actor, sessionId } = await authorize(run, 'session.meeting.update', input, callId);
-      const guard = await nativeGuard?.(run, input, native);
+      const { actor, sessionId } = await authorize(run, meetingTools.update, input, callId);
+      const guard = await nativeGuard?.(run, meetingTools.update, input, native);
       const revalidate = async () => {
         signal.throwIfAborted();
-        const current = await authorize(run, 'session.meeting.update', input, callId);
+        const current = await authorize(run, meetingTools.update, input, callId);
         if (personalDataOwnerId(current.actor) !== personalDataOwnerId(actor))
           throw new Error('meeting_account_authority_changed');
       };

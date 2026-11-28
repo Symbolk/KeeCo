@@ -1,4 +1,6 @@
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import type { SqliteDriverPort } from '@keeco/storage/driver';
+import type { SqliteStatement } from '@keeco/storage';
+import { isMeetingTool, meetingTools } from './tool-contract.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import {
   meetingOrganizationRequestSchema,
@@ -10,14 +12,11 @@ import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
 
 /** Additional evidence for the original meeting service lane. Never substitutes Run/Session revalidation. */
 export async function meetingApplicationLaneGuards(
-  db: Pick<SqliteDatabase, 'query'>,
+  db: Pick<SqliteDriverPort, 'query'>,
   run: RunRecord,
   capability: string
 ): Promise<SqliteStatement[] | null> {
-  if (
-    !['session.meeting.read', 'session.meeting.next', 'session.meeting.update'].includes(capability)
-  )
-    return null;
+  if (!isMeetingTool(capability)) return null;
   const principal = run.input.principal,
     context = run.input.sessionContext;
   if (
@@ -47,7 +46,7 @@ export async function meetingApplicationLaneGuards(
   if (
     (!organizer && !research) ||
     context.executionOptions?.taskMode !== (organizer ? 'execute' : 'ask') ||
-    (research && capability === 'session.meeting.update')
+    (research && capability === meetingTools.update)
   )
     return null;
   let ceiling: Record<string, unknown>, meeting: SessionMeeting, content: unknown;

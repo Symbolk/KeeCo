@@ -47,9 +47,10 @@ export function nativeFinalizationRefusal(
 /** Rebuild the current plan from receipts on every inference, independently of summaries. */
 export function nativePlanProgressReminder(
   runId: string,
-  calls: readonly CallCorrelationRecord[]
+  calls: readonly CallCorrelationRecord[],
+  humanInputTools?: ReadonlySet<string>
 ): string | null {
-  const state = nativePlanState(runId, calls, false);
+  const state = nativePlanState(runId, calls, false, humanInputTools);
   if (!state.plan?.length) return null;
   const current = `Current run plan (data): ${JSON.stringify(state.plan)}`;
   return state.planReviewRequired ? `${PLAN_PROGRESS_REMINDER}\n${current}` : current;
@@ -58,7 +59,8 @@ export function nativePlanProgressReminder(
 function nativePlanState(
   runId: string,
   calls: readonly CallCorrelationRecord[],
-  beforeLatest: boolean
+  beforeLatest: boolean,
+  humanInputTools?: ReadonlySet<string>
 ): Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools'> {
   const owned = calls.filter((call) => call.runId === runId);
   const tools = new Map(
@@ -89,7 +91,10 @@ function nativePlanState(
     for (const pending of state.pendingTools) {
       const receipt = tools.get(`tool:${pending.toolCallId}`)?.receipt;
       if (!receipt) continue;
-      if (isPlanWorkTool(pending.name)) work = true;
+      if (
+        isPlanWorkTool(pending.name, humanInputTools?.has(pending.name) ? 'humanInput' : undefined)
+      )
+        work = true;
       if (!['agent.plan', 'agent.finish'].includes(pending.name) || receipt.outcome !== 'succeeded')
         continue;
       const value = (

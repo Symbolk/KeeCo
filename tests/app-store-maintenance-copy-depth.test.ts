@@ -340,7 +340,7 @@ it.each([false, true])(
     for (let index = 0; index < 4; index++) await appendSessionCopy(w, index);
     const later: RunToolEvidence = {
       callId: 'later',
-      tool: 'session.office',
+      tool: 'office.use',
       arguments: { content: '{}', encoding: 'recorded-json' },
       result: { content: '{}', encoding: 'stored-json' }
     };
@@ -364,7 +364,7 @@ it.each([false, true])(
       }
     ];
     const revoke = vi.fn<SessionMaintenanceSourceAuthorizer>(async (_request, entries) => {
-      expect(entries.every((entry) => entry.tool === 'session.office')).toBe(true);
+      expect(entries.every((entry) => entry.tool === 'office.use')).toBe(true);
       w.setActive(false);
       return entries.map(() => true);
     });

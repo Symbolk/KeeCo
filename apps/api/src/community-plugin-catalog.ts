@@ -68,7 +68,19 @@ export function registerCommunityPluginCatalog(app: FastifyInstance, resolve: Re
     routes.post('/api/v1/linkee-community/contributions', async (request, reply) => {
       const { actor, service } = await requireAccess(request);
       const input = capabilitySubmission.parse(request.body);
+      if (input.expectedTeamId) throw new CommunityError(403, '请使用企业管理端发布团队内容。');
       return reply.code(201).send(await service.submitCapability(actor, input));
+    });
+    routes.get('/api/v1/linkee-community/contributions', async (request) => {
+      const { actor, service } = await requireAccess(request);
+      const { kind, sourceId, key } = z
+        .strictObject({
+          kind: z.enum(['agent', 'plugin']),
+          sourceId: z.string().min(1).max(256),
+          key: z.string().max(64).optional()
+        })
+        .parse(request.query);
+      return { review: await service.capabilityReview(actor, kind, sourceId, key) };
     });
   });
 }

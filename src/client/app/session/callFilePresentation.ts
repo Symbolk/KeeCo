@@ -15,6 +15,7 @@ export interface CallFile {
   name: string;
   path: string;
   projectChangePath?: string;
+  projectReadPath?: string;
   documentId?: string | undefined;
   resourceId?: string | undefined;
   versionRef?: string | undefined;
@@ -105,6 +106,12 @@ export function callFile(
     (['fileRead', 'fileWrite'].includes(view.activity?.action ?? '')
       ? string(view.activity?.target)
       : undefined);
+  const projectReadPath =
+    view.identity === 'project.files.read' &&
+    ['succeeded', 'completed'].includes(view.status) &&
+    fields?.isError !== true
+      ? projectFilePathSchema.safeParse(path).data
+      : undefined;
   const name = office
     ? (officeFileName(fields) ?? officeTargetName(item, descendants))
     : (path?.split(/[\\/]/).filter(Boolean).pop() ??
@@ -125,6 +132,7 @@ export function callFile(
     name,
     path: fullPath ?? string(fields?.sourcePath) ?? name,
     ...(projectChangePath ? { projectChangePath } : {}),
+    ...(projectReadPath ? { projectReadPath } : {}),
     documentId,
     resourceId,
     versionRef: resource ? string(args?.versionRef) : undefined,

@@ -82,7 +82,7 @@ describe('row verbs', () => {
 describe('row anatomy', () => {
   it('reads a change as its action, its file and the lines it added and removed', () => {
     render(conversation(edit));
-    const row = screen.getByRole('button', { name: '已编辑 · a.tsx · 已完成' });
+    const row = screen.getByRole('button', { name: '已编辑 a.tsx，已完成' });
     expect(row.textContent).toContain('已编辑');
     expect(screen.getByRole('button', { name: 'a.tsx' }).getAttribute('title')).toBe(
       'src/app/a.tsx'
@@ -144,7 +144,7 @@ describe('row anatomy', () => {
       })
     );
     expect(
-      screen.getByRole('button', { name: '已执行 · npm run typecheck · 已完成' }).textContent
+      screen.getByRole('button', { name: '已执行 npm run typecheck，已完成' }).textContent
     ).toBe('已执行npm run typecheck');
   });
 

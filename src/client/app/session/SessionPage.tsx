@@ -101,6 +101,7 @@ import { SessionDocumentPane } from './SessionDocumentPane';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { InteractionView } from './InteractionView';
 import { useInteractionTabs, interactionResourceTab } from './useInteractionTabs';
+import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
 import { ComputerTabStart } from './ComputerTabStart';
 import { BrowserTabStart } from './BrowserTabStart';
 import { interactionsApi } from '@keeco/shared/api/interactions';
@@ -360,7 +361,14 @@ function SessionPageContent() {
     Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
     continuation
   );
-  const mobileReaderOpen = mobile && Boolean(tabs.active);
+  const workspaceOpen = Boolean(tabs.active);
+  const reportWorkspaceOpen = layout?.reportWorkspaceOpen;
+  useLayoutEffect(() => {
+    if (!workspaceOpen || !reportWorkspaceOpen) return;
+    reportWorkspaceOpen(true);
+    return () => reportWorkspaceOpen(false);
+  }, [reportWorkspaceOpen, workspaceOpen]);
+  const mobileReaderOpen = mobile && workspaceOpen;
   const wasReaderOpen = useRef(false);
   useEffect(() => {
     if (mobile && wasReaderOpen.current && !mobileReaderOpen)
@@ -440,6 +448,14 @@ function SessionPageContent() {
   // Draft tabs move with the accepted conversation. Bind them to its real host ID.
   const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
   const [bindingError, setBindingError] = useState('');
+  useBrowserActivityNavigation({
+    sessionId,
+    enabled: !remoteSession && (!sessionId || session.state.connection === 'live'),
+    search: location.search,
+    visit: location.key,
+    open: tabs.open,
+    onError: setBindingError
+  });
   useEffect(() => {
     setBindingError('');
     if (!sessionId || remoteSession || session.state.connection !== 'live') return;
@@ -781,7 +797,10 @@ function SessionPageContent() {
           await interactionsApi.stop(resource.resourceId, 'browser-restore-cancelled');
           return;
         }
-        tabs.restoreClosed(entry, interactionResourceTab({ ...resource, url: entry.tab.url }));
+        tabs.restoreClosed(
+          entry,
+          interactionResourceTab({ ...resource, url: resource.url ?? entry.tab.url })
+        );
         return;
       }
       if (
@@ -1668,6 +1687,14 @@ function SessionPageContent() {
       return (
         <InteractionView
           resourceId={tab.resourceId}
+          locatePage={
+            new URLSearchParams(location.search).get('browserResource') === tab.resourceId
+              ? {
+                  id: new URLSearchParams(location.search).get('browserPage') ?? '',
+                  key: location.key
+                }
+              : undefined
+          }
           layout="workspace"
           active={tabs.active === tab.key}
           resourceKind={tab.resourceKind}

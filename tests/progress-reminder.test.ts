@@ -55,8 +55,11 @@ describe('progress reminder', () => {
     const later = [...calls, step('3', 50, 70, reads)];
     expect(nativeProgressReminder('run', later, t0 + 104_000)).toBeNull();
     expect(nativeProgressReminder('run', later, t0 + 105_000)).toContain('60 seconds');
-    const asked = [step('1', 0, 20, reads), step('2', 25, 45, { tools: ['session.question'] })];
-    expect(nativeProgressReminder('run', asked, t0 + 120_000)).toBeNull();
+    const asked = [step('1', 0, 20, reads), step('2', 25, 45, { tools: ['test.ask'] })];
+    expect(
+      nativeProgressReminder('run', asked, t0 + 120_000, undefined, new Set(['test.ask']))
+    ).toBeNull();
+    expect(nativeProgressReminder('run', asked, t0 + 120_000)).toContain('120 seconds');
   });
   it('does not count text that is published with only a routine lookup', () => {
     const calls = [

@@ -17,14 +17,6 @@ export const toolApprovalModeSchema = z.enum(toolApprovalModes);
 export const sessionTaskModeSchema = z.enum(['ask', 'plan', 'execute']);
 export type SessionTaskMode = z.infer<typeof sessionTaskModeSchema>;
 
-export const sessionPresetIdSchema = z.enum([
-  'standard',
-  'code-review',
-  'development',
-  'web-development'
-]);
-export type SessionPresetId = z.infer<typeof sessionPresetIdSchema>;
-
 export const modelParameterSelectionsSchema = z
   .record(
     z
@@ -41,7 +33,6 @@ export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
 /** Shared by Session admission and the existing Run execution path. */
 export const sessionExecutionOptionsSchema = z.strictObject({
   taskMode: sessionTaskModeSchema.optional(),
-  preset: sessionPresetIdSchema.optional(),
   /** Task-scoped schema visibility only; never grants tool or resource access. */
   initialTools: z.array(z.string().min(1).max(256)).max(16).optional(),
   approvalMode: toolApprovalModeSchema.optional(),

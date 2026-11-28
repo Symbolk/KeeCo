@@ -290,7 +290,9 @@ it('keeps independent sections usable when agenda fails and retries it', async (
   expect(screen.getByRole('button', { name: '新增待办' })).toBeTruthy();
   fail = false;
   fireEvent.click(
-    within(screen.getByText('日程读取失败').closest('[role="alert"]')!).getByRole('button', { name: '重试' })
+    within(screen.getByText('日程读取失败').closest('[role="alert"]')!).getByRole('button', {
+      name: '重试'
+    })
   );
   await waitFor(() => expect(screen.queryByText('日程读取失败')).toBeNull());
 });

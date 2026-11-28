@@ -1,11 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { appSessionSnapshotsSchema, sessionPluginHistorySchema } from '@keeco/contracts';
-import { SessionPluginReference } from '@keeco/components/advanced/SessionPluginReference';
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginIdentityIcon } from '../../plugins/catalog/PluginIdentityIcon';
-import type { ReactNode } from 'react';
-import { pluginMentionRanges } from './pluginMentionRanges';
 import { SessionMessagePluginReferences } from './SessionMessagePluginReferences';
 import './sessionMessageApplications.css';
 
@@ -43,20 +40,17 @@ export function SessionMessageApplications({ value }: { value: unknown }) {
   );
 }
 
-export function SessionMessagePluginText({ value, text }: { value: unknown; text: string }) {
+export function SessionMessagePlugins({ value }: { value: unknown }) {
   useInterfaceLanguage();
-  if (value === undefined) return text;
+  if (value === undefined) return null;
   const result = sessionPluginHistorySchema.safeParse(value);
   if (!result.success)
     return (
-      <>
-        {text}
-        <StatusNotice as="span" tone="warning" role="status">
-          {copy('插件记录无法读取，请刷新会话重试。')}
-        </StatusNotice>
-      </>
+      <StatusNotice as="span" tone="warning" role="status">
+        {copy('插件记录无法读取，请刷新会话重试。')}
+      </StatusNotice>
     );
-  if (!result.data.length) return text;
+  if (!result.data.length) return null;
   const plugins = result.data.map((row, index) => ({
     index,
     info: {
@@ -71,31 +65,5 @@ export function SessionMessagePluginText({ value, text }: { value: unknown; text
       }))
     }
   }));
-  const ranges = pluginMentionRanges(
-    text,
-    plugins.map(({ info }) => info.name)
-  );
-  const mentioned = new Set(ranges.map(({ index }) => index));
-  const prefixed = plugins.filter(({ index }) => !mentioned.has(index));
-  const content: ReactNode[] = [];
-  let offset = 0;
-  for (const range of ranges) {
-    content.push(
-      text.slice(offset, range.start),
-      <SessionPluginReference
-        key={range.index}
-        history
-        label={text.slice(range.start, range.end)}
-        info={plugins[range.index]!.info}
-      />
-    );
-    offset = range.end;
-  }
-  content.push(text.slice(offset));
-  if (!prefixed.length) return <>{content}</>;
-  return (
-    <SessionMessagePluginReferences references={prefixed} allReferences={plugins}>
-      {text && <div className="session-message-plugin-body">{content}</div>}
-    </SessionMessagePluginReferences>
-  );
+  return <SessionMessagePluginReferences references={plugins} allReferences={plugins} />;
 }

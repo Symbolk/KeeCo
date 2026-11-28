@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -217,9 +218,11 @@ function ArtifactDetail({
             {interfaceCopy('无法读取这份文件，请检查资源权限后重试。')}
           </StatusNotice>
         ) : !description || !resourceId || !versionRef ? (
-          <StatusNotice as="p" tone="loading" role="status" className="sess-artifact-placeholder">
-            {interfaceCopy('正在读取…')}
-          </StatusNotice>
+          <ContentState
+            busy
+            title={interfaceCopy('正在读取…')}
+            className="sess-artifact-placeholder"
+          />
         ) : (
           <ArtifactPreview
             key={`${resourceId}:${versionRef}`}

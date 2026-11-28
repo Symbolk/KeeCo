@@ -11,13 +11,13 @@ const runtimeContext = {
   content: [
     {
       type: 'text',
-      text: 'Current runtime context. 工具：catalog.search 查找模板；session.office 可回读文档。'
+      text: 'Current runtime context. 工具：catalog.search 查找模板；office.use 可回读文档。'
     }
   ]
 };
 const result = (id: string) => ({ role: 'tool', toolCallId: id, content: 'done' });
-const write = { id: 'write', name: 'session.office', arguments: '{"operation":"edit"}' };
-const lookup = { id: 'lookup', name: 'session.office', arguments: '{"operation":"listtemplates"}' };
+const write = { id: 'write', name: 'office.use', arguments: '{"operation":"edit"}' };
+const lookup = { id: 'lookup', name: 'office.use', arguments: '{"operation":"listtemplates"}' };
 const answer = 'The document title was updated. '.repeat(3);
 
 describe.each(['driver', 'harness'])('%s session preview', (format) => {

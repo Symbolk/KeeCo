@@ -38,6 +38,12 @@ import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
+import {
+  estimateModelContextStatistics,
+  nativeContextAttribution,
+  type NativeContextAttribution
+} from './context-statistics.js';
+import type { ModelContextStatistics } from '@keeco/contracts';
 import { deferredSessionPlugins } from './deferred-session-plugins.js';
 import {
   pluginLifecycleObserver,
@@ -155,6 +161,18 @@ import {
 
 const sealedModelInputs = new WeakMap<GenerateOptions, ModelDispatchInput>();
 const modelEntryGates = new WeakMap<GenerateOptions, () => Promise<void>>();
+const modelContextPublishers = new WeakMap<
+  GenerateOptions,
+  (request: Parameters<typeof estimateModelContextStatistics>[0]) => void
+>();
+
+/** Diagnostics follow the same dispatch identity without entering the model stream. */
+export function publishNativeModelContext(
+  options: GenerateOptions,
+  request: Parameters<typeof estimateModelContextStatistics>[0]
+): void {
+  modelContextPublishers.get(requestSourceOf(options))?.(request);
+}
 const modelRetryPublishers = new WeakMap<
   GenerateOptions,
   (progress: SessionModelRetry | null) => void
@@ -403,6 +421,8 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  /** Ephemeral display attribution, separate from sealed execution/adoption evidence. */
+  contextAttribution?: NativeContextAttribution;
   readonly waitForChild?: NativeChildWait;
   readParent?: { modelCallId: string; requestDigest: string } | undefined;
   replayedReads?: Set<string> | undefined;
@@ -559,7 +579,7 @@ export class AgentRunBridge {
       | Promise<readonly import('@keeco/cordis').Plugin[]>,
     private readonly decisionSetup?: (agent: Agent, runId: string) => Promise<void>,
     preparation?: BridgeToolPreparation,
-    committedModel?: (runId: string, callId: string) => Promise<void>,
+    committedModel?: ModelReceiptProjector,
     private readonly pluginLifecycle?: SessionPluginLifecycleSource
   ) {
     this.detachDispatch = attachDurableDispatch(
@@ -821,6 +841,7 @@ export class AgentRunBridge {
           const sink = this.pluginLifecycle?.({
             runId: input.ownership.runId,
             sessionId: input.sessionContext?.sessionId,
+            sourceInputSeq: input.sessionContext?.sourceInputSeq,
             tenantId: input.executionBinding.principal.tenantId
           });
           const observer = sink && pluginLifecycleObserver(input.executionBinding, sink);
@@ -1017,7 +1038,8 @@ export class AgentRunBridge {
               definition
                 ? {
                     sideEffect: definition.sideEffect ?? 'external-unknown',
-                    executionPin: definition.executionPin
+                    executionPin: definition.executionPin,
+                    sessionRole: definition.sessionRole
                   }
                 : undefined
             );
@@ -1205,7 +1227,13 @@ export class AgentRunBridge {
               context.signal?.throwIfAborted();
               const calls = await this.ledger.loadCorrelations(ownership.runId);
               context.signal?.throwIfAborted();
-              const reminder = nativePlanProgressReminder(ownership.runId, calls);
+              const humanInputTools = new Set(
+                agentCtx.tools
+                  .definitions(agent)
+                  .filter((tool) => tool.sessionRole === 'humanInput')
+                  .map((tool) => tool.name)
+              );
+              const reminder = nativePlanProgressReminder(ownership.runId, calls, humanInputTools);
               if (reminder)
                 result.contexts.push({
                   name: `keeco-plan-progress:${ownership.runId}`,
@@ -1220,7 +1248,8 @@ export class AgentRunBridge {
                     ownership.runId,
                     calls,
                     now,
-                    this.progressReminders.get(ownership.runId)
+                    this.progressReminders.get(ownership.runId),
+                    humanInputTools
                   );
               if (progress) {
                 this.rememberProgressReminder(ownership.runId, now);
@@ -1231,6 +1260,13 @@ export class AgentRunBridge {
                 });
               }
             }
+            if (input.executionBinding && context.agent === agent)
+              hold.contextAttribution = nativeContextAttribution(
+                result,
+                (name) => agentCtx.tools.get(name, agent),
+                input.executionBinding,
+                ownership.runId
+              );
             return result;
           });
         }
@@ -2254,6 +2290,7 @@ export class BridgeApprovalService implements ApprovalService {
           argumentsDigest: sha256Hex(argumentsJson),
           argumentsJson,
           reason: 'operation-confirmation',
+          explanation: reviewed.reason,
           policyRevision: approvalRevision,
           reviewedDecision: { id: reviewed.decisionId, authorityDigest },
           writerFence: hold.ownership.writerFence,
@@ -2396,6 +2433,7 @@ export class BridgeApprovalService implements ApprovalService {
       argumentsDigest,
       argumentsJson,
       reason: input.approvalReason ?? input.reason ?? null,
+      explanation: input.reason ?? null,
       ...(input.policyRevision !== undefined
         ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
         : {}),
@@ -3010,7 +3048,7 @@ function attachDurableDispatch(
   ledger: RunLedgerPort,
   holds: ReadonlyMap<string, LiveHold>,
   preview?: SessionPreviewPort,
-  committedModel?: (runId: string, callId: string) => Promise<void>
+  committedModel?: ModelReceiptProjector
 ): () => void {
   return ctx.on(
     'llm/stream',
@@ -3357,6 +3395,10 @@ function attachDurableDispatch(
       // assembled text, per the StreamingBlocks convention) REPLACES what the
       // deltas accumulated instead of appending it a second time.
       const assembler = new StreamAssembler();
+      const attribution = isAgentLoopRequest(options) ? hold.contextAttribution : undefined;
+      modelContextPublishers.set(options, (request) => {
+        assembler.contextStatistics = estimateModelContextStatistics(request, attribution);
+      });
       let usage: StreamChunk | undefined;
       let observedChunk = false;
       let modelOutputObserved = false;
@@ -3556,7 +3598,14 @@ function attachDurableDispatch(
             // A tool-produced question/approval must not overtake the public
             // reply that issued it. Projection failure retains the receipt and
             // withholds finish; replay retries projection before any tool work.
-            if (!internalReview) await committedModel?.(ownership.runId, callId);
+            if (!internalReview) {
+              const projected = await committedModel?.(ownership.runId, callId);
+              if (projected === false && previewChunkIndex)
+                retractPreview(
+                  sessionModelMessageItemId(ownership.runId, callId),
+                  `native-call:${ownership.runId}:${callId}`
+                );
+            }
             yield chunk;
             continue;
           }
@@ -3781,6 +3830,7 @@ function attachDurableDispatch(
       } finally {
         if (!retryEndsWithRun) publishRetry(null);
         modelRetryPublishers.delete(options);
+        modelContextPublishers.delete(options);
         // A canceled consumer closes an async generator with return(), which
         // bypasses catch. Preserve that interrupted dispatch's receipt before
         // releasing the writer, including usage already observed in-stream.
@@ -3818,6 +3868,7 @@ function attachDurableDispatch(
  * (a non-streaming adapter) is the block's only source and lands as-is.
  */
 class StreamAssembler {
+  contextStatistics?: ModelContextStatistics;
   private readonly blocks = new Map<
     number,
     {
@@ -3897,8 +3948,13 @@ class StreamAssembler {
   }
 
   /** The assembled aggregates in first-seen block order (never interleaved). */
-  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls' | 'media'> {
-    const assembled: StreamResult = { text: '', reasoning: '', toolCalls: [] };
+  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls' | 'media' | 'contextStatistics'> {
+    const assembled: StreamResult = {
+      text: '',
+      reasoning: '',
+      toolCalls: [],
+      ...(this.contextStatistics ? { contextStatistics: this.contextStatistics } : {})
+    };
     for (const index of this.order) {
       const block = this.blocks.get(index)!;
       if (block.kind === 'text') assembled.text += block.text;

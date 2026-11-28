@@ -1,5 +1,18 @@
 import { FORMATS, type OfficeFormat } from './format-capabilities.js';
 
+export const OFFICE_USE_CAPABILITY = 'office.use';
+
+/** Durable receipts retain the tool ID that was recorded at execution. */
+export function isRecordedOfficeUseTool(id: unknown): boolean {
+  return id === OFFICE_USE_CAPABILITY || id === 'session.office';
+}
+
+export function officeToolOperation(id: string, args: Readonly<Record<string, unknown>> = {}) {
+  if (id === OFFICE_USE_CAPABILITY)
+    return typeof args.operation === 'string' ? args.operation : undefined;
+  return id.startsWith('office.') ? id.slice('office.'.length) : undefined;
+}
+
 /** Only private document authoring operations. Publishing templates, sharing,
  * filesystem writes and accepting a human review are separate decisions. */
 export const DOCUMENT_TASK_OPERATIONS = [

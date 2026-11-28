@@ -1,3 +1,4 @@
+import { meetingTools } from '@keeco/plugins/meeting/portable';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
 import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-device-bundles.js';
@@ -721,7 +722,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     return pluginComponents.withCommitGuard(principal, tools, task);
                   }
                 },
-                deviceTools: [...(device?.tools ?? []), ...(office ? [office.tool] : [])],
+                deviceTools: [...(device?.tools ?? []), ...(office?.tools ?? [])],
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
                   : {})
@@ -753,7 +754,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               if (office)
                 await plugins.register('documents', {
                   mounted: true,
-                  capabilities: ['session.office'],
+                  capabilities: office.tools.map((tool) => tool.id),
                   destination: '本机文档',
                   active: () => Boolean(office && businessContext),
                   async probe() {
@@ -855,6 +856,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   (await chatServices?.authorizeResultTransfer(entry, payload)) ??
                   (await memory?.authorizeResultTransfer(entry, payload)) ??
                   (await office?.authorizeResultTransfer(entry, payload)) ??
+                  (await pluginRegistry?.authorizeResultTransfer(entry, payload)) ??
                   null;
                 if (!authorize) return null;
                 const domain =
@@ -883,11 +885,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               );
               await pluginRegistry!.register('meeting', {
                 mounted: true,
-                capabilities: [
-                  'session.meeting.read',
-                  'session.meeting.next',
-                  'session.meeting.update'
-                ],
+                capabilities: Object.values(meetingTools),
                 destination: '本机会议',
                 active: () => Boolean(meetings && businessContext),
                 async probe() {

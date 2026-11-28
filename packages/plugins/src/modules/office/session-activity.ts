@@ -1,3 +1,4 @@
+import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
 import { sessionActivitySchema, type SessionActivity } from '@keeco/contracts';
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -5,7 +6,7 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
-/** Classification for the legacy Office bridge, whose calls used one multiplexed capability. */
+/** Activity reported by each operation of the Office tool. */
 export const officeOperationActivities: Readonly<Record<string, SessionActivity['action']>> = {
   inspect: 'fileRead',
   render: 'fileRead',
@@ -27,7 +28,7 @@ export function officeOperationActivity(operation: unknown): SessionActivity['ac
 
 /** Normalize earlier Office call records and the operation-based Session transport. */
 function recordedOfficeOperation(tool: unknown, operation: unknown): unknown {
-  if (tool === 'session.office' || tool === 'plugin.keeco-office') return operation;
+  if (isRecordedOfficeUseTool(tool) || tool === 'plugin.keeco-office') return operation;
   return typeof tool === 'string' && tool.startsWith('office.') ? tool.slice(7) : undefined;
 }
 

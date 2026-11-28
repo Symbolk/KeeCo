@@ -31,7 +31,7 @@ const digest = 'a'.repeat(64);
 
 const officeEdit = (commands: unknown[], mode = 'on_demand') =>
   item('call:edit', {
-    tool: 'session.office',
+    tool: 'office.use',
     status: 'intended',
     runId: 'run-1',
     callId: 'edit',
@@ -42,7 +42,7 @@ const officeEdit = (commands: unknown[], mode = 'on_demand') =>
   });
 
 const uploaded = item('call:upload', {
-  tool: 'session.office',
+  tool: 'office.use',
   status: 'succeeded',
   receipt: { output: { documentId: 'doc-1', sourceName: '季度报告.docx' } }
 });
@@ -50,7 +50,7 @@ const uploaded = item('call:upload', {
 describe('describeApproval', () => {
   it.each([
     ['office.create', '全景', 'pptx', '全景.pptx', []],
-    ['session.office', '报告.docx', 'docx', '报告.docx', []],
+    ['office.use', '报告.docx', 'docx', '报告.docx', []],
     ['office.create', '报告.DOCX', 'docx', '报告.DOCX', []],
     ['office.create', '计划', 'xlsx', '计划.xlsx', []],
     ['office.create', '说明', 'markdown', '说明.md', []],
@@ -68,7 +68,7 @@ describe('describeApproval', () => {
         approval: { status: 'pending', requestDigest: digest },
         receipt: {
           parameters:
-            tool === 'session.office'
+            tool === 'office.use'
               ? { operation: 'create', arguments: { title, format } }
               : { title, format }
         }
@@ -100,6 +100,17 @@ describe('describeApproval', () => {
       more: 0
     });
   });
+  it.each([
+    ['operation-confirmation', '自动审查超过 60 秒未完成，请确认本次操作。'],
+    ['operation-confirmation', '此操作将向外部收件人发送文件，请确认收件人。'],
+    ['delegation-required', '当前任务仅授权读取这个文件夹，需要授权写入。']
+  ])('shows the persisted actual reason for %s', (reason, explanation) => {
+    const pending = officeEdit([{ type: 'insertParagraph', text: '计划' }], 'on_risk');
+    const payload = pending.payload as Record<string, unknown>;
+    payload.approval = { ...(payload.approval as object), reason, explanation };
+    expect(describeApproval(pending, [uploaded])?.reason).toBe(explanation);
+  });
+
   it('preserves mandatory confirmation reason after durable projection', () => {
     const request = describeApproval(
       item('mandatory', {
@@ -474,7 +485,8 @@ describe('describeApproval', () => {
     });
     const request = describeApproval(fetch, [fetch]);
     expect(request?.action).toBe('阅读网页');
-    expect(request?.changes).toEqual(['网址：https://example.com/guide']);
+    expect(request?.target).toBe('https://example.com/guide');
+    expect(request?.changes).toEqual([]);
     expect(request?.reason).toBe('你选择了「始终询问」，此类操作会先征得你的同意。');
   });
 

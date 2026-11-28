@@ -477,7 +477,7 @@ spec:
         documents:
           resourceType: documents
           action: documents.defaults
-    session.office:
+    office.use:
       kind: session
       entry: keeco-office
       version: 1.0.0

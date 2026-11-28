@@ -389,14 +389,6 @@ export function meetingResearchCurrent(
   );
 }
 
-export const MEETING_RESEARCH_TOOLS = [
-  'session.meeting.read',
-  'session.evidence.read',
-  'session.attachment.read',
-  'tools.load',
-  'agent.finish',
-  'skill.read'
-] as const;
 export const MEETING_RESEARCH_BUDGET = {
   maxCalls: 16,
   maxAttemptsPerCall: 2,

@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { brandingAssetDefines } from '../../src/client/brandingAssets.js';
 
@@ -11,6 +12,18 @@ export async function buildSessionGraphFixture(entry: string) {
     jsx: 'automatic',
     conditions: ['browser'],
     loader: { '.svg': 'dataurl', '.png': 'dataurl' },
+    plugins: [
+      {
+        name: 'vite-public-assets',
+        setup(builder) {
+          builder.onResolve({ filter: /^\// }, (args) => {
+            if (args.kind !== 'url-token') return;
+            const path = resolve('public', `.${args.path}`);
+            if (existsSync(path)) return { path };
+          });
+        }
+      }
+    ],
     alias: {
       '@keeco/components': resolve('src/client/components'),
       '@keeco/shared': resolve('src/client/shared')

@@ -412,7 +412,7 @@ try {
       (tool) =>
         tool.ok &&
         (tool.name === 'office.listthemes' ||
-          (tool.name === 'session.office' && tool.operation === 'listthemes'))
+          (tool.name === 'office.use' && tool.operation === 'listthemes'))
     );
     if (work >= 0)
       result.firstCatalogResult = {

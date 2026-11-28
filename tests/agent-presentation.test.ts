@@ -1,6 +1,22 @@
 import { expect, it } from 'vitest';
 import { AgentPresentation } from '../packages/plugins/src/modules/external-agents/agent-presentation.js';
 
+it('classifies both Claude file search tools as file discovery', () => {
+  const presentation = new AgentPresentation('thread', 'turn');
+  presentation.claude({
+    type: 'assistant',
+    message: {
+      id: 'message',
+      content: [
+        { type: 'tool_use', id: 'grep', name: 'Grep', input: { pattern: 'text' } },
+        { type: 'tool_use', id: 'glob', name: 'Glob', input: { pattern: '*.md' } }
+      ]
+    }
+  });
+  expect(presentation.items.get('tool:grep')?.toolType).toBe('fileFind');
+  expect(presentation.items.get('tool:glob')?.toolType).toBe('fileFind');
+});
+
 it('folds ACP chunks, partial tool updates and plan snapshots without private thoughts or input echoes', () => {
   const p = new AgentPresentation('thread', 'turn');
   p.acp({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '正在' } });

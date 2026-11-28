@@ -3,20 +3,20 @@ import type { RunStore } from '@keeco/agent-runtime';
 import type { DocumentConsumerGuard } from '@keeco/document';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import {
-  createSqliteSessionOfficeAuthorizer,
   officeWorkingResourceContributor,
   sessionOfficeWorkingResourceSource,
   type OfficeWorkingResources,
   type OfficeWorkingResourceSource,
   type SessionEvidenceReader
 } from '@keeco/execution-plane';
+import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 
 /** Bounded metadata from the existing execution ledgers; no document bodies. */
 export function localOfficeWorkingResourceSource(
   db: SqliteDatabase,
   documentAccess: DocumentConsumerGuard
 ): OfficeWorkingResourceSource {
-  const authorize = createSqliteSessionOfficeAuthorizer(db);
+  const authorize = createSqliteOfficeUseAuthorizer(db);
   return {
     async read(run, signal) {
       signal?.throwIfAborted();
@@ -28,7 +28,7 @@ export function localOfficeWorkingResourceSource(
       const bound = await db.query(
         `SELECT 1 FROM agent_runs r WHERE r.id=? AND r.tenant_id=? AND r.workspace_id=?
           AND EXISTS (SELECT 1 FROM json_each(r.binding,'$.tools') t
-            WHERE json_extract(t.value,'$.capability')='session.office')`,
+            WHERE json_extract(t.value,'$.capability')='office.use')`,
         [run.id, run.tenantId, run.workspaceId]
       );
       if (!bound.rows.length) return null;
@@ -60,7 +60,7 @@ export function localOfficeWorkingResourceSource(
           AND r.status='running' AND r.session_id=?
           AND EXISTS (SELECT 1 FROM session_memberships m WHERE m.tenant_id=r.tenant_id
             AND m.session_id=r.session_id AND m.principal_type='human' AND m.principal_id=? AND m.status='active')
-          AND EXISTS (SELECT 1 FROM json_each(r.binding,'$.tools') t WHERE json_extract(t.value,'$.capability')='session.office')
+          AND EXISTS (SELECT 1 FROM json_each(r.binding,'$.tools') t WHERE json_extract(t.value,'$.capability')='office.use')
           AND NOT EXISTS (SELECT fullkey,type,atom FROM json_tree(json_extract(r.binding,'$.principal'))
             EXCEPT SELECT fullkey,type,atom FROM json_tree(?))
           AND NOT EXISTS (SELECT fullkey,type,atom FROM json_tree(?)
@@ -87,13 +87,13 @@ export function localOfficeWorkingResourceSource(
             c.result AS value,c.updated_at AS recorded_at
           FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
           WHERE r.id=? AND (r.execution_kind IS NULL OR r.execution_kind='legacy')
-            AND c.kind='tool' AND c.status='succeeded' AND c.capability_id='session.office'
+            AND c.kind='tool' AND c.status='succeeded' AND c.capability_id='office.use'
           UNION ALL
           SELECT c.call_id,json_extract(c.intent,'$.arguments.operation'),
             json_extract(c.intent,'$.arguments.arguments.documentId'),
             json_extract(c.receipt,'$.result.value'),c.receipt_recorded_at
           FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
-          WHERE r.id=? AND r.execution_kind='harness' AND c.kind='tool' AND c.provider_or_tool='session.office'
+          WHERE r.id=? AND r.execution_kind='harness' AND c.kind='tool' AND c.provider_or_tool='office.use'
             AND c.dispatch_state='completed' AND json_extract(c.receipt,'$.outcome')='succeeded'
             AND COALESCE(json_extract(c.receipt,'$.result.isError'),0)=0
         ), valid AS (

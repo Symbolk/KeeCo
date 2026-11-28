@@ -1,6 +1,5 @@
 import {
   pluginComponentBindingSchema,
-  sessionPresetIdSchema,
   sessionPluginSelectionKey,
   localizedAssetField,
   appInvocationReferenceSchema,
@@ -8,6 +7,7 @@ import {
   appPackagePathSchema,
   externalAgentProviderSchema,
   sessionActivitySchema,
+  sessionToolRoleSchema,
   type AppCapabilityDisplay,
   type AppInvocationCapabilityReference
 } from '@keeco/contracts';
@@ -365,6 +365,7 @@ export interface BoundTool {
   };
   /** The activity the tool's owner declared for it, captured with the display. */
   readonly activity?: import('@keeco/contracts').SessionActivity['action'];
+  readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   readonly operationActivities?: Readonly<
     Record<string, import('@keeco/contracts').SessionActivityAction>
   >;
@@ -485,15 +486,22 @@ export interface TargetRequirements {
   readonly sandboxProvider: string | null;
 }
 
+const legacySessionPresetIds = [
+  'standard',
+  'code-review',
+  'development',
+  'web-development'
+] as const;
+
 export interface ExecutionBinding {
-  /** A human choice narrowed to one native operation at an existing SessionGoal revision. */
-  /** Resolved at admission. Replay uses these sealed facts and the pinned tools and skills. */
+  /** Historical runs retain these sealed facts for continuation and replay. */
   readonly sessionPreset?: {
-    readonly id: import('@keeco/contracts').SessionPresetId;
+    readonly id: (typeof legacySessionPresetIds)[number];
     readonly revision: string;
     readonly initialTools: readonly string[];
     readonly instruction?: string;
   };
+  /** A human choice narrowed to one native operation at an existing SessionGoal revision. */
   readonly goalOperation?: {
     goalId: string;
     decisionRevision: number;
@@ -1044,6 +1052,11 @@ export function buildExecutionBinding(
     )
       throw new Error('execution binding: tool.activity must be a known activity');
     if (
+      tool.sessionRole !== undefined &&
+      !sessionToolRoleSchema.safeParse(tool.sessionRole).success
+    )
+      throw new Error('execution binding: invalid tool Session role');
+    if (
       tool.operationActivities !== undefined &&
       (typeof tool.operationActivities !== 'object' ||
         !tool.operationActivities ||
@@ -1247,7 +1260,8 @@ export function buildExecutionBinding(
   )
     throw new Error('invalid_goal_operation_binding');
   if (source.sessionPreset) {
-    sessionPresetIdSchema.parse(source.sessionPreset.id);
+    if (!legacySessionPresetIds.includes(source.sessionPreset.id))
+      throw new Error('invalid_session_preset_id');
     if (source.sessionPreset.instruction !== undefined)
       assertOpaqueString(source.sessionPreset.instruction, 'sessionPreset.instruction', 1, 4096);
     assertDigest(source.sessionPreset.revision, 'sessionPreset.revision');

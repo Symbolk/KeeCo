@@ -1,3 +1,8 @@
+import {
+  createModelMediaOperation,
+  modelToolContributions,
+  type ModelToolOwners
+} from '@keeco/plugins/model-routing';
 import { pgDelegationCommand } from '@keeco/plugins/sessions';
 import { PgVideoJobStore } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from './model-video-governance.js';
@@ -33,13 +38,15 @@ import {
 import {
   createMeetingEvidenceReader,
   createMeetingService,
-  createPgMeetingStore
-} from '@keeco/plugins/meeting';
-import { createMeetingTaskPort } from './meeting-task.js';
-import {
+  createPgMeetingStore,
   createSessionMeetingEvidenceReader,
-  createSessionMeetingTaskTools
-} from './session-meeting-evidence.js';
+  createSessionMeetingTaskTools,
+  createMeetingTaskPort,
+  meetingServiceToolScope,
+  meetingToolContributions,
+  meetingRunEvidence,
+  type MeetingToolOwners
+} from '@keeco/plugins/meeting';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import {
   OptimizationRegistry,
@@ -64,8 +71,6 @@ import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore
 } from '@keeco/model-gateway';
-import { createSessionMediaOperations } from './session-model-operations.js';
-import { createEmbeddingClient } from '@keeco/model-gateway';
 import { createGovernedNativeModelCall } from './model-operation-governance.js';
 import { createSessionAttachmentReader } from './session-attachment-reader.js';
 import { documentModelMediaReader, documentModelOutputWriter } from './model-media.js';
@@ -76,7 +81,7 @@ import { createBudgetPlugin, type BudgetHost } from './budget-plugin.js';
 import { resolveDefaultModelIdentifier, type ModelAccessPolicy } from '@keeco/model-gateway';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import {
-  defineNativeTargetToolDefinitions,
+  discoverNativeTargetTools,
   createLedgerNativeRunResolver
 } from './harness/native-tool-bridge.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './harness/tool-dispatch-reference.js';
@@ -151,7 +156,7 @@ import {
   createGovernedAdHocModelCall,
   createGovernedDispatchModelClient
 } from './model-governance.js';
-import { createSessionOfficeTarget, SESSION_OFFICE_CAPABILITY } from './collaboration-office.js';
+import { createOfficeUseTarget, verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { createPgSessionApprovalPolicy } from './session-approval-policy.js';
 import {
   createDocumentPlugin,
@@ -435,8 +440,10 @@ export interface ExecutionWorkerOptions {
     service: AgentRunService;
     resolveAgent?: ReturnType<typeof createSessionAgentResolver>;
     documents: Pick<DocumentStore, 'readDocument'>;
+    verifyDocumentReferences: import('./session-run-port.js').SessionDocumentReferenceVerifier;
     graphRuns?: AgentRunService | null;
     nativeTools: readonly string[];
+    documentReferenceTools: readonly string[];
     office?: OfficeHost;
     /** Per-user governed completion for session housekeeping (titles); null without a catalog. */
     sessionModelCall?: ReturnType<typeof createGovernedAdHocModelCall> | null;
@@ -970,7 +977,7 @@ async function composeExecutionWorkerWithPool(
     });
   const office = officeMount ? createOfficePluginExecutorForHost(officeMount.host) : null;
   const collaborationOfficeTarget = officeOptions
-    ? createSessionOfficeTarget({
+    ? createOfficeUseTarget({
         pool,
         committedEdits: (runId) => new PgRunLedgerPort(pool).loadCorrelations(runId),
         // B05/V87: the business failure propagates as the call's error; the
@@ -1003,14 +1010,6 @@ async function composeExecutionWorkerWithPool(
         }
       })
     : null;
-  if (collaborationOfficeTarget && registerTools)
-    registerTools(
-      defineNativeTargetToolDefinitions({
-        target: collaborationOfficeTarget,
-        capabilityId: SESSION_OFFICE_CAPABILITY,
-        runFor: createLedgerNativeRunResolver(pool, runStore)
-      })
-    );
   // B01: the one canonical target assembly shared by API, Worker, CLI and
   // ACP — model routing through the local trusted target, then native tools,
   // the plugin-platform target, the workflow sub-task target, collaboration
@@ -1213,10 +1212,19 @@ async function composeExecutionWorkerWithPool(
     ),
     workflowTaskTarget,
     connectorTarget,
-    collaborationOfficeTarget,
     sandbox,
-    ...(options.publishedTargets ? { publishedTargets: options.publishedTargets } : {})
+    publishedTargets: [
+      ...(collaborationOfficeTarget ? [collaborationOfficeTarget] : []),
+      ...(options.publishedTargets ?? [])
+    ]
   });
+  const discoveredProductTools = discoverNativeTargetTools(
+    targets,
+    createLedgerNativeRunResolver(pool, runStore)
+  );
+  registerTools?.(discoveredProductTools.definitions);
+  const verifyDocumentReferences: import('./session-run-port.js').SessionDocumentReferenceVerifier =
+    (actor, references) => verifySessionDocumentReferences(documentHost.store, actor, references);
 
   // Binding authority over the SAME read adapters as the API (O06 parity).
   let resolver: ExecutionBindingAuthority | null = null;
@@ -1908,8 +1916,15 @@ async function composeExecutionWorkerWithPool(
     knowledge: businessKnowledge
   });
   ownedReleases.push({ name: 'business-modules', close: businessModules.close });
+  let sessionMeetingTools: MeetingToolOwners | null = null;
+  let modelToolOwners: ModelToolOwners | null = null;
   const businessContributions = createBusinessToolContributions({
-    services: [...businessModules.tools, ...(webTodos?.tools ?? [])],
+    services: [
+      ...businessModules.tools,
+      ...(webTodos?.tools ?? []),
+      ...meetingToolContributions(() => sessionMeetingTools),
+      ...modelToolContributions(() => modelToolOwners)
+    ],
     authoring: {
       pool,
       permissions: businessPermissions,
@@ -2214,9 +2229,11 @@ async function composeExecutionWorkerWithPool(
     runStore,
     workspaceId: scope.workspaceId,
     h2h,
-    nativeTools: nativeToolIds.filter(
-      (id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id)
-    ),
+    nativeTools: nativeToolIds
+      .filter((id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id))
+      .concat(discoveredProductTools.ids),
+    serviceToolScope: meetingServiceToolScope,
+    documentReferenceTools: discoveredProductTools.documentReferenceTools,
     ...(creatorServices
       ? optimizationServices
         ? (() => {
@@ -2228,7 +2245,7 @@ async function composeExecutionWorkerWithPool(
     session: {
       store: nativeSessionStore,
       admission: nativeSessionAdmission,
-      documents: documentHost.store,
+      verifyDocumentReferences,
       resources: nativeSessionResources
     }
   });
@@ -2309,16 +2326,7 @@ async function composeExecutionWorkerWithPool(
           onError: log
         })
       : undefined;
-  const capabilities: import('./native-agent-tools.js').NativeSessionCapabilities = {
-    planRuntime: {
-      store: runStore,
-      sessions: nativeSessionStore,
-      commandId: pgDelegationCommand(pool)
-    },
-    goalCompletionPreflight: createGoalCompletionPreflight({
-      admission: nativeSessionAdmission,
-      goals: nativeSessionStore
-    }),
+  sessionMeetingTools = {
     meetingTask: createSessionMeetingTaskTools(
       new CapabilityPermissions(pool, options.capabilityCatalog),
       () => nativeMeeting
@@ -2329,7 +2337,38 @@ async function composeExecutionWorkerWithPool(
         store: createPgMeetingStore(pool),
         sessions: nativeSessionStore
       })
-    ),
+    )
+  };
+  if (nativeModelCall) {
+    const attachments =
+      artifacts && artifactMeta ? new DocumentHostAttachments(artifacts, artifactMeta) : null;
+    modelToolOwners = {
+      call: nativeModelCall,
+      ...(attachments
+        ? {
+            media: createModelMediaOperation(
+              nativeModelCall,
+              attachments,
+              documentModelMediaReader(attachments),
+              documentModelOutputWriter(attachments),
+              undefined,
+              videoGateway
+            )
+          }
+        : {})
+    };
+  }
+  const capabilities: import('./native-agent-tools.js').NativeSessionCapabilities = {
+    planRuntime: {
+      store: runStore,
+      sessions: nativeSessionStore,
+      commandId: pgDelegationCommand(pool)
+    },
+    goalCompletionPreflight: createGoalCompletionPreflight({
+      admission: nativeSessionAdmission,
+      goals: nativeSessionStore
+    }),
+    resourceRunEvidence: meetingRunEvidence(sessionMeetingTools),
     automations: createSessionAutomationTools({
       sessionProjects: (actor, ids) => new PgProjects(pool).sessionProjects(actor, ids),
       service: () => automation,
@@ -2337,30 +2376,6 @@ async function composeExecutionWorkerWithPool(
       resolver,
       workspaceId: scope.workspaceId
     }),
-    ...(nativeModelCall && artifacts && artifactMeta
-      ? {
-          media: createSessionMediaOperations(
-            nativeModelCall,
-            new DocumentHostAttachments(artifacts, artifactMeta),
-            undefined,
-            videoGateway
-          )
-        }
-      : {}),
-    ...(nativeModelCall
-      ? {
-          embeddings: async (run, modelIdentifier, request) => {
-            const principal = run.input.principal;
-            if (!principal || principal.subject.kind !== 'user')
-              throw new Error('embedding_user_required');
-            return createEmbeddingClient(nativeModelCall, {
-              tenantId: principal.tenantId,
-              userId: principal.subject.id,
-              modelIdentifier
-            }).embed(request);
-          }
-        }
-      : {}),
     ...(artifacts && artifactMeta && officeMount
       ? {
           attachments: createSessionAttachmentReader(
@@ -2611,13 +2626,13 @@ async function composeExecutionWorkerWithPool(
                 h2h,
                 service,
                 documents: documentHost.store,
+                verifyDocumentReferences,
+                documentReferenceTools: discoveredProductTools.documentReferenceTools,
                 ...(lifecycle ? { resolveAgent: createSessionAgentResolver(lifecycle) } : {}),
                 graphRuns: workflowRunsHost?.runs ?? null,
                 nativeTools: [
-                  ...nativeToolIds.filter(
-                    (id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id)
-                  ),
-                  ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : [])
+                  ...nativeToolIds.filter((id) => !['research.fetch', 'report.html'].includes(id)),
+                  ...discoveredProductTools.ids
                 ],
                 ...(officeMount ? { office: officeMount.host } : {}),
                 sessionModelCall,

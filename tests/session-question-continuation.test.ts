@@ -486,7 +486,7 @@ describe('question continuation preserves the original capability ceiling', () =
     expect(snapshot?.sections).toContainEqual(
       expect.objectContaining({
         role: 'notice',
-        text: expect.stringContaining('由父任务发起 session.question')
+        text: expect.stringContaining('由父任务向用户提问')
       })
     );
   });

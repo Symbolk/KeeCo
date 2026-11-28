@@ -212,7 +212,8 @@ export async function openLocalPluginHost(options: {
             'tencent-meeting',
             'enterprise-link',
             'device-link',
-            'permission-control'
+            'permission-control',
+            'model-routing'
           ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)
         )
         .map((bundle) => ({

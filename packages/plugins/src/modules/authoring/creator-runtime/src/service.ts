@@ -1123,7 +1123,8 @@ export class CreatorService {
     actor: CreatorActor,
     id: string,
     expectedVersion: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { automaticRepair?: boolean }
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'test');
     return this.locked(actor, id, async (job, save) => {
@@ -1181,7 +1182,8 @@ export class CreatorService {
             (artifact.benchmark && !artifact.benchmark.development?.passed) ||
             artifact.evidence!.results.some((result) => !result.passed)
           ) {
-            await this.repair(job, artifact, domain, deps, save, signal);
+            if (options?.automaticRepair !== false)
+              await this.repair(job, artifact, domain, deps, save, signal);
             if (
               !artifact.evidence?.passed ||
               (artifact.benchmark && !artifact.benchmark.development?.passed) ||

@@ -10,17 +10,11 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
-import {
-  nativeSessionPresets,
-  recordedSessionPreset,
-  type SessionInputRecord
-} from '@keeco/plugins/sessions';
-import type { SessionPresetId } from '@keeco/contracts';
 import { PRINCIPAL, echoCapability, makeAuthority } from './execution-binding/fixtures.js';
 
 const principal: ExecutionPrincipal = PRINCIPAL;
 const request = {
-  idempotencyKey: 'preset',
+  idempotencyKey: 'session-admission',
   kind: 'advance' as const,
   prompt: 'inspect',
   plugins: [] as const,
@@ -42,7 +36,7 @@ function reseal(
   binding: ExecutionBinding,
   patch: Pick<
     Partial<ExecutionBinding>,
-    'tools' | 'principal' | 'graph' | 'model' | 'agentDebug'
+    'tools' | 'principal' | 'graph' | 'model' | 'agentDebug' | 'sessionPreset'
   > = {}
 ): ExecutionBinding {
   const {
@@ -133,73 +127,80 @@ function host(
   };
 }
 
-it.each<[SessionPresetId, string[]]>([
-  ['code-review', ['tools.load', 'project.files.read', 'project.git.diff']],
-  ['development', hostTools.slice(0, 5)],
-  ['web-development', hostTools.slice(0, 6)],
-  ['standard', hostTools]
-])('resolves %s against the host and pins only admitted initial tools', async (id, expected) => {
+async function legacyReviewBinding(port: ReturnType<typeof host>['port']) {
+  const accepted = await port.preflight(request);
+  if (!accepted.ok) throw new Error(accepted.reason);
+  const binding = accepted.executionBinding as ExecutionBinding;
+  const initialTools = ['project.files.read', 'project.git.diff'];
+  return reseal(binding, {
+    tools: binding.tools.filter(
+      (tool) => tool.capability === 'tools.load' || initialTools.includes(tool.capability)
+    ),
+    sessionPreset: {
+      id: 'code-review',
+      revision: executionValueDigest({ id: 'code-review', initialTools }),
+      initialTools,
+      instruction: 'Read the change and report findings.'
+    }
+  });
+}
+
+it('admits new tasks with the default authorized tools and no preset', async () => {
   const { port, plugins } = host();
   const result = await port.preflight({
     ...request,
-    executionOptions: { preset: id, taskMode: 'plan' }
-  });
-  expect(result).toMatchObject({
-    ok: true,
-    executionBinding: {
-      sessionPreset: { id, revision: executionValueDigest(nativeSessionPresets[id]) }
-    }
+    executionOptions: { taskMode: 'plan' }
   });
   if (!result.ok) throw new Error(result.reason);
   const binding = result.executionBinding as ExecutionBinding;
   expect(isBindingIntact(binding)).toBe(true);
-  expect(binding.tools.map((t) => t.capability).sort()).toEqual([...expected].sort());
-  expect(binding.sessionPreset!.initialTools).toEqual(
-    nativeSessionPresets[id].initialTools.filter((t) => hostTools.includes(t))
-  );
-  expect(plugins.mock.calls).toHaveLength(id === 'standard' ? 1 : 0);
+  expect(binding.sessionPreset).toBeUndefined();
+  expect(binding.tools.map((tool) => tool.capability).sort()).toEqual([...hostTools].sort());
+  expect(plugins).toHaveBeenCalledOnce();
 });
-it('preserves the binding on a steer and refuses to widen the running task', async () => {
+
+it('preserves the sealed tools when steering or retrying a historical run', async () => {
   const { port, setTarget } = host();
-  const accepted = await port.preflight({
-    ...request,
-    executionOptions: { preset: 'code-review' }
-  });
-  if (!accepted.ok) throw new Error(accepted.reason);
-  const binding = accepted.executionBinding as ExecutionBinding;
-  const steer = { ...request, kind: 'steer' as const, targetRunId: setTarget(binding) };
-  expect(await port.preflight(steer)).toMatchObject({
+  const binding = await legacyReviewBinding(port);
+  const targetRunId = setTarget(binding);
+  expect(await port.preflight({ ...request, kind: 'steer', targetRunId })).toMatchObject({
     ok: true,
     executionBinding: { closureDigest: binding.closureDigest }
   });
-  const retry = { ...request, retryRunId: steer.targetRunId };
-  expect(await port.preflight(retry)).toMatchObject({
+  expect(await port.preflight({ ...request, retryRunId: targetRunId })).toMatchObject({
     ok: true,
     executionBinding: { closureDigest: binding.closureDigest }
   });
-  expect(
-    await port.preflight({ ...steer, executionOptions: { preset: 'development' } })
-  ).toMatchObject({ ok: false });
-});
-it('refuses additional plugin grants outside a restricted preset before resolving tools', async () => {
-  const { port, fixture } = host();
-  const extra = { installationId: newEntityId(), controlVersion: 1, operations: ['write'] };
   expect(
     await port.preflight({
       ...request,
-      plugins: [extra],
-      executionOptions: { preset: 'code-review' }
+      kind: 'queue',
+      targetRunId,
+      plugins: [{ installationId: newEntityId(), controlVersion: 1, operations: ['write'] }]
     })
-  ).toMatchObject({ ok: false });
-  // Nothing reached the binding authority (the guard runs before resolution).
-  expect(fixture.state.modelLog).toEqual([]);
+  ).toEqual({ ok: false, reason: 'steer_cannot_expand_plugin_authority' });
+  expect(
+    await port.preflight({
+      ...request,
+      parentRunId: targetRunId,
+      actor: {
+        type: 'service',
+        id: 'delegation',
+        authorityCeiling: {
+          ...principal,
+          onBehalfOf: { userId: principal.subject.id, source: 'http-session' }
+        }
+      }
+    })
+  ).toEqual({
+    ok: false,
+    reason: '此运行沿用已接纳的工具权限。需要使用其他工具时，请发送新任务。'
+  });
 });
+
 it('clears only target session-plugin tools for a queued selection without plugins', async () => {
   const { port, setTarget } = host();
-  const accepted = await port.preflight({
-    ...request,
-    executionOptions: { preset: 'code-review' }
-  });
+  const accepted = await port.preflight(request);
   if (!accepted.ok) throw new Error(accepted.reason);
   const acceptedBinding = accepted.executionBinding as ExecutionBinding;
   // A real, re-sealed binding carrying a prior session plugin tool.
@@ -236,97 +237,40 @@ it('clears only target session-plugin tools for a queued selection without plugi
   expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain(
     'cordis.previous-plugin'
   );
-  // The target run still pins the capability preset and route.
-  expect(queuedBinding.sessionPreset?.id).toBe('code-review');
+  expect(queuedBinding.tools).toEqual(acceptedBinding.tools);
   expect(queuedBinding.model?.identifier).toBe(acceptedBinding.model?.identifier);
 });
-it('keeps a restricted preset ceiling for a queued selection that clears plugins', async () => {
-  const { port, setTarget } = host();
-  const accepted = await port.preflight({
-    ...request,
-    executionOptions: { preset: 'code-review' }
-  });
-  if (!accepted.ok) throw new Error(accepted.reason);
-  const acceptedBinding = accepted.executionBinding as ExecutionBinding;
-  const targetRunId = setTarget(acceptedBinding);
-
-  const queued = await port.preflight({
-    ...request,
-    kind: 'queue',
-    targetRunId,
-    plugins: []
-  });
-  if (!queued.ok) throw new Error(queued.reason);
-
-  const queuedBinding = queued.executionBinding as ExecutionBinding;
-  expect(queuedBinding.sessionPreset?.id).toBe('code-review');
-  expect(queuedBinding.model?.identifier).toBe(acceptedBinding.model?.identifier);
-  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain('project.files.edit');
-  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain('project.process.run');
-});
-it('keeps the pinned preset for a queued selection with a multi-agent selection', async () => {
-  const { port, setTarget } = host();
-  const accepted = await port.preflight({
-    ...request,
-    executionOptions: { preset: 'code-review' }
-  });
-  if (!accepted.ok) throw new Error(accepted.reason);
-  const acceptedBinding = accepted.executionBinding as ExecutionBinding;
-  const targetRunId = setTarget(acceptedBinding);
-
-  const queued = await port.preflight({
-    ...request,
-    kind: 'queue',
-    targetRunId,
-    plugins: [],
-    agents: [{ agentId: 'review-agent' }]
-  });
-  if (!queued.ok) throw new Error(queued.reason);
-
-  // `agents` makes the turn non-ordinaryNative; the preset must still ride the
-  // sealed binding instead of widening to every native tool.
-  const queuedBinding = queued.executionBinding as ExecutionBinding;
-  expect(queuedBinding.sessionPreset?.id).toBe('code-review');
-  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain('project.files.edit');
-  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain('project.process.run');
-});
-it('keeps the pinned preset for a queued selection with a command binding', async () => {
-  // The head run cannot itself be command-bound with a restricted preset
-  // (command-bound turns require the general preset), so the target binding is
-  // admitted plainly and the queued turn arrives through the command lane.
-  const acceptedHost = host();
-  const accepted = await acceptedHost.port.preflight({
-    ...request,
-    executionOptions: { preset: 'code-review' }
-  });
-  if (!accepted.ok) throw new Error(accepted.reason);
-  const acceptedBinding = accepted.executionBinding as ExecutionBinding;
-  const { port, setTarget } = host({
-    commands: {
-      resolve: async () => ({ id: 'session-command' }),
-      accept: async () => 'session-command'
-    }
-  });
-  const targetRunId = setTarget(acceptedBinding);
-
-  const queued = await port.preflight({
-    ...request,
-    kind: 'queue',
-    targetRunId,
-    plugins: []
-  });
-  if (!queued.ok) throw new Error(queued.reason);
-
-  const queuedBinding = queued.executionBinding as ExecutionBinding;
-  expect(queuedBinding.sessionPreset?.id).toBe('code-review');
-  expect(queuedBinding.tools.map((tool) => tool.capability)).not.toContain('project.files.edit');
-});
+it.each(['ordinary', 'multi-agent', 'command'] as const)(
+  'keeps the sealed tools of a historical run when clearing plugins on a %s queue turn',
+  async (selection) => {
+    const { port, setTarget } = host(
+      selection === 'command'
+        ? {
+            commands: {
+              resolve: async () => ({ id: 'session-command' }),
+              accept: async () => 'session-command'
+            }
+          }
+        : {}
+    );
+    const binding = await legacyReviewBinding(host().port);
+    const queued = await port.preflight({
+      ...request,
+      kind: 'queue',
+      targetRunId: setTarget(binding),
+      ...(selection === 'multi-agent' ? { agents: [{ agentId: 'review-agent' }] } : {})
+    });
+    if (!queued.ok) throw new Error(queued.reason);
+    const queuedBinding = queued.executionBinding as ExecutionBinding;
+    expect(isBindingIntact(queuedBinding)).toBe(true);
+    expect(queuedBinding.tools).toEqual(binding.tools);
+    expect(queuedBinding.sessionPreset).toEqual(binding.sessionPreset);
+    expect(queuedBinding.model?.identifier).toBe(binding.model?.identifier);
+  }
+);
 it('refuses a target run from another session, workspace, principal or a tampered binding', async () => {
   const { port, setTarget } = host();
-  const accepted = await port.preflight({
-    ...request,
-    executionOptions: { preset: 'code-review' }
-  });
+  const accepted = await port.preflight(request);
   if (!accepted.ok) throw new Error(accepted.reason);
   const binding = accepted.executionBinding as ExecutionBinding;
   const queued = { ...request, kind: 'queue' as const, plugins: [] };
@@ -543,48 +487,12 @@ it('treats an explicit empty selection on an untargeted queue turn as its own ad
   const result = await port.preflight({
     ...request,
     kind: 'queue',
-    plugins: [],
-    executionOptions: { preset: 'code-review' }
+    plugins: []
   });
   if (!result.ok) throw new Error(result.reason);
   const binding = result.executionBinding as ExecutionBinding;
   expect(isBindingIntact(binding)).toBe(true);
-  expect(binding.sessionPreset?.id).toBe('code-review');
-  expect(binding.tools.map((tool) => tool.capability).sort()).toEqual(
-    ['tools.load', 'project.files.read', 'project.git.diff'].sort()
-  );
+  expect(binding.tools.map((tool) => tool.capability).sort()).toEqual([...hostTools].sort());
   // Host defaults are skipped for the explicit empty selection.
   expect(plugins).not.toHaveBeenCalled();
-});
-it('restores a member’s latest visible selection across intervening inputs and handles legacy sessions', async () => {
-  const row = (inputSeq: number, id?: SessionPresetId, patch: Partial<SessionInputRecord> = {}) =>
-    ({
-      inputSeq,
-      kind: 'advance',
-      status: 'processed',
-      actorType: 'human',
-      actorId: principal.subject.id,
-      authorityCeiling: { executionBinding: id ? { sessionPreset: { id } } : {} },
-      ...patch
-    }) as SessionInputRecord;
-  const rows = [
-    row(1, 'code-review'),
-    row(2, 'development', { status: 'withdrawn' }),
-    row(3, 'development', { actorId: newEntityId() })
-  ];
-  const session = { id: request.sessionId, tenantId: principal.tenantId, nextInputSeq: 4 };
-  const admission = {
-    listInputs: vi.fn(
-      async (_scope: unknown, _id: string, q?: { afterSeq?: number; limit?: number }) =>
-        rows.filter((r) => r.inputSeq > (q?.afterSeq ?? 0)).slice(0, q?.limit)
-    )
-  };
-  expect(await recordedSessionPreset(admission, session, principal.subject.id, 1)).toBe(
-    'code-review'
-  );
-  expect(await recordedSessionPreset(admission, session, principal.subject.id, 2)).toBe('standard');
-  rows.push(row(4));
-  expect(
-    await recordedSessionPreset(admission, { ...session, nextInputSeq: 5 }, principal.subject.id, 1)
-  ).toBe('standard');
 });

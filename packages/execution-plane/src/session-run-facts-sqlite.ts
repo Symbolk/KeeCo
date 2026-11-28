@@ -50,6 +50,7 @@ function toNativeApprovalFacts(record: BridgedToolApprovalRecord): NativeApprova
     toolName: record.toolName,
     argumentsJson: record.argumentsJson,
     argumentsDigest: record.argumentsDigest,
+    ...(record.explanation ? { explanation: record.explanation } : {}),
     ...(record.approvalReason ? { approvalReason: record.approvalReason } : {}),
     status: record.status,
     requestedAt: record.requestedAt,

@@ -25,29 +25,23 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
+import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 
 import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
   planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
   beforeCodingFinish?(run: RunRecord): Promise<void>;
-  meetingTask?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['meetingTask']>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
-  meetingEvidence?: NonNullable<
-    import('@keeco/plugins/sessions').SessionRuntimeHost['meetingEvidence']
+  resourceRunEvidence?: Readonly<
+    Record<string, import('./run-evidence.js').RunEvidenceAuthorizer['authorize']>
   >;
   management?: import('@keeco/plugins/work-management').WorkManagement;
   h2h?: H2hService;
   intentRouter?: IntentRouterService;
   automations?: ReturnType<typeof import('@keeco/automation').createSessionAutomationTools>;
-  media?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['media']>;
-  embeddings?: (
-    run: RunRecord,
-    model: string,
-    request: import('@keeco/model-gateway').EmbeddingRequest
-  ) => Promise<import('@keeco/model-gateway').EmbeddingResponse>;
   attachments?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['attachments']>;
   remoteDelegation?: NonNullable<
     import('@keeco/plugins/sessions').SessionRuntimeHost['remoteDelegation']
@@ -84,7 +78,6 @@ import { HarnessError } from '@keeco/harness/runtime/types';
 import { OfficeArgumentError, OfficeServiceError } from '@keeco/office';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
-import { authorizeSessionMeetingReceipt } from './session-meeting-evidence.js';
 import type { SkillsAdmin } from '@keeco/plugins/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
@@ -241,10 +234,11 @@ export class NativeAgentTools implements ExecutionTarget {
           historicalResult: (run, input, signal) =>
             this.sessionOwners?.()?.evidence?.readCallResult(run, input, signal) ??
             Promise.resolve(null),
-          meetingEvidence: async (run, evidence, signal) => {
-            const read = this.sessionOwners?.()?.meetingEvidence;
-            if (!read) throw new Error('meeting_evidence_unavailable');
-            await authorizeSessionMeetingReceipt(read, run, evidence, signal);
+          resourceRunEvidence: async (owner, run, evidence, signal) => {
+            const authorizers = this.sessionOwners?.()?.resourceRunEvidence;
+            if (!authorizers || !Object.hasOwn(authorizers, owner))
+              throw new Error('resource_evidence_unavailable');
+            await authorizers[owner]!(run, evidence, signal);
           },
           memoryEvidence: async (run, evidence, signal) => {
             const memory = options.memory?.();
@@ -282,6 +276,7 @@ export class NativeAgentTools implements ExecutionTarget {
   }
 
   private indexTools(): void {
+    for (const tool of this.tools) assertSessionToolNamespace(tool.id);
     const live = new Set(this.tools);
     this.toolIndex.clear();
     for (const tool of this.tools) this.toolIndex.set(tool.id, tool);
@@ -345,6 +340,7 @@ export class NativeAgentTools implements ExecutionTarget {
   bindContributions(contributions: readonly NativeAgentToolContribution[]): void {
     if (this.closed || this.contributionsBound || this.dispatchStarted)
       throw new Error('native_tool_contributions_already_bound');
+    for (const tool of contributions) assertSessionToolNamespace(tool.id);
     const next = [...this.tools, ...contributions];
     if (new Set(next.map((tool) => tool.id)).size !== next.length)
       throw new Error('native_tool_contribution_conflict');
@@ -497,6 +493,8 @@ export class NativeAgentTools implements ExecutionTarget {
       const display = capabilityDisplay(tool.id, tool.display, tool.description);
       const capability: ToolCapability = {
         id,
+        ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
+        ...(tool.sessionDocumentReferences ? { sessionDocumentReferences: true } : {}),
         ...(display ? { display } : {}),
         ...(tool.activity ? { activity: tool.activity } : {}),
         ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
@@ -685,6 +683,7 @@ export class NativeAgentTools implements ExecutionTarget {
   toolSpecs(): readonly {
     display?: NonNullable<ReturnType<typeof capabilityDisplay>>;
     id: string;
+    sessionRole?: ToolCapability['sessionRole'];
     description: string;
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
@@ -693,6 +692,7 @@ export class NativeAgentTools implements ExecutionTarget {
       const display = capabilityDisplay(tool.id, tool.display, tool.description);
       return {
         id: tool.id,
+        ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
         ...(display ? { display } : {}),
         description: tool.description,
         schema: this.schemaFor(tool),

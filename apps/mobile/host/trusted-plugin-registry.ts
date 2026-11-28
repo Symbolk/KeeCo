@@ -494,6 +494,21 @@ export async function openTrustedPluginRegistry(input: {
     entries,
     components,
     supports: (domain: Domain) => available.has(domain),
+    async authorizeResultTransfer(entry: string, raw: unknown) {
+      if (entry !== 'plugin.installations.list') return null;
+      mobilePluginPayloads['plugin.installations.list'].parse(raw ?? null);
+      const { live, actor } = await identities();
+      return async () => {
+        const current = await identities();
+        if (
+          live.ownerId !== current.live.ownerId ||
+          live.deviceId !== current.live.deviceId ||
+          actor.tenantId !== current.actor.tenantId ||
+          actor.subjectId !== current.actor.subjectId
+        )
+          throw new Error('plugin_owner_changed');
+      };
+    },
     async initialize(domain: Domain) {
       if (!hosts.get(domain)?.active()) return;
       const { actor } = await identities();

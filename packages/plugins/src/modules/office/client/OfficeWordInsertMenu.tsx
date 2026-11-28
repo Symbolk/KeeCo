@@ -65,28 +65,67 @@ const pending = (key: string, label: string): WordMenuItem => ({
   disabled: true
 });
 export const wordHeaderFooterItems = [pending('header', '插入页眉'), pending('footer', '插入页脚')];
-export const wordPageNumberItems = [
-  pending('current', '当前位置'),
-  pending('header', '位于页眉'),
-  pending('footer', '位于页脚')
-];
+export function wordPageNumberItems(
+  tools: { header?: ReactNode; footer?: ReactNode } = {}
+): WordMenuItem[] {
+  return [
+    pending('current', '当前位置'),
+    {
+      key: 'header',
+      label: tools.header ?? interfaceCopy('位于页眉'),
+      disabled: !tools.header
+    },
+    {
+      key: 'footer',
+      label: tools.footer ?? interfaceCopy('位于页脚'),
+      disabled: !tools.footer
+    }
+  ];
+}
 export const wordFootnoteItems = [
   pending('footnote', '插入脚注'),
   pending('endnote', '插入尾注'),
   pending('locate-note', '定位到脚注尾注')
 ];
-export function wordBreakItems(pageBreakTool?: ReactNode): WordMenuItem[] {
+/** Section break entries, keyed by the command's `breakType`. */
+export function wordBreakItems(
+  tools: {
+    pageBreakTool?: ReactNode;
+    columnBreakTool?: ReactNode;
+    sectionBreakTool?: Partial<
+      Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
+    >;
+  } = {}
+): WordMenuItem[] {
+  const section = (
+    key: string,
+    label: string,
+    breakType: keyof NonNullable<typeof tools.sectionBreakTool>,
+    groupStart = false
+  ) => {
+    const tool = tools.sectionBreakTool?.[breakType];
+    return {
+      key,
+      label: tool ?? interfaceCopy(label),
+      disabled: !tool,
+      ...(groupStart ? { groupStart: true } : {})
+    };
+  };
   return [
     {
       key: 'page-break',
-      label: pageBreakTool ?? interfaceCopy('分页符'),
-      disabled: !pageBreakTool
+      label: tools.pageBreakTool ?? interfaceCopy('分页符'),
+      disabled: !tools.pageBreakTool
     },
-    pending('column-break', '分栏符'),
-    { ...pending('next-section', '下一页分节符'), groupStart: true },
-    pending('continuous-section', '连续分节符'),
-    pending('even-section', '偶数页分节符'),
-    pending('odd-section', '奇数页分节符')
+    {
+      key: 'column-break',
+      label: tools.columnBreakTool ?? interfaceCopy('分栏符'),
+      disabled: !tools.columnBreakTool
+    },
+    section('next-section', '下一页分节符', 'nextPage', true),
+    section('continuous-section', '连续分节符', 'continuous'),
+    section('even-section', '偶数页分节符', 'evenPage'),
+    section('odd-section', '奇数页分节符', 'oddPage')
   ];
 }
 
@@ -99,8 +138,12 @@ export function wordInsertItems({
   bookmarkTool,
   commentTool,
   pageBreakTool,
+  columnBreakTool,
+  sectionBreakTool,
   dividerTool,
-  tocTool
+  tocTool,
+  pageNumberTool,
+  pageNumberHeaderTool
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -109,8 +152,12 @@ export function wordInsertItems({
   bookmarkTool?: ReactNode;
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  columnBreakTool?: ReactNode;
+  sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  pageNumberTool?: ReactNode;
+  pageNumberHeaderTool?: ReactNode;
 }): WordMenuItem[] {
   return [
     {
@@ -158,7 +205,7 @@ export function wordInsertItems({
       key: 'breaks',
       label: interfaceCopy('分隔符'),
       icon: SeparatorHorizontal,
-      children: wordBreakItems(pageBreakTool)
+      children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
     },
     {
       key: 'toc',
@@ -168,7 +215,15 @@ export function wordInsertItems({
     },
     { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
     { ...pending('caption', '题注'), icon: AlignLeft },
-    { key: 'page-number', label: interfaceCopy('页码'), icon: Hash, children: wordPageNumberItems }
+    {
+      key: 'page-number',
+      label: interfaceCopy('页码'),
+      icon: Hash,
+      children: wordPageNumberItems({
+        header: pageNumberHeaderTool,
+        footer: pageNumberTool
+      })
+    }
   ];
 }
 

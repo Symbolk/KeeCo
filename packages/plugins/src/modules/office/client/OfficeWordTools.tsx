@@ -77,8 +77,12 @@ export function OfficeWordTools({
   bookmarkTool,
   commentTool,
   pageBreakTool,
+  columnBreakTool,
+  sectionBreakTool,
   dividerTool,
   tocTool,
+  pageNumberTool,
+  pageNumberHeaderTool,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -100,8 +104,12 @@ export function OfficeWordTools({
   bookmarkTool?: ReactNode;
   commentTool?: ReactNode;
   pageBreakTool?: ReactNode;
+  columnBreakTool?: ReactNode;
+  sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  pageNumberTool?: ReactNode;
+  pageNumberHeaderTool?: ReactNode;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -176,8 +184,12 @@ export function OfficeWordTools({
           bookmarkTool,
           commentTool,
           pageBreakTool,
+          columnBreakTool,
+          sectionBreakTool,
           dividerTool,
-          tocTool
+          tocTool,
+          pageNumberTool,
+          pageNumberHeaderTool
         })
       },
       {
@@ -232,7 +244,7 @@ export function OfficeWordTools({
             key: 'breaks',
             label: interfaceCopy('分隔符'),
             icon: SeparatorHorizontal,
-            children: wordBreakItems(pageBreakTool)
+            children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
           },
           { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
           { key: 'bookmark', label: interfaceCopy('书签'), icon: Bookmark, disabled: true },
@@ -241,8 +253,16 @@ export function OfficeWordTools({
             key: 'columns',
             label: interfaceCopy('分栏'),
             icon: Columns3,
-            disabled: true,
-            groupStart: true
+            disabled: locked,
+            groupStart: true,
+            children: [1, 2, 3, 4].map((value) => ({
+              key: 'columns:' + value,
+              label:
+                (layout?.columns === value ? '✓ ' : '') +
+                (value === 1
+                  ? interfaceCopy('一栏（不分栏）')
+                  : interfaceCopy('{{v0}} 栏', { v0: value }))
+            }))
           },
           {
             key: 'page-settings',
@@ -358,18 +378,20 @@ export function OfficeWordTools({
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =
-        kind === 'size'
-          ? { pageSize: value }
-          : kind === 'orientation'
-            ? { orientation: value }
-            : kind === 'margin'
-              ? {
-                  marginTopPt: Number(value),
-                  marginBottomPt: Number(value),
-                  marginLeftPt: value === '72' ? 90 : Number(value),
-                  marginRightPt: value === '72' ? 90 : Number(value)
-                }
-              : undefined;
+        kind === 'columns'
+          ? { columns: Number(value) }
+          : kind === 'size'
+            ? { pageSize: value }
+            : kind === 'orientation'
+              ? { orientation: value }
+              : kind === 'margin'
+                ? {
+                    marginTopPt: Number(value),
+                    marginBottomPt: Number(value),
+                    marginLeftPt: value === '72' ? 90 : Number(value),
+                    marginRightPt: value === '72' ? 90 : Number(value)
+                  }
+                : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -403,12 +425,28 @@ export function OfficeWordTools({
           icon: Settings2,
           groupStart: true
         },
-        { key: 'columns', label: interfaceCopy('分栏'), icon: Columns3, disabled: true },
+        {
+          key: 'columns',
+          label: interfaceCopy('分栏'),
+          icon: Columns3,
+          disabled: locked,
+          children: [1, 2, 3, 4].map((value) => ({
+            key: 'columns:' + value,
+            label:
+              (layout?.columns === value ? '✓ ' : '') +
+              (value === 1
+                ? interfaceCopy('一栏（不分栏）')
+                : interfaceCopy('{{v0}} 栏', { v0: value }))
+          }))
+        },
         {
           key: 'page-number',
           label: interfaceCopy('页码'),
           icon: Hash,
-          children: wordPageNumberItems
+          children: wordPageNumberItems({
+            header: pageNumberHeaderTool,
+            footer: pageNumberTool
+          })
         },
         {
           key: 'header-footer',

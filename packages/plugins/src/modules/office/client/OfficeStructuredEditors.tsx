@@ -60,6 +60,7 @@ import {
   Omega,
   Plus,
   Minus,
+  Hash,
   Sparkles,
   Table2,
   Grid2X2,
@@ -87,7 +88,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties
+  type CSSProperties,
+  type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
@@ -990,6 +992,31 @@ export function OfficeTextEditor({
     if (pageBreakUnavailable || !selectedBlock) return;
     splitAtSelection(selectedBlock, textRange, selectedText, true);
   };
+  // A section break ends the section after the caret's paragraph; the next
+  // paragraph starts the new one. A section break is a paragraph-level property,
+  // so it cannot fall mid-paragraph — unlike a page break it needs no caret
+  // offset, only the paragraph's current text as a precondition.
+  const sectionBreakUnavailable = pageBreakUnavailable;
+  const insertSectionBreak = (breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
+    if (sectionBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertSectionBreak',
+            blockId: selectedBlock.blockId,
+            expectedText: selectedText,
+            breakType
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
   // A divider is an empty paragraph with a bottom border, inserted after the
   // current paragraph so it reads as a horizontal line under that text.
   const insertDivider = () => {
@@ -1010,6 +1037,21 @@ export function OfficeTextEditor({
             border: 'horizontal'
           }
         ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A column break starts the next text column; it only shows in a multi-column
+  // section. The engine inserts it as its own paragraph, so text stays editable.
+  const insertColumnBreak = () => {
+    if (pageBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [{ type: 'insertColumnBreak', afterBlockId: selectedBlock.blockId }]
       })
       .then((saved) => {
         if (!saved) pendingParagraphFocus.current = undefined;
@@ -1051,6 +1093,20 @@ export function OfficeTextEditor({
           }
         ]
       })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A page number is a whole-section command, so it needs no selection; it is
+  // disabled only while locked or without a document.
+  const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
+  const insertPageNumber = (target: 'header' | 'footer') => {
+    if (pageNumberUnavailable) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', { commands: [{ type: 'insertPageNumber', target }] })
       .then((saved) => {
         if (!saved) pendingParagraphFocus.current = undefined;
         setSplittingParagraph(false);
@@ -1749,7 +1805,9 @@ export function OfficeTextEditor({
           }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
-            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}`}
+            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}${
+            block.columnBreak ? ' is-column-break' : ''
+          }`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
             borderBottom:
@@ -2500,6 +2558,92 @@ export function OfficeTextEditor({
       {interfaceCopy('文档目录')}
     </TextButton>
   );
+  const pageNumberTool = (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可插入页码')
+          : interfaceCopy('在页脚居中插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => insertPageNumber('footer')}
+    >
+      <Hash size={15} aria-hidden />
+      {interfaceCopy('位于页脚')}
+    </TextButton>
+  );
+  const pageNumberHeaderTool = (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可插入页码')
+          : interfaceCopy('在页眉居中插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => insertPageNumber('header')}
+    >
+      <Hash size={15} aria-hidden />
+      {interfaceCopy('位于页眉')}
+    </TextButton>
+  );
+  const columnBreakTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertColumnBreak}
+    >
+      {interfaceCopy('分栏符')}
+    </TextButton>
+  );
+  const sectionBreakTool: Partial<
+    Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
+  > = {
+    nextPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('nextPage')}
+      >
+        {interfaceCopy('下一页分节符')}
+      </TextButton>
+    ),
+    continuous: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('continuous')}
+      >
+        {interfaceCopy('连续分节符')}
+      </TextButton>
+    ),
+    evenPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('evenPage')}
+      >
+        {interfaceCopy('偶数页分节符')}
+      </TextButton>
+    ),
+    oddPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('oddPage')}
+      >
+        {interfaceCopy('奇数页分节符')}
+      </TextButton>
+    )
+  };
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2559,8 +2703,12 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
+        columnBreakTool,
+        sectionBreakTool,
         dividerTool,
-        tocTool
+        tocTool,
+        pageNumberTool,
+        pageNumberHeaderTool
       })}
     />
   );
@@ -2733,6 +2881,8 @@ export function OfficeTextEditor({
       <OfficeWordTools
         dividerTool={dividerTool}
         tocTool={tocTool}
+        pageNumberTool={pageNumberTool}
+        pageNumberHeaderTool={pageNumberHeaderTool}
         pageBreakTool={
           <TextButton
             type="text"
@@ -2749,6 +2899,8 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         }
+        columnBreakTool={columnBreakTool}
+        sectionBreakTool={sectionBreakTool}
         linkTools={
           <TextButton
             type="text"

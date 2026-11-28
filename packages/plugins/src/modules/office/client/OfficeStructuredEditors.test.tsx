@@ -798,6 +798,67 @@ it.each(['toolbar', 'Control', 'Meta'])(
   }
 );
 
+it('inserts a column break from the Divider menu after the caret paragraph', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="分栏符.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 2, count: 0 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '分栏符' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertColumnBreak', afterBlockId: 'p1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('inserts a section break from the Divider menu at the caret paragraph', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一节', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="分节.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 3, count: 0 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '连续分节符' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'insertSectionBreak',
+            blockId: 'p1',
+            expectedText: '第一节',
+            breakType: 'continuous'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('starts a normal paragraph after Enter at the end of a heading, and ignores IME Enter', async () => {
   view.result = {
     inspect: {
@@ -4854,6 +4915,30 @@ it.each(['compact', 'professional', 'quick'])(
           commands: [
             { type: 'insertParagraph', text: '', afterBlockId: 'p1', border: 'horizontal' }
           ]
+        }),
+        expect.anything()
+      )
+    );
+  }
+);
+
+it.each(['header', 'footer'] as const)(
+  'inserts a %s page number through the compact Insert menu',
+  async (target) => {
+    const label = target === 'header' ? '位于页眉' : '位于页脚';
+    render(<OfficeDocumentEditor documentId="word" name="页码.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页码/ }));
+    const entry = (await screen.findByRole('button', { name: label })) as HTMLButtonElement;
+    expect(entry.disabled).toBe(false);
+    fireEvent.click(entry);
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [{ type: 'insertPageNumber', target }]
         }),
         expect.anything()
       )

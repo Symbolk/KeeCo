@@ -53,6 +53,12 @@ const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relation
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const STYLES_REL = `${WORD_REL}/styles`;
+const FOOTER_REL = `${WORD_REL}/footer`;
+const HEADER_REL = `${WORD_REL}/header`;
+const FOOTER_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
+const HEADER_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 
 interface DocxResult {
   document: Uint8Array;
@@ -575,12 +581,21 @@ function paragraphView(
   const regions = editable ? paragraphRegions(paragraph) : [];
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
+  // A dedicated column-break paragraph holds exactly one `w:br w:type="column"`
+  // and no text; the editor renders it as a marker instead of a blank line. A
+  // paragraph that carries real text alongside a column break is ordinary
+  // content, so it must not take the marker treatment.
+  const hasColumnBreak = wordParagraphRuns(paragraph).some((run) =>
+    directChildren(run, WORD, 'br').some((br) => attribute(br, 'type') === 'column')
+  );
+  const columnBreak = hasColumnBreak && text.replaceAll('\n', '') === '';
   return {
     blockId: id,
     type,
     text,
     style: style ? attribute(style, 'val') : '',
     editable,
+    ...(columnBreak ? { columnBreak: true } : {}),
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
     ...(() => {
       const bookmarks = wordParagraphBookmarks(paragraph, wordText);
@@ -1081,6 +1096,16 @@ interface InsertParagraphCommand {
   leftChars?: number;
 }
 
+/** Start a new text column at this point. Written as a dedicated paragraph
+ * holding a single `<w:br w:type="column"/>`, so the surrounding text stays
+ * editable: a column break inside a text run makes that whole paragraph
+ * non-editable. It only shows once the section has more than one column. */
+interface InsertColumnBreakCommand {
+  type: 'insertColumnBreak';
+  /** Insert after this paragraph; omit to append before the trailing sectPr. */
+  afterBlockId?: string;
+}
+
 /** Build a static table of contents: bookmark every heading and insert one
  * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
  * so a click jumps to the heading. */
@@ -1100,6 +1125,16 @@ interface SplitParagraphCommand {
   expectedText: string;
   pageBreakBefore?: boolean;
   nextStyle?: string;
+}
+
+/** End the current section after `blockId`; the next paragraph starts a new one.
+ * A section break is a paragraph-level property, so it can only fall between
+ * paragraphs, never mid-paragraph like a page break. */
+interface InsertSectionBreakCommand {
+  type: 'insertSectionBreak';
+  blockId: string;
+  expectedText: string;
+  breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage';
 }
 
 type ParagraphRangeCommand = {
@@ -1138,6 +1173,12 @@ interface PageLayoutCommand {
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
   };
+}
+
+interface PageNumberCommand {
+  type: 'insertPageNumber';
+  /** Default header or footer story; both write a real PAGE field. */
+  target: 'header' | 'footer';
 }
 
 interface RunStyleFields {
@@ -1190,13 +1231,16 @@ type WordCommand =
   | SegmentTextCommand
   | BulkCommand
   | InsertParagraphCommand
+  | InsertColumnBreakCommand
   | InsertTableOfContentsCommand
   | SplitParagraphCommand
+  | InsertSectionBreakCommand
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
   | SetBookmarkCommand
   | PageLayoutCommand
+  | PageNumberCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
 
@@ -1269,6 +1313,12 @@ const RUN_STYLE_GUIDANCE =
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
+
+const COLUMN_BREAK_GUIDANCE =
+  'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
+
+const SECTION_BREAK_GUIDANCE =
+  'DOCX insertSectionBreak ends the current section after blockId; the following paragraph starts the new section: {"type":"insertSectionBreak","blockId":"p2","expectedText":"full paragraph text","breakType":"continuous"}. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -1400,6 +1450,17 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as InsertParagraphCommand);
       continue;
     }
+    if (command['type'] === 'insertColumnBreak') {
+      if (
+        Object.keys(command).some((key) => !['type', 'afterBlockId'].includes(key)) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId']))
+      )
+        throw new OfficeError('operationInvalid', COLUMN_BREAK_GUIDANCE);
+      parsed.push(command as unknown as InsertColumnBreakCommand);
+      continue;
+    }
     if (command['type'] === 'insertTableOfContents') {
       if (
         Object.keys(command).some((key) => !['type', 'afterBlockId', 'position'].includes(key)) ||
@@ -1514,6 +1575,20 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as SplitParagraphCommand);
       continue;
     }
+    if (command['type'] === 'insertSectionBreak') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'expectedText', 'breakType'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['expectedText'] !== 'string' ||
+        !validWordText(command['expectedText']) ||
+        !['nextPage', 'continuous', 'evenPage', 'oddPage'].includes(command['breakType'] as string)
+      )
+        throw new OfficeError('operationInvalid', SECTION_BREAK_GUIDANCE);
+      parsed.push(command as unknown as InsertSectionBreakCommand);
+      continue;
+    }
     if (command['type'] === 'setHyperlink') {
       if (
         Object.keys(command).some(
@@ -1617,6 +1692,18 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'insertPageNumber') {
+      if (
+        Object.keys(command).some((key) => !['type', 'target'].includes(key)) ||
+        (command['target'] !== 'footer' && command['target'] !== 'header')
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word page number requires target "header" or "footer".'
+        );
+      parsed.push(command as unknown as PageNumberCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -1991,6 +2078,32 @@ function insertAt(
       bytes: new TextEncoder().encode(`>${markup}</${body.rawName}>`)
     }
   ]);
+}
+
+/** Insert a column break as its own paragraph. Keeping it out of the text runs
+ * is what preserves editability: a `w:br w:type="column"` inside a paragraph's
+ * runs marks that whole paragraph as non-editable. */
+function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  if (anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word column breaks must be inserted in the body, not inside a table.'
+    );
+  const name = (local: string): string => xmlName(body.prefix, local);
+  const id = paragraphIdAllocator(ids)();
+  const markup =
+    `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
+    `<${name('r')}><${name('br')} w:type="column"/></${name('r')}></${name('p')}>`;
+  return insertAt(documentPart, body, anchor, markup);
 }
 
 /** Bookmark every heading and insert a matching table-of-contents entry for it.
@@ -2743,16 +2856,309 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const cols = child(section, 'cols');
-    if (cols)
-      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
-    else
+    if (!cols)
       patches.push({
         start: section.closeStart,
         end: section.closeStart,
         bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
       });
+    else {
+      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+      // CT_Cols: `num` counts the columns while each `w:col` pins one column's
+      // width. A themed section ships a single `w:col` sized to the whole text
+      // width; raising `num` to 2 would leave column 1 taking all of it and
+      // column 2 zero-wide, so the two-column command would look like it did
+      // nothing. Drop the explicit widths whenever they no longer match the
+      // requested count and let Word divide the text width evenly.
+      const widths = directChildren(cols, WORD, 'col');
+      if (widths.length !== layout.columns)
+        patches.push(
+          ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
+        );
+    }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** End the section after `command.blockId` and start a new one there.
+ *
+ * Word splits a section by moving the *preceding* section's `sectPr` into the
+ * last paragraph of that section (as the final child of its `pPr`) and leaving
+ * the *following* section's `sectPr` at the end of the body. The `w:type`
+ * child describes how the following section begins, so it lives on the body's
+ * trailing `sectPr`; `nextPage` is the default and is therefore never written. */
+function applySectionBreak(
+  documentPart: Uint8Array,
+  command: InsertSectionBreakCommand
+): Uint8Array {
+  const { body, paragraph } = paragraphById(documentPart, command.blockId);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  if (wordText(paragraph) !== command.expectedText)
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Word section break selection no longer matches its paragraph.'
+    );
+  // A `sectPr` inside a paragraph is only meaningful for a body-level
+  // paragraph. A table cell, content control or text box cannot carry one, so
+  // reject those rather than writing a section Word cannot read.
+  if (parentOf(body, paragraph) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word section breaks must be applied to a body paragraph, not inside a table, content control or text box.'
+    );
+  const props = child(paragraph, 'pPr');
+  if (props && child(props, 'sectPr'))
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word paragraph already ends a section; choose a later paragraph.'
+    );
+  const prefix = body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const section = child(body, 'sectPr');
+  // Default geometry mirrors packDocx so a document without a section still
+  // gains a valid one before it is split.
+  const defaultSection =
+    `<${name('pgSz')} w:w="11906" w:h="16838"/>` +
+    `<${name('pgMar')} w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/>`;
+  // The preceding section's properties are a copy of the trailing ones with
+  // two kinds of child removed: `w:type` (it describes the *following* section)
+  // and header/footer references (they stay on the trailing section so the two
+  // sections never contend for the same story part). When the body has no
+  // section yet, the copy is the default geometry.
+  const carried = section
+    ? section.children
+        .filter(
+          (node): node is XmlElement =>
+            node.kind === 'element' &&
+            node.ns === WORD &&
+            !['type', 'headerReference', 'footerReference'].includes(node.localName)
+        )
+        .map((node) => decode(documentPart.subarray(node.start, node.end)))
+        .join('')
+    : defaultSection;
+  const preceding = `<${name('sectPr')}>${carried}</${name('sectPr')}>`;
+  // A self-closing `<w:p/>` has no inner content to hold a `pPr`; expand it into
+  // an open/close pair first. Its `openEnd` equals `end`, so appending there
+  // would leave the `pPr` dangling outside the paragraph.
+  const paragraphSelfClosing = documentPart[paragraph.openEnd - 2] === 47;
+  if (paragraphSelfClosing)
+    patches.push({
+      start: paragraph.openEnd - 2,
+      end: paragraph.openEnd,
+      bytes: encode(`><${name('pPr')}>${preceding}</${name('pPr')}></${paragraph.rawName}>`)
+    });
+  // Otherwise `pPr` must be the paragraph's first child, so a new one is opened
+  // right after the paragraph's start tag; `sectPr` is last in CT_PPr. A
+  // self-closing `<w:pPr/>` is expanded before the section is appended.
+  else if (!props)
+    patches.push({
+      start: paragraph.openEnd,
+      end: paragraph.openEnd,
+      bytes: encode(`<${name('pPr')}>${preceding}</${name('pPr')}>`)
+    });
+  else if (documentPart[props.openEnd - 2] === 47)
+    patches.push({
+      start: props.openEnd - 2,
+      end: props.openEnd,
+      bytes: encode(`>${preceding}</${props.rawName}>`)
+    });
+  else patches.push({ start: props.closeStart, end: props.closeStart, bytes: encode(preceding) });
+  // The trailing section describes how the new section begins. `nextPage` is
+  // the default, so it is written as the absence of a `w:type` child.
+  const typeMarkup =
+    command.breakType === 'nextPage' ? '' : `<${name('type')} w:val="${command.breakType}"/>`;
+  if (section) {
+    const type = child(section, 'type');
+    if (type) {
+      patches.push(
+        ...(typeMarkup
+          ? pageAttributePatches(documentPart, type, { val: command.breakType })
+          : [{ start: type.start, end: type.end, bytes: encode('') }])
+      );
+    } else if (typeMarkup) {
+      // CT_SectPr places `type` before every reference and page setting; an
+      // empty self-closing `<w:sectPr/>` is expanded to hold it.
+      if (documentPart[section.openEnd - 2] === 47)
+        patches.push({
+          start: section.openEnd - 2,
+          end: section.openEnd,
+          bytes: encode(`>${typeMarkup}</${section.rawName}>`)
+        });
+      else
+        patches.push({ start: section.openEnd, end: section.openEnd, bytes: encode(typeMarkup) });
+    }
+  } else {
+    patches.push({
+      start: body.closeStart,
+      end: body.closeStart,
+      bytes: encode(`<${name('sectPr')}>${typeMarkup}${defaultSection}</${name('sectPr')}>`)
+    });
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** A header/footer story holding a single centered `PAGE` field, mirroring the
+ *  authoritative markup shipped with the Word themes. */
+function pageNumberStoryXml(story: 'header' | 'footer'): string {
+  // The story is a standalone part, so it declares its own `w` prefix rather
+  // than inheriting the document's; this keeps it valid even for a document
+  // that uses a default (unprefixed) Word namespace.
+  const n = (local: string): string => `w:${local}`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}"><${n('p')}>` +
+    `<${n('pPr')}><${n('jc')} w:val="center"/></${n('pPr')}>` +
+    `<${n('r')}><${n('fldChar')} w:fldCharType="begin"/></${n('r')}>` +
+    `<${n('r')}><${n('instrText')} xml:space="preserve"> PAGE </${n('instrText')}></${n('r')}>` +
+    `<${n('r')}><${n('fldChar')} w:fldCharType="end"/></${n('r')}>` +
+    `</${n('p')}></${n(story === 'footer' ? 'ftr' : 'hdr')}>`
+  );
+}
+
+/** True when the header/footer part already renders an automatic page number. */
+function storyHasPageField(archive: OoxmlPackage, part: string): boolean {
+  const root = parseXml(archive.part(part));
+  let found = false;
+  walkElements(root, (node) => {
+    if (found || node.ns !== WORD || node.localName !== 'instrText') return;
+    if (/\bPAGE\b/.test(nodeText(node))) found = true;
+  });
+  return found;
+}
+
+/** Insert a real `PAGE` field into the default header or footer story. Never
+ *  overwrites an existing story: one that already has the field is an
+ *  idempotent no-op, and one without it is rejected so user content survives. */
+function applyDefaultPageNumber(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer'
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const prefix = body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  // Attribute qualifier: a document using the default Word namespace has an
+  // empty prefix, so its attributes must be unqualified as well.
+  const q = prefix ? `${prefix}:` : '';
+  const referenceLocal = target === 'footer' ? 'footerReference' : 'headerReference';
+  const storyLabel = target === 'footer' ? '页脚' : '页眉';
+  const section = child(body, 'sectPr');
+  if (section) {
+    const existing = directChildren(section, WORD, referenceLocal).find(
+      (reference) => (attribute(reference, 'type') || 'default') === 'default'
+    );
+    if (existing) {
+      const id = attr(existing, 'id', WORD_REL) ?? '';
+      const part = relatedWordPart(archive, id);
+      if (part && storyHasPageField(archive, part)) return { document: documentPart, parts: {} };
+      throw new OfficeError(
+        'operationInvalid',
+        `文档已有${storyLabel}，请先手动在${storyLabel}中插入页码。`
+      );
+    }
+  }
+  const existingRelations = archive.has('word/_rels/document.xml.rels')
+    ? new TextDecoder().decode(archive.part('word/_rels/document.xml.rels'))
+    : '';
+  // Part name and relationship id each pick their own free number: a footer and
+  // a header inserted in sequence must not collide on either.
+  let partIndex = 1;
+  while (archive.has(`word/${target}${partIndex}.xml`)) partIndex += 1;
+  let relationIndex = 1;
+  while (existingRelations.includes(`Id="rIdOfficePageNumber${relationIndex}"`)) relationIndex += 1;
+  const partName = `word/${target}${partIndex}.xml`;
+  const relationshipId = `rIdOfficePageNumber${relationIndex}`;
+  // `type` is a Word attribute; `id` is a relationship id, so it uses the `r`
+  // prefix the document root now declares.
+  const storyReference = `<${name(referenceLocal)} ${q}type="default" r:id="${relationshipId}"/>`;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  // Declare the relationship namespace when the root lacks it; a bare `r:id`
+  // would otherwise resolve to nothing and Word reports a corrupt document.
+  if (!root.attrs.some((item) => item.rawName === 'xmlns:r'))
+    patches.push({
+      start: root.start + 1 + root.rawName.length,
+      end: root.start + 1 + root.rawName.length,
+      bytes: encode(` xmlns:r="${WORD_REL}"`)
+    });
+  if (!section) {
+    // Mirror applyPageLayout's no-section branch: build a section from scratch.
+    const markup =
+      `<${name('sectPr')}>${storyReference}` +
+      `<${name('pgSz')} ${q}w="11906" ${q}h="16838"/>` +
+      `<${name('pgMar')} ${q}top="1440" ${q}right="1800" ${q}bottom="1440" ${q}left="1800"/>` +
+      `</${name('sectPr')}>`;
+    if (documentPart[body.openEnd - 2] === 47) {
+      patches.push({
+        start: body.openEnd - 2,
+        end: body.openEnd,
+        bytes: encode(`>${markup}</${body.rawName}>`)
+      });
+    } else {
+      patches.push({ start: body.closeStart, end: body.closeStart, bytes: encode(markup) });
+    }
+  } else if (documentPart[section.openEnd - 2] === 47) {
+    patches.push({
+      start: section.openEnd - 2,
+      end: section.openEnd,
+      bytes: encode(`>${storyReference}</${section.rawName}>`)
+    });
+  } else {
+    // CT_SectPr groups every header/footer reference before footnotePr and
+    // pgSz, so append right after the last reference (or at the very start).
+    const references = section.children.filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.ns === WORD &&
+        (node.localName === 'headerReference' || node.localName === 'footerReference')
+    );
+    const offset = references.at(-1)?.end ?? section.openEnd;
+    patches.push({ start: offset, end: offset, bytes: encode(storyReference) });
+  }
+  const updatedDocument =
+    patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+  // Register the part in [Content_Types].xml and the document relationships.
+  const types = parseXml(archive.part('[Content_Types].xml'));
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
+    (override) => attr(override, 'PartName') === `/${partName}`
+  );
+  const contentType = target === 'footer' ? FOOTER_CONTENT_TYPE : HEADER_CONTENT_TYPE;
+  const contentTypes = hasOverride
+    ? archive.part('[Content_Types].xml')
+    : appendXmlChild(
+        archive.part('[Content_Types].xml'),
+        types,
+        `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${contentType}"/>`
+      );
+  const relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+  const relations = parseXml(relationsPart);
+  const hasRelation = directChildren(relations, PACKAGE_REL, 'Relationship').some(
+    (relation) => attr(relation, 'Id') === relationshipId
+  );
+  const relationshipType = target === 'footer' ? FOOTER_REL : HEADER_REL;
+  const updatedRelations = hasRelation
+    ? relationsPart
+    : appendXmlChild(
+        relationsPart,
+        relations,
+        `<${xmlName(relations.prefix, 'Relationship')} Id="${relationshipId}" Type="${relationshipType}" Target="${posix.relative('word', partName)}"/>`
+      );
+  return {
+    document: updatedDocument,
+    parts: {
+      [partName]: encode(pageNumberStoryXml(target)),
+      '[Content_Types].xml': contentTypes,
+      'word/_rels/document.xml.rels': updatedRelations
+    }
+  };
 }
 
 interface WordProperty {
@@ -4115,12 +4521,15 @@ export class DocxFormatEngine {
         'replaceTextRange',
         'replaceAllText',
         'insertParagraph',
+        'insertColumnBreak',
         'splitParagraph',
+        'insertSectionBreak',
         'deleteParagraph',
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
         'insertTableOfContents',
+        'insertPageNumber',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4129,6 +4538,46 @@ export class DocxFormatEngine {
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        insertColumnBreak: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Insert a column break so following text starts in the next text column. It only changes layout when the section has more than one column (setPageLayout columns). The break is its own paragraph, so surrounding text stays editable.',
+          properties: {
+            type: { const: 'insertColumnBreak' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description:
+                'Insert after this body paragraph; omit to append before the trailing section.'
+            }
+          }
+        },
+        insertSectionBreak: {
+          type: 'object',
+          required: ['type', 'blockId', 'expectedText', 'breakType'],
+          additionalProperties: false,
+          description:
+            'End the current section after blockId; the following paragraph starts the new section. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (default), continuous, evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section.',
+          properties: {
+            type: { const: 'insertSectionBreak' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            expectedText: { type: 'string' },
+            breakType: { type: 'string', enum: ['nextPage', 'continuous', 'evenPage', 'oddPage'] }
+          }
+        },
+        insertPageNumber: {
+          type: 'object',
+          required: ['type', 'target'],
+          additionalProperties: false,
+          description:
+            'Insert an automatic PAGE field into a centered header or footer (target "header" or "footer"). The document is rejected when the chosen story already exists without a page field so existing content is never overwritten, and a second call on the same story is a no-op.',
+          properties: {
+            type: { const: 'insertPageNumber' },
+            target: { type: 'string', enum: ['header', 'footer'] }
+          }
+        },
         setPageLayout: {
           type: 'object',
           required: ['type', 'pageLayout'],
@@ -4683,6 +5132,20 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setPageLayout') {
         documentPart = applyPageLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertSectionBreak') {
+        documentPart = applySectionBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertColumnBreak') {
+        documentPart = applyColumnBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertPageNumber') {
+        const updated = applyDefaultPageNumber(archive, documentPart, command.target);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;
       }
       if (command.type === 'setParagraphStyle') {

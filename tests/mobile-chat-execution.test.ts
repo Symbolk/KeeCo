@@ -576,7 +576,23 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           'SELECT binding FROM agent_runs WHERE session_id=? AND binding IS NOT NULL',
           [sessionId]
         ).rows[0];
-        const acceptedPrincipal = JSON.parse(String(sealed?.['binding'])).principal;
+        const acceptedBinding = JSON.parse(String(sealed?.['binding']));
+        const boundTools: string[] = acceptedBinding.tools.map(
+          (tool: { capability: string }) => tool.capability
+        );
+        expect(boundTools).toEqual(
+          expect.arrayContaining([
+            'meeting.transcript.read',
+            'meeting.transcript.wait',
+            'meeting.notes.update'
+          ])
+        );
+        expect(
+          boundTools.filter((id) =>
+            /^session[._](?:office|meeting|model|continuation)(?:[._]|$)/.test(id)
+          )
+        ).toEqual([]);
+        const acceptedPrincipal = acceptedBinding.principal;
         expect(acceptedPrincipal).toMatchObject({
           source: 'trusted-local',
           localOwnerAuthentication: {

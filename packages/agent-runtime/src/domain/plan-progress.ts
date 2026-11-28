@@ -1,7 +1,9 @@
 import type { DriverState } from './driver.js';
+import type { SessionToolRole } from '@keeco/contracts';
 
 /** These tools inspect evidence or control execution; they do not start another work phase. */
-export function isPlanWorkTool(name: string): boolean {
+export function isPlanWorkTool(name: string, sessionRole?: SessionToolRole): boolean {
+  if (sessionRole === 'humanInput') return false;
   return ![
     'agent.plan',
     'agent.finish',
@@ -10,7 +12,6 @@ export function isPlanWorkTool(name: string): boolean {
     'catalog.search',
     'session.evidence.read',
     'project.process.review',
-    'session.question',
     // Saved authoring results are evidence needed to review the plan. Keep
     // this explicit: arbitrary read-only tools may still start new work.
     'agent_creator_read',

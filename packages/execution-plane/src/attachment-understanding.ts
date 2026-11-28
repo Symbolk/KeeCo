@@ -61,7 +61,7 @@ export async function prepareAttachmentInput(input: {
   let text: string;
   let partial = false;
   const rangeNotice =
-    'Use session.attachment.read with this attachmentId and contentDigest (digest argument) only for missing pages or cells needed for the request. Report any remaining gaps.';
+    'Use an available attachment reader with this attachmentId and contentDigest for missing pages or cells needed for the request. Report any remaining gaps.';
   let processing: 'plain-text-v1' | 'document-parse-v1' = 'plain-text-v1';
   if (mime.startsWith('text/') || mime === 'application/json')
     text = JSON.stringify({

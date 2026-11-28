@@ -105,9 +105,7 @@ function swapBinding(): ExecutionBinding {
     principal: PRINCIPAL,
     agent: null,
     model: null,
-    tools: [
-      { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] }
-    ],
+    tools: [{ capability: 'office.use', capabilityVersion: '1.0.0', plugin: null, operations: [] }],
     skills: [],
     budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 },
     compilerVersion: 'swap-test/v1',
@@ -152,7 +150,7 @@ function makeOrdinaryLoop(script: {
         script.tool
           ? [
               {
-                id: 'session.office',
+                id: 'office.use',
                 description: 'Write the document',
                 version: '1.0.0',
                 sideEffect: 'idempotent' as const,
@@ -252,7 +250,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
               toolCalls: [
                 {
                   id: 'ordinary-write-0',
-                  name: 'session.office',
+                  name: 'office.use',
                   arguments: f.trace.invocation.arguments
                 }
               ]
@@ -261,7 +259,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       tool: async () => ({ ...f.trace.result, version: ++ordinaryWrites })
     });
     const submitted = await ordinary.service.submit(
-      { idempotencyKey: 'h2-ordinary-first', prompt: 'first request', tools: ['session.office'] },
+      { idempotencyKey: 'h2-ordinary-first', prompt: 'first request', tools: ['office.use'] },
       { principal: PRINCIPAL, sessionContext: FIRST_INPUT, approvalMode: 'full_access' }
     );
     if (submitted.outcome !== 'created') throw new Error('ordinary submission failed');
@@ -292,12 +290,12 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       trace: {
         runId: run1Id,
         callId: toolCall1.id,
-        tool: 'session.office',
+        tool: 'office.use',
         outcome: 'succeeded',
         result: toolCall1.result as Record<string, unknown>,
         invocation: {
           id: 'ordinary-write-0',
-          name: 'session.office',
+          name: 'office.use',
           arguments: f.trace.invocation.arguments
         }
       }
@@ -360,7 +358,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
                   toolCalls: [
                     {
                       id: 'native-write-0',
-                      name: 'session.office',
+                      name: 'office.use',
                       arguments: f.trace.invocation.arguments
                     }
                   ]
@@ -383,7 +381,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
         defineNativeToolDefinitions({
           specs: [
             {
-              id: 'session.office',
+              id: 'office.use',
               description: 'Office fixture',
               sideEffect: 'idempotent',
               schema: {
@@ -394,7 +392,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
           ],
           runFor: async () => nativeRun,
           invoke: async (id) => {
-            if (id !== 'session.office') throw new Error(`unexpected tool ${id}`);
+            if (id !== 'office.use') throw new Error(`unexpected tool ${id}`);
             nativeWrites += 1;
             return { ...f.trace.result, version: 20 + nativeWrites };
           }
@@ -509,7 +507,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
                   toolCalls: [
                     {
                       id: 'native-write-0',
-                      name: 'session.office',
+                      name: 'office.use',
                       arguments: f.trace.invocation.arguments
                     }
                   ]
@@ -531,7 +529,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
         defineNativeToolDefinitions({
           specs: [
             {
-              id: 'session.office',
+              id: 'office.use',
               description: 'Office fixture',
               sideEffect: 'idempotent',
               schema: {
@@ -542,7 +540,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
           ],
           runFor: async () => nativeRun,
           invoke: async (id) => {
-            if (id !== 'session.office') throw new Error(`unexpected tool ${id}`);
+            if (id !== 'office.use') throw new Error(`unexpected tool ${id}`);
             nativeWrites += 1;
             return { ...f.trace.result, version: 10 + nativeWrites };
           }
@@ -585,12 +583,12 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
         trace: {
           runId: nativeRunId,
           callId: nativeTool.callId,
-          tool: 'session.office',
+          tool: 'office.use',
           outcome: 'succeeded',
           result: nativeToolResult,
           invocation: {
             id: 'native-write-0',
-            name: 'session.office',
+            name: 'office.use',
             arguments: f.trace.invocation.arguments
           }
         }
@@ -650,7 +648,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
         toolCalls: [
           {
             id: 'gated-write-0',
-            name: 'session.office',
+            name: 'office.use',
             arguments: f.trace.invocation.arguments
           }
         ]
@@ -661,7 +659,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       }
     });
     const submitted = await ordinary.service.submit(
-      { idempotencyKey: 'h3-midtool-cancel', prompt: 'gated request', tools: ['session.office'] },
+      { idempotencyKey: 'h3-midtool-cancel', prompt: 'gated request', tools: ['office.use'] },
       { principal: PRINCIPAL, sessionContext: FIRST_INPUT, approvalMode: 'full_access' }
     );
     if (submitted.outcome !== 'created') throw new Error('submission failed');
@@ -847,7 +845,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
         defineNativeToolDefinitions({
           specs: [
             {
-              id: 'session.office',
+              id: 'office.use',
               description: 'Office fixture',
               sideEffect: 'idempotent',
               schema: {

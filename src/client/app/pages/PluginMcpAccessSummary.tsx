@@ -25,9 +25,7 @@ export function PluginMcpAccessSummary({
       </StatusNotice>
     );
   if (approvals.isError)
-    return (
-      <LoadFailure title={copy('无法读取连接配置')} onRetry={approvals.refetch} />
-    );
+    return <LoadFailure title={copy('无法读取连接配置')} onRetry={approvals.refetch} />;
   const rows = servers.map((server) => {
     const grants = (approvals.data ?? []).filter(
       (a) =>

@@ -46,6 +46,7 @@ export function bundleLayout(profile, plan, standard = true) {
               entry: 'compiled-site',
               version: profile.version,
               title: plan.id,
+              activity: 'tool',
               description:
                 (plan.description || plan.id) +
                 '。开始时传 action=start 和 input，用户交还原标签后传 action=resume。',

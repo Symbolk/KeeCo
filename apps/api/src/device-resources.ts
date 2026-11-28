@@ -154,6 +154,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           outputContinuationProtocol: 'durable-output-v1',
           modelTypes: model.modelTypes,
           modelFeatures: model.modelFeatures,
+          providerCapabilities: model.providerCapabilities,
           protocolCapabilities: model.protocolCapabilities,
           source,
           pricing: model.pricing,

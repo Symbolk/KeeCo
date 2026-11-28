@@ -1,3 +1,4 @@
+import { shippedSessionToolRole } from './session-tool-roles.js';
 import {
   historyContentDigest,
   type RunToolEvidence,
@@ -165,7 +166,8 @@ export function budgetedRunResultView(evidence: RunToolEvidence): string | null 
 export function budgetedSessionResultView(evidence: SessionToolEvidence): string | null {
   if (
     evidence.tool.startsWith('agent.') ||
-    ['session.evidence.read', 'session.question'].includes(evidence.tool)
+    evidence.tool === 'session.evidence.read' ||
+    shippedSessionToolRole(evidence.tool) === 'humanInput'
   )
     return null;
   let body: unknown;

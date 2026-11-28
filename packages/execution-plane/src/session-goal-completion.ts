@@ -1,3 +1,4 @@
+import { shippedSessionToolRole } from './session-tool-roles.js';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   historyContentDigest,
@@ -77,7 +78,7 @@ export interface RunTools {
   aliases: Map<string, RunToolEvidence | null>;
   /** Latest finalization first. */
   finishes: { callId: string; value: unknown; at: string }[];
-  tools: { tool: string; succeeded: boolean; value: unknown }[];
+  tools: { tool: string; succeeded: boolean; value: unknown; humanInput?: true }[];
 }
 
 export function collectRunTools(run: RunFacts): RunTools {
@@ -85,6 +86,11 @@ export function collectRunTools(run: RunFacts): RunTools {
   const aliases = new Map<string, RunToolEvidence | null>();
   const finishes: RunTools['finishes'] = [];
   const tools: RunTools['tools'] = [];
+  const humanInputTools = new Set(
+    run.tools?.filter((tool) => tool.sessionRole === 'humanInput').map((tool) => tool.capability)
+  );
+  const asksHuman = (tool: string) =>
+    humanInputTools.has(tool) || shippedSessionToolRole(tool) === 'humanInput';
   for (const call of run.calls ?? []) {
     if ((run.executionKind != null && run.executionKind !== 'legacy') || call.runId !== run.runId)
       continue;
@@ -93,6 +99,7 @@ export function collectRunTools(run: RunFacts): RunTools {
     if (call.kind !== 'tool') continue;
     tools.push({
       tool: call.capabilityId,
+      ...(asksHuman(call.capabilityId) ? { humanInput: true as const } : {}),
       succeeded: call.status === 'succeeded',
       value: call.result
     });
@@ -110,7 +117,14 @@ export function collectRunTools(run: RunFacts): RunTools {
     if (call.kind !== 'tool') continue;
     const succeeded = call.dispatchState === 'completed' && call.receipt?.outcome === 'succeeded';
     const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
-    tools.push({ tool: call.providerOrTool, succeeded, value });
+    tools.push({
+      tool: call.providerOrTool,
+      ...(asksHuman(call.intent?.executionPin?.capability ?? call.providerOrTool)
+        ? { humanInput: true as const }
+        : {}),
+      succeeded,
+      value
+    });
     if (!succeeded) continue;
     const evidence = nativeToolEvidence({ callId: call.callId, tool: call.providerOrTool, value });
     receipts.set(call.callId, evidence);
@@ -140,15 +154,14 @@ const FRAMING_TOOLS = new Set([
   'catalog.result',
   'office.capabilities',
   'session.evidence.read',
-  'session.question',
   'session.title'
 ]);
 const didWork = (tools: RunTools['tools']): boolean =>
-  tools.some((call) => !FRAMING_TOOLS.has(call.tool));
+  tools.some((call) => !call.humanInput && !FRAMING_TOOLS.has(call.tool));
 export const askedBlockingQuestion = (tools: RunTools['tools']): boolean =>
   tools.some(
     (call) =>
-      call.tool === 'session.question' &&
+      call.humanInput === true &&
       call.succeeded &&
       (call.value as { awaitingHuman?: unknown } | null)?.awaitingHuman === true
   );
@@ -238,7 +251,8 @@ async function completeFromFinish(
               id,
               digest
             )
-        : undefined
+        : undefined,
+      (id) => run.tools?.find((tool) => tool.capability === id)?.sessionRole
     );
   } catch {
     return 'unverified';

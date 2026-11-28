@@ -79,7 +79,11 @@ export async function hydratePgSessionItems(
     ),
     pool.query<NativeMessageCall & { runId: string }>(
       `SELECT c.run_id AS "runId", c.call_id AS "callId", c.kind, c.dispatch_state AS "dispatchState", c.receipt,
-        jsonb_build_object('executionPin', c.intent->'executionPin') AS intent
+        jsonb_build_object(
+          'executionPin', c.intent->'executionPin',
+          'applicationDeclaration', c.intent->'applicationDeclaration',
+          'notDispatched', c.intent->'notDispatched'
+        ) AS intent
        FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
        WHERE ${bound} AND q."callId"=c.call_id)`,
       args

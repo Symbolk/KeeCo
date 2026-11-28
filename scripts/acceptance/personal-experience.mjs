@@ -268,7 +268,7 @@ try {
       'tools.load',
       'agent.plan',
       'agent.finish',
-      'session.office',
+      'office.use',
       'office.capabilities',
       'office.create',
       'office.compose',

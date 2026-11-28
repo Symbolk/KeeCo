@@ -91,6 +91,7 @@ export interface SessionExecutionPort {
         recoveryRunId?: string;
         recoveredReview?: { inputId: string; policyRevision: number; originalRequestId: string };
         executionBinding?: unknown;
+        modelRoute?: import('@keeco/contracts').SessionModelRoute;
         pluginHistory?: import('@keeco/contracts').SessionPluginHistory;
         companionPolicy?: PersonalDataOwner & { revision: number };
         commandBinding?: unknown;
@@ -1004,6 +1005,7 @@ export class SessionService {
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
+          ...(preflight.modelRoute ? { modelRoute: preflight.modelRoute } : {}),
           ...(preflight.pluginHistory?.length ? { pluginHistory: preflight.pluginHistory } : {}),
           ...(preflight.companionPolicy ? { companionPolicy: preflight.companionPolicy } : {}),
           ...(preflight.commandBinding === undefined

@@ -50,7 +50,7 @@ export function hostedLinkeeMem(
       const peer = engine.current();
       if (!peer || !binding || binding.owner !== ownerKey(actor)) return undefined;
       return (await mcp()?.hostedMemoryReady(actor, binding.installationId))
-        ? { libraryId: binding.installationId, origin: new URL(peer.url).origin }
+        ? { libraryId: binding.installationId, engineOrigin: new URL(peer.url).origin }
         : undefined;
     },
     resolve(context: StandardResourceContext) {

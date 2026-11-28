@@ -43,7 +43,7 @@ export function sessionOfficeWorkingResourceSource(
       if (live.totalResources !== live.resources.length)
         throw new Error('office_history_resources_incomplete');
       const source = await loadHistory(run);
-      if (!source.binding?.tools.some((tool) => tool.capability === 'session.office')) return live;
+      if (!source.binding?.tools.some((tool) => tool.capability === 'office.use')) return live;
       const liveIds = new Set(live.resources.map((item) => item.documentId));
       const latest = new Map<string, ReturnType<typeof sessionToolEvidence>[number]>();
       for (const item of sessionToolEvidence(source.input.sessionContext!.sections)) {

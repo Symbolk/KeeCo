@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
@@ -134,11 +135,7 @@ export default function HumanDecisionPanel({
       </StatusNotice>
     ) : null;
   if (!snapshot && decisionId && !readError)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取…')}
-      </StatusNotice>
-    );
+    return <ContentState busy title={interfaceCopy('正在读取…')} />;
   if (!error && !readError && !pending.length) return null;
   return (
     <section className="human-decision-panel" aria-label={interfaceCopy('任务决策')}>
@@ -185,6 +182,7 @@ export default function HumanDecisionPanel({
             <div className="human-decision-actions">
               {item.candidates.map((choice) => (
                 <Button
+                  variant="outlined"
                   key={choice}
                   htmlType="button"
                   disabled={busy !== null}

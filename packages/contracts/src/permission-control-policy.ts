@@ -1,3 +1,8 @@
+export {
+  taskDraftCoversOperation,
+  type TaskDraftProof,
+  type TaskDraftRevision
+} from './task-draft.js';
 export const toolApprovalModes = ['always_ask', 'on_demand', 'on_risk', 'full_access'] as const;
 export type ToolApprovalMode = (typeof toolApprovalModes)[number];
 

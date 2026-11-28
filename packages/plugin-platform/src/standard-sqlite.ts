@@ -253,9 +253,12 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
     const decoder = new TextDecoder('utf-8', { fatal: true });
     let chunk = row.state;
     let text = '';
-    for (let offset = 1; chunk instanceof Uint8Array; offset += chunkBytes) {
-      const full = chunk.byteLength === chunkBytes;
-      text += decoder.decode(chunk, { stream: full });
+    // A mobile host can return a SQLite BLOB from a different JavaScript realm.
+    for (let offset = 1; ArrayBuffer.isView(chunk); offset += chunkBytes) {
+      if (Object.prototype.toString.call(chunk) !== '[object Uint8Array]') break;
+      const bytes = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+      const full = bytes.byteLength === chunkBytes;
+      text += decoder.decode(bytes, { stream: full });
       if (!full) return { revision, state: text };
       // A concurrent writer must never splice two revisions into one snapshot.
       const part = await this.db.query(
@@ -326,12 +329,14 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
   async installationScopes(tenantId: string, installationIds: readonly string[]) {
     const ids = new Set(installationIds);
     if (!ids.size) return new Map<string, { scopeKind: string; scopeId: string | null }>();
-    return this.readStandard(tenantId, (state) =>
-      new Map(
-        state.installations
-          .filter((row) => ids.has(row.id) && typeof row.scopeKind === 'string')
-          .map((row) => [row.id, { scopeKind: row.scopeKind, scopeId: row.scopeId }])
-      )
+    return this.readStandard(
+      tenantId,
+      (state) =>
+        new Map(
+          state.installations
+            .filter((row) => ids.has(row.id) && typeof row.scopeKind === 'string')
+            .map((row) => [row.id, { scopeKind: row.scopeKind, scopeId: row.scopeId }])
+        )
     );
   }
   async installationScope(tenantId: string, installationId: string) {

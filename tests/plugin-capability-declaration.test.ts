@@ -563,7 +563,10 @@ it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', asyn
       error: { message: 'tool_approval_unavailable' }
     });
     ctx.provide('approval', { check: async () => ({ kind: 'allow' as const }) });
-    expect(await invoke('approved', { text: 'abc' })).toMatchObject({ value: 3 });
+    expect(await invoke('approved', { text: 'abc' })).toMatchObject({
+      value: 3,
+      meta: { sessionOutcome: { label: 'Counted' } }
+    });
     expect(await invoke('invalid-input', { text: 3 })).toMatchObject({ isError: true });
   } finally {
     await composition.dispose();
@@ -1092,7 +1095,8 @@ it('imports every shipped public capability with the same owning insert as the s
     const declaration = releasePluginDeclaration(imported);
     expect(declaration?.specVersion, key).toBe('1.1');
     if (declaration?.specVersion !== '1.1') throw Error(key);
-    if (key === 'permission-control') expect(declaration.capabilities, key).toEqual([]);
+    if (['permission-control', 'model-routing'].includes(key))
+      expect(declaration.capabilities, key).toEqual([]);
     else expect(declaration.capabilities.length, key).toBeGreaterThan(0);
     const entryIds = bundle.entries.map((e) => e.id);
     expect(

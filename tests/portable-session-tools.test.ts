@@ -18,18 +18,18 @@ function fixture(
       input: { principal: { subject: { kind: 'user', id: 'owner' } } },
       binding: {
         closureDigest: 'digest',
-        tools: [{ capability: 'session.example', capabilityVersion: '1.0.0' }]
+        tools: [{ capability: 'example.run', capabilityVersion: '1.0.0' }]
       }
     }),
     listCalls: async () => [
-      { id: 'call', capabilityId: 'session.example', generation: 1, input: { value: 'committed' } }
+      { id: 'call', capabilityId: 'example.run', generation: 1, input: { value: 'committed' } }
     ]
   } as unknown as RunStore;
   const target = new PortableSessionTools(
     store,
     [
       {
-        id: 'session.example',
+        id: 'example.run',
         description: 'Session example',
         schema: z.object({ value: z.string() }),
         sideEffect: 'idempotent',
@@ -42,7 +42,7 @@ function fixture(
     callId: 'call',
     attemptId: 'attempt',
     leaseGeneration: 1,
-    capabilityId: 'session.example',
+    capabilityId: 'example.run',
     capabilityVersion: '1.0.0',
     input: {
       value: 'untrusted-command',

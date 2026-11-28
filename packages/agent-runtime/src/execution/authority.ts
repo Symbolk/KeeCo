@@ -2481,7 +2481,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         ...(admissible.capability?.display
           ? { display: { ...admissible.capability.display } }
           : {}),
-        ...(admissible.capability?.activity ? { activity: admissible.capability.activity } : {}),
         plugin: {
           installationId: liveInstallation.id,
           installationControlVersion: liveInstallation.controlVersion,
@@ -2905,7 +2904,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           ? { display: { ...admissible.capability.display } }
           : {}),
         ...(admissible.capability?.activity ? { activity: admissible.capability.activity } : {}),
+        ...(admissible.capability?.sessionRole
+          ? { sessionRole: admissible.capability.sessionRole }
+          : {}),
         plugin: null,
+        ...(admissible.capability?.operationActivities
+          ? { operationActivities: admissible.capability.operationActivities }
+          : {}),
         operations: []
       });
     }
@@ -3709,8 +3714,14 @@ function uncoveredScopeDimensions(
  */
 export function executorSealFacts(
   targets: readonly ExecutionTarget[],
-  capability: Pick<ToolCapability, 'inputSchema' | 'activity' | 'operationActivities'>
-): Pick<BoundTool, 'executorEpoch' | 'schemaDigest' | 'activity' | 'operationActivities'> {
+  capability: Pick<
+    ToolCapability,
+    'inputSchema' | 'activity' | 'operationActivities' | 'sessionRole'
+  >
+): Pick<
+  BoundTool,
+  'executorEpoch' | 'schemaDigest' | 'activity' | 'operationActivities' | 'sessionRole'
+> {
   const registryTarget = targets.find(
     (target): target is PluginExecutionTarget =>
       target instanceof PluginExecutionTarget && target.executorRegistry !== null
@@ -3724,6 +3735,7 @@ export function executorSealFacts(
   return {
     ...facts,
     ...(capability.activity ? { activity: capability.activity } : {}),
+    ...(capability.sessionRole ? { sessionRole: capability.sessionRole } : {}),
     ...(capability.operationActivities
       ? { operationActivities: capability.operationActivities }
       : {})

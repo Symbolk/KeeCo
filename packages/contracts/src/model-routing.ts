@@ -11,3 +11,48 @@ export const modelRoutingSettingsSchema = z.strictObject({
   revision: z.number().int().nonnegative().default(0)
 });
 export type ModelRoutingSettings = z.infer<typeof modelRoutingSettingsSchema>;
+
+/** Public, historical selection facts for one Session task. Model authority stays in the binding. */
+export const sessionModelRouteSchema = z.strictObject({
+  defaultModel: z.string().trim().min(1),
+  selectedModel: z.string().trim().min(1),
+  reason: z.string().min(1)
+});
+export type SessionModelRoute = z.infer<typeof sessionModelRouteSchema>;
+
+/** Facts captured when a route is first selected; never rebuilt from today's catalog. */
+export interface ModelRoutingDecisionSnapshot {
+  settingsRevision: number;
+  defaultKey: string;
+  modelNames: Record<string, string>;
+  role: string;
+  minimumSavingsRatio: number;
+  inputTokens: number;
+  outputTokens: number;
+  inputEstimateMethod?: 'utf8-bytes';
+  currency?: string;
+  defaultEstimatedCostMicros: number | null;
+  orderedKeys: string[];
+  requiredCapabilities: string[];
+  candidates: {
+    key: string;
+    capabilities: string[];
+    contextWindowTokens: number | null;
+    maxOutputTokens: number | null;
+  }[];
+}
+
+export interface ModelRoutingRecord {
+  mode: string;
+  selected: ModelRoutingRecordedSelection;
+  applied: ModelRoutingRecordedSelection;
+  modelRoute?: SessionModelRoute;
+  snapshot?: ModelRoutingDecisionSnapshot;
+  createdAt: string;
+}
+export interface ModelRoutingRecordedSelection {
+  key: string;
+  reason: string;
+  estimatedCostMicros?: number | null;
+  receipt?: { id: string; version: string; elapsedMs?: number };
+}

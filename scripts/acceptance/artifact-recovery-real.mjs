@@ -378,7 +378,7 @@ try {
   }
   const caps = await req('/api/v1/account/capability-authorizations');
   for (const c of caps.capabilities.filter(
-    (c) => c.registered && /^(office\.|session.office$|agent\.)/.test(c.id)
+    (c) => c.registered && /^(office\.|office.use$|agent\.)/.test(c.id)
   ))
     await req('/api/v1/account/capability-settings', {
       capability: c.id,

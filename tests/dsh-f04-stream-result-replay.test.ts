@@ -83,14 +83,12 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f04-owner' });
   const previews: Parameters<import('@keeco/execution-plane').SessionPreviewPort['publish']>[0][] =
     [];
-  let projection: ((runId: string, callId: string) => Promise<void>) | undefined;
+  let projection: ((runId: string, callId: string) => Promise<boolean | void>) | undefined;
   const orchestrator = new AgentRunOrchestrator({
     bootstrap,
     ledger,
     preview: { publish: (frame) => previews.push(frame) },
-    committedModel: async (runId, callId) => {
-      await projection?.(runId, callId);
-    }
+    committedModel: async (runId, callId) => projection?.(runId, callId)
   });
   const backends: MemorySessionPersistence[] = [];
   let generation!: HarnessGeneration;
@@ -297,6 +295,37 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       client.waitBeforeResponse = undefined;
     }
     expect((await pending).error).toBeUndefined();
+  });
+
+  it('retracts a model preview when the receipt projector omits the conversation message', async () => {
+    const suffix = 'omitted-message';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    const summary = '正在查找所需工具。';
+    client.script = {
+      kind: 'stream',
+      deltas: [{ reasoningSummary: summary }],
+      response: {
+        content: null,
+        reasoningSummary: summary,
+        toolCalls: [{ id: 'load', name: 'tools.load', arguments: '{}' }]
+      }
+    };
+    projection = async (runId, callId) => {
+      expect(runId).toBe(`run-f04${suffix}`);
+      expect(rowOf(suffix, callId)?.receipt?.outcome).toBe('succeeded');
+      return false;
+    };
+
+    expect((await collect(streamOptions(suffix))).error).toBeUndefined();
+    const first = previews.find((frame) => frame.contentKind === 'reasoning_summary');
+    expect(first?.delta).toBe(summary);
+    expect(previews.filter((frame) => frame.itemId === first?.itemId).at(-1)).toMatchObject({
+      streamEpoch: `${first?.streamEpoch}:retracted`,
+      chunkIndex: 0,
+      contentKind: 'text',
+      delta: ''
+    });
   });
 
   it('streams only the final answer summary onto the eventual tool-message identity', async () => {

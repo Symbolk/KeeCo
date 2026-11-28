@@ -113,10 +113,14 @@ function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unkn
         </StatusNotice>
       )}
       <div className="human-decision-actions">
-        <Button type="text" disabled={busy || !valid || !schema} onClick={() => void act('accept')}>
+        <Button
+          type="primary"
+          disabled={busy || !valid || !schema}
+          onClick={() => void act('accept')}
+        >
           {interfaceCopy('提交补充信息')}
         </Button>
-        <Button type="text" disabled={busy} onClick={() => void act('decline')}>
+        <Button variant="outlined" disabled={busy} onClick={() => void act('decline')}>
           {interfaceCopy('拒绝提供')}
         </Button>
         <Button type="text" disabled={busy} onClick={() => void act('cancel')}>

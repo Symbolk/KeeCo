@@ -8,6 +8,8 @@ import { importManifestPackage } from '@keeco/imports';
 import { assembleManifestPackage } from '@keeco/imports/manifest-assembly';
 import { creatorDigest } from '@keeco/creator-runtime';
 import { z } from 'zod';
+import { inc } from 'semver';
+import { isScalar, parseAllDocuments } from 'yaml';
 
 export const creationKind = z.enum(keecoCreationKinds);
 export const creationFiles = z
@@ -74,6 +76,28 @@ export function creationFileChanges(base: KeeCoCreationFile[], candidate: KeeCoC
         ? []
         : [{ path, before: before.get(path) ?? null, after: after.get(path) ?? null }]
     );
+}
+
+/** Replace only the root version scalar, retaining other documents and source formatting. */
+export function advanceCreationVersion(candidate: ReturnType<typeof inspectCreationCandidate>) {
+  const root = candidate.root.resource;
+  const manifest = candidate.files.find((file) => file.path === 'keeco.yaml')!;
+  const document = parseAllDocuments(manifest.text).find(
+    (doc) =>
+      doc.get('kind') === root.kind &&
+      doc.getIn(['metadata', 'name']) === root.metadata.name &&
+      (doc.getIn(['metadata', 'namespace']) ?? 'default') === (root.metadata.namespace ?? 'default')
+  );
+  const scalar = document?.getIn(['metadata', 'version'], true);
+  const next = inc(candidate.version, 'patch');
+  if (!next || !isScalar(scalar) || !scalar.range)
+    throw Error('无法更新根清单的发行版本，请检查 keeco.yaml。');
+  const [start, end] = scalar.range;
+  return candidate.files.map((file) =>
+    file === manifest
+      ? { ...file, text: file.text.slice(0, start) + next + file.text.slice(end) }
+      : file
+  );
 }
 
 export function creationReviewDigest(

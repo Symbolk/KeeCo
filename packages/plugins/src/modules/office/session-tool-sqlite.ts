@@ -1,18 +1,18 @@
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
 import type { SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
-import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
+import type { BuiltinToolContribution } from '../types.js';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
-import { createSessionOfficeTarget, type authorizeSessionOffice } from './collaboration-office.js';
-import { documentReviewScope } from './session-document-context.js';
-import { officeOperationActivities, reviewScopeValid } from '@keeco/plugins/documents';
+import { createOfficeUseTarget, type authorizeOfficeUse } from './session-tool.js';
+import { documentReviewScope } from './document-reference.js';
+import { reviewScopeValid } from '@keeco/office/portable';
+import { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
+import { officeOperationActivities } from './session-activity.js';
 import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
-export function createSqliteSessionOfficeAuthorizer(
+export function createSqliteOfficeUseAuthorizer(
   db: SqliteDatabase
-): (
-  input: Parameters<typeof authorizeSessionOffice>[1]
-) => ReturnType<typeof authorizeSessionOffice> {
+): (input: Parameters<typeof authorizeOfficeUse>[1]) => ReturnType<typeof authorizeOfficeUse> {
   return async (invocation) => {
     const p = invocation.principal;
     const row = (
@@ -56,9 +56,9 @@ export function createSqliteSessionOfficeAuthorizer(
 }
 
 /** SQLite reads the same sealed input and live Session membership as PG. */
-export function localSessionOfficeTool(
+export function createSqliteOfficeUseTool(
   db: SqliteDatabase,
-  invoke: Parameters<typeof createSessionOfficeTarget>[0]['invoke'],
+  invoke: Parameters<typeof createOfficeUseTarget>[0]['invoke'],
   applicationAuthorize?: (
     run: Parameters<BuiltinToolContribution['run']>[1],
     capability: string,
@@ -67,12 +67,12 @@ export function localSessionOfficeTool(
   ) => Promise<Extract<ApplicationInvocation, { kind: 'agent' }>>
 ): BuiltinToolContribution {
   const committedEdits = (runId: string) => new SqliteRunLedgerPort(db).loadCorrelations(runId);
-  const target = createSessionOfficeTarget({
+  const target = createOfficeUseTarget({
     invoke,
     committedEdits,
-    authorize: createSqliteSessionOfficeAuthorizer(db)
+    authorize: createSqliteOfficeUseAuthorizer(db)
   });
-  const capability = target.describeCapability!('session.office')!;
+  const capability = target.describeCapability!(OFFICE_USE_CAPABILITY)!;
   // Preserve the shared target's operation and argument contract. A generic
   // record hides formats, required fields and examples from native model calls.
   const schema = z.fromJSONSchema(capability.inputSchema!);
@@ -80,6 +80,7 @@ export function localSessionOfficeTool(
   return {
     operationActivities: officeOperationActivities,
     id: capability.id,
+    sessionDocumentReferences: true,
     description: capability.description!,
     ...(capability.executionTimeoutMs !== undefined
       ? { executionTimeoutMs: capability.executionTimeoutMs }
@@ -88,21 +89,21 @@ export function localSessionOfficeTool(
     sideEffect: 'idempotent',
     async run(input, run, signal, dispatch) {
       const p = run.binding?.principal;
-      const tool = run.binding?.tools.find((t) => t.capability === 'session.office');
+      const tool = run.binding?.tools.find((t) => t.capability === OFFICE_USE_CAPABILITY);
       if (!p || p.subject.kind !== 'user' || !tool || !dispatch)
         throw new Error('office_invocation_unsealed');
       // NativeAgentTools has already checked this durable run/binding and live
       // membership. Adapt those trusted facts to the shared Office target.
       const application = await applicationAuthorize?.(
         run,
-        'session.office',
+        OFFICE_USE_CAPABILITY,
         input,
         dispatch.native
       );
       const actualTarget = application
-        ? createSessionOfficeTarget({
+        ? createOfficeUseTarget({
             committedEdits,
-            authorize: createSqliteSessionOfficeAuthorizer(db),
+            authorize: createSqliteOfficeUseAuthorizer(db),
             invoke: (context, operation, body, key, report) =>
               invoke(
                 { ...context, application, applicationArguments: input },
@@ -118,7 +119,7 @@ export function localSessionOfficeTool(
           callId: dispatch.callId,
           attemptId: run.id,
           leaseGeneration: run.leaseGeneration,
-          capabilityId: 'session.office',
+          capabilityId: OFFICE_USE_CAPABILITY,
           capabilityVersion: '1.0.0',
           input: {
             ...input,

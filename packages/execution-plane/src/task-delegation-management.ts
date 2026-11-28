@@ -59,7 +59,11 @@ export class TaskDelegationManagement {
           sourceCallId: String(row.source_call_id),
           status: String(row.status),
           revokedAt: scope.revokedAt ?? null,
-          expiresAt: scope.taskRead?.expiresAt ?? scope.recipient?.expiresAt ?? null
+          expiresAt:
+            scope.taskRead?.expiresAt ??
+            scope.recipient?.expiresAt ??
+            scope.browserPublicOpen?.expiresAt ??
+            null
         });
       }
     }

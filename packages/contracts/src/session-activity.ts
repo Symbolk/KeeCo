@@ -42,6 +42,10 @@ export const sessionActivityActionSchema = z.enum([
 ]);
 export type SessionActivityAction = z.infer<typeof sessionActivityActionSchema>;
 
+/** Runtime behavior declared by the trusted owner of a Session tool. */
+export const sessionToolRoleSchema = z.enum(['humanInput', 'attachmentReader']);
+export type SessionToolRole = z.infer<typeof sessionToolRoleSchema>;
+
 /** A tool's business verdict, separate from whether its dispatch succeeded. */
 export const sessionActivityOutcomeSchema = z.strictObject({
   label: z.string().trim().min(1).max(120),

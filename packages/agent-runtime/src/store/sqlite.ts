@@ -450,6 +450,10 @@ export class SqliteRunStore implements RunStore {
               sql: "CREATE INDEX IF NOT EXISTS agent_runs_active_status_idx ON agent_runs(execution_scope, created_at, id) WHERE status IN ('pending', 'running', 'canceling')"
             }
           ]
+        },
+        {
+          version: 7,
+          statements: [{ sql: 'ALTER TABLE agent_run_tool_approvals ADD COLUMN explanation TEXT' }]
         }
       ]);
     });
@@ -1255,7 +1259,7 @@ export class SqliteRunStore implements RunStore {
       return null;
     const expected = buildExecutionBinding({
       ...parent.binding,
-      tools: parent.binding.tools.filter((tool) => tool.capability !== 'session.question'),
+      tools: parent.binding.tools.filter((tool) => tool.sessionRole !== 'humanInput'),
       budget: reservation.budget
     });
     if (json(binding) !== json(expected)) return null;
@@ -1632,7 +1636,7 @@ export class SqliteRunStore implements RunStore {
       runId: input.runId,
       taskId,
       kind: input.kind,
-      status: 'intended',
+      status: input.preDispatchError ? 'failed' : 'intended',
       capabilityId: input.capabilityId,
       capabilityVersion: input.capabilityVersion,
       input: input.input,
@@ -1642,23 +1646,25 @@ export class SqliteRunStore implements RunStore {
       sideEffect: input.sideEffect,
       deadlineAt: input.deadlineAt,
       result: null,
-      error: null,
+      error: input.preDispatchError ?? null,
       approval: null,
       createdAt: input.now,
       updatedAt: input.now
     };
-    record.approval = createCallApproval(run, record, input.approvalWaiver);
+    if (!input.preDispatchError)
+      record.approval = createCallApproval(run, record, input.approvalWaiver);
     const statements: SqliteStatement[] = [
       {
         sql: `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
           input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
           created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'intended', ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?, ?, ?)`,
         params: [
           input.callId,
           input.runId,
           taskId,
           input.kind,
+          record.status,
           input.capabilityId,
           input.capabilityVersion,
           json(input.input),
@@ -1666,12 +1672,24 @@ export class SqliteRunStore implements RunStore {
           run.leaseGeneration,
           input.sideEffect,
           input.deadlineAt ? iso(input.deadlineAt) : null,
+          input.preDispatchError ? json(input.preDispatchError) : null,
           iso(input.now),
           iso(input.now)
         ],
         expectRows: 1
       }
     ];
+    if (input.preDispatchError) {
+      statements.push(
+        this.emitStatements(
+          run.id,
+          'call.failed',
+          { callId: record.id, code: input.preDispatchError.code },
+          input.now
+        )
+      );
+      return { statements, record };
+    }
     if (record.approval) {
       statements.push({
         sql: 'UPDATE agent_calls SET approval = ? WHERE id = ?',

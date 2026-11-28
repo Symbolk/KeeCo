@@ -2,6 +2,7 @@ import type { AssetLocalization, PluginReference } from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
 import type { LockedProfile } from '@keeco/plugins';
 import { shippedBundleIcon, shippedBundleReferences } from '@keeco/plugins/composition';
+import { moduleCatalog } from '@keeco/plugins/composition/catalog-metadata';
 import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata, bundledProductKey } from './bundled-plugin-metadata.js';
@@ -73,7 +74,7 @@ export function bundledPluginCatalog(
       tags: []
     };
     const content = row.name === '@keeco/' + key ? bundledContentDisplay.get(key) : undefined;
-    const icon = shippedBundleIcon(row.name) ?? content?.icon;
+    const icon = shippedBundleIcon(row.name) ?? content?.icon ?? moduleCatalog.get(key)?.icon;
     const references = shippedBundleReferences(row.name) ?? content?.references;
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];

@@ -1,5 +1,6 @@
 import { createReferenceAssembly, projectReferenceAssembly } from '@keeco/agent-protocol';
-import { toolResultContext } from '@keeco/harness/runtime/tools';
+import { SystemPrompt } from '@keeco/harness/runtime/context';
+import { ToolRuntime, toolResultContext } from '@keeco/harness/runtime/tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
@@ -31,6 +32,7 @@ import { createAgentRunSessionExecutionPort } from '../packages/execution-plane/
 import { runtimePolicyDiagnostics } from '../packages/execution-plane/src/harness/runtime-diagnostics.js';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
+import { WebsiteAdmissionError } from '../apps/api/src/cordis-native-services.js';
 
 const cleanup: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => {
@@ -618,3 +620,40 @@ it.each([
     expect(content).toHaveLength(1);
   }
 );
+
+it('records a missing website tab as a tool error and accepts a later observation', async () => {
+  const ctx = new Context();
+  cleanup.push(() => ctx.fiber.dispose());
+  await ctx.plugin(SystemPrompt);
+  await ctx.plugin(ToolRuntime);
+  ctx.provide('approval', {
+    check: async () => ({ kind: 'allow' }),
+    request: async () => 'unavailable'
+  });
+  let tabAvailable = false;
+  ctx.tools.register({
+    name: 'observeTestSite',
+    description: 'Inspect the selected test tab',
+    parameters: { type: 'object' },
+    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'observed' }] },
+    async execute() {
+      if (!tabAvailable) throw new WebsiteAdmissionError('select');
+      return {};
+    }
+  });
+  const observe = (id: string) =>
+    ctx.tools.execute({
+      callId: ToolCallId(id),
+      name: 'observeTestSite',
+      arguments: {},
+      signal: signal()
+    });
+  const refused = await observe('no-tab');
+  expect(refused).toMatchObject({
+    isError: true,
+    error: { info: { name: 'WebsiteAdmissionError', code: 'WEBSITE_TAB_REQUIRED' } }
+  });
+  expect(toolResultContext(refused)).toEqual(refused.content);
+  tabAvailable = true;
+  expect(await observe('tab-ready')).toMatchObject({ isError: false });
+});

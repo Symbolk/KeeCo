@@ -4,6 +4,7 @@ import type { AgentPluginView } from '@keeco/plugins/agents';
 import { OFFICE_PACKAGE_KEY } from '@keeco/plugins/office/package-identity';
 import { createHash } from 'node:crypto';
 import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
+import { bundledPluginUsageDocumentation } from './bundled-plugin-documentation.js';
 import { onlinePluginConfigurationKey } from './plugin-online-configuration.js';
 
 export type CordisCatalogReader = (actor: {
@@ -133,12 +134,16 @@ export function cordisSessionItems(
     const selectable = !!selection;
     const ready = document.context.health === 'available';
     const required = document.context.configuration === 'required';
+    const documentationFiles =
+      document.product.publisherOrigin === 'first-party'
+        ? bundledPluginUsageDocumentation(document.product.packageKey)
+        : document.documentationFiles;
     return {
       id: document.sessionInstallation?.id ?? execution?.pluginKey ?? cordisIdentity(document),
       cordisIdentity: cordisIdentity(document),
       cordisDocument: cordisDisplayDocument(document),
       ...(document.lifecycle ? { lifecycle: document.lifecycle } : {}),
-      ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
+      ...(documentationFiles?.length ? { documentationFiles } : {}),
       selection,
       ...(document.sessionExecution?.browserStartUrl
         ? { browserStartUrl: document.sessionExecution.browserStartUrl }
@@ -217,8 +222,8 @@ export function cordisSessionItems(
                   : document.context.admission === 'session_unavailable'
                     ? '会话执行能力尚未就绪。'
                     : ready
-                      ? '平台服务已加载，由运行组合管理，不提供可选的会话操作。'
-                      : '服务尚未加载。',
+                      ? '此插件无需加入会话。'
+                      : '插件暂无法使用。',
       abilities:
         selection?.operations.map((id) => ({
           id,
@@ -292,7 +297,7 @@ export function cordisSealedItems<
         availability: 'unavailable' as const,
         selectable: false,
         removable: false,
-        statusDetail: '本轮已密封的 Cordis 插件；每次执行重新核验授权和安装代次。'
+        statusDetail: '本轮使用的插件。'
       }
     ];
   });

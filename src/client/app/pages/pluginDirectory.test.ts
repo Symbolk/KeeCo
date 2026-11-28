@@ -47,6 +47,10 @@ describe('plugin directory shelves', () => {
           packageKey: '@keeco/plugins/permission-control',
           hostKey: 'permission-control'
         }),
+        plugin('KeeCo 模型路由', {
+          packageKey: '@keeco/plugins/model-routing',
+          hostKey: 'model-routing'
+        }),
         plugin('KeeCo 内容订阅', {
           packageKey: '@keeco/plugins/knowledge-subscription',
           hostKey: 'knowledge-subscription'
@@ -104,18 +108,19 @@ describe('plugin directory shelves', () => {
 
     expect(shelves.map((shelf) => shelf.label)).toEqual([
       '灵玑OS',
-      'KeeCo集成',
+      'KeeCo 内置',
       '应用集成',
       '生成作品',
       '社区',
       '其他'
     ]);
     expect(names('灵玑OS')).toEqual(['灵玑社区', '灵玑众忆', '灵玑拓镜', '灵玑织语', '灵玑织数']);
-    expect(names('KeeCo集成')).toEqual([
+    expect(names('KeeCo 内置')).toEqual([
       '企业连接',
       '设备连接',
       'KeeCo 创作',
       'KeeCo 权限许可',
+      'KeeCo 模型路由',
       'KeeCo Office',
       'KeeCo 内容订阅',
       '会议',

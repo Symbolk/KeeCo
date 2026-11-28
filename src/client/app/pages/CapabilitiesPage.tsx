@@ -13,6 +13,7 @@ import { capabilitySection } from '../workspace/capabilitySections';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
+import { modelRoutingManagement } from '@keeco/plugins/model-routing/client';
 
 const WorkflowLibraryPage = lazy(() =>
   import('./WorkflowLibraryPage').then((module) => ({ default: module.WorkflowLibraryPage }))
@@ -40,7 +41,7 @@ function CapabilityPageContent() {
   const [params] = useSearchParams();
   const owner = user?.kind === 'local-owner' ? user.ownerId : user?.accountId;
   if (status !== 'authenticated' || !owner)
-    return <ContentState title={copy('正在确认身份')} busy />;
+    return <ContentState layout="fill" title={copy('正在确认身份')} busy />;
 
   // Previously issued assistant messages linked to the registry with an exact
   // source/version. Continue their review in the original session.
@@ -66,7 +67,7 @@ function CapabilityPageContent() {
     if (management) return <Navigate replace to="/market/creator" />;
     return (
       <CapabilitiesWorkspace>
-        <Suspense fallback={<ContentState busy title={copy('正在读取目录')} />}>
+        <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
           <CreatorCenterPage key={JSON.stringify([owner, user?.tenantId])} />
         </Suspense>
       </CapabilitiesWorkspace>
@@ -88,13 +89,15 @@ function CapabilityPageContent() {
     return (
       <CapabilitiesWorkspace>
         <HostFeatureBoundary feature="workflowCatalog">
-          <Suspense fallback={<ContentState busy title={copy('正在读取工作流')} />}>
+          <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取工作流')} />}>
             <WorkflowLibraryPage key={JSON.stringify([owner, user?.tenantId])} />
           </Suspense>
         </HostFeatureBoundary>
       </CapabilitiesWorkspace>
     );
   }
+  if (management && category === 'plugins' && params.get('plugin') === modelRoutingManagement.key)
+    return <Navigate replace state={location.state} to={modelRoutingManagement.href} />;
   if (management && category === 'plugins' && params.get('plugin'))
     return (
       <Navigate replace state={location.state} to={capabilityHref(params, {}, '/market/plugins')} />

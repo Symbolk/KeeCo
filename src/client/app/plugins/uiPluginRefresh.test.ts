@@ -1,8 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import { listenForUIPluginChanges, refreshUIPlugins } from './uiPluginRefresh';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 
-it('invalidates plugin state once in the editing window and each subscribed window', async () => {
+it('refreshes the plugin runtime and execution catalogs in every window', async () => {
   const editing = new QueryClient();
   const other = new QueryClient();
   const local = vi.spyOn(editing, 'invalidateQueries');
@@ -11,10 +12,15 @@ it('invalidates plugin state once in the editing window and each subscribed wind
   const stopOther = listenForUIPluginChanges(other);
   try {
     await refreshUIPlugins(editing);
-    await vi.waitFor(() =>
-      expect(remote).toHaveBeenCalledExactlyOnceWith({ queryKey: ['ui-plugin-state'] })
-    );
-    expect(local).toHaveBeenCalledExactlyOnceWith({ queryKey: ['ui-plugin-state'] });
+    await vi.waitFor(() => expect(remote).toHaveBeenCalledTimes(3));
+    for (const invalidation of [local, remote]) {
+      expect(invalidation).toHaveBeenCalledTimes(3);
+      expect(invalidation).toHaveBeenCalledWith({ queryKey: ['ui-plugin-state'] });
+      expect(invalidation).toHaveBeenCalledWith({ queryKey: ['plugin-installations'] });
+      expect(invalidation).toHaveBeenCalledWith({
+        queryKey: queryKeys.sessionPluginCatalog.current
+      });
+    }
   } finally {
     stopEditing?.();
     stopOther?.();

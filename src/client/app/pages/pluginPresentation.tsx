@@ -6,7 +6,6 @@ import {
   PluginStatus,
   pluginCategoryName
 } from '@keeco/components/advanced/PluginVisual';
-import { PluginContractTag } from '../plugins/catalog';
 import {
   pluginAvailabilityLabel,
   pluginConfigurationLabel,
@@ -15,12 +14,6 @@ import {
 
 export function pluginCategoryLabel(plugin: ExecutionPluginCatalogItemView) {
   return pluginCategoryName(plugin.category, plugin.contract);
-}
-
-export function pluginClassificationLabel(plugin: ExecutionPluginCatalogItemView) {
-  const contract = plugin.contract.trim();
-  const category = pluginCategoryLabel(plugin);
-  return contract ? `${category} · ${contract}` : category;
 }
 
 export function PluginGlyph({
@@ -58,7 +51,6 @@ export function executionPluginCatalogItemData(
     (plugin.availability === 'ready' ? '可用' : '暂不可用');
   return {
     title: plugin.name,
-    identifier: plugin.packageKey || plugin.id,
     description: plugin.summary || '',
     icon: <PluginGlyph plugin={plugin} size={22} />,
     source: plugin.providerName || '会话能力',
@@ -88,7 +80,6 @@ export function ExecutionPluginFacts({
     plugin.statusDetail === 'plugin_managed_by_platform';
   return (
     <div className="plugin-identity__badges">
-      <PluginContractTag contract={plugin.contract} />
       {state && state !== '已添加' ? <PluginStatus tone="selected">{state}</PluginStatus> : null}
       {configuration && needsAttention ? (
         <PluginStatus tone="warning">{configuration}</PluginStatus>
@@ -122,7 +113,6 @@ export function ExecutionPluginIdentity({
       summary={plugin.summary}
       badges={
         <>
-          <PluginContractTag contract={plugin.contract} />
           {state && state !== '已添加' ? (
             <PluginStatus tone="selected">{state}</PluginStatus>
           ) : null}

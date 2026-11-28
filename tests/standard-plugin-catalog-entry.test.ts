@@ -6,7 +6,7 @@ import {
   releasePluginDeclaration,
   storedBuiltinPackageName
 } from '@keeco/contracts';
-import { parseAgentSkill } from '@keeco/imports';
+import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
 import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
@@ -141,7 +141,14 @@ it('displays the current brand for the archived memory package and preserves its
     }
   });
   expect(revision.originalManifest.keywords).toEqual([archivedName]);
-  const references = standardPluginCatalogEntry(linkeeMemOffer.agentPlugin, []).references;
+  const { references, icon } = standardPluginCatalogEntry(
+    linkeeMemOffer.agentPlugin,
+    [],
+    linkeeMemOffer.agentPlugin
+  );
+  expect(icon).toMatch(/^data:image\/svg\+xml;base64,/);
+  expect(standardPluginCatalogEntry(revision, []).icon).toBe(icon);
+  expect(standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).icon).toBeUndefined();
   expect(references?.map(({ url }) => url)).toEqual([
     'https://gitee.com/tlaic/LinkeeMem',
     'https://github.com/TongmingLAIC/LinkeeMem',
@@ -160,6 +167,41 @@ it('displays the current brand for the archived memory package and preserves its
   expect(
     standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).localizedTags
   ).toBeUndefined();
+});
+
+it('reads the current assembled introduction when projecting the same archived installation', () => {
+  const revision = {
+    packageKey: 'linkeemem',
+    digest: previousLinkeeMemDigest,
+    originalManifest: { description: '历史版本的介绍' },
+    components: []
+  };
+  const current = linkeeMemOffer.agentPlugin;
+  const description = '当前装配的 LinKeeMem 记忆介绍';
+  const next = importManifestPackage(
+    current.files
+      .filter(({ path }) => path !== 'plugin.json')
+      .map(({ path, content }) => ({
+        path,
+        content:
+          path === 'keeco.yaml'
+            ? Buffer.from(
+                new TextDecoder()
+                  .decode(content)
+                  .replace(/^ {2}description:.*$/m, `  description: ${description}`)
+              )
+            : content
+      }))
+  ).supply;
+
+  expect(next.digest).not.toBe(current.digest);
+  expect(standardPluginCatalogEntry(revision, [], current).summary).toMatchObject({
+    'zh-CN': current.originalManifest.description
+  });
+  expect(standardPluginCatalogEntry(revision, [], next).summary).toMatchObject({
+    'zh-CN': description
+  });
+  expect(revision.originalManifest.description).toBe('历史版本的介绍');
 });
 
 it('projects the LinkeeOS tags of all five shipped products', async () => {
@@ -197,7 +239,7 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   ).toBeUndefined();
 });
 
-it('shows the same upstream workflow skill in Klein contents and documentation', async () => {
+it('keeps the Klein usage guide separate from its upstream skill instructions', async () => {
   const bundle = await readHostBundle('klein');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   const path = 'skills/web-app-workflow/SKILL.md';
@@ -209,13 +251,11 @@ it('shows the same upstream workflow skill in Klein contents and documentation',
       instruction: skill.body
     })
   ]);
-  expect(entry.documentationFiles).toEqual([
-    expect.objectContaining({
-      path,
-      content: new TextDecoder().decode(file.content),
-      digest: file.digest
-    })
+  expect(entry.documentationFiles?.map((document) => document.path)).toEqual([
+    'docs/overview.md',
+    'en/docs/overview.md'
   ]);
+  expect(entry.documentationFiles?.[0]?.content).not.toContain('klein.draft');
   expect(skill.body).toContain('klein.draft');
   expect(skill.body).toContain('## 上游流程');
   expect(

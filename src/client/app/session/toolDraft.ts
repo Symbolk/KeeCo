@@ -203,7 +203,7 @@ export function describeToolDraft(
   const discovery = tool === 'tools.load' || tool === 'capabilities.search';
   const fileWrite =
     !!tool &&
-    (['session.office', 'plugin.keeco-office'].includes(tool) ||
+    (['office.use', 'plugin.keeco-office'].includes(tool) ||
       [
         'files.write',
         'write_file',

@@ -46,7 +46,7 @@ describe('file targets from call receipts', () => {
     expect(
       callFile(
         item({
-          tool: 'session.office',
+          tool: 'office.use',
           receipt: {
             output: { documentId: 'doc-1', sourceName: '演示.pptx', version: 1 }
           }
@@ -111,7 +111,7 @@ describe('file targets from call receipts', () => {
   });
   it('omits Office layout diagnostics even when no prose body was returned', () => {
     const view = presentCall({
-      tool: 'session.office',
+      tool: 'office.use',
       receipt: {
         output: {
           sourceName: '演示.pptx',

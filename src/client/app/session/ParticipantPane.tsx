@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { SessionMemberNote } from './SessionMemberNote';
@@ -168,9 +169,7 @@ export default function ParticipantPane({
           {interfaceCopy('暂无成员信息。')}
         </StatusNotice>
       ) : (
-        <StatusNotice as="p" tone="loading" className="sess-participant-none">
-          {interfaceCopy('读取中…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('读取中…')} className="sess-participant-none" />
       )}
       {allowNotes &&
         members &&

@@ -62,7 +62,9 @@ export function SessionPlanReview({
     return (
       <StatusNotice as="p" tone="warning" className="sess-notice">
         {interfaceCopy('会话项目已改变，请重新整理方案。')}
-        <Button onClick={onRevise}>{interfaceCopy('继续规划')}</Button>
+        <Button variant="outlined" onClick={onRevise}>
+          {interfaceCopy('继续规划')}
+        </Button>
       </StatusNotice>
     );
   return (
@@ -77,6 +79,7 @@ export function SessionPlanReview({
         onCancel={() => !busy && setOpen(false)}
         footer={[
           <Button
+            variant="outlined"
             key="revise"
             disabled={busy}
             onClick={() => {

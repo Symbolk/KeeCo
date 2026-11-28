@@ -51,8 +51,11 @@ export function ToolDraftCard({
         headerAccessory={
           view.size ? (
             <span className="sess-draft-meta">
-              {view.size} · {view.lines}
-              {interfaceCopy(' 行')}
+              <span>{view.size}</span>
+              <span>
+                {view.lines}
+                {interfaceCopy(' 行')}
+              </span>
             </span>
           ) : undefined
         }
@@ -207,7 +210,7 @@ export function TurnLiveStatus({
         {showProgress && <span className="sess-live-dot" aria-hidden />}
         <span className="sess-live-label" role="status">
           {detail
-            ? interfaceCopy('正在重试 {{v0}}/{{v1}} · {{v2}}', {
+            ? interfaceCopy('正在重试 {{v0}}/{{v1}}，{{v2}}', {
                 v0: attempt,
                 v1: maxRetries,
                 v2: detail
@@ -218,7 +221,6 @@ export function TurnLiveStatus({
     );
   }
   const status = liveTaskStatus(live);
-  if (!showProgress && status === 'running' && live.kind !== 'call') return null;
   const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
@@ -240,7 +242,7 @@ export function TurnLiveStatus({
             : live.kind === 'continuing'
               ? '正在继续执行'
               : live.kind === 'starting'
-                ? '正在启动'
+                ? '准备开始任务'
                 : live.kind === 'thinking'
                   ? '正在思考'
                   : live.kind === 'reply'

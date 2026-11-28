@@ -52,41 +52,36 @@ function ProcessGroup({
 }) {
   const summary = group.summary;
   const labels = activityLabelsFor(group);
-  const statistics = summarizeGroup(group, labels);
-  // A closed group reads as counted statistics; the running tail keeps its live activity.
-  const activity = group.closed ? statisticsActivity(statistics) : (summary.running ?? 'thinking');
-  const label = group.closed ? closedGroupTitle(statistics) : liveActivityLabel(labels, activity);
+  const statistics = summarizeGroup(group);
+  const hasCalls = group.entries.some(
+    (entry) => entry.kind === 'item' && entry.item.kind === 'call'
+  );
+  const showCounts = group.closed || (hasCalls && statistics.pending === 0 && !summary.running);
+  const activity = showCounts ? statisticsActivity(statistics) : (summary.running ?? 'thinking');
+  const label = showCounts ? closedGroupTitle(statistics) : liveActivityLabel(labels, activity);
   const title =
-    transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
-      ? `${label} · ${summary.runningDetail}`
+    transcriptPolicy.liveProcessDetail && !showCounts && summary.runningDetail
+      ? `${label} ${summary.runningDetail}`
       : label;
   // Only a group that changed files and did nothing else names them in its header.
-  const files = group.closed && changeOnly(statistics) ? statistics.files : undefined;
-  // One member is its own row: a counted header would only hide the call behind a click.
-  if (grouped && group.entries.length === 1) {
-    const entry = group.entries[0]!;
-    return (
-      <div
-        className="sess-process-single"
-        data-chat-group-key={group.key}
-        data-chat-flow-key={group.key}
-        data-chat-anchor-key={`group:${group.key}`}
-        hidden={!visible}
-      >
-        <div data-process-item-id={conversationEntryKey(entry)}>{renderEntry(entry)}</div>
-        {indicator}
-      </div>
-    );
-  }
+  const files = showCounts && changeOnly(statistics) ? statistics.files : undefined;
+  const single = group.entries.length === 1 ? group.entries[0] : undefined;
+  const inlineSingle = Boolean(single && (!showCounts || !hasCalls));
   return (
     <ChatProcessGroup
-      grouped={grouped}
+      grouped={grouped && !inlineSingle}
+      inlineSingle={inlineSingle}
       groupKey={group.key}
       disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
-      closed={group.closed}
+      closed={showCounts}
       activity={activity}
       title={title}
       collapsedDetail={files && <ChangeFileChips files={files} />}
+      deferDetails={
+        !single &&
+        group.turnClosed &&
+        group.entries.every((entry) => entry.kind === 'item' && entry.item.kind === 'call')
+      }
       trailing={indicator}
       visible={visible}
       label={interfaceCopy('操作组：{{title}}', { title })}

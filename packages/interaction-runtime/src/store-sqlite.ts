@@ -26,7 +26,8 @@ const READ_METHODS = new Set<keyof InteractionStore>([
   'listAnnotations',
   'deliveriesForCall',
   'listDeliveries',
-  'listSessionResources'
+  'listSessionResources',
+  'listResourceSessions'
 ]);
 
 async function migrateOwnerState(db: SqliteDatabase): Promise<void> {

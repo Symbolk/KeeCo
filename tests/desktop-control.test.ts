@@ -1,3 +1,4 @@
+import { HostKeyProvider } from '../apps/api/src/host-key-provider.js';
 import { newEntityId } from '@keeco/ids';
 import type {
   AgendaReminderBatch,
@@ -109,6 +110,7 @@ function session(
     files?: ControlFileSelectionPort;
     log?: (event: string, detail?: string) => void;
     nonce?: string;
+    nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
     chooseProject?: () => Promise<string | null>;
     openMeeting?: (url: string) => Promise<void>;
     systemCalendar?: SystemCalendarPort;
@@ -121,6 +123,7 @@ function session(
     files: options.files ?? { resolve: () => null },
     ...(options.systemCalendar ? { systemCalendar: options.systemCalendar } : {}),
     ...(options.syncAgendaReminders ? { syncAgendaReminders: options.syncAgendaReminders } : {}),
+    ...(options.nativeBrowser ? { nativeBrowser: options.nativeBrowser } : {}),
     hostInfo: HOST_INFO,
     ...(options.openMeeting ? { openMeeting: options.openMeeting } : {}),
     ...(options.chooseProject ? { chooseProject: options.chooseProject } : {}),
@@ -700,4 +703,44 @@ it('accepts only typed native calendar operations after the authenticated handsh
     ).result
   ).toEqual({ permission: 'not-determined' });
   expect(calls).toEqual([{ action: 'authorize' }]);
+});
+
+it('carries native-browser requests through the authenticated host channel without exposing CDP to renderer IPC', async () => {
+  const received: import('@keeco/contracts').NativeBrowserRequest[] = [];
+  const target = session({
+    nativeBrowser: {
+      request: async (input) => {
+        received.push(input);
+        return { endpoint: 'ws://127.0.0.1:1234/private-token' };
+      }
+    }
+  });
+  await handshake(target);
+  const provider = new HostKeyProvider({
+    transport: {
+      request: async (op, body) => {
+        const reply = parse((await target.handleLine(request(newEntityId(), op, body))).reply);
+        if (!reply.ok) throw Error('host_request_refused');
+        return reply.result;
+      },
+      close: async () => {}
+    }
+  });
+  expect(await provider.nativeBrowserAvailable()).toBe(true);
+  const input = { action: 'open' as const, resourceId: newEntityId(), activationId: newEntityId() };
+  expect(await provider.nativeBrowserRequest(input)).toEqual({
+    endpoint: 'ws://127.0.0.1:1234/private-token'
+  });
+  expect(received).toEqual([input]);
+  expect(
+    parse(
+      (
+        await target.handleLine(
+          request('invalid', 'browser.native', { request: { ...input, script: 'anything' } })
+        )
+      ).reply
+    ).ok
+  ).toBe(false);
+  expect(received).toHaveLength(1);
+  await provider.close();
 });

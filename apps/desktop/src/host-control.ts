@@ -33,6 +33,7 @@ export interface HostControlServerOptions {
   noncePath: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
   onBatteryPower?: () => boolean;
@@ -192,6 +193,7 @@ export class HostControlServer {
         ...(this.options.syncAgendaReminders
           ? { syncAgendaReminders: this.options.syncAgendaReminders }
           : {}),
+        ...(this.options.nativeBrowser ? { nativeBrowser: this.options.nativeBrowser } : {}),
         hostInfo: this.options.hostInfo,
         log: this.options.log
       });

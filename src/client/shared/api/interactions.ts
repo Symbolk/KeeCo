@@ -231,11 +231,21 @@ function toClientObservation(raw: unknown): InteractionObservation {
 }
 
 export const interactionsApi = {
+  browserActivity: (signal?: AbortSignal) =>
+    apiGet<{ resources: import('@keeco/contracts/interaction').BrowserBackgroundActivity[] }>(
+      '/api/v1/interactions/browser-activity',
+      { signal }
+    ),
   resizeViewport: (resourceId: string, viewport: BrowserViewport, controllerToken: string) =>
     apiCommand<{ resized: boolean }>(interactionPath(resourceId, '/viewport'), {
       viewport,
       controllerToken
     }),
+  nativePresentation: (resourceId: string, controllerToken?: string) =>
+    apiCommand<{ grant: import('@keeco/contracts').NativeBrowserGrant | null }>(
+      interactionPath(resourceId, '/native-view'),
+      { controllerToken }
+    ),
   pageInfo: (resourceId: string, signal?: AbortSignal) =>
     apiGet<{
       url: string;
@@ -516,7 +526,7 @@ export class InteractionLaneClient {
   ) {}
 
   /** 建立连接并提交观看；等待 watch_result（失败抛中文错误）。 */
-  open(ticketRef: string, cursor?: number | null): Promise<void> {
+  open(ticketRef: string, cursor?: number | null, frames = true): Promise<void> {
     if (this.socket) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -554,6 +564,7 @@ export class InteractionLaneClient {
             lane: 'watch',
             resourceId: this.resourceId,
             ticketRef,
+            ...(!frames ? { frames: false } : {}),
             ...(cursor === undefined ? {} : { cursor })
           })
         );

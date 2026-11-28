@@ -1,0 +1,43 @@
+.sess-browser-activity-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.keeco-sidebar-row:is(:hover, :focus-within, :has([aria-expanded='true']))
+  > .sess-browser-activity-row {
+  padding-right: 30px;
+}
+@media (hover: none), (max-width: 720px) {
+  .keeco-sidebar-row > .sess-browser-activity-row,
+  .keeco-sidebar-row:is(:hover, :focus-within, :has([aria-expanded='true']))
+    > .sess-browser-activity-row {
+    padding-right: 40px;
+  }
+}
+.sess-browser-activity-row > .sess-history-entry {
+  flex: 1;
+  min-width: 0;
+}
+.sess-browser-activity {
+  flex-shrink: 0;
+}
+.sess-browser-activity-menu {
+  display: grid;
+  gap: var(--keeco-space-1);
+  max-width: min(320px, calc(100vw - 48px));
+  max-height: 50vh;
+  overflow: auto;
+}
+.sess-browser-activity-menu span {
+  display: grid;
+  min-width: 0;
+}
+.sess-browser-activity-menu :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-browser-activity-menu small {
+  color: var(--keeco-color-text-secondary);
+}

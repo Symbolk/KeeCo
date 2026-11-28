@@ -1284,7 +1284,7 @@ it('requests bottom-follow only after a successful send, including queued messag
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
 });
-it('selects and removes visible skills without changing the draft or submitting a hidden preset', async () => {
+it('selects and removes visible skills without changing the draft', async () => {
   skills.current = [sealableSkill];
   const submit = okSubmit();
   renderWithProps(hookWith(submit), { showStart: true });
@@ -1532,7 +1532,7 @@ describe('unified session composer', () => {
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(usageScope) ?? 'null')).toEqual([
         { kind: 'agent', id: 'published-agent', name: '已发布智能体' },
-        { kind: 'plugin', packageKey: 'office', name: 'Office' }
+        { kind: 'plugin', packageKey: 'office' }
       ])
     );
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
@@ -1578,9 +1578,9 @@ describe('unified session composer', () => {
     expect(screen.getByText(text)).toBeTruthy();
     const pendingStatus = document.querySelector('.sess-live [role="status"]') as HTMLElement;
     expect(pendingStatus).toBeTruthy();
-    expect(pendingStatus.textContent).toBe('发送中');
-    expect(pendingStatus.classList.contains('status-notice--inline')).toBe(true);
-    expect(pendingStatus.classList.contains('status-notice--loading')).toBe(true);
+    expect(pendingStatus.textContent).toBe('正在创建会话');
+    expect(pendingStatus.classList.contains('sess-live-label')).toBe(true);
+    expect(pendingStatus.parentElement?.getAttribute('aria-busy')).toBe('true');
     expect(pendingStatus.querySelector('.sess-live-dot')).toBeNull();
     expect(document.querySelector('.sess-live > .sess-live-dot')).toBeTruthy();
     expect(input.value).toBe('');
@@ -2206,7 +2206,7 @@ describe('unified session composer', () => {
     });
   });
 
-  it('submits only current catalog controls from a restored provider draft', async () => {
+  it('submits current catalog controls and drops a retired preset from a restored draft', async () => {
     modelCatalog.current = [
       {
         modelId: 'model-x',
@@ -2233,6 +2233,7 @@ describe('unified session composer', () => {
         runtimeMode: null,
         executionOptions: {
           approvalMode: 'on_demand',
+          preset: 'code-review',
           thinkingEffort: 'high',
           speedPreference: 'fast',
           modelParameters: {
@@ -2246,6 +2247,7 @@ describe('unified session composer', () => {
     get.mockResolvedValue({ items: [] });
     const submit = okSubmit();
     renderComposer(hookWith(submit));
+    expect(screen.queryByRole('option', { name: '代码审查预设' })).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用当前模型' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
@@ -2253,24 +2255,6 @@ describe('unified session composer', () => {
       approvalMode: 'on_demand',
       modelParameters: { 'reasoning.effort': 'low' }
     });
-  });
-
-  it('selects a native preset without a project and restores the standard preset on removal', async () => {
-    get.mockResolvedValue({ items: [] });
-    const submit = okSubmit();
-    const view = renderWithProps(hookWith(submit), {});
-    fireEvent.click(screen.getByRole('option', { name: '代码审查预设' }));
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '请审查这段代码' } });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-    expect(submit.mock.calls[0]![0].executionOptions?.preset).toBe('code-review');
-    view.unmount();
-    renderComposer(hookWith(submit));
-    fireEvent.click(screen.getByRole('button', { name: '移除能力预设 代码审查预设' }));
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续' } });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls[1]![0].executionOptions?.preset).toBe('standard');
   });
 
   it('persists task intent in the shared home composer and submits it independently of model controls', async () => {
@@ -3233,6 +3217,7 @@ it.each([
     if (folder) expect(await screen.findByTitle(folder.path)).toBeTruthy();
     if (offersAccess) expect(await screen.findByText('访问本地文件夹')).toBeTruthy();
     else expect(screen.queryByText('访问本地文件夹')).toBeNull();
+    expect(screen.queryByText('查找技能')).toBeNull();
     expect(screen.queryByText('选择工作文件夹')).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '写一个排序函数' } });
     fireEvent.click(screen.getByText('send'));

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Tooltip } from '@keeco/components/basic';
+import { Button, Tooltip } from '@keeco/components/basic';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import type { CallFile } from '../callFilePresentation';
@@ -20,7 +20,7 @@ export default function ToolFileLink({
   label?: string | undefined;
   /** Replaces the path in the hover title, as the line range a read returned. */
   hint?: string | undefined;
-  project?: { id: string; path: string } | undefined;
+  project?: { id: string; path: string; change: boolean } | undefined;
   onInspect: () => void;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }) {
@@ -46,8 +46,8 @@ export default function ToolFileLink({
     );
   return (
     <Tooltip title={path} mouseEnterDelay={0.35}>
-      <button
-        type="button"
+      <Button
+        inline
         className="sess-tool-file-link"
         title={path}
         onClick={(event) => {
@@ -57,7 +57,8 @@ export default function ToolFileLink({
           } else if (file.documentId && office.officeWorkspaceAvailable) {
             void office.openOfficePreview({ documentId: file.documentId, name: file.name });
           } else if (project && workspace) {
-            if (workspace.openProjectChange) workspace.openProjectChange(project.id, project.path);
+            if (project.change && workspace.openProjectChange)
+              workspace.openProjectChange(project.id, project.path);
             else workspace.openProjectFile(project.id, project.path, { preview: true });
           } else {
             onInspect();
@@ -67,7 +68,7 @@ export default function ToolFileLink({
       >
         {leading}
         <span>{text}</span>
-      </button>
+      </Button>
     </Tooltip>
   );
 }

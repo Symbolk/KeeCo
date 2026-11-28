@@ -31,6 +31,7 @@ import { useSessionView } from '../session/useSessionView';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
+import { InsetComposerContext } from '@keeco/components/advanced/AgentInputComposer';
 import { ApplicationIcon } from '../workspace/applications';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { HomeOverview } from './HomeOverview';
@@ -205,6 +206,7 @@ function DesktopHomeShell({
   minimizedApplicationIds = [],
   windowCards,
   surface,
+  openingText,
   pendingText
 }: DesktopHomeProps & { surface: SessionComposerSurface; pendingText?: string | undefined }) {
   useInterfaceLanguage();
@@ -373,11 +375,14 @@ function DesktopHomeShell({
   // The phone overview stays mounted behind a selected device; its home panels wait until it is in view.
   const welcome = (active = true, composer?: ReactNode) =>
     pendingText ? (
-      <PendingFirstMessage text={pendingText} />
+      <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
     ) : (
       <HomeWelcome
         active={active}
         composer={composer}
+        reportStartupPending={
+          unified && active ? sessionLayout?.reportHomeStartupPending : undefined
+        }
         pluginMentions={active ? surface.pluginMentions : undefined}
       />
     );
@@ -387,7 +392,9 @@ function DesktopHomeShell({
     </section>
   );
   const welcomeComposer = (
-    <div className="workspace-home-composer home-welcome-composer">{sessionComposeCard}</div>
+    <div className="workspace-home-composer home-welcome-composer">
+      <InsetComposerContext value={true}>{sessionComposeCard}</InsetComposerContext>
+    </div>
   );
 
   const searchPanel = !unified && (
@@ -484,7 +491,7 @@ function DesktopHomeShell({
               {pendingText ? (
                 <>
                   <div className="sess-conversation-header" data-placeholder aria-hidden="true" />
-                  <PendingFirstMessage text={pendingText} />
+                  <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
                   <div className="workspace-home-composer">{sessionComposeCard}</div>
                 </>
               ) : todoPage ? (
@@ -495,7 +502,10 @@ function DesktopHomeShell({
                   </div>
                 </>
               ) : (
-                welcome(!background, welcomeComposer)
+                <>
+                  {welcome(!background)}
+                  {welcomeComposer}
+                </>
               )}
             </div>
           </section>

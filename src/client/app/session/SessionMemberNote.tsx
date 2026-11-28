@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
@@ -43,9 +44,7 @@ function ReviewAgentPicker({
         options={choices.map((a) => ({ value: key(a), label: a.name }))}
       />
       {(catalog.isFetching || installed.isFetching) && (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在读取你可用的智能体。
-        </StatusNotice>
+        <ContentState busy title={'正在读取你可用的智能体。'} />
       )}
       {(catalog.error || installed.error) && (
         <Button
@@ -284,6 +283,7 @@ export function SessionMemberNote({
         </Button>
       )}
       <Button
+        type="primary"
         htmlType="submit"
         disabled={
           !text.trim() ||

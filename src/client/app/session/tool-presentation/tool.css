@@ -64,10 +64,6 @@ a.sess-tool-provider:focus-visible {
   font-size: var(--keeco-font-caption);
   overflow-wrap: anywhere;
 }
-.sess-tool-attribution > span + span::before {
-  content: '·';
-  margin-inline-end: 8px;
-}
 .sess-tool-empty {
   color: var(--sess-muted);
   font-size: var(--keeco-font-body);
@@ -164,7 +160,6 @@ a.sess-tool-provider:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: auto;
-  color: inherit;
   text-decoration: underline dotted;
   text-decoration-color: var(--dsw-alias-label-tertiary);
   text-underline-offset: 3px;
@@ -179,10 +174,6 @@ a.sess-tool-provider:focus-visible {
   height: calc(14px + var(--dsh-content-font-delta, 0px));
 }
 button.sess-tool-file-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
   text-align: start;
   cursor: pointer;
 }
@@ -218,7 +209,6 @@ button.sess-tool-file-link {
   display: inline-flex;
   flex: 0 1 auto;
   min-width: 0;
-  margin-left: 8px;
   color: var(--dsw-alias-label-secondary);
 }
 .sess-tool-subject-text {
@@ -229,15 +219,11 @@ button.sess-tool-file-link {
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
-.sess-tool-subject > .sess-tool-file-link {
-  color: inherit;
-}
 /* Lines a change added and removed: fixed-width digits so streaming updates never shift the row. */
 .sess-tool-diff {
   display: inline-flex;
   flex: none;
   gap: 4px;
-  margin-left: 4px;
   font-family: var(--keeco-font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
 }
@@ -248,13 +234,7 @@ button.sess-tool-file-link {
   color: var(--keeco-color-error);
 }
 .sess-tool-file-link:hover {
-  color: var(--sess-text, #303238);
   text-decoration-color: currentColor;
-}
-.sess-tool-file-link:focus-visible {
-  outline: 2px solid var(--keeco-color-primary);
-  outline-offset: 3px;
-  border-radius: 2px;
 }
 .sess-tool-call pre {
   margin: 0;

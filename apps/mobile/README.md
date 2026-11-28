@@ -81,12 +81,11 @@ tracked separately from the adapter's protocol tests.
 
 Use the workspace's Node version and installed Android/iOS toolchains.
 
-Android launcher resources use the KeeCo artwork in `design/brand/app-square.svg`
-and `app-round.svg`. `mipmap-anydpi-v24` contains the Android 7 vector icons;
-`mipmap-anydpi-v26` uses the shared gradient background and transparent white
-mark, including the themed monochrome layer. Keep these vectors aligned with
-the brand sources when changing the artwork; do not restore Capacitor's template
-PNG resources. The adaptive mark fits within the central 66dp safe circle.
+Android launcher resources use the KeeCo mark in `public/logo-mark.svg`.
+`mipmap-anydpi-v24` contains the square and round Android 7 vector icons.
+`mipmap-anydpi-v26` uses a solid black background and a white mark that also
+serves as the themed monochrome layer. Keep these vectors aligned with the
+brand artwork. The adaptive mark fits within the central 66dp safe circle.
 
 ```sh
 node apps/mobile/scripts/build-trusted.mjs

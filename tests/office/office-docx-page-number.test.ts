@@ -12,6 +12,23 @@ const templateHeaders = (content: Uint8Array) =>
   (engine.inspect(content).metadata.templateProfile as { headers: Header[] }).headers;
 
 describe('insertPageNumber', () => {
+  it('exposes uncached PAGE fields and existing story text for the editor', () => {
+    const source = engine.apply(blank(), [{ type: 'insertPageNumber', target: 'header' }]).document;
+    const part =
+      '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:p><w:r><w:t>原页眉</w:t></w:r></w:p></w:hdr>';
+    const custom = new OoxmlPackage(source).replace(
+      'word/header1.xml',
+      new TextEncoder().encode(part)
+    );
+    const result = engine.apply(custom, [{ type: 'insertPageNumber', target: 'header' }]).document;
+    const metadata = engine.inspect(result).metadata;
+    expect(metadata['pageStories']).toEqual([
+      { header: [{ runs: [{ text: '原页眉' }] }, { align: 'center', runs: [{ field: 'page' }] }] }
+    ]);
+    expect((metadata['blocks'] as Array<{ sectionIndex: number }>)[0]?.sectionIndex).toBe(0);
+  });
+
   it('writes a real PAGE field footer and registers it', () => {
     const result = engine.apply(blank(), [{ type: 'insertPageNumber', target: 'footer' }]).document;
     const archive = new OoxmlPackage(result);
@@ -131,6 +148,9 @@ describe('insertPageNumber', () => {
     expect(engine.apply(source, [{ type: 'insertPageNumber', target: 'header' }]).document).toEqual(
       source
     );
+    expect(engine.inspect(source).metadata['pageStories']).toEqual([
+      { header: [{ runs: [{ field: 'page' }] }] }
+    ]);
   });
 
   it('exposes a matching JSON schema that rejects unsupported targets', () => {

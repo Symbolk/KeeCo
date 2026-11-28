@@ -18,6 +18,7 @@ import {
   type WordFormatChange
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
+import { OfficeWordPageStory } from './OfficeWordPageStory';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
   Select as AntSelect,
@@ -3234,6 +3235,15 @@ export function OfficeTextEditor({
               }}
             >
               <span className="office-word-page-number">{pageIndex + 1}</span>
+              <OfficeWordPageStory
+                kind="header"
+                label={interfaceCopy('页眉')}
+                paragraphs={
+                  session.document?.result?.inspect?.pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]
+                    ?.header
+                }
+                pageNumber={pageIndex + 1}
+              />
               {pageBlocks.map((block) => {
                 if (block.type === 'paragraph') return renderParagraph(block);
                 const tableId = block.type === 'table' ? block.blockId : block.table;
@@ -3252,6 +3262,16 @@ export function OfficeTextEditor({
                   />
                 );
               })}
+              <OfficeWordPageStory
+                kind="footer"
+                label={interfaceCopy('页脚')}
+                paragraphs={
+                  session.document?.result?.inspect?.pageStories?.[
+                    pageBlocks.at(-1)?.sectionIndex ?? 0
+                  ]?.footer
+                }
+                pageNumber={pageIndex + 1}
+              />
             </article>
           ))}
         </div>

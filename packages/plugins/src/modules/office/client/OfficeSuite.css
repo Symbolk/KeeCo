@@ -107,6 +107,27 @@
     serif;
   color: #939ba8;
 }
+.office-word-story {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-inline: inherit;
+  font-size: 10pt;
+  line-height: 1.2;
+  white-space: pre-wrap;
+}
+.office-word-story.is-header {
+  top: 24px;
+}
+.office-word-story.is-footer {
+  bottom: 24px;
+}
+.office-word-story p {
+  margin: 0;
+}
+.office-word-paper:has(.office-word-story.is-footer) > .office-word-page-number {
+  display: none;
+}
 .office-word-paragraph[contenteditable] {
   min-height: 1.25em;
   white-space: pre-wrap;

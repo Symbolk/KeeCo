@@ -4425,6 +4425,86 @@ function sectionView(section: XmlElement): Record<string, unknown> {
   };
 }
 
+/** Read story text and evaluate PAGE at render time instead of using a stale
+ * cached field result (or dropping fields that have no cached result). */
+function pageStoryParagraphs(root: XmlElement): Array<Record<string, unknown>> {
+  const paragraphs: Array<Record<string, unknown>> = [];
+  walkElements(root, (paragraph) => {
+    if (paragraph.ns !== WORD || paragraph.localName !== 'p') return;
+    const runs: Array<{ text: string } | { field: 'page' }> = [];
+    const fields: Array<{ instruction: string; result: boolean }> = [];
+    const isPage = (instruction: string) => /^\s*PAGE(?:\s|$)/i.test(instruction);
+    const visit = (node: XmlElement): void => {
+      if (node.ns === WORD) {
+        if (node.localName === 'fldSimple' && isPage(attribute(node, 'instr'))) {
+          runs.push({ field: 'page' });
+          return;
+        }
+        if (node.localName === 'fldChar') {
+          const type = attribute(node, 'fldCharType');
+          if (type === 'begin') fields.push({ instruction: '', result: false });
+          else if (type === 'separate' || type === 'end') {
+            const field = fields.at(-1);
+            if (field && !field.result && isPage(field.instruction)) runs.push({ field: 'page' });
+            if (field) field.result = true;
+            if (type === 'end') fields.pop();
+          }
+          return;
+        }
+        if (node.localName === 'instrText') {
+          const field = fields.at(-1);
+          if (field && !field.result) field.instruction += nodeText(node);
+          return;
+        }
+        if (['t', 'tab', 'br', 'cr'].includes(node.localName)) {
+          if (!fields.some((field) => isPage(field.instruction))) {
+            runs.push({
+              text: node.localName === 't' ? nodeText(node) : node.localName === 'tab' ? '\t' : '\n'
+            });
+          }
+          return;
+        }
+      }
+      for (const item of node.children) if (item.kind === 'element') visit(item);
+    };
+    visit(paragraph);
+    if (runs.length) {
+      // headerChrome reads the first paragraph of its argument.
+      const chrome = headerChrome({ ...root, children: [paragraph] });
+      paragraphs.push({ ...chrome, runs });
+    }
+  });
+  return paragraphs;
+}
+
+function wordSections(body: XmlElement): XmlElement[] {
+  return body.children.flatMap((node) => {
+    if (node.kind !== 'element' || node.ns !== WORD) return [];
+    if (node.localName === 'sectPr') return [node];
+    const props = node.localName === 'p' ? child(node, 'pPr') : undefined;
+    const section = props ? child(props, 'sectPr') : undefined;
+    return section ? [section] : [];
+  });
+}
+
+function wordPageStories(
+  archive: OoxmlPackage,
+  sections: XmlElement[]
+): Array<Record<string, unknown>> {
+  const inherited: Record<string, Array<Record<string, unknown>>> = {};
+  return sections.map((section) => {
+    for (const kind of ['header', 'footer']) {
+      const reference = directChildren(section, WORD, `${kind}Reference`).find(
+        (node) => (attribute(node, 'type') || 'default') === 'default'
+      );
+      if (!reference) continue;
+      const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
+      inherited[kind] = part ? pageStoryParagraphs(parseXml(archive.part(part))) : [];
+    }
+    return { ...inherited };
+  });
+}
+
 function docxTemplateProfile(
   archive: OoxmlPackage,
   body: XmlElement,
@@ -5407,6 +5487,11 @@ export class DocxFormatEngine {
     if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
     const ids = paragraphIDs(root, body, documentPart);
     const imageReader = new WordImageReader(archive);
+    const sections = wordSections(body);
+    const sectionIndex = (node: XmlElement): number => {
+      const index = sections.findIndex((section) => section.end > node.start);
+      return index < 0 ? Math.max(0, sections.length - 1) : index;
+    };
     const linkTargets = wordLinkTargets(archive);
     const blocks: Array<Record<string, unknown>> = [];
     let tables = 0;
@@ -5433,6 +5518,7 @@ export class DocxFormatEngine {
             );
           blocks.push({
             ...paragraphView(node, blockId, owner ? 'cell' : 'paragraph', linkTargets, scopes),
+            sectionIndex: sectionIndex(node),
             ...(images.length ? { images } : {}),
             ...(owner ? { table: owner.table, row: owner.cell.row, column: owner.cell.column } : {})
           });
@@ -5446,7 +5532,7 @@ export class DocxFormatEngine {
           owner?.cell.children.push({ type: 'table', blockId });
           for (const { source, cell } of sources)
             appendContent(source, { table: blockId, cell }, depth + 1);
-          blocks.push({ ...view });
+          blocks.push({ ...view, sectionIndex: sectionIndex(node) });
         } else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName)) {
           appendContent(node, owner, depth + 1);
         }
@@ -5481,6 +5567,7 @@ export class DocxFormatEngine {
           kind: 'docx',
           title,
           blocks,
+          pageStories: wordPageStories(archive, sections),
           styles,
           pageLayout: pageLayout(body),
           statistics: { paragraphs, tables, characters },

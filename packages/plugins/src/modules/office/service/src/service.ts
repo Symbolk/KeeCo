@@ -1678,6 +1678,7 @@ export class OfficeService {
           'blocks',
           'styles',
           'pageLayout',
+          'pageStories',
           'statistics',
           'styleParts',
           'templateProfile',

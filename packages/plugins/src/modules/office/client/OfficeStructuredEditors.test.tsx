@@ -4926,6 +4926,29 @@ it.each(['header', 'footer'] as const)(
   'inserts a %s page number through the compact Insert menu',
   async (target) => {
     const label = target === 'header' ? '位于页眉' : '位于页脚';
+    vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+      if (operation === 'transact') {
+        view = {
+          ...view,
+          version: 2,
+          digest: 'word-2',
+          result: {
+            inspect: {
+              ...view.result?.inspect,
+              pageStories: [
+                {
+                  [target]: [
+                    { runs: [{ text: '原有内容' }] },
+                    { align: 'center', runs: [{ field: 'page' }] }
+                  ]
+                }
+              ]
+            }
+          }
+        };
+      }
+      return view;
+    });
     render(<OfficeDocumentEditor documentId="word" name="页码.docx" onClose={() => {}} />);
     fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
     fireEvent.click(screen.getByRole('button', { name: '菜单' }));
@@ -4943,6 +4966,13 @@ it.each(['header', 'footer'] as const)(
         expect.anything()
       )
     );
+    const story = await waitFor(() => {
+      const node = document.querySelector(`.office-word-story.is-${target}`);
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(story.textContent).toBe('原有内容1');
+    expect(story.querySelector('[data-word-page-field]')?.textContent).toBe('1');
   }
 );
 

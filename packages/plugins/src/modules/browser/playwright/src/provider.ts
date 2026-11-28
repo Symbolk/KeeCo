@@ -59,6 +59,7 @@ import {
   type LaunchOptions
 } from './launch.js';
 import { HeldBrowserDrag } from './human-drag.js';
+import { openNativeBrowser } from './native.js';
 import { BrowserPages } from './pages.js';
 import { TargetRegistry } from './targets.js';
 import { DiagnosticsCollector } from './diagnostics.js';
@@ -87,6 +88,7 @@ export function pinnedPlaywrightVersion(): string {
 }
 
 export interface PlaywrightProviderOptions {
+  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   readonly launch: LaunchOptions;
   readonly attachments: OwnedAttachmentPort;
   /** Host-registered attach endpoints (§10.3); empty/omitted = attach off. */
@@ -149,7 +151,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
   }
 
   describe(): Promise<ProviderCapabilities> {
-    const available = existsSync(chromium.executablePath());
+    const available = !!this.options.nativeBrowser || existsSync(chromium.executablePath());
     return Promise.resolve({
       ...this.described,
       available,
@@ -212,6 +214,15 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       });
       handleRef = `playwright-attach:${spec.resourceId}`;
       diagnosticsScope = { onlyPage: session.page };
+    } else if (this.options.nativeBrowser) {
+      session = await openNativeBrowser({
+        resourceId: spec.resourceId,
+        activationId: newEntityId(),
+        host: this.options.nativeBrowser,
+        options: this.options.launch,
+        signal
+      });
+      handleRef = `electron:${spec.resourceId}`;
     } else {
       session = await launchIsolatedBrowser({
         resourceId: spec.resourceId,
@@ -236,6 +247,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       !diagnosticsScope,
       () => {
         if (this.sessions.get(spec.resourceId) !== driver) return;
+        void session.native?.select(registry.page).catch(() => {});
         void driver.humanDrag?.cancel();
         driver.lastObservationRevision = 0;
         const previousCdp = driver.viewportCdp;
@@ -257,7 +269,8 @@ export class PlaywrightProvider implements BrowserDriverProvider {
           ).catch(() => {});
       },
       () => sessionGone(),
-      session.backgroundWindows
+      session.backgroundWindows,
+      session.native?.audible
     );
     const diagnostics = new DiagnosticsCollector(session.context, diagnosticsScope);
     const driver: DriverSession = {
@@ -323,6 +336,22 @@ export class PlaywrightProvider implements BrowserDriverProvider {
   /** Host-registered attach refs (§10.3); models quote these, never URLs. */
   registeredAttachRefs(): string[] {
     return (this.options.attach?.endpoints ?? []).map((endpoint) => endpoint.ref);
+  }
+
+  async nativePresentation(binding: ResourceBinding, interactive: boolean, expiresAt: number) {
+    const driver = this.sessions.get(binding.resourceId);
+    if (!driver?.session.native) return null;
+    this.requireSession(binding);
+    if (interactive) {
+      delete driver.requestedViewport;
+      delete driver.viewport;
+    }
+    await driver.session.native.select(driver.registry.page);
+    return driver.session.native.grant(interactive, expiresAt);
+  }
+
+  async inhibitNative(resourceId: string): Promise<void> {
+    await this.sessions.get(resourceId)?.session.native?.inhibit();
   }
 
   noteBinding(resourceId: string, binding: { activationId: string; generation: number }): void {
@@ -524,6 +553,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         'target_changed',
         'binding belongs to a replaced activation; reobserve on the new one'
       );
+    if (envelope.initiator !== 'human') await driver.session.native?.suspendInput();
     await driver.humanDrag?.cancel();
     const action = validated.action;
     const previousWheel = driver.wheelAnchor;
@@ -710,7 +740,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
   async navigate(
     binding: ResourceBinding,
     url: string,
-    options?: { timeoutMs?: number }
+    options?: { timeoutMs?: number; waitUntil?: 'commit' }
   ): Promise<{ url: string; revision: number }> {
     const driver = this.requireSession(binding);
     await driver.humanDrag?.cancel();
@@ -720,7 +750,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       page,
       () =>
         page.goto(url, {
-          waitUntil: 'domcontentloaded',
+          waitUntil: options?.waitUntil ?? 'domcontentloaded',
           timeout: options?.timeoutMs ?? 30_000
         }),
       () => null
@@ -778,6 +808,16 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       driver.registry.noteViewportChanged();
       delete driver.viewport;
       try {
+        if (driver.session.native) {
+          await driver.session.native.resize(viewport.width, viewport.height);
+          await page.waitForFunction(
+            ({ width, height }) => innerWidth === width && innerHeight === height,
+            viewport,
+            { timeout: 5000 }
+          );
+          if (driver.registry.page === page) driver.viewport = viewport;
+          continue;
+        }
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         // Playwright restores the native window while updating its cached viewport.
         if (driver.session.backgroundWindows) await minimizeHeadlessWindow(cdp);
@@ -803,6 +843,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
 
   async navigationInfo(binding: ResourceBinding) {
     const driver = this.requireSession(binding);
+    await driver.pages.refreshMedia();
     const page = driver.registry.page;
     const modalInfo = () => {
       const tabs = driver.pages.tabs();
@@ -862,21 +903,32 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope,
     budgetChars = READ_BUDGET_CHARS
-  ): Promise<{ text: string; truncated: boolean; revision: number }> {
+  ): Promise<{ text: string; truncated: boolean; revision: number; title: string; url: string }> {
     const driver = this.requireSession(binding);
     const page = driver.registry.page;
     const activity = envelope.initiator ? undefined : driver.pages.activity('read', envelope.fence);
     const snapshot = await driver.pages
       .untilDialog(
         page,
-        () => page.locator('body').ariaSnapshot(),
-        () => driver.pages.tabs().find((tab) => tab.active)?.dialog?.message ?? ''
+        async () => {
+          const [text, title] = await Promise.all([
+            page.locator('body').ariaSnapshot(),
+            page.title()
+          ]);
+          return { text, title: title.slice(0, 200), url: page.url() };
+        },
+        () => {
+          const tab = driver.pages.tabs().find((entry) => entry.active);
+          return { text: tab?.dialog?.message ?? '', title: tab?.title ?? '', url: page.url() };
+        }
       )
       .finally(activity?.finish);
     if (page !== driver.registry.page) throw Error('target_changed: page switched');
     return {
-      text: snapshot.slice(0, budgetChars),
-      truncated: snapshot.length > budgetChars,
+      title: snapshot.title,
+      url: snapshot.url,
+      text: snapshot.text.slice(0, budgetChars),
+      truncated: snapshot.text.length > budgetChars,
       revision: driver.registry.revision
     };
   }
@@ -1225,6 +1277,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     workflow?: { fence: number; readOnly: boolean; allowSameOriginPopups?: boolean }
   ): Promise<T> {
     const driver = this.requireSession(binding);
+    if (!workflow?.readOnly) await driver.session.native?.suspendInput();
     const page = driver.registry.page;
     const selection = driver.pages.selectionSignal;
     const popupScope = workflow?.allowSameOriginPopups

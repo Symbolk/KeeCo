@@ -1,3 +1,4 @@
+import { nativeBrowserRequestSchema } from '@keeco/contracts';
 import type { MeetingLaunchReceipt } from '@keeco/contracts';
 import {
   companionNotificationBatchSchema,
@@ -55,6 +56,7 @@ export interface HostControlSessionOptions {
   nonce: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
   onBatteryPower?: () => boolean;
@@ -157,9 +159,18 @@ export class HostControlSession {
       switch (envelope.op) {
         case 'hello':
           return this.handleHello(envelope);
+        case 'browser.native':
+          if (!this.options.nativeBrowser) throw Error('native_browser_unavailable');
+          return this.ok(
+            envelope.id,
+            await this.options.nativeBrowser.request(
+              nativeBrowserRequestSchema.parse(envelope.body['request'])
+            )
+          );
         case 'host.info':
           return this.ok(envelope.id, {
             ...this.options.hostInfo,
+            nativeBrowser: !!this.options.nativeBrowser,
             ...(this.options.syncCompanionNotifications
               ? {
                   companionNotifications: this.options.companionNotificationsAvailable?.() === true

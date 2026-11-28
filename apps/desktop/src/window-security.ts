@@ -13,14 +13,24 @@ export type TrustedOriginProvider = () => string | null;
 
 const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
 
-export function installWebContentsGuards(app: App, trustedOrigin: TrustedOriginProvider): void {
+export function installWebContentsGuards(
+  app: App,
+  trustedOrigin: TrustedOriginProvider,
+  nativeBrowser: (contents: WebContents) => boolean = () => false,
+  allowWebview: (
+    contents: WebContents,
+    preferences: Electron.WebPreferences,
+    params: Record<string, string>
+  ) => boolean = () => false
+): void {
   app.on('web-contents-created', (_event, contents: WebContents) => {
+    if (nativeBrowser(contents)) return;
     contents.setWindowOpenHandler(({ url }) => {
       openExternally(url, trustedOrigin());
       return { action: 'deny' };
     });
-    contents.on('will-attach-webview', (event) => {
-      event.preventDefault();
+    contents.on('will-attach-webview', (event, preferences, params) => {
+      if (!allowWebview(contents, preferences, params)) event.preventDefault();
     });
     const guardNavigation = (event: { preventDefault(): void }, url: string): void => {
       if (sameOrigin(url, trustedOrigin())) return;

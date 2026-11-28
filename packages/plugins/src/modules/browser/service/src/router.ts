@@ -174,7 +174,7 @@ export class ProviderRouter implements BrowserDriverProvider {
   async navigate(
     binding: ResourceBinding,
     url: string,
-    options?: { timeoutMs?: number }
+    options?: { timeoutMs?: number; waitUntil?: 'commit' }
   ): Promise<{ url: string; revision: number }> {
     return await this.routed(binding.providerId).navigate(binding, url, options);
   }

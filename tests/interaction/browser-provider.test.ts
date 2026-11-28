@@ -105,6 +105,62 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     expect(capabilities.fileTransfer).toEqual({ download: true, upload: true });
   });
 
+  it('can preview a committed navigation while a deferred script blocks DOMContentLoaded', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context,
+      url: site.baseUrl
+    });
+    if (!opened.opened) throw Error('browser did not open');
+    const { binding, resourceId } = opened;
+    const target = `${site.baseUrl}/preview`;
+    const script = `${site.baseUrl}/deferred.js`;
+    const release = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    const page = await provider.borrowApplicationPage(
+      binding,
+      async () => {},
+      async (value) => value as Page
+    );
+    await page.route(target, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<title>Early preview</title><script defer src="${script}"></script><h1>First paint</h1>`
+      })
+    );
+    await page.route(script, async (route) => {
+      requested.resolve();
+      await release.promise;
+      await route.fulfill({ contentType: 'application/javascript', body: '' });
+    });
+    try {
+      const navigation = await provider.navigate(binding, target, {
+        waitUntil: 'commit',
+        timeoutMs: 3000
+      });
+      expect(navigation.url).toBe(target);
+      await requested.promise;
+      await page.getByRole('heading', { name: 'First paint' }).waitFor();
+      expect(await page.evaluate(() => document.readyState)).not.toBe('complete');
+      const painted = Promise.withResolvers<void>();
+      const cast = await provider.startScreencast(resourceId, () => painted.resolve());
+      if (!cast) throw Error('browser had no frame source');
+      try {
+        await painted.promise;
+      } finally {
+        await cast.stop();
+      }
+    } finally {
+      release.resolve();
+      try {
+        await page.waitForLoadState('domcontentloaded', { timeout: 3000 });
+      } finally {
+        await service.stop({ resourceId, reason: 'model_stop' });
+      }
+    }
+  });
+
   it('tracks a HiDPI slider in both directions and releases it before handback fences late input', async () => {
     const context = runContext();
     const opened = await service.open({
@@ -455,7 +511,13 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     // The click's effect is real: aria read shows the status changed.
     const read = await service.read({ context, resourceId });
     expect('error' in read ? 'error' : 'text').toBe('text');
-    if (!('error' in read)) expect(read.text).toContain('submitted');
+    if (!('error' in read)) {
+      expect(read.text).toContain('submitted');
+      expect(read).toMatchObject({
+        title: 'KeeCo WP05 site',
+        url: expect.stringContaining(site.baseUrl)
+      });
+    }
 
     const stopped = await service.stop({ resourceId, reason: 'model_stop' });
     expect('error' in stopped ? 'error' : 'closed').toBe('closed');

@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 /** A plugin's execution record, including its dependencies and lifecycle details. */
 import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { useId, useRef, useState } from 'react';
@@ -35,8 +36,7 @@ export function PluginProcessRow({ row }: { row: SessionPluginRow }) {
           </PickerPopoverDialog>
         }
       >
-        <button
-          type="button"
+        <Button
           ref={trigger}
           className="sess-plugin-trigger"
           aria-label={pluginSpokenLabel(row)}
@@ -49,7 +49,7 @@ export function PluginProcessRow({ row }: { row: SessionPluginRow }) {
         >
           <SessionPluginTag name={row.name} product={row.product} />
           <PluginStateBadge row={row} />
-        </button>
+        </Button>
       </PickerPopover>
     </div>
   );

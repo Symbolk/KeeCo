@@ -163,10 +163,15 @@ describe('SessionStatusRow', () => {
     expect(manager.title).toBe('审阅员 · 由采购负责人分配');
     const done = within(dialog).getByRole('button', { name: '查看核算员的会话' });
     // A finished assignment shows how long it took; a working one keeps counting.
-    expect(done.textContent).toContain('核算员 · 已完成 · 1 分 10 秒');
-    expect(within(dialog).getByRole('button', { name: '查看资料员的会话' }).textContent).toContain(
-      '资料员 · 失败'
-    );
+    const metadata = done.querySelector('.sess-status-member-meta');
+    expect(Array.from(metadata?.children ?? []).map((field) => field.textContent)).toEqual([
+      '核算员',
+      '已完成',
+      '1 分 10 秒'
+    ]);
+    const failed = within(dialog).getByRole('button', { name: '查看资料员的会话' });
+    expect(within(failed).getByText('资料员')).toBeTruthy();
+    expect(within(failed).getByText('失败')).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: /graph/ })).toBeNull();
     fireEvent.click(manager);
     expect(onOpenMember).toHaveBeenCalledWith('delegation:manager', '审阅员');

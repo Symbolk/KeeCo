@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Bot, ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
@@ -266,13 +267,7 @@ export function CollaborationTasks({
             label: copy('依赖图'),
             children: view === 'graph' && (
               <>
-                <Suspense
-                  fallback={
-                    <StatusNotice as="p" tone="loading" role="status">
-                      {copy('正在加载…')}
-                    </StatusNotice>
-                  }
-                >
+                <Suspense fallback={<ContentState busy title={copy('正在加载…')} />}>
                   <TaskDependencyGraph tasks={visible} current={current?.id} select={select} />
                 </Suspense>
                 {partial && <p className="sess-muted">{copy('部分依赖任务不在当前视图中。')}</p>}

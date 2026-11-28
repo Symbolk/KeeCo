@@ -5,7 +5,7 @@ import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { ChatTurnProcess } from '@keeco/components/advanced/conversation/dsh/ChatTurnProcess';
 import type { ProcessEntry, TimelineEntry } from './timelinePresentation';
 import type { SessionItemView } from './types';
-import { callFamily, delegationGroups, hasPendingApproval } from './callPresentation';
+import { callFamily, delegationGroups, hasPendingApproval, record } from './callPresentation';
 import ConversationProcessFlow, { type GroupActivity } from './ConversationProcessFlow';
 
 /** A settled turn with a known result folds automatically in the foreground. */
@@ -55,6 +55,7 @@ export default function ProcessDisclosure({
     if (entry === answer) return true;
     if (entry.kind !== 'item') return false;
     if (entry.memberArrival) return true;
+    if (record(entry.item.payload)?.lastEventType === 'model.routing.applied') return true;
     if (process?.outcome === 'failed' && ['agent_message', 'plan'].includes(entry.item.kind))
       return true;
     if (entry.item.process?.status === 'waiting') return true;

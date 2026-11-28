@@ -1,3 +1,4 @@
+import { readHistoryTranscript } from '@keeco/agent-protocol';
 // Session/receipt/source-authority protocol tests. No model calls.
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
@@ -565,9 +566,14 @@ it('refuses a copied Data page in the native history container before assembly a
   await expect(assemble()).rejects.toThrow('session_evidence_source_denied');
   w.source.mockResolvedValue(true);
   const projected = await assemble();
-  expect(JSON.parse(JSON.parse(projected.text)[0].text).trace.result.value.content).toBe(
-    w.copyValue.content
+  const transcript = readHistoryTranscript(projected.text);
+  const receipt = transcript.find(
+    (entry) => entry.role === 'tool' && entry.toolName === 'agent.result'
   );
+  expect(receipt && JSON.parse(receipt.content)).toMatchObject({
+    outcome: 'succeeded',
+    result: { value: w.copyValue }
+  });
   w.source.mockResolvedValue(false);
   await expect(projected.validate()).rejects.toThrow('session_evidence_source_denied');
   w.source.mockResolvedValue(true);

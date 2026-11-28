@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { ASSET_I18N_NAMESPACE } from '@keeco/contracts';
+import { ASSET_I18N_NAMESPACE, pluginReleaseIcons } from '@keeco/contracts';
 import {
   importManifestPackage,
   parseAgentPluginPackage,
@@ -8,6 +8,7 @@ import {
 import {
   StandardPluginError,
   type StandardActor,
+  type StandardPackageSupply,
   type StandardPluginService,
   type StandardRevision
 } from '@keeco/plugin-platform';
@@ -42,6 +43,11 @@ export const linkeeMemOffer = {
   scope: async () => 'user' as const
 };
 
+export const shippedLinkeeMemIcon = pluginReleaseIcons(
+  linkeeMemOffer.agentPlugin,
+  linkeeMemOffer.agentPlugin.files
+).root;
+
 // The pre-rename package is still installed under this content digest. Its grants and
 // archived assets belong to that exact revision.
 export const previousLinkeeMemDigest =
@@ -59,17 +65,21 @@ const previousDigests = new Set([
   // The KeeCo manifest before the LinkeeOS catalog tag.
   'sha256:9b832a02384a7b3465ba146b37a6e42e2903ea042b35eb415eab64fd99297831',
   // Installed release before the manifest presentation fields were renamed.
-  'sha256:8e353a49359204b97bb0be7321a0e45cf6cc372cbb68e17a15beb063e469817a'
+  'sha256:8e353a49359204b97bb0be7321a0e45cf6cc372cbb68e17a15beb063e469817a',
+  // Last shipped revision with the previous artwork.
+  'sha256:7d694096a2a608a20767ad1c90d4d26426755f33754560350583f3885ff3df11'
 ]);
 
 export function archivedLinkeeMemCatalogSupply(
-  revision: Pick<StandardRevision, 'packageKey' | 'digest'>
+  revision: Pick<StandardRevision, 'packageKey' | 'digest'>,
+  current: StandardPackageSupply = linkeeMemOffer.agentPlugin
 ) {
   if (
     revision.packageKey === linkeeMemOffer.agentPlugin.packageKey &&
+    revision.packageKey === current.packageKey &&
     previousDigests.has(revision.digest)
   )
-    return linkeeMemOffer.agentPlugin;
+    return current;
 }
 
 export function isShippedLinkeeMemDigest(digest: string) {

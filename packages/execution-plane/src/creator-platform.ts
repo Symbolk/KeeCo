@@ -869,6 +869,10 @@ export function createPersonalCreatorServices(options: {
           /* A catalog entry does not establish permission or a usable route. */
         }
       }
+      const preferred = accessible.length
+        ? await resolveDefaultModelIdentifier(options.models, options.modelPolicy, actor)
+        : null;
+      const defaultModelId = accessible.find((model) => model.id === preferred)?.id ?? null;
       const inventory = (await skills.listSkills(actor.tenantId)).filter(
         (skill) =>
           skill.createdBy === actor.userId && skill.status === 'active' && skill.latestRevisionId
@@ -880,7 +884,7 @@ export function createPersonalCreatorServices(options: {
             const draft = await agents.getDraft(actor.tenantId, agent.id);
             return {
               id: agent.id,
-              i18n: agent.i18n,
+              ...(agent.i18n ? { i18n: agent.i18n } : {}),
               name: agent.name,
               expectedDraftVersion: draft.version,
               spec: draft.spec
@@ -903,12 +907,13 @@ export function createPersonalCreatorServices(options: {
           : [],
         agents: ownedAgents,
         models: accessible,
+        defaultModelId,
         // Connected inference resources are usable for Skill tests, not local Agent deployment.
         testModels: [...accessible, ...((await options.additionalTestModels?.list(actor)) ?? [])],
         skills: await Promise.all(
           inventory.map(async (skill) => ({
             id: skill.id,
-            i18n: skill.i18n,
+            ...(skill.i18n ? { i18n: skill.i18n } : {}),
             name: skill.name,
             description: skill.description,
             revisionId: skill.latestRevisionId,

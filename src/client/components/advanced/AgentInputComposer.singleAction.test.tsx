@@ -1,9 +1,13 @@
+import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
+import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControl';
 import { App as AntdApp } from 'antd';
 import { Plug } from 'lucide-react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '@keeco/shared/i18n';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
+
+setPermissionSlotViews(registerPermissionViews);
 
 afterEach(cleanup);
 

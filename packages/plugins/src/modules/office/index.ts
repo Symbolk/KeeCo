@@ -57,5 +57,10 @@ export {
 } from './evaluation.js';
 
 export * from '@keeco/office';
-export { officeBuiltinTools, officeToolDefinitions } from './tools.js';
+export { officeBuiltinTools, officeToolDefinitions, type OfficeNativeAuthorizer } from './tools.js';
 export { officeOperationActivities, officeSessionActivity } from './session-activity.js';
+export { OFFICE_USE_WRITING_GUIDANCE, openOfficeUseWrites } from './writing.js';
+export * from './session-tool.js';
+export * from './session-tool-sqlite.js';
+export { documentReviewScope, verifySessionDocumentReferences } from './document-reference.js';
+export { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';

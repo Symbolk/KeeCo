@@ -84,7 +84,7 @@ async function fixture(lane: ReceiptLane) {
     const runId = options.runId ?? 'origin-run';
     const succeeded = options.succeeded ?? true;
     const result = { documentId: DOCUMENT, version, digest: `sha256:${digest}` };
-    const capability = options.capability ?? 'session.office';
+    const capability = options.capability ?? 'office.use';
     if (lane === 'agent_calls') {
       await pool.query(
         `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at)
@@ -125,7 +125,7 @@ async function fixture(lane: ReceiptLane) {
       runId: 'current-run',
       tenantId,
       mode: 'on_demand',
-      capabilityId: 'session.office',
+      capabilityId: 'office.use',
       arguments: { operation: 'transact', arguments: { documentId: DOCUMENT, commands: [] } }
     });
   return { pool, revision, receipt, waiver };

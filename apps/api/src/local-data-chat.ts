@@ -29,7 +29,8 @@ import type {
   TrustedServicePin
 } from '@keeco/plugin-platform';
 import { StandardPluginError, trustedServiceArtifactRetainer } from '@keeco/plugin-platform';
-import { shippedBundleReferences } from '@keeco/plugins/composition';
+import { shippedBundleIcon, shippedBundleReferences } from '@keeco/plugins/composition';
+import { bundleEntryCatalog } from '@keeco/plugins/composition/catalog-metadata';
 import {
   DataAnswerLedger,
   DataPublications,
@@ -104,6 +105,42 @@ import {
 } from './local-data-model-sources.js';
 import { dataGenerationBody, localDataGateway } from './local-data-models.js';
 const DATA_PACKAGE_NAME = 'keeco-data';
+const dataCopy = bundleEntryCatalog.get('keeco-data-chat');
+const dataName = dataCopy?.name ?? 'DataMind';
+const dataIcon = shippedBundleIcon('@keeco/plugins/data');
+const dataReferences = shippedBundleReferences('@keeco/plugins/data');
+const dataProduct: CordisPluginDocument['product'] = {
+  sourceNamespace: 'keeco-data',
+  packageKey: DATA_PACKAGE_NAME,
+  ...(dataIcon ? { icon: dataIcon } : {}),
+  ...(dataReferences ? { references: dataReferences } : {}),
+  ...assetLocalization({
+    name: dataName,
+    summary: '查询文档、关系和表格，核对原文依据。',
+    i18n: {
+      defaultLocale: 'zh-CN',
+      translations: {
+        'zh-CN': {
+          name: dataName,
+          summary: '查询文档、关系和表格，核对原文依据。'
+        },
+        en: {
+          name: dataCopy?.english?.[0] ?? 'DataMind',
+          summary:
+            'Connect data, query across documents, relationships and tables, and verify original evidence.'
+        }
+      }
+    }
+  }),
+  documentation:
+    'DataMind 默认供普通会话使用，支持文档与表格的跨文件查询、计算和原文证据核验。权限撤销后不能发起相应数据操作，已接入的资料不会被删除；可在“资料 → 已接入资料”中查看和移除。\n\n使用会话所选的生成模型；语义检索需要另行选择可用的 embedding 模型，未配置时仍可使用明确标记的词法检索。仅处理本会话或明确指定的资料，不自动扫描全部文件。查看、接入和查询的授权仍分别校验。',
+  publisher: 'KeeCo',
+  publisherOrigin: 'first-party',
+  distributionSource: 'bundled',
+  delivery: 'builtin-static',
+  sceneTags: ['数据', '证据'],
+  contracts: ['cordis.plugin']
+};
 
 const actorOf = (principal: ExecutionPrincipal): StandardActor => ({
   tenantId: principal.tenantId,
@@ -1260,6 +1297,7 @@ export async function mountLocalDataChat(options: {
     const entry = await selected(principal, selection, metadataOnly);
     const pin = dataPluginContextOf(entry)!;
     return {
+      product: dataProduct,
       composition: [entry],
       tools: dataChatCapabilities
         .filter((c) => selection.operations.includes(c.id))
@@ -1328,7 +1366,6 @@ export async function mountLocalDataChat(options: {
     if (application && !metadataOnly) await requirePlugin().assert(actor, application);
     const enabled = !!application;
     publish(enabled);
-    const references = shippedBundleReferences('@keeco/plugins/data');
     const selection = {
       cordis: { sourceNamespace: 'keeco-data', packageKey: DATA_PACKAGE_NAME },
       operations: Object.keys(dataChatSchemas)
@@ -1336,37 +1373,7 @@ export async function mountLocalDataChat(options: {
     return [
       {
         schemaVersion: 'keeco.plugin.display/v4',
-        product: {
-          sourceNamespace: 'keeco-data',
-          packageKey: DATA_PACKAGE_NAME,
-          ...(references ? { references } : {}),
-          ...assetLocalization({
-            name: 'DataMind',
-            summary: '查询文档、关系和表格，核对原文依据。',
-            i18n: {
-              defaultLocale: 'zh-CN',
-              translations: {
-                'zh-CN': {
-                  name: 'DataMind',
-                  summary: '查询文档、关系和表格，核对原文依据。'
-                },
-                en: {
-                  name: 'DataMind',
-                  summary:
-                    'Connect data, query across documents, relationships and tables, and verify original evidence.'
-                }
-              }
-            }
-          }),
-          documentation:
-            'DataMind 默认供普通会话使用，支持文档与表格的跨文件查询、计算和原文证据核验。权限撤销后不能发起相应数据操作，已接入的资料不会被删除；可在“资料 → 已接入资料”中查看和移除。\n\n使用会话所选的生成模型；语义检索需要另行选择可用的 embedding 模型，未配置时仍可使用明确标记的词法检索。仅处理本会话或明确指定的资料，不自动扫描全部文件。查看、接入和查询的授权仍分别校验。',
-          publisher: 'KeeCo',
-          publisherOrigin: 'first-party',
-          distributionSource: 'bundled',
-          delivery: 'builtin-static',
-          sceneTags: ['数据', '证据'],
-          contracts: ['cordis.plugin']
-        },
+        product: dataProduct,
         release: null,
         context: {
           kind: 'public',

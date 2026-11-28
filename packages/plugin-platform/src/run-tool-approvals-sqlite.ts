@@ -51,6 +51,7 @@ interface ApprovalRow {
   readonly arguments_digest: string;
   readonly arguments_json: string | null;
   readonly reason: string | null;
+  readonly explanation: string | null;
   readonly status: string;
   readonly writer_fence: string;
   readonly requested_at: string;
@@ -69,6 +70,7 @@ function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
     runtimeSessionId: row.runtime_session_id,
     callId: row.call_id,
     toolName: row.tool_name,
+    explanation: row.explanation,
     argumentsDigest: row.arguments_digest,
     argumentsJson: row.arguments_json,
     ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(
@@ -86,7 +88,7 @@ function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
 }
 
 const APPROVAL_COLUMNS = `run_id, runtime_session_id, call_id, tool_name, arguments_digest,
-  arguments_json, reason, status, writer_fence, requested_at, expires_at, decided_at, decided_by`;
+  arguments_json, reason, explanation, status, writer_fence, requested_at, expires_at, decided_at, decided_by`;
 
 /** How often a waiting dispatch polls the row (bounded by expires_at). */
 const APPROVAL_POLL_MS = 250;
@@ -114,6 +116,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly explanation?: string | null;
     readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
@@ -157,7 +160,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
         const change = reconcileBridgedApproval(existing, decision, input, policy);
         if (change) {
           await this.database.query(
-            `UPDATE agent_run_tool_approvals SET status=?, decided_at=?, decided_by=?, policy_revision=?, reason=?
+            `UPDATE agent_run_tool_approvals SET status=?, decided_at=?, decided_by=?, policy_revision=?, reason=?, explanation=?
              WHERE run_id=? AND call_id=? AND status=? AND decided_by IS ?`,
             [
               change.status,
@@ -165,6 +168,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
               change.approver,
               change.revision,
               change.reason,
+              input.explanation ?? null,
               input.runId,
               input.callId,
               existing.status,
@@ -195,8 +199,8 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
         `INSERT INTO agent_run_tool_approvals
            (run_id, runtime_session_id, call_id, tool_name, arguments_digest,
             arguments_json, reason, status, writer_fence, requested_at, expires_at,
-            policy_revision, decided_at, decided_by, policy_side_effect)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            policy_revision, decided_at, decided_by, policy_side_effect, explanation)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.runId,
           input.runtimeSessionId,
@@ -212,7 +216,8 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
           decision.revision,
           decision.approver ? now : null,
           decision.approver,
-          input.policySideEffect ?? null
+          input.policySideEffect ?? null,
+          input.explanation ?? null
         ]
       );
       const inserted = (

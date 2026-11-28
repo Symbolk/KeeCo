@@ -678,7 +678,11 @@ describePg('production API and worker execution composition', () => {
               workspaceId: config.runtime.workspaceId,
               nativeTools: lane.nativeTools,
               resolveAgent: lane.resolveAgent,
-              session: { store: sessionStore, admission, documents: lane.documents }
+              session: {
+                store: sessionStore,
+                admission,
+                verifyDocumentReferences: lane.verifyDocumentReferences
+              }
             });
             const sessions: SessionService = new SessionService({
               store: sessionStore,

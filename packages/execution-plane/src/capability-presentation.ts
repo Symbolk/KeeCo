@@ -31,8 +31,6 @@ const copy: Record<string, readonly [string, string]> = {
     '推荐会话与项目入口',
     '查找合适的会话或项目，提供由你点击确认的打开或创建建议。'
   ],
-  'session.continuation': ['推荐后续会话', '查找你有权访问的会话，提供继续工作的入口。'],
-  'session.meeting.read': ['读取会议原文', '核对当前会议的转写和记录。'],
   'agenda.events.read': ['读取日程', '读取本机个人日程；外部日历须另有有效授权。'],
   'agenda.events.update': ['修改外部日程', '修改已授权外部日历中已读取的日程；变更会写回原处。'],
   'agenda.events.delete': ['删除外部日程', '删除已授权外部日历中已读取的日程；会影响原始日历。'],
@@ -40,9 +38,6 @@ const copy: Record<string, readonly [string, string]> = {
     '创建 KeeCo 日程',
     '在本机创建个人日程；不写入外部日历，不发送会议邀请。'
   ],
-  'session.meeting.next': ['等待新增转写', '接收当前会议后续的转写内容。'],
-  'session.meeting.update': ['更新会议记录', '保存会议要点及对应的原文依据。'],
-  'session.attachment.read': ['读取会话附件', '读取你提供的附件内容，包括文档结构和 PDF 页面。'],
   'session.delegation.events': ['查看委托事件', '读取任务事件与待审批操作。'],
   'session.delegation.respond': ['回应委托审批', '回应具体操作的审批请求。'],
   'session.targets': ['查找任务执行设备', '查看已获准的执行设备及授权范围。'],
@@ -50,13 +45,7 @@ const copy: Record<string, readonly [string, string]> = {
   'session.delegate': ['分派协作子任务', '将明确的子任务交给其他智能体，沿用当前任务的权限范围。'],
   'session.delegations': ['查看协作任务进度', '查看已分派子任务的状态和已完成的结果。'],
   'session.evidence.read': ['查阅历史操作依据', '读取仍有权访问的历史操作记录，核对原始结果。'],
-  'session.model.embed': ['使用向量模型', '调用你已获准的模型，将内容转换为用于检索和比较的向量。'],
-  'session.model.media': [
-    '生成和处理多媒体',
-    '使用已获准的模型生成图片、处理语音或完成其他媒体任务。'
-  ],
   'session.prompt': ['了解你的偏好与目标', '在合适的时候向你提问，帮助后续协作更符合你的目标。'],
-  'session.question': ['向你提问与确认', '在会话中提出问题，等待你的答复后继续任务。'],
   'session.resource.link': ['关联会话资料', '将已有且有权访问的资料版本关联到当前会话。'],
   'session.resource.read': ['读取会话资料', '读取已关联到当前会话的资料，保持所引用的版本一致。'],
   'session.surface.publish': ['展示会话交互内容', '在会话里展示表单、图表等内容，支持查看和交互。'],
@@ -64,7 +53,7 @@ const copy: Record<string, readonly [string, string]> = {
     '自动整理当前会话名称',
     '为当前会话生成简短标题，不会覆盖你已选定或通过管理功能设置的名称。'
   ],
-  'session.office': ['处理会话中的办公文档', '读取和编辑当前会话中获准使用的文档及选中内容。'],
+  'office.use': ['处理会话中的办公文档', '读取和编辑当前会话中获准使用的文档及选中内容。'],
   'files.list': ['浏览个人文件', '查看个人资料中的文件和目录，按名称查找资料。'],
   'files.read': ['查看文件信息', '查看文件信息和文本预览，方便选择要处理的资料。'],
   'files.manage': [
@@ -173,18 +162,6 @@ const english: Record<string, readonly [string, string]> = {
     'Cancel a delegated task',
     'Request cancellation; the target receipt confirms the outcome.'
   ],
-  'session.meeting.read': [
-    'Read meeting transcript',
-    'Read the current meeting transcript and notes.'
-  ],
-  'session.meeting.next': [
-    'Wait for new transcript',
-    'Receive subsequent transcript from the current meeting.'
-  ],
-  'session.meeting.update': [
-    'Update meeting notes',
-    'Save meeting points with their source references.'
-  ],
   'skill.list_installed': [
     'List installed skills and usable versions',
     'Read the skill registry by name or source.'
@@ -217,7 +194,6 @@ const english: Record<string, readonly [string, string]> = {
     'Display an interactive interface',
     'Present forms, cards and interactive content in the conversation.'
   ],
-  'session.question': ['Ask a question', 'Ask the user a question and wait for their answer.'],
   'session.delegate': [
     'Delegate a task',
     'Assign a defined subtask to an agent within the current authorization scope.'
@@ -225,10 +201,6 @@ const english: Record<string, readonly [string, string]> = {
   'session.delegations': [
     'Read delegated task status',
     'Read the progress and results of delegated tasks.'
-  ],
-  'session.attachment.read': [
-    'Read a conversation attachment',
-    'Read attached documents and PDF pages.'
   ],
   'session.resource.read': [
     'Read conversation resources',
@@ -238,7 +210,7 @@ const english: Record<string, readonly [string, string]> = {
     'Attach a resource',
     'Attach an authorized existing resource version to this conversation.'
   ],
-  'session.office': [
+  'office.use': [
     'Work with documents',
     'Read and edit authorized documents and selections in this conversation.'
   ],
@@ -327,21 +299,9 @@ Object.assign(english, {
     'Suggest conversations and projects',
     'Find relevant conversations or projects and offer explicit navigation choices.'
   ],
-  'session.continuation': [
-    'Suggest a follow-up conversation',
-    'Find authorized conversations where work can continue.'
-  ],
   'session.evidence.read': [
     'Read execution evidence',
     'Read authorized historical operation records and original results.'
-  ],
-  'session.model.embed': [
-    'Create embeddings',
-    'Use an authorized model to embed content for retrieval and comparison.'
-  ],
-  'session.model.media': [
-    'Generate and process media',
-    'Use authorized models for images, speech and other media tasks.'
   ],
   'session.prompt': [
     'Ask about preferences and goals',
@@ -632,6 +592,8 @@ export function capabilityLocalization(
 ): AssetLocalization {
   const zh = copy[id];
   const en = english[id];
+  const zhDescription = zh?.[1] ?? localizedAssetField(display, 'summary', 'zh-CN');
+  const enDescription = en?.[1] ?? localizedAssetField(display, 'summary', 'en');
   const registeredName = (language: string) =>
     localizedAssetField(
       display,
@@ -643,19 +605,19 @@ export function capabilityLocalization(
     {
       name: registeredName('zh-CN'),
       description:
-        en?.[1] ??
-        zh?.[1] ??
+        enDescription ||
+        zhDescription ||
         localizedAssetField(capabilityPresentation(id, display), 'description'),
       i18n: {
         defaultLocale: 'zh-CN',
         translations: {
           'zh-CN': {
             name: zh?.[0] ?? registeredName('zh-CN'),
-            ...(zh ? { description: zh[1] } : {})
+            ...(zhDescription ? { description: zhDescription } : {})
           },
           en: {
             name: en?.[0] ?? registeredName('en'),
-            ...(en ? { description: en[1] } : {})
+            ...(enDescription ? { description: enDescription } : {})
           }
         }
       }

@@ -481,10 +481,10 @@ async function world(
       const trace = {
         runId: sourceId,
         callId: id,
-        tool: 'session.office',
+        tool: 'office.use',
         outcome: 'succeeded',
         result: {},
-        invocation: { id, name: 'session.office', arguments: '{}' }
+        invocation: { id, name: 'office.use', arguments: '{}' }
       };
       laterTraces.set(id, trace);
       const reference = `call:${id}`;

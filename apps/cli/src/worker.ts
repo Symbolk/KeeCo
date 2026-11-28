@@ -2,7 +2,7 @@ import { CompanionNotifications, createCompanionWebPush } from '@keeco/h2h';
 import { SecretsBox } from '@keeco/secrets';
 import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
-import { MEETING_RESEARCH_TOOLS, meetingResearchBasisSchema } from '@keeco/contracts';
+import { meetingServiceFirstInputTools, meetingServiceToolScope } from '@keeco/plugins/meeting';
 import { readResourceIdentity } from '@keeco/identity';
 import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/meeting';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
@@ -583,7 +583,7 @@ export async function workerCommand(
         session: {
           store,
           admission,
-          documents: lane.documents,
+          verifyDocumentReferences: lane.verifyDocumentReferences,
           resources,
           attachments: documentAttachments,
           ...(lane.office
@@ -599,7 +599,9 @@ export async function workerCommand(
         runs: lane.service,
         runStore,
         workspaceId: config.runtime.workspaceId,
-        nativeTools: lane.nativeTools
+        nativeTools: lane.nativeTools,
+        documentReferenceTools: lane.documentReferenceTools,
+        serviceToolScope: meetingServiceToolScope
       });
       // G1: late-bound fan-out — delegations below consumes this service;
       // the hook fires at runtime, never at construction.
@@ -696,16 +698,7 @@ export async function workerCommand(
             )?.executionBinding ?? null
           );
         },
-        firstInputCapabilities: (input) =>
-          input.actorType === 'service' &&
-          input.actorId === 'meeting-research' &&
-          meetingResearchBasisSchema.safeParse(
-            (input.authorityCeiling as { meetingResearch?: unknown } | null)?.meetingResearch
-          ).success
-            ? lane.nativeTools.filter((id) =>
-                (MEETING_RESEARCH_TOOLS as readonly string[]).includes(id)
-              )
-            : null,
+        firstInputCapabilities: (input) => meetingServiceFirstInputTools(input, lane.nativeTools),
         mainlineFacts: async (scope, sessionId) => {
           const session = await store.getSession(scope, sessionId);
           if (!session?.mainRunId) return null;

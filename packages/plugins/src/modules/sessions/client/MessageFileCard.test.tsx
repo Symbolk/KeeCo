@@ -61,7 +61,8 @@ it('shows a previewable file card with direct download and more actions', async 
   render(<MessageFileCard attachmentId="file" fallbackName="下载 office-aabbcc.pptx" />);
   const file = await screen.findByRole('region', { name: '文件：班组管理.pptx' });
   expect(within(file).getByText('P')).toBeTruthy();
-  expect(screen.getByText('PPTX · 28 KB')).toBeTruthy();
+  expect(screen.getByText('PPTX')).toBeTruthy();
+  expect(screen.getByText('28 KB')).toBeTruthy();
   const card = screen.getByRole('button', { name: '打开 班组管理.pptx' });
   expect(card.tagName).toBe('BUTTON');
   expect(card.getAttribute('type')).toBe('button');
@@ -247,10 +248,10 @@ it('keeps the original downloadable and retries failed parsing in place', async 
     createdAt: ''
   });
   render(<MessageFileCard attachmentId="file" fallbackName="scan.pdf" />);
-  expect(await screen.findByText('PDF · 10 B · 解析失败')).toBeTruthy();
+  expect(await screen.findByText('解析失败')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重新解析 scan.pdf' }));
   await waitFor(() => expect(retryAgentAttachmentParsing).toHaveBeenCalledWith('file'));
-  await waitFor(() => expect(screen.queryByText('PDF · 10 B · 解析失败')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('解析失败')).toBeNull());
   expect(screen.getByRole('button', { name: '下载 scan.pdf' })).toBeTruthy();
 });
 
@@ -369,12 +370,12 @@ it('refreshes a pending attachment after background parsing completes', async ()
   await act(async () => {
     await Promise.resolve();
   });
-  expect(screen.getByText('PDF · 10 B · 待解析')).toBeTruthy();
+  expect(screen.getByText('待解析')).toBeTruthy();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(3000);
   });
   expect(getAgentAttachment).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText('PDF · 10 B · 待解析')).toBeNull();
+  expect(screen.queryByText('待解析')).toBeNull();
 });
 
 // ---- Full-text reader (G5: same content digest + same parse version) --------------------
@@ -514,7 +515,7 @@ it('keeps the full-text reader off attachments without a ready parse', async () 
     createdAt: ''
   });
   render(<MessageFileCard attachmentId="file" fallbackName="scan.pdf" />);
-  expect(await screen.findByText('PDF · 10 B · 待解析')).toBeTruthy();
+  expect(await screen.findByText('待解析')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '读取全文 scan.pdf' })).toBeNull();
 });
 

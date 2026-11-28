@@ -554,7 +554,7 @@ export class InMemoryRunStore implements RunStore {
           runId: run.id,
           taskId: this.taskIdForRun(run.id),
           kind: intent.kind,
-          status: 'intended',
+          status: intent.preDispatchError ? 'failed' : 'intended',
           capabilityId: intent.capabilityId,
           capabilityVersion: intent.capabilityVersion,
           input: intent.input,
@@ -564,11 +564,12 @@ export class InMemoryRunStore implements RunStore {
           sideEffect: intent.sideEffect,
           deadlineAt: intent.deadlineAt,
           result: null,
-          error: null,
+          error: intent.preDispatchError ?? null,
           createdAt: now,
           updatedAt: now
         };
-        call.approval = createCallApproval(run, call, intent.approvalWaiver);
+        if (!intent.preDispatchError)
+          call.approval = createCallApproval(run, call, intent.approvalWaiver);
         return call;
       });
       const checkpoint: CheckpointRecord | null = input.checkpoint
@@ -607,6 +608,10 @@ export class InMemoryRunStore implements RunStore {
       if (checkpoint) this.checkpoints.set(checkpoint.id, checkpoint);
       for (const call of calls) {
         this.calls.set(call.id, call);
+        if (call.status === 'failed') {
+          this.emit(run.id, 'call.failed', { callId: call.id, code: call.error!.code }, now);
+          continue;
+        }
         this.outbox.push({
           id: this.nextOutboxId++,
           runId: run.id,
@@ -683,7 +688,7 @@ export class InMemoryRunStore implements RunStore {
         runId: run.id,
         taskId: this.taskIdForRun(run.id),
         kind: input.kind,
-        status: 'intended',
+        status: input.preDispatchError ? 'failed' : 'intended',
         capabilityId: input.capabilityId,
         capabilityVersion: input.capabilityVersion,
         input: clone(input.input),
@@ -693,11 +698,12 @@ export class InMemoryRunStore implements RunStore {
         sideEffect: input.sideEffect,
         deadlineAt: input.deadlineAt,
         result: null,
-        error: null,
+        error: input.preDispatchError ?? null,
         createdAt: input.now,
         updatedAt: input.now
       };
-      call.approval = createCallApproval(run, call, input.approvalWaiver);
+      if (!input.preDispatchError)
+        call.approval = createCallApproval(run, call, input.approvalWaiver);
       this.calls.set(call.id, call);
       if (call.approval?.status === 'pending')
         this.emit(
@@ -708,6 +714,15 @@ export class InMemoryRunStore implements RunStore {
         );
       run.usage.callsCreated += 1;
       run.updatedAt = input.now;
+      if (input.preDispatchError) {
+        this.emit(
+          run.id,
+          'call.failed',
+          { callId: call.id, code: input.preDispatchError.code },
+          input.now
+        );
+        return { outcome: 'created', call: clone(call) } satisfies CreateCallResult;
+      }
       this.outbox.push({
         id: this.nextOutboxId++,
         runId: run.id,

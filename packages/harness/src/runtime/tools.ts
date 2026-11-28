@@ -1427,6 +1427,7 @@ export interface ToolDefinition extends ToolSchema {
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   /** Presentation category. Never enters the model's schema or grants execution. */
   readonly activity?: SessionActivityAction;
+  readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Declared resource requirements. The host and resource owner still authorize each call. */
@@ -2493,6 +2494,7 @@ export class ToolRuntime extends Service {
     readonly executionPin?: ToolDefinition['executionPin'];
     readonly display?: ToolDefinition['display'];
     readonly activity?: SessionActivityAction;
+    readonly sessionRole?: ToolDefinition['sessionRole'];
     readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
   } | null {
     const definition = this.pinnedDefinitions.get(exec.token);
@@ -2506,6 +2508,7 @@ export class ToolRuntime extends Service {
       name: definition.name,
       ...(definition.display ? { display: migrateToolDisplay(definition.display) } : {}),
       ...(activity ? { activity } : {}),
+      ...(definition.sessionRole ? { sessionRole: definition.sessionRole } : {}),
       parameters: input.schema,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown'

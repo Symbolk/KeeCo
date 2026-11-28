@@ -30,6 +30,7 @@ import {
   type BridgedAgentRun,
   type BridgeApprovals,
   type BridgeToolPreparation,
+  type ModelReceiptProjector,
   type SessionPreviewPort
 } from './runs.js';
 import type {
@@ -82,7 +83,7 @@ export interface RunOrchestratorOptions {
    */
   readonly preview?: SessionPreviewPort;
   /** Awaited after the model receipt commit, before its tools may run. */
-  readonly committedModel?: (runId: string, callId: string) => Promise<void>;
+  readonly committedModel?: ModelReceiptProjector;
 }
 
 /**

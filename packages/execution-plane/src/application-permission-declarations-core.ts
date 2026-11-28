@@ -5,7 +5,7 @@ import {
   type DeclarationContext,
   type DeclarationContextFactory
 } from './application-declaration-context.js';
-import { meetingApplicationLaneGuards } from './meeting-application-lane.js';
+import { applicationLaneGuards } from './application-lane-guards.js';
 import {
   sameLocalOwnerExecutionAuthority,
   type NativeToolPreparationReference
@@ -626,7 +626,7 @@ export class SqliteApplicationPermissionDeclarations {
   }
   private async current(run: RunRecord, capability: string) {
     const live = await this.runs.getRun(run.id);
-    const meetingLane = live ? await meetingApplicationLaneGuards(this.db, live, capability) : null;
+    const meetingLane = live ? await applicationLaneGuards(this.db, live, capability) : null;
     const subjectGuards = live
       ? ((await this.runs.nativeSessionSubjectGuards?.(live)) ?? meetingLane)
       : null;

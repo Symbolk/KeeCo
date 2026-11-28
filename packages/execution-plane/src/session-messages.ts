@@ -554,31 +554,34 @@ export function readSessionModelMessage(
     return null;
   const result = call.receipt.result as
     { text?: unknown; toolCalls?: { name: string; arguments?: string }[] } | undefined;
-  const calls =
-    call.receipt.blocks?.filter((block) => block.type === 'tool-call') ?? result?.toolCalls;
-  if (
+  const blocks = call.receipt.blocks;
+  const calls = blocks?.filter((block) => block.type === 'tool-call') ?? result?.toolCalls;
+  const lookupOnly =
     call.receipt.outcome === 'succeeded' &&
     Array.isArray(calls) &&
-    calls.length &&
-    calls.every(isRoutineLookup)
-  )
-    return null;
-  const text = Array.isArray(call.receipt.blocks)
-    ? call.receipt.blocks
-        .flatMap((block) =>
-          block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
-        )
-        .join('')
-    : typeof result?.text === 'string'
-      ? result.text
-      : '';
-  const reasoningSummary = call.receipt.blocks
+    calls.length > 0 &&
+    calls.every(isRoutineLookup);
+  const reasoningSummary = blocks
     ?.flatMap((block) =>
       block.type === 'reasoning' && block.publicSummary === true && typeof block.text === 'string'
         ? [block.text]
         : []
     )
     .join('');
+  // Catalogue preambles stay out of the reply. The public process summary
+  // has its own timeline content and must survive the receipt handoff.
+  if (lookupOnly && !reasoningSummary) return null;
+  const text = lookupOnly
+    ? ''
+    : Array.isArray(blocks)
+      ? blocks
+          .flatMap((block) =>
+            block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
+          )
+          .join('')
+      : typeof result?.text === 'string'
+        ? result.text
+        : '';
   return {
     text,
     ...(reasoningSummary ? { reasoningSummary } : {}),
@@ -601,21 +604,22 @@ export function readSessionAssistantMessage(
 /** Rebuildable projection from an existing, fenced dispatch receipt. No text
  * is duplicated in the event log; authorized reads hydrate from that receipt.
  * The dispatch's original start time keeps replies and tools in causal order
- * even when a worker projects several completed calls in one recovery pass. */
+ * even when a worker projects several completed calls in one recovery pass.
+ * Returns false when the receipt does not produce a conversation message. */
 export async function projectSessionModelMessage(
   store: SessionStore,
   scope: { tenantId: string },
   sessionId: string,
   run: { runId: string; runRole: string; sourceInputSeq?: number; answeringInputSeq?: number },
   call: CallCorrelationRecord
-): Promise<void> {
+): Promise<boolean> {
   const message = readSessionAssistantMessage(call);
   if (
     (!message?.text && !message?.reasoningSummary) ||
     !call.receiptRecordedAt ||
     run.runRole === 'child'
   )
-    return;
+    return false;
   const itemId = sessionModelMessageItemId(run.runId, call.callId);
   const eventId = `${itemId}:receipt`;
   await store.appendEvents(scope, sessionId, [
@@ -645,6 +649,7 @@ export async function projectSessionModelMessage(
       occurredAt: new Date(call.receiptRecordedAt)
     }
   ]);
+  return true;
 }
 
 /** Commit the public message before the loop may dispatch tools from that reply.
@@ -655,17 +660,17 @@ export function createSessionModelReceiptProjector(
   store: SessionStore,
   runs: { getRun(id: string): Promise<RunRecord | null> },
   ledger: Pick<import('@keeco/harness').RunLedgerPort, 'loadCorrelations'>
-): (runId: string, callId: string) => Promise<void> {
+): (runId: string, callId: string) => Promise<boolean> {
   return async (runId, callId) => {
     const run = await runs.getRun(runId);
     const context = run?.input.sessionContext;
-    if (!run || !context || run.runRole === 'child') return;
+    if (!run || !context || run.runRole === 'child') return false;
     const call = (await ledger.loadCorrelations(runId, [callId])).find(
       (row) => row.callId === callId
     );
     if (!call || call.kind !== 'model' || call.dispatchState !== 'completed' || !call.receipt)
       throw new Error('session_model_receipt_unavailable');
-    await projectSessionModelMessage(
+    return projectSessionModelMessage(
       store,
       { tenantId: run.tenantId },
       context.sessionId,

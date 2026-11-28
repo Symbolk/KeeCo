@@ -55,19 +55,21 @@ it.each([false, true])(
   }
 );
 
-it('reconciles a recovered mainline delivery after restart without losing its text, position or input identity', async () => {
+it('reconciles a recovered mainline delivery and projects its applied model route exactly once', async () => {
   const { SessionRunProjection, SessionItemProjection } = await import('@keeco/session');
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
   let now = new Date('2026-11-13T00:00:00Z');
+  const acceptedAt = now.toISOString();
+  const modelRoute = { defaultModel: 'Default', selectedModel: 'Candidate', reason: 'priority' };
   let unavailable = true;
   const service = new SessionService({
     store,
     admission,
     now: () => now,
     execution: {
-      preflight: async () => ({ ok: true }),
+      preflight: async () => ({ ok: true, modelRoute }),
       submitRun: async () => {
         if (unavailable) throw new Error('transport unavailable');
         return { outcome: 'created', runId: 'recovered-run' };
@@ -84,6 +86,9 @@ it('reconciles a recovered mainline delivery after restart without losing its te
     text: 'recover the original message'
   });
   if (!result.ok) throw new Error('Expected accepted input');
+  expect(
+    (await store.listEvents(scope, result.sessionId, {})).events.map((event) => event.type)
+  ).not.toContain('model.routing.applied');
   unavailable = false;
   now = new Date(now.getTime() + 1000);
   expect(await service.resumeSession(scope, result.sessionId)).toBe(true);
@@ -100,17 +105,23 @@ it('reconciles a recovered mainline delivery after restart without losing its te
     now
   );
   const events = (await store.listEvents(scope, result.sessionId, {})).events;
+  const routes = events.filter((event) => event.type === 'model.routing.applied');
+  expect(routes).toHaveLength(1);
+  expect(routes[0]).toMatchObject({
+    itemId: `model-route:${result.inputId}`,
+    payload: { modelRoute, sourceInputSeq: 1, runId: facts.runId, timelineAt: acceptedAt }
+  });
   expect(events.filter((event) => event.type === 'input.delivered')).toHaveLength(1);
   expect(events.find((event) => event.type === 'input.delivered')).toMatchObject({
     itemId: `input:${result.inputId}`,
     payload: { inputSeq: 1, runId: facts.runId }
   });
   await new SessionItemProjection({ store }).rebuild(scope, result.sessionId);
-  expect(
-    (await store.listItems(scope, result.sessionId, {})).find(
-      (item) => item.itemId === `input:${result.inputId}`
-    )
-  ).toMatchObject({
+  const items = await store.listItems(scope, result.sessionId, {});
+  expect(items.filter((item) => item.itemId === routes[0]?.itemId)).toMatchObject([
+    { kind: 'notice', payload: { lastEventType: 'model.routing.applied', modelRoute } }
+  ]);
+  expect(items.find((item) => item.itemId === `input:${result.inputId}`)).toMatchObject({
     kind: 'user_message',
     payload: { excerpt: 'recover the original message', retrying: false, inputSeq: 1 }
   });

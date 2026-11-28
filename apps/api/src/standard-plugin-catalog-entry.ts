@@ -150,7 +150,9 @@ export function standardPluginCatalogEntry(
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
-  const shipped = !host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined;
+  const shipped =
+    archivedLinkeeMemCatalogSupply(revision, shippedPackage) ??
+    (!host && shippedPackage && matches(shippedPackage) ? shippedPackage : undefined);
   // Earlier built-in releases predate the acquisition record. An import with a
   // recorded channel keeps its origin unless it is itself a shipped release.
   const origin = capabilityOrigin({
@@ -196,13 +198,11 @@ export function standardPluginCatalogEntry(
       : null
   ]);
   if (rawKey.length > 512 * 1024)
-    return structuredClone(
-      buildStandardPluginCatalogEntry(revision, bundles, origin, shippedPackage)
-    );
+    return structuredClone(buildStandardPluginCatalogEntry(revision, bundles, origin, shipped));
   const key = createHash('sha256').update(rawKey).digest('hex');
   const cached = catalogEntryCache.get(key);
   if (cached) return structuredClone(cached);
-  const entry = buildStandardPluginCatalogEntry(revision, bundles, origin, shippedPackage);
+  const entry = buildStandardPluginCatalogEntry(revision, bundles, origin, shipped);
   if (catalogEntryCache.size >= catalogEntryCacheLimit) {
     const oldest = catalogEntryCache.keys().next().value;
     if (oldest !== undefined) catalogEntryCache.delete(oldest);
@@ -238,13 +238,15 @@ function buildStandardPluginCatalogEntry(
     : undefined;
   const icons = pluginReleaseIcons(revision, files);
   const references = releasePluginReferences(revision);
-  const archivedMemory = archivedLinkeeMemCatalogSupply(revision);
+  const archivedMemory = archivedLinkeeMemCatalogSupply(revision, shippedPackage);
   const rootReferences =
     references.root ?? (archivedMemory && releasePluginReferences(archivedMemory).root);
   // The product mark follows the running host bundle. An older installed release
   // keeps its own files, while home and the catalog show the current artwork.
   const icon =
-    shippedBundleIcon(storedBuiltinPackageName(revision.packageKey)) ?? icons.root ?? command?.icon;
+    shippedBundleIcon(storedBuiltinPackageName(revision.packageKey)) ??
+    (archivedMemory ? pluginReleaseIcons(archivedMemory, archivedMemory.files).root : icons.root) ??
+    command?.icon;
   // Documents travel with the exact shipped release: only paths the manifest
   // declares are read, and only from the files sealed beside it. Feishu still
   // presents the guides of the shipped documentation inventory.
@@ -284,9 +286,7 @@ function buildStandardPluginCatalogEntry(
           en: localizedAssetTags(command, 'en').map((tag) => tag.label)
         }
       }
-    : pluginCatalogTags(
-        archivedMemory ? documentAssetLocalization(archivedMemory.originalManifest) : localized
-      );
+    : pluginCatalogTags(localized);
   // Keep pinned package contents and component identifiers intact when presenting older receipts.
   const displayText = (text: string) =>
     revision.digest === previousLinkeeMemDigest ? text.replace(/Lin[kK]eeMem/g, 'LinkeeMem') : text;
@@ -337,7 +337,7 @@ function buildStandardPluginCatalogEntry(
     Object.fromEntries(
       ['zh-CN', 'en'].map((lang) => [
         lang,
-        displayText(localizedAssetField(command ?? localized, name, lang, fallback))
+        localizedAssetField(command ?? localized, name, lang, fallback)
       ])
     );
   const packageLabel = hostKey === 'data' ? features[0]?.name['zh-CN'] : undefined;

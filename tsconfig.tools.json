@@ -5,6 +5,14 @@
     "noEmit": true,
     "customConditions": [],
     "paths": {
+      "@keeco/execution-plane": ["./packages/execution-plane/src/index.ts"],
+      "@keeco/execution-plane/portable": ["./packages/execution-plane/src/portable.ts"],
+      "@keeco/execution-plane/harness-portable": [
+        "./packages/execution-plane/src/harness-portable.ts"
+      ],
+      "@keeco/execution-plane/memory-portable": [
+        "./packages/execution-plane/src/memory-portable.ts"
+      ],
       "@keeco/plugins/documents": ["./packages/plugins/dist/modules/office/entry.d.ts"],
       "@keeco/plugins/documents/portable": ["./packages/plugins/dist/modules/office/portable.d.ts"],
       "@keeco/shared/*": ["./src/client/shared/*"],

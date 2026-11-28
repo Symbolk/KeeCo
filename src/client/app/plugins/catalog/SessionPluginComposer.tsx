@@ -185,7 +185,10 @@ export function SessionPluginComposer({
           <div className="session-plugin-composer__list" aria-busy={loading}>
             {visible.map((item) => {
               const chosen = draft.some((value) => matches(item, value));
-              const identity = authoringIdentity(item.cordisDocument?.product);
+              const product = item.cordisDocument?.product;
+              const identity = authoringIdentity(product);
+              const usage =
+                product?.publisherOrigin === 'third-party' ? product.documentation : undefined;
               return (
                 <article key={item.installationHandle ?? item.cordisIdentity ?? item.id}>
                   <CapabilityCatalogMark
@@ -200,14 +203,13 @@ export function SessionPluginComposer({
                       <code className="authoring-plugin-command">{identity.command}</code>
                     )}
                     <p>{item.summary}</p>
-                    {item.cordisDocument?.product.documentation ? (
+                    {item.documentationFiles?.length || usage ? (
                       <Disclosure>
-                        <Disclosure.Summary>
-                          {interfaceCopy('插件说明与配置逻辑')}
-                        </Disclosure.Summary>
+                        <Disclosure.Summary>{interfaceCopy('使用说明')}</Disclosure.Summary>
                         <PluginDocumentation
                           files={item.documentationFiles ?? []}
-                          markdown={item.cordisDocument.product.documentation}
+                          markdown={usage}
+                          presentation="reading"
                           documentTitle={item.name}
                         />
                       </Disclosure>
@@ -337,22 +339,6 @@ export function SessionPluginComposer({
                         </Checkbox>
                       ))}
                     </fieldset>
-                  ) : null}
-                  {item?.composition?.inject.length &&
-                  (!identity ||
-                    item.composition.inject.some((name) => name !== 'sessionCapabilities')) ? (
-                    <p>
-                      {interfaceCopy('依赖：')}
-                      {item.composition.inject
-                        .filter((name) => name !== 'sessionCapabilities')
-                        .join('、') || interfaceCopy('会话运行环境')}
-                    </p>
-                  ) : null}
-                  {item?.composition?.provide.length ? (
-                    <p>
-                      {interfaceCopy('提供：')}
-                      {item.composition.provide.join('、')}
-                    </p>
                   ) : null}
                   {(item?.selectable &&
                     knowledgeSelectionEditor(value, (next) =>

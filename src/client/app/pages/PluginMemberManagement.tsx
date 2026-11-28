@@ -264,7 +264,7 @@ export function PluginMemberManagement({
               </Button>
             </div>
             {mode && (
-              <PageErrorBoundary pageLabel={title} resetKey={mode}>
+              <PageErrorBoundary pageLabel={title} resetKey={mode} collectLoadFailures={false}>
                 <view.View
                   key={mode}
                   mode={mode}

@@ -10,6 +10,7 @@ import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useCapabilitySidebar } from './CapabilitySidebarContext';
 import './CapabilitiesWorkspace.css';
 
 const HeadingSlot = createContext<HTMLDivElement | null>(null);
@@ -37,6 +38,8 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
   const location = useLocation();
   const compact = useCompactViewport();
+  const sidebar = useCapabilitySidebar();
+  const sidebarCollapsed = !compact && sidebar?.open === false;
   const selected = capabilitySection(location.pathname);
   const updates = usePluginUpdates(true);
   const updateCount = updates.data?.packageKeys?.length ?? 0;
@@ -53,7 +56,7 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
     />
   );
   return (
-    <div className="capabilities-workspace">
+    <div className="capabilities-workspace" data-sidebar-collapsed={sidebarCollapsed || undefined}>
       {compact ? (
         <CatalogMobileNavigation
           title={<strong>{interfaceCopy('能力')}</strong>}
@@ -73,7 +76,7 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
           ))}
         </CatalogMobileNavigation>
       ) : (
-        <aside className="capabilities-sidebar">
+        <aside className="capabilities-sidebar" id={sidebar?.id} hidden={sidebarCollapsed}>
           <h2>{interfaceCopy('能力')}</h2>
           <nav aria-label={interfaceCopy('能力分类')}>
             {capabilitySections.map(({ key, label }) => (

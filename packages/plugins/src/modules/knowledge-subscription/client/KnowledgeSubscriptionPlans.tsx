@@ -132,8 +132,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [providerPreview, setProviderPreview] = useState<SpeechPrefs['provider'] | null>(null);
-  const provider =
-    providerPreview ?? prefs.data?.provider ?? defaults.data?.provider ?? '';
+  const provider = providerPreview ?? prefs.data?.provider ?? defaults.data?.provider ?? '';
   const modelId = prefs.data?.modelId ?? defaults.data?.modelId ?? '';
   const savedVoice = prefs.data?.voice ?? defaults.data?.voice ?? '';
   const voices = prefs.data?.voices ?? [];
@@ -373,6 +372,7 @@ export function KnowledgePlanManager() {
         <h2>{copy('订阅方案')}</h2>
         <div className="knowledge-plan-controls">
           <Button
+            variant="outlined"
             icon={<MessageSquare size={16} />}
             disabled={!plans.data}
             onClick={() =>
@@ -399,11 +399,11 @@ export function KnowledgePlanManager() {
           >
             {copy('在会话中配置')}
           </Button>
-          <Button disabled={!plans.data} onClick={() => setAddingSource(true)}>
+          <Button variant="outlined" disabled={!plans.data} onClick={() => setAddingSource(true)}>
             {copy('添加来源')}
           </Button>
           <Button
-            variant="outlined"
+            type="primary"
             icon={<Plus size={16} />}
             disabled={!plans.data}
             onClick={() => start()}

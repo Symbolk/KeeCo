@@ -258,7 +258,11 @@ export function SessionSkillInstall({
           busy={lookup.isPending}
           title={lookup.error?.message ?? copy('正在读取安装请求')}
           actions={
-            lookup.isError && <Button onClick={() => void lookup.refetch()}>{copy('重试')}</Button>
+            lookup.isError && (
+              <Button variant="outlined" onClick={() => void lookup.refetch()}>
+                {copy('重试')}
+              </Button>
+            )
           }
         />
       ) : asset ? (
@@ -381,12 +385,8 @@ function SkillSearch({
           {copy('搜索')}
         </Button>
       </form>
-      {sources.isError && (
-        <LoadFailure title={sources.error.message} onRetry={sources.refetch} />
-      )}
-      {github.isError && (
-        <LoadFailure title={github.error.message} onRetry={github.refetch} />
-      )}
+      {sources.isError && <LoadFailure title={sources.error.message} onRetry={sources.refetch} />}
+      {github.isError && <LoadFailure title={github.error.message} onRetry={github.refetch} />}
       {github.data && (
         <>
           {!github.data.length && (
@@ -410,9 +410,7 @@ function SkillSearch({
           )}
         </>
       )}
-      {result.isError && (
-        <LoadFailure title={result.error.message} onRetry={result.refetch} />
-      )}
+      {result.isError && <LoadFailure title={result.error.message} onRetry={result.refetch} />}
       {result.data && (
         <>
           {result.data.stale && (
@@ -490,7 +488,11 @@ function SkillVersions({
           busy={detail.isPending}
           title={detail.error?.message ?? copy('正在加载…')}
           actions={
-            detail.isError && <Button onClick={() => void detail.refetch()}>{copy('重试')}</Button>
+            detail.isError && (
+              <Button variant="outlined" onClick={() => void detail.refetch()}>
+                {copy('重试')}
+              </Button>
+            )
           }
         />
       ) : (

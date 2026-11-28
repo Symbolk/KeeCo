@@ -1,4 +1,8 @@
 import { updateUserTaskDefaults } from '../pages/userTaskDefaults';
+import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
+import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+
+setPermissionSlotViews(registerPermissionViews);
 import { ConfigProvider } from 'antd';
 import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
 /**

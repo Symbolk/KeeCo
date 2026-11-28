@@ -2,9 +2,6 @@
   "files": [],
   "references": [
     {
-      "path": "./packages/plugins/src/modules/permission-control/policy"
-    },
-    {
       "path": "./packages/files"
     },
     {

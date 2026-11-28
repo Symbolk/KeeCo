@@ -1,4 +1,4 @@
-import { agentPermissionOptions } from '@keeco/components/advanced/agentPermissionOptions';
+import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';

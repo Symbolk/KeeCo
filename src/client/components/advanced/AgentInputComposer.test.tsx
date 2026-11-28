@@ -1,4 +1,8 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
+import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
+import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+
+setPermissionSlotViews(registerPermissionViews);
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Plug, Sparkles } from 'lucide-react';
 import { useState } from 'react';

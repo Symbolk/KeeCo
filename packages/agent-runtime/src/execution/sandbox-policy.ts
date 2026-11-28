@@ -326,12 +326,19 @@ export function seatbeltConfineProfile(params: ConfineSeatbeltParams): string {
     (!Number.isInteger(index) || index < 0 || index >= params.writeRoots.length)
   )
     throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
-  const socketRules =
+  if (index !== undefined && params.writeRoots[index] === '/') {
+    throw new IsolationPolicyError('invalid_args', 'private socket root cannot be /');
+  }
+  const filteredSocketIndex =
     index === undefined
+      ? undefined
+      : params.writeRoots.slice(0, index).filter((path) => path !== '/').length;
+  const socketRules =
+    filteredSocketIndex === undefined
       ? ''
-      : `(allow network-bind (local unix-socket (subpath (param "W${index}"))))
-(allow network-inbound (local unix-socket (subpath (param "W${index}"))))
-(allow network-outbound (remote unix-socket (subpath (param "W${index}"))))`;
+      : `(allow network-bind (local unix-socket (subpath (param "W${filteredSocketIndex}"))))
+(allow network-inbound (local unix-socket (subpath (param "W${filteredSocketIndex}"))))
+(allow network-outbound (remote unix-socket (subpath (param "W${filteredSocketIndex}"))))`;
   const loopbackRules = (params.loopbackOutboundPorts ?? [])
     .map(
       (port) =>
@@ -355,11 +362,13 @@ export function seatbeltConfineProfile(params: ConfineSeatbeltParams): string {
     .map((_, index) => `(subpath (param "R${index}"))`)
     .join('\n  ');
   const writeRules = params.writeRoots
+    .filter((path) => path !== '/')
     .map((_, index) => `(subpath (param "W${index}"))`)
     .join('\n  ');
   const execRules = params.execParams
     .map((name) => `(allow process-exec (literal (param "${name}")))`)
     .join('\n');
+  const denyBlock = params.denyRead.length > 0 ? `(deny file-read*\n  ${denyRules})\n` : '';
   return `(version 1)
 (deny default)
 (allow sysctl-read)
@@ -392,9 +401,7 @@ ${
     (regex #"/(${projectControlPattern})(/|$)")))`
     : ''
 }
-(deny file-read*
-  ${denyRules})
-`;
+${denyBlock}`;
 }
 
 export function seatbeltToolProfile(

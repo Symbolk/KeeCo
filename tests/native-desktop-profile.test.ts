@@ -1,9 +1,10 @@
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { nativeDesktopProfile } from '@keeco/agent-runtime';
+import { seatbeltConfineProfile } from '../packages/agent-runtime/src/execution/sandbox-policy.js';
 
 it.skipIf(process.platform !== 'darwin').each(['parent', 'child', 'same'])(
   'refuses a native writable state root overlapping the authorized project: %s',
@@ -142,3 +143,97 @@ it.skipIf(process.platform !== 'darwin')(
     }
   }
 );
+
+it.skipIf(process.platform !== 'darwin')(
+  'omits empty denyRead rules and keeps read-root indices aligned when "/" is passed',
+  async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-root-align-')));
+    try {
+      for (const name of ['profile', 'project', 'allowed', 'forbidden', 'sockets'])
+        await mkdir(join(root, name));
+      await writeFile(join(root, 'allowed', 'ok.txt'), 'allowed-data');
+      await writeFile(join(root, 'forbidden', 'secret.txt'), 'forbidden-data');
+      const launcher = await nativeDesktopProfile({
+        directory: join(root, 'profile'),
+        project: join(root, 'project'),
+        executable: process.execPath,
+        runtimeExecutable: process.execPath,
+        readRoots: ['/', join(root, 'allowed'), dirname(process.execPath)],
+        stateRoots: [],
+        socketRoot: join(root, 'sockets')
+      });
+      const sb = await readFile(join(root, 'profile', 'native-desktop.sb'), 'utf8');
+      expect(sb).not.toMatch(/\(\s*deny\s+file-read\*\s*\)/);
+      const script = `
+        const fs = require('fs');
+        const allowed = fs.readFileSync(${JSON.stringify(join(root, 'allowed', 'ok.txt'))}, 'utf8');
+        let forbiddenDenied = false;
+        try {
+          fs.readFileSync(${JSON.stringify(join(root, 'forbidden', 'secret.txt'))}, 'utf8');
+        } catch {
+          forbiddenDenied = true;
+        }
+        console.log(JSON.stringify({ allowed, forbiddenDenied }));
+      `;
+      const result = JSON.parse(
+        execFileSync(launcher.command, [...launcher.args, '-e', script], { encoding: 'utf8' })
+      );
+      expect(result).toEqual({ allowed: 'allowed-data', forbiddenDenied: true });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+it.skipIf(process.platform !== 'darwin')(
+  'rejects "/" as a writable stateRoot via project overlap validation',
+  async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-root-write-')));
+    try {
+      for (const name of ['profile', 'project', 'sockets']) await mkdir(join(root, name));
+      await expect(
+        nativeDesktopProfile({
+          directory: join(root, 'profile'),
+          project: join(root, 'project'),
+          executable: process.execPath,
+          runtimeExecutable: process.execPath,
+          readRoots: [dirname(process.execPath)],
+          stateRoots: ['/'],
+          socketRoot: join(root, 'sockets')
+        })
+      ).rejects.toThrow('external_agent_native_profile_overlaps_project');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+it('omits empty denyRead and aligns filtered "/" root indices in Seatbelt profiles', () => {
+  const profile = seatbeltConfineProfile({
+    execParams: ['BIN'],
+    denyRead: [],
+    readRoots: ['/', '/opt/read-a', '/opt/read-b'],
+    writeRoots: ['/', '/tmp/write-a', '/tmp/sockets'],
+    privateSocketWriteRoot: 2
+  });
+  expect(profile).not.toMatch(/\(\s*deny\s+file-read\*\s*\)/);
+  expect(profile).not.toContain('(deny file-read*');
+  expect(profile).toContain('(subpath (param "R0"))');
+  expect(profile).toContain('(subpath (param "R1"))');
+  expect(profile).not.toContain('(subpath (param "R2"))');
+  expect(profile).toContain('(subpath (param "W0"))');
+  expect(profile).toContain('(subpath (param "W1"))');
+  expect(profile).not.toContain('(subpath (param "W2"))');
+  expect(profile).toContain('(allow network-bind (local unix-socket (subpath (param "W1"))))');
+  expect(profile).toContain('(allow network-inbound (local unix-socket (subpath (param "W1"))))');
+  expect(profile).toContain('(allow network-outbound (remote unix-socket (subpath (param "W1"))))');
+  expect(() =>
+    seatbeltConfineProfile({
+      execParams: ['BIN'],
+      denyRead: [],
+      readRoots: ['/opt/read-a'],
+      writeRoots: ['/', '/tmp/write-a'],
+      privateSocketWriteRoot: 0
+    })
+  ).toThrow(/private socket root cannot be \//);
+});

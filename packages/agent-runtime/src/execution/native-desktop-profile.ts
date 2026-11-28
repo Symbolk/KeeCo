@@ -38,11 +38,13 @@ export async function nativeDesktopProfile(input: {
       if (!relationship || (!relationship.startsWith('..') && !isAbsolute(relationship)))
         throw new Error('external_agent_native_profile_overlaps_project');
   }
-  const reads = await Promise.all(
-    [...macosSystemReadRoots(), project, ...writes, ...input.readRoots].map((path) =>
-      realpath(path)
+  const reads = (
+    await Promise.all(
+      [...macosSystemReadRoots(), project, ...writes, ...input.readRoots].map((path) =>
+        realpath(path)
+      )
     )
-  );
+  ).filter((path) => path !== '/');
   if (input.outboundPorts?.some((port) => !Number.isInteger(port) || port < 1 || port > 65535))
     throw new Error('external_agent_invalid_port');
   const network = input.outboundPorts

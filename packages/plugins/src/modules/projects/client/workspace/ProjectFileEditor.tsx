@@ -19,6 +19,7 @@ import {
   filePreviewKind
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import type { ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
 import '@keeco/plugins/documents/client/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
 
@@ -56,16 +57,31 @@ interface ProjectFileEditorProps {
 export function ProjectFileReader({
   projectId,
   path,
+  revision,
   onBack
-}: Pick<ProjectFileEditorProps, 'projectId' | 'path'> & { onBack?: () => void }) {
+}: Pick<ProjectFileEditorProps, 'projectId' | 'path'> & {
+  revision?: ProjectFileRevision;
+  onBack?: () => void;
+}) {
   const [content, setContent] = useState<ProjectFileRead>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const version = revision?.version;
+  const digest = revision?.digest;
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setContent(undefined);
     setError('');
-    void readProjectFileContent(projectId, path)
+    const reading =
+      version !== undefined && digest !== undefined
+        ? readProjectFileContent(projectId, path, undefined, {
+            version,
+            digest,
+            signal: controller.signal
+          })
+        : readProjectFileContent(projectId, path);
+    void reading
       .then((value) => {
         if (!active) return;
         setContent(value);
@@ -76,8 +92,9 @@ export function ProjectFileReader({
       });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [projectId, path, attempt]);
+  }, [projectId, path, attempt, version, digest]);
   return (
     <section className="workspace-file-editor" aria-label={interfaceCopy('文件预览')}>
       <MaterialDetailHeader
@@ -91,6 +108,11 @@ export function ProjectFileReader({
         actions={
           <>
             <span className="file-reader-access">{interfaceCopy('只读')}</span>
+            {version !== undefined && (
+              <span className="file-reader-access">
+                {interfaceCopy('固定版本 {{v0}}', { v0: version })}
+              </span>
+            )}
             <IconButton
               label={interfaceCopy('刷新')}
               icon={<RefreshCw size={15} />}
@@ -106,7 +128,7 @@ export function ProjectFileReader({
       ) : content === undefined ? (
         <p role="status">{interfaceCopy('正在读取文件…')}</p>
       ) : content.formatClass === 'binary' ? (
-        <ProjectBinaryPreview projectId={projectId} file={content.file} />
+        <ProjectBinaryPreview projectId={projectId} file={content.file} expectedDigest={digest} />
       ) : (
         <FileTextPreview name={path} kind={filePreviewKind(path)} text={content.text} />
       )}
@@ -114,10 +136,21 @@ export function ProjectFileReader({
   );
 }
 
-function ProjectBinaryPreview({ projectId, file }: { projectId: string; file: ProjectFileView }) {
+function ProjectBinaryPreview({
+  projectId,
+  file,
+  expectedDigest
+}: {
+  projectId: string;
+  file: ProjectFileView;
+  expectedDigest?: string | undefined;
+}) {
   const loadBlob = useCallback(
-    (signal: AbortSignal) => readProjectFileBlob(projectId, file.path, file.version, signal),
-    [projectId, file.path, file.version]
+    (signal: AbortSignal) =>
+      expectedDigest
+        ? readProjectFileBlob(projectId, file.path, file.version, signal, expectedDigest)
+        : readProjectFileBlob(projectId, file.path, file.version, signal),
+    [projectId, file.path, file.version, expectedDigest]
   );
   return (
     <FileVisualPreview

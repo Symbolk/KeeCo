@@ -1,7 +1,7 @@
 import { App, ConfigProvider } from '@keeco/components/basic';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ProjectFileEditor } from './ProjectFileEditor';
+import { ProjectFileEditor, ProjectFileReader } from './ProjectFileEditor';
 import { readProjectFileContent } from './projectFileContent';
 import { writeProjectFile, readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -63,6 +63,20 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it('requests the saved revision again when the read-only preview is retried', async () => {
+  const revision = { version: file.version, digest: 'a'.repeat(64) };
+  vi.mocked(readProjectFileContent).mockRejectedValueOnce(new Error('文件已变化，请重新读取。'));
+  render(<ProjectFileReader projectId="p" path="a.ts" revision={revision} />);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByText('old')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  expect(await screen.findByText('old')).toBeTruthy();
+  expect(vi.mocked(readProjectFileContent).mock.calls).toEqual([
+    ['p', 'a.ts', undefined, { ...revision, signal: expect.any(AbortSignal) }],
+    ['p', 'a.ts', undefined, { ...revision, signal: expect.any(AbortSignal) }]
+  ]);
 });
 
 it.each([true, false])(

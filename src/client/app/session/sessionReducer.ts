@@ -524,19 +524,18 @@ export function previewText(
   return getOrBuildPreviewCache(preview).byKind[kind];
 }
 
-/** A preview never proves completion. Only its actual call receipt can end
- * the activity indicator while the committed message snapshot catches up. */
+/** A call receipt can stop preview animation without implying a message exists. */
 export function previewPhase(
   state: SessionViewState,
   itemId: string
-): 'streaming' | 'confirming' | 'interrupted' | 'uncertain' | 'offline' | 'recovering' {
+): 'streaming' | 'settled' | 'interrupted' | 'uncertain' | 'offline' | 'recovering' {
   const preview = state.previews[itemId];
   const anchorId = preview?.anchorItemId;
   const payload = anchorId ? (state.items[anchorId]?.payload as { status?: string } | null) : null;
   if (payload?.status === 'external-unknown' || payload?.status === 'unknown') return 'uncertain';
   if (['failed', 'cancelled', 'canceled', 'rejected', 'refused'].includes(payload?.status ?? ''))
     return 'interrupted';
-  if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'confirming';
+  if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'settled';
   const chunks = preview?.chunks;
   if (preview && chunks) {
     const cached = getOrBuildPreviewCache(preview);

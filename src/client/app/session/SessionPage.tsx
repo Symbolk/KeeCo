@@ -80,9 +80,13 @@ import type { FileEntry } from '../workspace/FileEntries';
 import {
   FileOpenProvider,
   fileEntryKey,
-  projectFileTabKey
+  projectFileTabKey,
+  type ProjectFileHost
 } from '../../shared/pluginUI/fileNavigation';
-import { ProjectFileEditor } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
+import {
+  ProjectFileEditor,
+  ProjectFileReader
+} from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
 import {
   ProjectGitWorkspace,
   projectWorkspaceChanges
@@ -498,19 +502,20 @@ function SessionPageContent() {
     [openTab, sessionId, currentProjectId]
   );
   const projectOpen = useMemo(() => {
-    const openProjectFile = (id: string, path: string, options?: { preview?: boolean }) => {
+    const openProjectFile: ProjectFileHost['openProjectFile'] = (id, path, options) => {
       pendingProjectChange.current?.abort();
       const preview = latestTabs.current.tabs.find(
         (tab) => tab.kind === 'project-file' && tab.preview
       );
       openTab(
         {
-          key: projectFileTabKey(id, path),
+          key: projectFileTabKey(id, path, options?.revision),
           kind: 'project-file',
           projectId: id,
           path,
           title: path.split('/').at(-1) || path,
-          ...(options?.preview ? { preview: true } : {})
+          ...(options?.preview ? { preview: true } : {}),
+          ...(options?.revision ? { revision: options.revision } : {})
         },
         {
           replacePreviewKey:
@@ -531,7 +536,6 @@ function SessionPageContent() {
       });
     };
     return {
-      ...(!remoteSession && currentProjectId ? { sessionProjectId: currentProjectId } : {}),
       openProjectFile,
       openProjectChange: (projectId: string, path: string) => {
         pendingProjectChange.current?.abort();
@@ -614,13 +618,7 @@ function SessionPageContent() {
             .map((tab) => tab.key)
         )
     };
-  }, [
-    openTab,
-    currentProjectId,
-    remoteSession,
-    workspaceGuards.canReplacePreview,
-    workspaceGuards.canClose
-  ]);
+  }, [openTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]);
   const setProjectFilesOpener = layout?.setProjectFilesOpener;
   useEffect(() => {
     setProjectFilesOpener?.((id, name) =>
@@ -1554,7 +1552,14 @@ function SessionPageContent() {
         />
       );
     if (tab.kind === 'project-file')
-      return (
+      return tab.revision ? (
+        <ProjectFileReader
+          key={tab.key}
+          projectId={tab.projectId}
+          path={tab.path}
+          revision={tab.revision}
+        />
+      ) : (
         <ProjectFileEditor
           projectId={tab.projectId}
           path={tab.path}
@@ -2149,9 +2154,11 @@ function SessionPageContent() {
                         onOpenSession={
                           remoteSession ? undefined : (id) => navigate(`/session/${id}`)
                         }
-                        tail={
+                        tail={(scrollHint, runningTurn) => (
                           <SessionStatusRow
                             plan={statusPlan}
+                            scrollHint={scrollHint}
+                            runningTurn={runningTurn}
                             children={
                               user && !remoteSession && state.connection !== 'revoked' ? (
                                 <SessionCallStatuses
@@ -2161,6 +2168,7 @@ function SessionPageContent() {
                               ) : null
                             }
                             plugins={statusPlugins}
+                            liveRunId={liveRunId}
                             members={canOpenMembers ? statusMembers : undefined}
                             tasks={statusTasks}
                             taskCount={statusDelegations}
@@ -2172,7 +2180,7 @@ function SessionPageContent() {
                                 : undefined
                             }
                           />
-                        }
+                        )}
                       >
                         {!remoteSession &&
                         user &&

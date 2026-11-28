@@ -168,18 +168,26 @@ export const listProjectFilePaths = (id: string, signal: AbortSignal) =>
   apiGet<ProjectFilePathIndex>(`/api/v1/projects/${encodeURIComponent(id)}/files/paths`, {
     signal
   });
-export const readProjectFile = (id: string, path: string, offset = 0, expectedVersion?: number) =>
+export const readProjectFile = (
+  id: string,
+  path: string,
+  offset = 0,
+  expectedVersion?: number,
+  signal?: AbortSignal
+) =>
   apiGet<ProjectFileRead>('/api/v1/projects/' + encodeURIComponent(id) + '/files/entry', {
+    signal,
     query: { path, offset, expectedVersion: expectedVersion }
   });
 export async function readProjectFileBlob(
   id: string,
   path: string,
   expectedVersion: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  expectedDigest?: string
 ) {
   const response = await apiResponse(`/api/v1/projects/${encodeURIComponent(id)}/files/content`, {
-    query: { path, expectedVersion },
+    query: { path, expectedVersion, expectedDigest },
     signal
   });
   if (!response.ok) throw await apiErrorFromResponse(response);

@@ -612,33 +612,21 @@
   display: none;
 }
 
-.sess-reply-failure-card {
+.sess-model-error {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  box-sizing: border-box;
-  width: fit-content;
-  max-width: 100%;
-  padding: 12px 16px;
-  border: 1px solid var(--sess-border);
-  border-radius: var(--keeco-radius-md, 8px);
-  background: var(--sess-subtle);
-  color: var(--sess-text);
-  font-size: var(--keeco-font-body);
-  line-height: 1.6;
-}
-.sess-reply-failure-card > svg {
-  flex-shrink: 0;
-  margin-block-start: 0.24em;
-  color: var(--keeco-color-warning-on-soft);
-}
-.sess-reply-failure-card strong {
-  font-weight: var(--keeco-weight-medium);
-}
-.sess-reply-failure-card p {
-  margin: 4px 0 0;
+  gap: var(--keeco-space-2);
   color: var(--sess-muted);
+  font-size: var(--keeco-font-body);
   overflow-wrap: anywhere;
+}
+.sess-turn-model-status:empty {
+  display: none;
+}
+.sess-model-error > svg {
+  flex-shrink: 0;
+  margin-block-start: 0.18em;
+  color: var(--keeco-color-error);
 }
 
 /* Failure is a quiet part of the reply, with diagnostics kept off the reading surface. */
@@ -812,6 +800,23 @@
   overflow-wrap: anywhere;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+.sess-project-file-reference {
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--keeco-color-primary);
+  cursor: pointer;
+  font: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.sess-project-file-reference:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
 }
 .sess-message-markdown table {
   border-collapse: collapse;
@@ -994,6 +999,7 @@
    shows takes the pointer; the transcript underneath stays live. */
 .sess-scroll-tail {
   position: sticky;
+  container-type: inline-size;
   bottom: 0;
   z-index: 4;
   flex-shrink: 0;
@@ -1008,8 +1014,7 @@
 .sess-scroll-tail:empty {
   display: none;
 }
-/* The button ends a little above what is under it, the composer or the capsules; its margins
-   add up to nothing, which keeps it out of the scroll height. */
+/* When shown alone, the button floats above the composer without adding scroll height. */
 .sess-new-content {
   display: flex;
   align-items: center;
@@ -1018,12 +1023,21 @@
   height: 32px;
   min-width: 32px;
   margin: -46px auto 14px;
+  flex-shrink: 0;
+  white-space: nowrap;
   pointer-events: auto;
   animation: sess-rise 160ms ease-out both;
   transition:
     color 150ms ease,
     border-color 150ms ease,
     background-color 150ms ease;
+}
+.sess-status-row:has(> .sess-status-actions:only-child > .sess-new-content:only-child) {
+  padding-block: 0;
+}
+.sess-status-row:has(> .sess-status-run) .sess-new-content,
+.sess-status-actions > .sess-new-content:not(:only-child) {
+  margin: 0;
 }
 /* A short transcript ends above the capsules too: its column fills the viewport. */
 .sess-scroll:has(> .sess-scroll-tail > .sess-status-row) {
@@ -1585,10 +1599,39 @@
   gap: 16px;
   min-width: 0;
 }
+.sess-turn > .sess-process:empty {
+  display: none;
+}
 .sess-turn-files {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sess-turn-files > li {
+  min-width: 0;
+}
+.sess-turn-files .sess-file-card {
+  width: 100%;
+}
+.sess-turn-files[data-list] {
+  gap: 0;
+  border-block: 1px solid var(--keeco-color-split);
+}
+.sess-turn-files[data-list] > li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.sess-turn-files[data-list] .sess-file-card .sess-file-line {
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  min-block-size: 44px;
+}
+.sess-turn-files[data-list] .sess-artifact-glyph {
+  inline-size: var(--keeco-space-6);
+  block-size: var(--keeco-space-6);
 }
 
 /* Plan: a quiet checklist inside the turn. */
@@ -1799,6 +1842,30 @@
   font-weight: var(--keeco-weight-regular);
   color: var(--sess-muted);
 }
+.sess-model-status {
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--sess-subtle);
+}
+.sess-model-error.sess-model-status > svg {
+  margin-block-start: 0;
+}
+.sess-model-retry .sess-live-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+}
+.sess-model-retry .sess-live-label {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 /* A waiting turn needs the reader, not more motion: steady, darker text. */
 .sess-live[data-task-status='waiting'] .sess-live-label {
   color: var(--sess-text);
@@ -1945,6 +2012,23 @@
   flex-shrink: 0;
   color: #a3a8b0;
   transition: transform 150ms ease;
+}
+.sess-project-file .sess-file-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-file-open {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  white-space: nowrap;
+}
+.sess-project-file > .status-notice {
+  margin-block-start: var(--keeco-space-2);
 }
 
 /* Attachments sent with a message. */

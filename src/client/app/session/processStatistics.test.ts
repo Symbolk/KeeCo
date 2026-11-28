@@ -33,7 +33,6 @@ const group = (entries: TimelineEntry[], counts: [string, number][]): Conversati
   key: 'group',
   entries,
   closed: true,
-  hasFailure: false,
   turnClosed: true,
   summary: {
     counts: counts.map(([kind, count]) => ({ kind, count })),

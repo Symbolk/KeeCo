@@ -7,6 +7,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { decodeCallValue, officeDocumentName, presentCall, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
+import { modelFailureText } from './executionFailure';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
 import type { SessionItemView } from './types';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
@@ -171,9 +172,10 @@ export function LiveElapsed({ startedAt }: { startedAt?: number | undefined }) {
   );
 }
 
-/** The single runtime indicator of a running turn, kept at its bottom. */
+/** Inline activity and prompts for a running turn. */
 export function TurnLiveStatus({
   compact = false,
+  showProgress = true,
   live,
   startedAt,
   runIds,
@@ -181,39 +183,42 @@ export function TurnLiveStatus({
   items
 }: {
   compact?: boolean;
+  showProgress?: boolean;
   live: LiveActivity;
   startedAt?: number;
   runIds?: readonly string[];
   state: SessionViewState;
   items: readonly SessionItemView[];
-}): JSX.Element {
+}): JSX.Element | null {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   if (live.kind === 'model-retry') {
     const { attempt, maxRetries, reason } = live.progress;
-    const labels: Record<typeof reason, string> = {
-      provider_rate_limited: '模型服务限流',
-      provider_quota_exceeded: '模型服务额度不足',
-      provider_service_unavailable: '模型服务暂时不可用',
-      connected_model_unavailable: '模型服务暂时不可用',
-      provider_timeout: '模型请求超时',
-      provider_unreachable: '无法连接模型服务',
-      provider_stream_interrupted: '模型输出中断'
-    };
+    const detail =
+      reason === 'connected_model_unavailable'
+        ? interfaceCopy('模型服务暂时不可用')
+        : modelFailureText({ failure: { code: reason } });
     return (
-      <div className="sess-live sess-model-retry" data-task-status="running">
-        <span className="sess-live-dot" aria-hidden />
+      <div
+        className="sess-live sess-model-retry sess-model-status"
+        data-kind="model-retry"
+        data-task-status="running"
+      >
+        {showProgress && <span className="sess-live-dot" aria-hidden />}
         <span className="sess-live-label" role="status">
-          {interfaceCopy('正在重试 {{v0}}/{{v1}} · {{v2}}', {
-            v0: attempt,
-            v1: maxRetries,
-            v2: interfaceCopy(labels[reason])
-          })}
+          {detail
+            ? interfaceCopy('正在重试 {{v0}}/{{v1}} · {{v2}}', {
+                v0: attempt,
+                v1: maxRetries,
+                v2: detail
+              })
+            : interfaceCopy('正在重试 {{v0}}/{{v1}}', { v0: attempt, v1: maxRetries })}
         </span>
       </div>
     );
   }
   const status = liveTaskStatus(live);
+  if (!showProgress && status === 'running' && live.kind !== 'call') return null;
   const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
@@ -225,7 +230,7 @@ export function TurnLiveStatus({
       data-task-status={status}
       aria-busy={status !== 'waiting' || undefined}
     >
-      <span className="sess-live-dot" aria-hidden />
+      {(showProgress || status === 'waiting') && <span className="sess-live-dot" aria-hidden />}
       {/* The breathing dot is the only motion cue; the label itself stays
           steady so one status reads as one fact. */}
       <span className="sess-live-label" role="status">
@@ -253,7 +258,7 @@ export function TurnLiveStatus({
                             : presentCall(live.item.payload).label
         )}
       </span>
-      {status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
+      {showProgress && status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
       {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}
       {!compact && <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />}
     </div>

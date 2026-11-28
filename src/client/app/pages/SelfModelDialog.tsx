@@ -5,7 +5,6 @@ import {
   Alert,
   Button,
   Checkbox,
-  Disclosure,
   Form,
   FormFull,
   FormSection,
@@ -59,10 +58,7 @@ interface SelfModelValues {
   maxOutputTokens?: number | null;
 }
 
-const sameMembers = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((member) => b.includes(member));
-
-const optionalModality: ModelInputModality[] = ['image', 'video', 'audio'];
+const optionalModalities = ['image', 'audio', 'video'] as const satisfies ModelInputModality[];
 
 function RecommendationLabels({
   recommendation,
@@ -118,7 +114,6 @@ export function SelfModelDialog({
   );
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  /** Input kinds the user set by hand; until then a new model follows its recommendation. */
   const [modalities, setModalities] = useState<ModelInputModality[]>();
   const [error, setError] = useState('');
   const [creating, setCreating] = useState<string>();
@@ -170,10 +165,16 @@ export function SelfModelDialog({
         discovered.find((row) => row.id === upstreamModelId)
       )
     : undefined;
-  const activeModalities = useMemo<ModelInputModality[]>(() => {
-    const stored = editing?.protocolCapabilities?.[route]?.inputModalities;
-    return modalities ?? stored ?? recommendation?.inputModalities ?? ['text'];
-  }, [editing, modalities, recommendation?.inputModalities, route]);
+  const storedModalities = editing?.protocolCapabilities?.[route]?.inputModalities;
+  const activeModalities = modalities ??
+    storedModalities ??
+    recommendation?.inputModalities ?? ['text'];
+  const toggleModality = (modality: (typeof optionalModalities)[number], checked: boolean) => {
+    const updated = new Set<ModelInputModality>(['text', ...activeModalities]);
+    if (checked) updated.add(modality);
+    else updated.delete(modality);
+    setModalities([...updated]);
+  };
   const query = search.trim().toLowerCase();
   const visible = discovered.filter((row) =>
     [row.id, row.displayName, row.ownedBy].some((value) => value?.toLowerCase().includes(query))
@@ -186,12 +187,6 @@ export function SelfModelDialog({
     setSearch('');
     form.setFieldValue('upstreamModelId', '');
   };
-  const toggleModality = (modality: ModelInputModality, checked: boolean) =>
-    setModalities(
-      checked
-        ? [...activeModalities, modality]
-        : activeModalities.filter((item) => item !== modality)
-    );
   const createBody = (
     row: DiscoveredProviderModel,
     manual?: SelfModelValues
@@ -217,7 +212,7 @@ export function SelfModelDialog({
           ? {
               contextLength: manual.contextLength,
               maxOutputTokens: manual.maxOutputTokens,
-              inputModalities: modalities
+              ...(modalities ? { inputModalities: modalities } : {})
             }
           : {}
       )
@@ -258,11 +253,15 @@ export function SelfModelDialog({
           body.contextLength = values.contextLength || null;
         if ((values.maxOutputTokens || undefined) !== (editing.maxOutputTokens || undefined))
           body.maxOutputTokens = values.maxOutputTokens || null;
-        const stored = editing.protocolCapabilities?.[route]?.inputModalities;
-        if (configurable && modalities && !sameMembers(modalities, stored ?? []))
+        if (
+          configurable &&
+          modalities &&
+          (modalities.length !== storedModalities?.length ||
+            modalities.some((modality) => !storedModalities?.includes(modality)))
+        )
           body.protocolCapabilities = {
             ...editing.protocolCapabilities,
-            [route]: { ...editing.protocolCapabilities?.[route], inputModalities: [...modalities] }
+            [route]: { ...editing.protocolCapabilities?.[route], inputModalities: modalities }
           };
         if (Object.keys(body).length) await update.mutateAsync({ id: editing.id, body });
         onClose();
@@ -508,14 +507,16 @@ export function SelfModelDialog({
                 />
               </Form.Item>
               <FormFull>
-                <Disclosure className="self-model-advanced">
-                  <Disclosure.Summary>{interfaceCopy('高级配置')}</Disclosure.Summary>
-                  <div className="self-model-modalities">
-                    <span>{interfaceCopy('输入类型')}</span>
+                <Form.Item label={interfaceCopy('输入类型')}>
+                  <div
+                    className="self-model-input-types"
+                    role="group"
+                    aria-label={interfaceCopy('输入类型')}
+                  >
                     <Checkbox checked disabled>
                       {interfaceCopy(modelInputLabels.text)}
                     </Checkbox>
-                    {optionalModality.map((modality) => (
+                    {optionalModalities.map((modality) => (
                       <Checkbox
                         key={modality}
                         checked={activeModalities.includes(modality)}
@@ -525,7 +526,7 @@ export function SelfModelDialog({
                       </Checkbox>
                     ))}
                   </div>
-                </Disclosure>
+                </Form.Item>
               </FormFull>
             </>
           )}

@@ -2,6 +2,7 @@
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import type { ConnectionInteractionView, SessionModelRetry } from '@keeco/contracts';
 import { record } from './callPresentation';
+import { savedProjectFile, type SavedProjectFile } from './callFilePresentation';
 import {
   previewText,
   openQuestions,
@@ -16,7 +17,6 @@ import {
   type ConversationNode
 } from '@keeco/session/conversation';
 import { orderedItems } from './sessionReducer';
-export type ReplyFailureKind = 'model' | 'blocked' | 'incomplete';
 export type TimelineEntry =
   | { kind: 'item'; item: SessionItemView; retainedStep?: true; memberArrival?: string }
   | { kind: 'preview'; itemId: string; runId?: string | undefined };
@@ -69,9 +69,10 @@ export interface TurnEntry {
   surfaces: TimelineEntry[];
   /** Latest version of each file produced in the turn, then file notices. */
   files: TimelineEntry[];
+  projectFiles?: readonly SavedProjectFile[];
   notices: TimelineEntry[];
-  /** Public work already performed, in recorded order, before the final failure card. */
-  incomplete?: { kind: ReplyFailureKind; steps: TimelineEntry[] };
+  /** Public work already performed, in recorded order, with its settlement. */
+  incomplete?: { notice: SessionItemView; steps: TimelineEntry[] };
   running: boolean;
   /** The active checklist is also retained in its chronological step position. */
   plan?: TimelineEntry;
@@ -253,12 +254,17 @@ export function assembleSessionConversation(
 export function presentationEntries(
   state: SessionViewState,
   snapshot = assembleSessionConversation(state),
-  failureKinds?: ReadonlyMap<string, ReplyFailureKind>,
+  retainedFailures?: ReadonlySet<string>,
   connectionRequests: readonly ConnectionInteractionView[] = [],
-  ordered?: readonly SessionItemView[]
+  ordered?: readonly SessionItemView[],
+  taskReports?: ReadonlyMap<string, 'delivered' | 'missing'>
 ): PresentationEntry[] {
   const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
+  const answeringInputOf = (node: ConversationNode) => {
+    const seq = record(node.item?.payload)?.answeringInputSeq;
+    return typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0 ? seq : undefined;
+  };
   const continuation = new Map<number, string>();
   const operationOfInput = new Map<number, { key: string; background: boolean }>();
   for (const input of state.inputs) {
@@ -270,7 +276,13 @@ export function presentationEntries(
   for (const node of snapshot.nodes) {
     const p = node.process;
     // Older question records carry the visibility floor, not the input being answered.
-    if (p.runId && p.inputSeq && p.kind !== 'question') inputOfRun.set(p.runId, p.inputSeq);
+    if (p.runId && p.kind === 'plugin') {
+      // A lifecycle snapshot can predate adoption and carry the source visibility floor.
+      const seq = answeringInputOf(node) ?? p.inputSeq;
+      if (seq && !inputOfRun.has(p.runId)) inputOfRun.set(p.runId, seq);
+    } else if (p.runId && p.inputSeq && p.kind !== 'question') {
+      inputOfRun.set(p.runId, p.inputSeq);
+    }
     if (p.inputSeq && p.continuationRunId) continuation.set(p.inputSeq, p.continuationRunId);
     if (p.groupId && p.inputSeq)
       operationOfInput.set(p.inputSeq, { key: p.groupId, background: !!p.background });
@@ -286,13 +298,13 @@ export function presentationEntries(
     const p = node.process;
     if (p.groupId) return `operation:${p.groupId}`;
     const runInput = p.runId ? inputOfRun.get(p.runId) : undefined;
-    const answeringInput = record(node.item?.payload)?.answeringInputSeq;
+    const answeringInput = answeringInputOf(node);
     let seq =
-      p.kind === 'question' && p.runId
-        ? typeof answeringInput === 'number'
-          ? answeringInput
-          : runInput
-        : (p.inputSeq ?? runInput);
+      p.kind === 'plugin'
+        ? (answeringInput ?? runInput ?? p.inputSeq)
+        : p.kind === 'question' && p.runId
+          ? (answeringInput ?? runInput)
+          : (p.inputSeq ?? runInput);
     const seen = new Set<number>();
     while (seq !== undefined && !seen.has(seq)) {
       seen.add(seq);
@@ -453,12 +465,14 @@ export function presentationEntries(
       (node) => node.item?.kind === 'plan' && !record(node.item.payload)?.goalId
     );
     const plan = plans.at(-1);
+    const projectFiles = new Map<string, SavedProjectFile>();
     for (const node of nodes) {
       if (node === answer) continue;
       const entry = entryOf(node);
       const item = node.item;
       const p = node.process;
       if (p.kind === 'run') {
+        if (taskReports?.get(node.key) === 'delivered') continue;
         if (background && p.runId !== runIds.at(-1) && ['failed', 'cancelled'].includes(p.status)) {
           steps.push(entry);
           continue;
@@ -472,6 +486,11 @@ export function presentationEntries(
       }
       if (p.visibility === 'trajectory') continue;
       if (retry && p.kind === 'model' && p.runId === currentRunId) continue;
+      if (item?.kind === 'call') {
+        const file = savedProjectFile(item.payload);
+        if (file && file.version >= (projectFiles.get(file.path)?.version ?? 0))
+          projectFiles.set(file.path, file);
+      }
       if (
         item?.kind === 'call' &&
         p.parentItemId &&
@@ -493,6 +512,7 @@ export function presentationEntries(
       }
       steps.push(entry);
     }
+    if (projectFiles.size) turn.projectFiles = [...projectFiles.values()];
     turn.files.sort(
       (a, b) =>
         Number(a.kind === 'item' && a.item.kind === 'resource_notice') -
@@ -550,20 +570,20 @@ export function presentationEntries(
           (!!liveRunId && runIds.includes(liveRunId))));
     const failureNotice =
       !turn.running &&
-      failureKinds?.size &&
+      retainedFailures?.size &&
       [...turn.notices, ...(turn.answer ? [turn.answer] : [])].findLast(
         (entry) =>
           entry.kind === 'item' &&
-          failureKinds.has(entry.item.itemId) &&
+          retainedFailures.has(entry.item.itemId) &&
           record(entry.item.payload)?.runId === currentRunId
       );
     if (failureNotice && failureNotice.kind === 'item') {
       // Files and result surfaces already have their own seats. Read call nodes
       // individually so a failed parent cannot hide its successful children.
       turn.incomplete = {
-        kind: failureKinds.get(failureNotice.item.itemId)!,
+        notice: failureNotice.item,
         steps: nodes.flatMap((node): TimelineEntry[] => {
-          if (!node.item || failureKinds.has(node.key)) return [];
+          if (!node.item || retainedFailures.has(node.key)) return [];
           if (
             node !== answer &&
             (node.process.role === 'result' ||
@@ -576,7 +596,7 @@ export function presentationEntries(
         })
       };
       turn.notices = turn.notices.filter(
-        (entry) => entry.kind !== 'item' || !failureKinds.has(entry.item.itemId)
+        (entry) => entry.kind !== 'item' || !retainedFailures.has(entry.item.itemId)
       );
     }
     if (turn.running) {
@@ -682,7 +702,10 @@ export function presentationEntries(
           !!pendingQuestion ||
           !!waiting ||
           steps.some((entry) => entry.kind === 'item' && entry.item.process?.status === 'failed'),
-        outcome: latestControl?.process.status ?? operationOutcome,
+        outcome:
+          latestControl && taskReports?.has(latestControl.key)
+            ? 'blocked'
+            : (latestControl?.process.status ?? operationOutcome),
         duration:
           settled && starts.length
             ? runIds.length > 1

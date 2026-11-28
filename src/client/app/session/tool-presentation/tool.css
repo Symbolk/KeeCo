@@ -175,6 +175,43 @@ a.sess-tool-provider:focus-visible {
 }
 .sess-tool-file-link > svg {
   flex: none;
+  width: calc(14px + var(--dsh-content-font-delta, 0px));
+  height: calc(14px + var(--dsh-content-font-delta, 0px));
+}
+button.sess-tool-file-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sess-tool-file-link > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sess-tool-call[data-file-result] [data-disclosure-header] {
+  flex-wrap: wrap;
+  gap: 0 var(--keeco-space-2);
+}
+.sess-tool-call[data-file-result] .sess-dsh-tool-accessory {
+  max-width: 100%;
+}
+.sess-tool-call[data-file-result] .sess-tool-file-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sess-tool-file-failure {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  overflow-wrap: anywhere;
+}
+.sess-tool-file-failure[data-leading] {
+  /* Match the shared disclosure icon and its gap as the reading size changes. */
+  margin-inline-start: calc(22px + var(--dsh-content-font-delta, 0px));
 }
 /* What an action acted on follows its verb at the gap ZCode keeps between fields. */
 .sess-tool-subject {
@@ -183,6 +220,14 @@ a.sess-tool-provider:focus-visible {
   min-width: 0;
   margin-left: 8px;
   color: var(--dsw-alias-label-secondary);
+}
+.sess-tool-subject-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 .sess-tool-subject > .sess-tool-file-link {
   color: inherit;
@@ -211,8 +256,7 @@ a.sess-tool-provider:focus-visible {
   outline-offset: 3px;
   border-radius: 2px;
 }
-.sess-tool-call pre,
-.sess-tool-file-preview pre {
+.sess-tool-call pre {
   margin: 0;
   font: inherit;
   tab-size: 2;
@@ -237,18 +281,6 @@ a.sess-tool-provider:focus-visible {
 .sess-tool-search-result span {
   display: block;
   white-space: pre-wrap;
-}
-.sess-tool-file-path {
-  color: var(--sess-muted, #74777e);
-  font-size: var(--keeco-font-content);
-  overflow-wrap: anywhere;
-}
-.sess-tool-file-preview pre {
-  max-height: 65dvh;
-  overflow: auto;
-  padding: 16px;
-  border-radius: 8px;
-  background: var(--sess-subtle, #f7f7f8);
 }
 @media (prefers-reduced-motion: reduce) {
   .sess-tool-file-link {

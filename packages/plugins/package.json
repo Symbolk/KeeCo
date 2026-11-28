@@ -1514,11 +1514,6 @@
       "browser": "./src/modules/office/client/sessionCall.ts",
       "import": "./src/modules/office/client/sessionCall.ts"
     },
-    "./klein/client/trialPresentation": {
-      "types": "./src/modules/klein/client/trialPresentation.ts",
-      "browser": "./src/modules/klein/client/trialPresentation.ts",
-      "import": "./src/modules/klein/client/trialPresentation.ts"
-    },
     "./klein/client": {
       "types": "./src/modules/klein/client/index.tsx",
       "browser": "./src/modules/klein/client/index.tsx",

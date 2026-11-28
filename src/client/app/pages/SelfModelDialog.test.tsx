@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import {
@@ -78,8 +78,6 @@ function mount(extra: Partial<Props> = {}) {
   return { onClose };
 }
 const listed = (id: string) => screen.findByRole('switch', { name: new RegExp(`^${id}$`) });
-const advanced = (name: string) => screen.getByRole('checkbox', { name, hidden: true });
-const checked = (element: HTMLElement) => (element as HTMLInputElement).checked;
 const on = (element: HTMLElement) =>
   (element as HTMLButtonElement).getAttribute('aria-checked') === 'true';
 
@@ -124,17 +122,17 @@ it('stores the fields typed over the recommendation and leaves the rest recommen
   fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'kimi-k3' } });
   expect((screen.getByLabelText('上下文窗口') as HTMLInputElement).placeholder).toBe('');
   fireEvent.change(screen.getByLabelText('上下文窗口'), { target: { value: '999999' } });
-  expect(checked(advanced('图片理解'))).toBe(false);
-  fireEvent.click(advanced('图片理解'));
   fireEvent.click(screen.getByRole('button', { name: '添加' }));
   await waitFor(() =>
     expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
       expect.objectContaining({
         upstreamModelId: 'kimi-k3',
-        contextLength: 999999,
-        protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image'] } }
+        contextLength: 999999
       })
     )
+  );
+  expect(vi.mocked(selfMaasCatalogApi.create).mock.calls[0]?.[0]).not.toHaveProperty(
+    'protocolCapabilities'
   );
   expect(onClose).toHaveBeenCalledTimes(1);
 });
@@ -181,17 +179,56 @@ it('sends only the fields that changed when editing a model', async () => {
   expect((screen.getByLabelText('模型 ID') as HTMLInputElement).value).toBe('kimi-k3');
   expect((screen.getByLabelText('上下文窗口') as HTMLInputElement).value).toBe('1048576');
   fireEvent.change(screen.getByLabelText('上下文窗口'), { target: { value: '200000' } });
-  fireEvent.click(advanced('视频理解'));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(selfMaasCatalogApi.update).toHaveBeenCalledWith(registered.id, {
-      contextLength: 200000,
-      protocolCapabilities: {
-        'openai.chat': { inputModalities: ['text', 'image', 'video'] }
-      }
+      contextLength: 200000
     })
   );
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('lets a manually added model declare multiple input types without changing discovery entries', async () => {
+  mount();
+  fireEvent.click(await listed('kimi-k3'));
+  fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'my-vision-model' } });
+  const group = within(screen.getByRole('group', { name: '输入类型' }));
+  const text = group.getByRole<HTMLInputElement>('checkbox', { name: '文本输入' });
+  expect(text.checked && text.disabled).toBe(true);
+  fireEvent.click(group.getByRole('checkbox', { name: '图片理解' }));
+  fireEvent.click(group.getByRole('checkbox', { name: '视频理解' }));
+  fireEvent.click(screen.getByRole('button', { name: /^添加(?: \(\d+\))?$/ }));
+  await waitFor(() => expect(selfMaasCatalogApi.create).toHaveBeenCalledTimes(2));
+  const [listedModel, manualModel] = vi
+    .mocked(selfMaasCatalogApi.create)
+    .mock.calls.map(([body]) => body);
+  expect(listedModel).not.toHaveProperty('protocolCapabilities');
+  expect(manualModel).toMatchObject({
+    upstreamModelId: 'my-vision-model',
+    protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image', 'video'] } }
+  });
+});
+
+it('preselects stored input types and updates them without discarding other capabilities', async () => {
+  const protocolCapabilities = {
+    'openai.chat': { inputModalities: ['text', 'image', 'document'], tools: true },
+    'openai.responses': { inputModalities: ['text', 'video'] }
+  } as NonNullable<SelfMaasCatalogView['protocolCapabilities']>;
+  mount({ editing: { ...registered, protocolCapabilities } });
+  const group = within(screen.getByRole('group', { name: '输入类型' }));
+  const image = group.getByRole<HTMLInputElement>('checkbox', { name: '图片理解' });
+  expect(image.checked).toBe(true);
+  fireEvent.click(image);
+  fireEvent.click(group.getByRole('checkbox', { name: '音频理解' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.update).toHaveBeenCalledWith(registered.id, {
+      protocolCapabilities: {
+        ...protocolCapabilities,
+        'openai.chat': { inputModalities: ['text', 'document', 'audio'], tools: true }
+      }
+    })
+  );
 });
 
 it('closes an unchanged model without writing anything', async () => {

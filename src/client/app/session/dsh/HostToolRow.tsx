@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { IconButton, Tooltip } from '@keeco/components/basic';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import clsx from 'clsx';
 import { TextShimmer } from '@keeco/components/advanced/conversation/dsh/TextShimmer';
 import css from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { toolIcon } from '../tool-presentation/toolIcon';
 import '@keeco/components/advanced/conversation/dsh/host.css';
 
@@ -11,6 +14,7 @@ import '@keeco/components/advanced/conversation/dsh/host.css';
 export default function HostToolRow({
   label,
   title,
+  descriptionId,
   hint,
   errorSummary,
   resultTone,
@@ -24,6 +28,7 @@ export default function HostToolRow({
   failed,
   stopped,
   providerLink,
+  permissionNotice,
   subject,
   fileLink,
   diffCount,
@@ -31,6 +36,7 @@ export default function HostToolRow({
 }: {
   label: string;
   title?: string;
+  descriptionId?: string | undefined;
   hint?: string;
   errorSummary?: string;
   resultTone?: 'error' | 'warning';
@@ -44,6 +50,7 @@ export default function HostToolRow({
   failed?: boolean;
   stopped?: boolean;
   providerLink?: ReactNode;
+  permissionNotice?: string | undefined;
   /** What the action acted on, right after its verb and before any separator: the file it
    * touched, or else the command it ran. It replaces the summary's first part. */
   subject?: ReactNode;
@@ -68,9 +75,15 @@ export default function HostToolRow({
     ) : null;
   // After the subject: what the action found, or how it ended. A plain success adds nothing.
   const detail = failureLine ?? summary ?? status;
+  const subjectText = typeof subject === 'string' ? subject : undefined;
   const collapsedContent = subject ? (
     <>
-      <span className="sess-tool-subject">{subject}</span>
+      <span
+        className={clsx('sess-tool-subject', subjectText && 'sess-tool-subject-text')}
+        title={subjectText}
+      >
+        {subject}
+      </span>
       {diffCount}
       {detail ? (
         <>
@@ -104,6 +117,7 @@ export default function HostToolRow({
       icon={<Icon aria-hidden />}
       title={title ?? label}
       ariaLabel={label}
+      ariaDescribedBy={descriptionId}
       hint={hint}
       open={open}
       expandable
@@ -115,9 +129,19 @@ export default function HostToolRow({
       trailingChevron={grouped}
       collapsedContent={collapsedContent}
       headerAccessory={
-        fileLink || providerLink || enterpriseProvided ? (
+        fileLink || providerLink || enterpriseProvided || permissionNotice ? (
           <span className="sess-dsh-tool-accessory">
             <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+            {permissionNotice ? (
+              <Tooltip title={permissionNotice} trigger={['hover', 'focus', 'click']}>
+                <IconButton
+                  size="small"
+                  label={interfaceCopy('权限审查记录')}
+                  title={undefined}
+                  icon={<ShieldCheck size={14} aria-hidden />}
+                />
+              </Tooltip>
+            ) : null}
             {providerLink}
             {fileLink}
           </span>

@@ -167,7 +167,7 @@ vi.mock('./SessionTimeline', () => ({
   }: {
     onRestore?: (seq: number) => void;
     renderInteraction?: (id: string) => ReactNode;
-    tail?: ReactNode;
+    tail?: (scrollHint: ReactNode) => ReactNode;
   }) => (
     <>
       <p>既有正文</p>
@@ -175,12 +175,16 @@ vi.mock('./SessionTimeline', () => ({
         const item = mocks.view.state.items[id];
         return (
           <div key={id}>
-            {id === 'project-file-call' && item ? <RunTree item={item} /> : renderInteraction?.(id)}
+            {id === 'project-file-call' && item ? (
+              <RunTree item={item} projectId={mocks.view.state.session?.projectId} />
+            ) : (
+              renderInteraction?.(id)
+            )}
           </div>
         );
       })}
       {onRestore ? <button onClick={() => onRestore(2)}>回到此检查点</button> : null}
-      {tail}
+      {tail?.(null)}
     </>
   )
 }));
@@ -290,7 +294,7 @@ it.each([
             value: kind
               ? { path, kind }
               : tool === 'project.files.read'
-                ? { path }
+                ? { path, text: 'Recorded file contents from this run' }
                 : { file: { path } }
           }
         }
@@ -308,10 +312,17 @@ it.each([
       }
     });
     open();
-    fireEvent.click(screen.getByRole('link', { name: /index\.ts/ }));
+    fireEvent.click(
+      screen.getByRole('button', { name: tool === 'project.files.read' ? path : 'index.ts' })
+    );
     if (!tab) {
-      expect(await screen.findByRole('dialog', { name: 'index.ts' })).toBeTruthy();
+      expect(screen.queryByRole('tab', { name: 'index.ts' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
       expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
+      if (tool === 'project.files.read')
+        expect(screen.getByRole('region', { name: path }).textContent).toBe(
+          'Recorded file contents from this run'
+        );
       return;
     }
     expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(

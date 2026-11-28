@@ -46,7 +46,7 @@ export function rehypeSessionMedia() {
   return (tree: Root) => {
     const sources = new Map<string, NonNullable<ReturnType<typeof sourceEntry>>>();
     const links: Element[] = [];
-    function visit(parent: Root | Element) {
+    function visit(parent: Root | Element, inLinkOrCode = false) {
       let group: Element | undefined;
       const children = [];
       for (const child of parent.children) {
@@ -54,7 +54,8 @@ export function rehypeSessionMedia() {
           if (child.tagName === 'a') links.push(child);
           const source = sourceEntry(child);
           if (source) sources.set(JSON.stringify([source.key, source.href]), source);
-          visit(child);
+          if (child.tagName === 'code' && !inLinkOrCode) child.properties.dataInlineCode = true;
+          visit(child, inLinkOrCode || child.tagName === 'a' || child.tagName === 'pre');
           if (paragraphImages(child).length) {
             if (group) {
               group.children.push(...child.children);

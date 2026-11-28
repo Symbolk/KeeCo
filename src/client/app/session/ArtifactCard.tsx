@@ -26,11 +26,13 @@ const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
 export function ArtifactCard({
   item,
   onOpen,
-  compact = false
+  compact = false,
+  list = false
 }: {
   /** The artifact revision delivered in this turn. */
   item: SessionItemView;
   compact?: boolean;
+  list?: boolean;
   onOpen?: OpenSessionArtifact;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -48,15 +50,17 @@ export function ArtifactCard({
   );
   const kind = artifactKind(description?.name, description?.mediaType);
   const visual =
+    !list &&
     !!description &&
     (kind === 'image' || kind === 'svg') &&
     description.contentLength <= THUMBNAIL_LIMIT;
-  const { url } = useResourceObjectUrl(
+  const { url: imageUrl } = useResourceObjectUrl(
     item.sessionId,
     visual ? resourceId : undefined,
     versionRef,
     visual ? artifactImageType(description?.name, description?.mediaType) : undefined
   );
+  const url = visual ? imageUrl : undefined;
   const name = description?.name || (failed ? '文件不可读取' : '文件');
   const meta = [
     description ? artifactTypeLabel(kind) : undefined,
@@ -88,7 +92,7 @@ export function ArtifactCard({
   if (!onOpen || !resourceId || !versionRef || failed)
     return (
       <ConversationFileSurface
-        compact={compact}
+        compact={compact || list}
         className="sess-file-card"
         data-visual={url ? true : undefined}
       >
@@ -104,7 +108,7 @@ export function ArtifactCard({
     <div data-item-id={item.itemId} className="sess-file-card-actions">
       <ConversationContentButton
         kind="file"
-        compact={compact}
+        compact={compact || list}
         className="sess-file-card"
         data-visual={url ? true : undefined}
         title={interfaceCopy('打开文件内容')}

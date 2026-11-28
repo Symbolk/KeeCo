@@ -600,14 +600,21 @@ export function registerProjectRoutes(
       const query = z
         .strictObject({
           path: projectFilePathSchema,
-          expectedVersion: z.coerce.number().int().positive()
+          expectedVersion: z.coerce.number().int().positive(),
+          expectedDigest: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .optional()
         })
         .parse(request.query);
       const files = requireFiles();
       if (!files.readBytes)
         throw new ProjectError('project_unavailable', '此文件来源暂不支持内容预览。');
       const result = await files.readBytes(actor, idOf(request), query.path, query.expectedVersion);
-      if (result.file.version !== query.expectedVersion)
+      if (
+        result.file.version !== query.expectedVersion ||
+        (query.expectedDigest !== undefined && result.file.digest !== query.expectedDigest)
+      )
         throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
       if (result.bytes.byteLength > 30 * 1024 * 1024)
         throw new ProjectError('project_file_too_large', '文件超过当前预览大小限制。');

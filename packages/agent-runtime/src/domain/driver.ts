@@ -441,7 +441,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     });
   }
   // An update batched with work reviews PREVIOUS receipts, not work in that same batch.
-  if (plan?.length && state.pendingTools.some((tool) => isPlanWorkTool(tool.name, byCall.get(tool.toolCallId)?.sessionRole)))
+  if (plan?.length && state.pendingTools.some((tool) => isPlanWorkTool(tool.name)))
     planReviewRequired = true;
   const next = {
     ...state,

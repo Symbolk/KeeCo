@@ -11,6 +11,9 @@ import type { TargetRegistry } from './targets.js';
 interface PageEntry {
   id: string;
   title: string;
+  media?: BrowserPageTab['media'];
+  mediaRead?: Promise<void>;
+  mediaReadAt?: number;
   opener?: Page;
   activity?: { value: BrowserActivity; at: number; running: boolean };
   pointer?: {
@@ -40,7 +43,8 @@ export class BrowserPages {
     trackContext: boolean,
     private readonly onSelect: () => void,
     private readonly onEmpty: () => void,
-    private readonly backgroundWindows = false
+    private readonly backgroundWindows = false,
+    private readonly audible?: (page: Page) => Promise<boolean>
   ) {
     this.selectionRevision = registry.revision;
     const root = registry.page;
@@ -79,7 +83,11 @@ export class BrowserPages {
     };
     page.on('domcontentloaded', updateTitle);
     page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) for (const check of this.selectionGuards) check();
+      if (frame === page.mainFrame()) {
+        delete entry.media;
+        entry.mediaReadAt = 0;
+        for (const check of this.selectionGuards) check();
+      }
     });
     page.on('dialog', (native) => {
       this.registry.invalidateContent();
@@ -188,6 +196,7 @@ export class BrowserPages {
         target: this.target(entry.id, 'page', this.selectionRevision),
         url: page.url().slice(0, 2048),
         title: entry.title,
+        ...(entry.media ? { media: entry.media } : {}),
         active: page === this.registry.page,
         ...(entry.activity &&
         entry.activity.value.transformRevision === this.registry.transformRevision &&
@@ -216,6 +225,59 @@ export class BrowserPages {
           : {})
       };
     });
+  }
+
+  /** Read player state without capturing frames, requesting media URLs or
+   * changing playback. Each page has at most one read in flight. */
+  async refreshMedia(): Promise<void> {
+    await Promise.all(
+      [...this.entries].map(async ([page, entry]) => {
+        if (entry.dialog || Date.now() - (entry.mediaReadAt ?? 0) < 1500) return;
+        entry.mediaRead ??= (async () => {
+          const values = await Promise.all(
+            page.frames().map((frame) =>
+              frame
+                .evaluate(() => {
+                  const players = [...document.querySelectorAll('audio, video')]
+                    .filter((node): node is HTMLMediaElement => node instanceof HTMLMediaElement)
+                    .filter((player) => !player.paused && !player.ended && player.readyState >= 2);
+                  return {
+                    title: document.title,
+                    video: players.some(
+                      (player) => player instanceof HTMLVideoElement && player.videoWidth > 0
+                    ),
+                    audio: players.some(
+                      (player) =>
+                        !(player instanceof HTMLVideoElement && player.videoWidth > 0) &&
+                        !player.muted &&
+                        player.volume > 0
+                    )
+                  };
+                })
+                .catch(() => null)
+            )
+          );
+          if (page.isClosed() || this.entries.get(page) !== entry) return;
+          entry.media = {
+            audio:
+              values.some((value) => value?.audio) ||
+              !!(await this.audible?.(page).catch(() => false)),
+            video: values.some((value) => value?.video)
+          };
+          if (values[0]) entry.title = values[0].title.slice(0, 200);
+          entry.mediaReadAt = Date.now();
+        })().finally(() => {
+          delete entry.mediaRead;
+        });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          entry.mediaRead,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 800);
+          })
+        ]).finally(() => clearTimeout(timer));
+      })
+    );
   }
 
   async apply(action: BrowserPageAction): Promise<boolean> {

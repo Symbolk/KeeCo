@@ -573,6 +573,7 @@ export interface InteractionStore {
     sessionId: string;
     limit?: number;
   }): Promise<ResourceRecord[]>;
+  listResourceSessions(ownerSubjectId: string, resourceId: string): Promise<string[]>;
 }
 
 // ---------------------------------------------------------------------------

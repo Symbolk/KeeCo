@@ -32,6 +32,7 @@ export const sessionActivityActionSchema = z.enum([
   'skillLoad',
   'pluginLoad',
   'search',
+  'webOpen',
   'webRead',
   'fileFind',
   'fileRead',

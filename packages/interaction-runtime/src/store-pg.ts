@@ -1217,4 +1217,12 @@ export class PgInteractionStore implements InteractionStore {
     );
     return result.rows.map((row) => this.mapResource(row));
   }
+
+  async listResourceSessions(ownerSubjectId: string, resourceId: string): Promise<string[]> {
+    const result = await this.pool.query(
+      'SELECT session_id FROM interaction_session_resources WHERE owner_account_id=$1 AND resource_id=$2 ORDER BY associated_at DESC',
+      [ownerSubjectId, resourceId]
+    );
+    return result.rows.map((row) => String(row.session_id));
+  }
 }

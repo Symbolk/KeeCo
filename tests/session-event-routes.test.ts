@@ -66,6 +66,115 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty 
 }
 
 describe('Session event route read boundaries', () => {
+  it('serves context statistics from authorized projected receipts, including explicit zero cache hits', async () => {
+    const { app, store, scope } = await fixture({}, true);
+    try {
+      await store.appendEvents(
+        scope,
+        'stream-session',
+        ['members', 'owner'].map((audience, i) => ({
+          eventId: `usage:${i}`,
+          type: 'call.updated',
+          itemId: `call:${i}`,
+          audience: audience as 'members' | 'owner',
+          source: { kind: 'run' as const, id: 'r', eventId: `usage:${i}` },
+          actor: { type: 'service' as const, id: 'run-projection' },
+          occurredAt: new Date(),
+          payload: {
+            runId: 'r',
+            callId: String(i),
+            kind: 'model',
+            status: 'succeeded',
+            detail: JSON.stringify({ usage: { promptTokens: 100, cacheReadTokens: i ? 100 : 0 } })
+          }
+        }))
+      );
+      const response = await app.inject('/api/v1/sessions/stream-session/context-statistics');
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.json().cache).toMatchObject({
+        eligibleCalls: 1,
+        reportedCalls: 1,
+        hitRate: 0
+      });
+      expect((await app.inject('/api/v1/sessions/missing/context-statistics')).statusCode).toBe(
+        404
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('extends a timeline page to a visible question and serves earlier pages from the folded prefix', async () => {
+    const reconcileMessages = vi.fn(async () => {});
+    const refreshActivity = vi.fn(async () => {});
+    const { app, store, scope } = await fixture({ reconcileMessages, refreshActivity }, true);
+    const sessionId = 'stream-session';
+    const row = (
+      itemId: string,
+      type: string,
+      payload: unknown,
+      audience = 'members' as const
+    ) => ({
+      eventId: itemId,
+      type,
+      itemId,
+      payload,
+      audience,
+      actor: { type: 'human' as const, id: 'owner' },
+      source: { kind: 'session' as const, id: sessionId, eventId: itemId },
+      occurredAt: new Date()
+    });
+    const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=2&roundBoundary=1`;
+    try {
+      await store.appendEvents(scope, sessionId, [
+        row('input:old', 'history.user_message', { inputSeq: 1 }),
+        row('reply:old', 'history.agent_message', { inputSeq: 1 }),
+        row('open-question', 'question.asked', { inputSeq: 1 }),
+        row('input:latest', 'history.user_message', { inputSeq: 2 }),
+        ...Array.from({ length: 65 }, (_, i) => row(`step:${i}`, 'call.updated', { inputSeq: 2 })),
+        { ...row('input:private', 'history.user_message', { inputSeq: 2 }), audience: 'owner' },
+        row('reply:latest', 'history.agent_message', { inputSeq: 2 })
+      ]);
+      const first = await app.inject(`${url}&before=${Number.MAX_SAFE_INTEGER}`);
+      expect(first.statusCode).toBe(200);
+      const initial = first.json();
+      expect(initial.items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        'open-question',
+        'input:latest',
+        ...Array.from({ length: 65 }, (_, i) => `step:${i}`),
+        'reply:latest'
+      ]);
+      expect(initial.hasMore).toBe(true);
+      expect(reconcileMessages).toHaveBeenCalledOnce();
+      expect(refreshActivity).toHaveBeenCalledOnce();
+
+      await store.appendEvents(scope, sessionId, [
+        row('new-approval', 'call.updated', {
+          inputSeq: 3,
+          approval: { status: 'pending' }
+        })
+      ]);
+      const older = await app.inject(`${url}&history=1&before=${initial.before}`);
+      expect(older.statusCode).toBe(200);
+      expect(older.json().items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        'input:old',
+        'reply:old',
+        'open-question'
+      ]);
+      expect(reconcileMessages).toHaveBeenCalledOnce();
+      expect(refreshActivity).toHaveBeenCalledOnce();
+
+      const live = await app.inject(`/api/v1/sessions/${sessionId}/items?after=${initial.through}`);
+      expect(live.json().items).toMatchObject([
+        { itemId: 'new-approval', payload: { approval: { status: 'pending' } } }
+      ]);
+      expect(refreshActivity).toHaveBeenCalledTimes(2);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('includes visible mounted plugins past a batch of private mounts until they are released', async () => {
     const { app, store, scope } = await fixture({}, true);
     const sessionId = 'stream-session';

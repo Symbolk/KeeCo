@@ -58,6 +58,67 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('recovers review for historical tools only from an admitted call in the same session', async () => {
+    const reads = sources();
+    const declaration = {
+      id: 'declaration',
+      capability: 'project.files.read',
+      destination: '本机项目与代码'
+    };
+    const correlation = {
+      ...call('read', ''),
+      kind: 'tool' as const,
+      receipt: { outcome: 'failed' as const },
+      intent: {
+        schemaDigest: 'schema',
+        arguments: {},
+        sideEffect: 'none' as const,
+        applicationDeclaration: declaration
+      }
+    };
+    reads.ledger.loadCorrelations.mockResolvedValue([
+      correlation,
+      {
+        ...correlation,
+        callId: 'refused',
+        intent: { ...correlation.intent, notDispatched: true }
+      }
+    ]);
+    const oldDetail = JSON.stringify({
+      applicationDeclaration: declaration,
+      output: '记录的输出'
+    });
+    const oldCall = (callId: string): SessionItemView => ({
+      ...item(callId),
+      itemId: `native-call:run:${callId}`,
+      kind: 'call',
+      payload: { runId: 'run', callId, kind: 'tool', detail: oldDetail }
+    });
+    const read = oldCall('read');
+    const [admitted, refused, waiting, foreign, unbound] = await hydrateSessionItems(
+      scope,
+      [
+        read,
+        oldCall('refused'),
+        oldCall('waiting'),
+        { ...read, sessionId: 'other' },
+        { ...read, itemId: 'native-call:run:another' }
+      ],
+      reads
+    );
+    expect(admitted?.payload).toMatchObject({
+      detail: JSON.stringify({
+        applicationDeclaration: declaration,
+        output: '记录的输出',
+        permissionReview: 'passed'
+      })
+    });
+    for (const result of [refused, waiting, foreign, unbound])
+      expect(result?.payload).toMatchObject({ detail: oldDetail });
+    expect(reads.ledger.loadCorrelations).toHaveBeenCalledTimes(1);
+    expect(read.payload).toMatchObject({ detail: oldDetail });
+  });
+
   it('opens only the authorized child call’s public reply in its member timeline', async () => {
     const reads = sources();
     reads.runs.getRun.mockResolvedValue({ ...run(), runRole: 'child' });

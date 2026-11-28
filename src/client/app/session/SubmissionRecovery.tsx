@@ -124,7 +124,12 @@ export default function SubmissionRecovery({
         </ControlButton>
       )}
       {!recovery.sessionId || recovery.goalLaunch ? (
-        <ControlButton htmlType="button" disabled={busy || retrying} onClick={() => void retry()}>
+        <ControlButton
+          type="primary"
+          htmlType="button"
+          disabled={busy || retrying}
+          onClick={() => void retry()}
+        >
           {recovery.goalLaunch
             ? retrying
               ? interfaceCopy('正在启动目标…')

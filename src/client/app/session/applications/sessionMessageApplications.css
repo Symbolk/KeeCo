@@ -21,6 +21,8 @@
 
 .session-message-plugin-references {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 .session-message-plugin-strip,
 .session-message-plugin-probe {
@@ -30,6 +32,10 @@
 }
 .session-message-plugin-strip {
   flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.sess-message[data-peer='true'] .session-message-plugin-strip {
+  justify-content: flex-start;
 }
 .session-message-plugin-probe {
   block-size: 0;
@@ -47,23 +53,6 @@
   box-sizing: border-box;
   flex: none;
   max-width: min(100%, 16em);
-  padding-block: var(--keeco-space-1);
-  border-radius: var(--keeco-radius-pill);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-space-4);
-}
-.session-message-plugin-more {
-  background: var(--keeco-color-bg-container);
-  outline: 1px solid var(--keeco-color-border);
-  outline-offset: -1px;
-  color: var(--keeco-color-text-body);
-  font-variant-numeric: tabular-nums;
-}
-.session-message-plugin-more:is(:hover, [aria-expanded='true']) {
-  background: var(--keeco-color-bg-elevated);
-}
-.session-message-plugin-body {
-  margin-block-start: var(--keeco-space-2);
 }
 .session-message-plugin-popover .keeco-picker-popover {
   width: min(14.5rem, calc(100vw - var(--keeco-space-6)));

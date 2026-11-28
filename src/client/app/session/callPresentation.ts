@@ -64,6 +64,13 @@ const EXPLORE_TOOLS = [
   'project.files.search'
 ];
 const RUN_TOOLS = ['project.process.run'];
+/** Receipts recorded before these producers declared their activity. */
+const legacyWebActivities = new Map<string, SessionActivity['action']>([
+  ['browser.open', 'webOpen'],
+  ['browser.observe', 'webRead'],
+  ['browser.read', 'webRead'],
+  ['research.fetch', 'webRead']
+]);
 
 export interface CallClause {
   clause: 'explore' | 'run' | 'change';
@@ -77,6 +84,12 @@ export function callClause(view: ReturnType<typeof presentCall>): CallClause | u
   if (view.category === 'command') return { clause: 'run', generic: false };
   if (['read', 'search', 'web'].includes(view.category))
     return { clause: 'explore', generic: false };
+  if (view.activityAction === 'memoryRead' || view.identity === 'memory.read')
+    return { clause: 'explore', generic: true };
+  if (['read_image', 'view_image'].includes(view.identity))
+    return { clause: 'explore', generic: false };
+  if (['bash', 'pwsh', 'write_stdin', 'run_code', 'cua_run_code'].includes(view.identity))
+    return { clause: 'run', generic: false };
   if (CHANGE_TOOLS.includes(view.identity)) return { clause: 'change', generic: true };
   if (EXPLORE_TOOLS.includes(view.identity)) return { clause: 'explore', generic: true };
   if (RUN_TOOLS.includes(view.identity)) return { clause: 'run', generic: true };
@@ -99,7 +112,8 @@ export function callFileCategory(
  * once done. Other tools keep their conversation label, as does any call that did not finish.
  */
 export function callVerb(view: ReturnType<typeof presentCall>, language = i18n.language): string {
-  if (view.rowDisplay?.category) return view.label;
+  if (view.rowDisplay?.category || view.activityAction === 'webOpen' || view.category === 'memory')
+    return view.label;
   const phrase = (progress: string, past: string) =>
     view.status === 'running'
       ? interfaceCopy(progress, {}, language)
@@ -183,9 +197,9 @@ const names: Record<string, string> = {
   'memory.read': '读取记忆',
   'memory.write': '保存记忆',
   'text.normalize': '规范化文本',
-  'session.meeting.read': '读取会议原文',
-  'session.meeting.next': '等待新增转写',
-  'session.meeting.update': '更新会议记录',
+  'meeting.transcript.read': '读取会议原文',
+  'meeting.transcript.wait': '等待新增转写',
+  'meeting.notes.update': '更新会议记录',
   'session.question': '询问用户',
   'session.delegate': '分派子任务',
   'session.delegations': '查看子任务进度',
@@ -247,16 +261,16 @@ function readableToolName(name: string | undefined, language: string): string | 
 function fallbackToolLabel(tool: string | undefined, language: string): string {
   const memory = /^external\.(codex|claude-code)\.memory\.(read|write)$/.exec(tool ?? '');
   if (memory)
-    return `${externalAgentNames[memory[1] as ExternalAgentProvider]} · ${interfaceCopy(memory[2] === 'read' ? '读取记忆' : '更新记忆', {}, language)}`;
+    return `${externalAgentNames[memory[1] as ExternalAgentProvider]} ${interfaceCopy(memory[2] === 'read' ? '读取记忆' : '更新记忆', {}, language)}`;
 
   const external = /^external\.([\w-]+)\.(run|status)$/.exec(tool ?? '');
   if (external && Object.hasOwn(externalAgentNames, external[1]!)) {
     const name = externalAgentNames[external[1] as ExternalAgentProvider];
-    return `${name} · ${external[2] === 'run' ? interfaceCopy('执行任务', {}, language) : interfaceCopy('查看连接状态', {}, language)}`;
+    return `${name} ${external[2] === 'run' ? interfaceCopy('执行任务', {}, language) : interfaceCopy('查看连接状态', {}, language)}`;
   }
   // A recorded callable name is useful evidence even without display metadata.
   return tool?.trim()
-    ? interfaceCopy('使用工具 · {{v0}}', { v0: tool.trim() }, language)
+    ? interfaceCopy('使用工具 {{v0}}', { v0: tool.trim() }, language)
     : interfaceCopy('未识别的工具调用', {}, language);
 }
 // Localization follows semantic actions from the server, not provider function names.
@@ -269,7 +283,7 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
   delegate: ['分派子任务', 'team'],
   delegations: ['查看子任务进度', 'team'],
   resourceRead: ['读取资料', 'read'],
-  resourceLink: ['添加参考资料', 'read'],
+  resourceLink: ['添加参考资料', 'tool'],
   surface: ['展示交互内容', 'tool'],
   knowledge: ['检索知识库', 'search'],
   skillRead: ['阅读技能', 'read'],
@@ -338,10 +352,33 @@ function toolDisplayLabel(
   }
   return provider ? `${provider} · ${display.operation}` : display.operation;
 }
+
+function callPermissionNotice(
+  payload: Record<string, unknown>,
+  receipt: Record<string, unknown> | undefined,
+  language: string
+): string | undefined {
+  if (payload.externalActivity) return undefined;
+  const destination = record(receipt?.applicationDeclaration)?.destination;
+  if (receipt?.permissionReview === 'passed' && typeof destination === 'string' && destination) {
+    return interfaceCopy(
+      '本次调用已通过会话权限审查，申报范围为「{{destination}}」。',
+      { destination },
+      language
+    );
+  }
+  if (record(payload.approval)?.status === 'approved')
+    return interfaceCopy('本次调用的审批已通过。', {}, language);
+  return undefined;
+}
+
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
   const receipt = record(receiptValue);
+  const decodedOutput = decode(receipt?.output);
+  const nativeOutput = record(decodedOutput);
+  const producerValue = nativeOutput?.isError === false ? record(nativeOutput.value) : nativeOutput;
   const officeReceipt = officeCallReceipt(payload);
   const parameters = officeReceipt?.parameters ?? decode(receipt?.parameters);
   const envelope = record(parameters);
@@ -367,12 +404,34 @@ export function presentCall(value: unknown, language = i18n.language) {
   const activity = parsedActivity.success ? parsedActivity.data : undefined;
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
+  const reportedVerdict =
+    activity?.outcome ?? sessionActivitySchema.shape.outcome.safeParse(payload.toolOutcome).data;
   const office = Boolean(officeReceipt);
   const officeLabel = office ? officeOperationLabel(operation, language) : undefined;
   const sealedAction = sessionActivitySchema.shape.action.safeParse(payload.toolActivity).data;
   // Historical snapshots could carry the generic action before a tool had a declaration.
+  const recordedAction =
+    activity?.action === 'tool' ? sealedAction : (activity?.action ?? sealedAction);
+  const activityAction = recordedAction ?? legacyWebActivities.get(identity);
+  const args = record(operation ? decode(envelope?.arguments) : parameters);
+  const webTarget = args?.url ?? activity?.target;
+  const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
+  const reportedSuccess = ['succeeded', 'completed', 'ok'].includes(raw);
+  const observation = record(producerValue?.observation);
+  const confirmedPage =
+    activityAction === 'webOpen' &&
+    producerValue?.opened === true &&
+    typeof record(producerValue.navigation)?.url === 'string' &&
+    Array.isArray(observation?.parts) &&
+    observation.parts.some((part: unknown) => {
+      const nodes = record(part)?.nodes;
+      return Array.isArray(nodes) && nodes.length > 0;
+    });
   const declaredAction =
-    activity?.action === 'tool' && !sealedAction ? undefined : (activity?.action ?? sealedAction);
+    activityAction === 'webOpen' &&
+    (reportedSuccess ? !confirmedPage : typeof webTarget !== 'string' || !webTarget.trim())
+      ? 'tool'
+      : activityAction;
   const recordedFileAction = projectFileActivity(identity);
   const fileActivity =
     !declaredAction || declaredAction === recordedFileAction ? recordedFileAction : undefined;
@@ -446,28 +505,27 @@ export function presentCall(value: unknown, language = i18n.language) {
                                 'project.shell.stop'
                               ].includes(identity)
                             ? 'command'
-                            : identity === 'session.question'
+                            : raw === 'waiting_question'
                               ? 'question'
                               : identity.startsWith('session.delegat')
                                 ? 'team'
                                 : 'tool';
-  const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
   const approval = record(payload.approval);
   const externalResult = payload.externalActivity ? record(payload.externalResult) : undefined;
   const exited =
     externalResult?.outcome === 'nonzero_exit' && Number.isSafeInteger(externalResult.exitCode);
-  const decodedOutput = decode(receipt?.output);
-  const nativeOutput = record(decodedOutput);
   // Earlier producer receipts kept the knowledge result but lost its outer failure flag.
-  const producerValue = nativeOutput?.isError === false ? record(nativeOutput.value) : nativeOutput;
+  const browserOpenFailed = activityAction === 'webOpen' && producerValue?.opened === false;
   const knowledge = identity === 'knowledge.brief' || identity === 'knowledge.video';
   const incompleteKnowledge = knowledge && producerValue?.status === 'incomplete';
   const status: CallStatus = exited
     ? 'completed'
     : raw === 'superseded'
       ? 'superseded'
-      : ['succeeded', 'completed', 'ok'].includes(raw)
-        ? incompleteKnowledge
+      : reportedSuccess
+        ? (nativeOutput?.isError === true && !reportedVerdict) ||
+          incompleteKnowledge ||
+          browserOpenFailed
           ? 'failed'
           : 'succeeded'
         : ['failed', 'error', 'rejected', 'refused'].includes(raw)
@@ -489,7 +547,11 @@ export function presentCall(value: unknown, language = i18n.language) {
   let output = officeReceipt ? officeReceipt.output : decodedOutput;
   const nativeError =
     nativeOutput?.isError === true ? record(nativeOutput.error)?.message : undefined;
-  const error = receipt?.error ?? nativeError ?? receipt?.reason;
+  const error =
+    receipt?.error ??
+    nativeError ??
+    receipt?.reason ??
+    (browserOpenFailed ? record(producerValue.error)?.message : undefined);
   const errorInfo = record(record(nativeOutput?.error)?.info);
   const errorCode = errorInfo?.code;
   const toolUnavailable =
@@ -630,7 +692,8 @@ export function presentCall(value: unknown, language = i18n.language) {
     inputFields?.filePath ??
     inputFields?.command ??
     inputFields?.script ??
-    inputFields?.query;
+    inputFields?.query ??
+    (category === 'web' ? inputFields?.url : undefined);
   const resultFields = record(output);
   let fileSubject: string | undefined;
   let matchSummary: string | undefined;
@@ -639,7 +702,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     const scope = typeof path === 'string' ? path : '';
     const query = activity?.query ?? inputFields?.pattern ?? inputFields?.query;
     fileSubject =
-      typeof query === 'string' ? [scope, `“${query}”`].filter(Boolean).join(' · ') : scope;
+      typeof query === 'string' ? [scope, `“${query}”`].filter(Boolean).join(' ') : scope;
     if (!fileSubject && identity === 'project.files.list') fileSubject = '.';
     if (status === 'succeeded' || status === 'completed') {
       const range = record(resultFields?.lineRange);
@@ -671,11 +734,7 @@ export function presentCall(value: unknown, language = i18n.language) {
       }
     }
   }
-  const verdict =
-    status === 'succeeded'
-      ? (activity?.outcome ??
-        sessionActivitySchema.shape.outcome.safeParse(payload.toolOutcome).data)
-      : undefined;
+  const verdict = status === 'succeeded' ? reportedVerdict : undefined;
   const shortResult =
     typeof output === 'string'
       ? output
@@ -690,8 +749,9 @@ export function presentCall(value: unknown, language = i18n.language) {
         : undefined;
   // Lines a file mutation added and removed, as the file owner reported them.
   const changeStat = lineChangesSchema.safeParse(record(output)?.changes);
+  const role = callPresentationRole(payload);
   return {
-    role: callPresentationRole(payload),
+    role,
     label,
     provider:
       toolDisplay && identity !== 'model.generate'
@@ -700,7 +760,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     category,
     officeOperation: office ? operation : undefined,
     rowDisplay,
-    dedicatedToolRow: !!verdict || (category === 'tool' && (office || !!toolDisplay)),
+    showsCompletionStatus: !!verdict || (category === 'tool' && (office || !!toolDisplay)),
     renderPreview,
     activity,
     activityAction: semanticAction,
@@ -729,7 +789,7 @@ export function presentCall(value: unknown, language = i18n.language) {
               activity.query ? `“${activity.query}”` : undefined
             ]
               .filter(Boolean)
-              .join(' · ')
+              .join(' ')
           : typeof target === 'string'
             ? summary
             : undefined,
@@ -739,6 +799,11 @@ export function presentCall(value: unknown, language = i18n.language) {
         ? matchSummary
         : activity?.result,
     resultTone: verdict?.tone,
+    resultUnconfirmed: verdict?.tone === 'warning' || producerValue?.ok === false,
+    permissionNotice:
+      role === 'call' && identity !== 'model.generate'
+        ? callPermissionNotice(payload, receipt, language)
+        : undefined,
     summary,
     identity,
     status,
@@ -746,7 +811,7 @@ export function presentCall(value: unknown, language = i18n.language) {
       (verdict && localizedAssetField(verdict, 'label', language)) ||
       (exited
         ? interfaceCopy(
-            '命令结束 · 退出码 {{code}}',
+            '命令结束，退出码 {{code}}',
             { code: String(externalResult?.exitCode) },
             language
           )

@@ -14,6 +14,7 @@ import * as OfficePreview from '@keeco/plugins/documents/client/OfficePreview';
 import RunTree, { CallActivity } from './RunTree';
 import type { SessionItemView } from './types';
 import toolRowCss from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
+import { ProcessGroupContext } from '@keeco/components/advanced/conversation/dsh/groupContext';
 
 afterEach(() => {
   cleanup();
@@ -142,7 +143,7 @@ it.each([
       })}
     />
   );
-  const row = screen.getByRole('button', { name: '读取任务执行结果 · 执行失败' });
+  const row = screen.getByRole('button', { name: '读取任务执行结果，执行失败' });
   if (summary) expect(row.textContent).toContain(summary);
   else expect(row.textContent).toContain('执行失败');
   expect(row.textContent).not.toContain('重试');
@@ -223,7 +224,7 @@ it('shows the actual file tool and failure before expansion, with its callable n
       })}
     />
   );
-  const row = screen.getByRole('button', { name: '读取项目文件 · README.md · 执行失败' });
+  const row = screen.getByRole('button', { name: '读取项目文件 README.md，执行失败' });
   expect(screen.getByText('本地文件不存在。')).toBeTruthy();
   fireEvent.click(row);
   expect(screen.getByLabelText('调用工具').textContent).toContain('project.files.read');
@@ -296,7 +297,7 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    const row = screen.getByRole('button', { name: '创建文档 · 验收矩阵.docx · 已完成' });
+    const row = screen.getByRole('button', { name: '创建文档 验收矩阵.docx，已完成' });
     expect(row.textContent).toBe('创建文档');
     expect(screen.getAllByText('验收矩阵.docx')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '验收矩阵.docx' }));
@@ -351,7 +352,7 @@ describe('RunTree approval affordance', () => {
     });
     const receipt = (documentId: string, sourceName: string) =>
       callItem({
-        tool: 'session.office',
+        tool: 'office.use',
         status: 'succeeded',
         receipt: { output: { documentId, sourceName } }
       });
@@ -360,7 +361,7 @@ describe('RunTree approval affordance', () => {
       receipt('another-private', '其他表格.xlsx'),
       { ...receipt('target-private', '其他会话.docx'), sessionId: 'other-session' },
       callItem({
-        tool: 'session.office',
+        tool: 'office.use',
         status: 'failed',
         receipt: {
           output: { documentId: 'target-private', sourceName: '失败文件.docx' }
@@ -376,13 +377,11 @@ describe('RunTree approval affordance', () => {
     ];
     const before = JSON.stringify(item);
     const { rerender } = render(<RunTree item={item} descendants={[actual, ...misleading]} />);
-    expect(
-      screen.getByRole('button', { name: '编辑文档 · 实际演示.pptx · 等待确认' })
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: '编辑文档 实际演示.pptx，等待确认' })).toBeTruthy();
     expect(screen.queryByText(/target-private|another-private/)).toBeNull();
     expect(JSON.stringify(item)).toBe(before);
     rerender(<RunTree item={item} descendants={misleading} />);
-    expect(screen.getByRole('button', { name: '编辑文档 · 等待确认' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '编辑文档，等待确认' })).toBeTruthy();
     expect(screen.queryByText(/其他表格|其他会话|失败文件|模型声称/)).toBeNull();
   });
   it('shows confirmed skill context without inventing a tool execution or result', () => {
@@ -490,7 +489,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     expect(screen.queryByRole('region', { name: '界面内容预览' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /展示交互内容 · 等待确认/ }));
+    fireEvent.click(screen.getByRole('button', { name: /展示交互内容，等待确认/ }));
     expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(
       screen.getByRole('region', { name: '界面内容预览' }).querySelector('[inert]')
@@ -572,15 +571,15 @@ describe('RunTree approval affordance', () => {
     render(
       <CallActivity items={[first, second, pending]} descendants={[first, second, pending]} />
     );
-    fireEvent.click(screen.getByRole('button', { name: '检查数据 · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '检查数据，已完成' }));
     expect(screen.getByRole('region', { name: '结果' }).textContent).toContain('first result');
-    fireEvent.click(screen.getByRole('button', { name: '整理结果 · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '整理结果，已完成' }));
     expect(screen.getAllByRole('region', { name: '结果' })).toHaveLength(2);
     expect(
       screen.getAllByRole('region', { name: '结果' }).map((region) => region.textContent)
     ).toEqual(expect.arrayContaining(['first result', 'second result']));
-    expect(screen.getByRole('button', { name: /询问用户 · 等待确认/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '整理结果 · 已完成' }));
+    expect(screen.getByRole('button', { name: /询问用户，等待确认/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '整理结果，已完成' }));
     expect(screen.getAllByRole('region', { name: '结果' })).toHaveLength(1);
   });
 
@@ -594,7 +593,7 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    const row = screen.getByRole('button', { name: '使用工具 · custom.failed · 执行失败' });
+    const row = screen.getByRole('button', { name: '使用工具 custom.failed，执行失败' });
     expect(row.getAttribute('title')).toContain('Permission denied');
     expect(screen.queryByRole('region', { name: '错误' })).toBeNull();
     fireEvent.keyDown(row, { key: 'Enter' });
@@ -614,7 +613,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     expect(screen.queryByRole('region', { name: '结果' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '使用工具 · many.lines · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '使用工具 many.lines，已完成' }));
     expect(screen.getByRole('region', { name: '结果' }).textContent).toContain(
       'one\ntwo\nthree\nfour\nfive'
     );
@@ -631,7 +630,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     expect(screen.queryByText('Answer already appears as a message')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '生成回复 · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成回复，已完成' }));
     expect(screen.getByRole('region', { name: '结果' }).textContent).toContain(
       'Answer already appears as a message'
     );
@@ -688,7 +687,7 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: '创建文档 · 周报.docx · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建文档 周报.docx，已完成' }));
     expect(screen.getByRole('region', { name: '文档信息' }).textContent).toContain('周报.docx');
     expect(screen.getByRole('region', { name: '文档内容' }).textContent).toContain(
       '文档中实际保存的正文'
@@ -718,7 +717,7 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: '查看文档 · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看文档，已完成' }));
     expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(screen.queryByText(/private-document|private-digest/)).toBeNull();
   });
@@ -790,7 +789,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     expect(screen.queryByLabelText('授权结果')).toBeNull();
-    expect(screen.getByRole('button', { name: '询问用户 · 已完成' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '询问用户，已完成' })).toBeTruthy();
   });
 
   it('renders a rejected approval as a state, not a control', () => {
@@ -899,26 +898,158 @@ describe('compact execution cards and file links', () => {
   });
 });
 
-it('shows the actual application declaration destination in the existing tool call row', () => {
-  render(
-    <RunTree
-      item={callItem({
-        tool: 'agenda.events.read',
-        status: 'succeeded',
-        detail: JSON.stringify({
-          applicationDeclaration: {
-            id: 'declaration-reference',
-            capability: 'agenda.events.read',
-            destination: '本机个人日程'
-          }
-        })
-      })}
-    />
+describe('tool permission record', () => {
+  const tool = 'project.shell.run';
+  const detail = {
+    parameters: { script: 'pwd' },
+    applicationDeclaration: {
+      id: 'declaration-reference',
+      capability: tool,
+      destination: '本机项目与代码'
+    }
+  };
+
+  it('shows the backend permission check on the step and removes the detail footer', async () => {
+    const { container } = render(
+      <RunTree
+        executionRelation
+        item={callItem({
+          tool,
+          status: 'failed',
+          detail: JSON.stringify({ ...detail, permissionReview: 'passed' })
+        })}
+      />
+    );
+    const row = screen.getByRole('button', { name: /执行|命令/ });
+    const shield = screen.getByRole('button', { name: '权限审查记录' });
+    expect(row.contains(shield)).toBe(false);
+    fireEvent.focus(shield);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      '本次调用已通过会话权限审查，申报范围为「本机项目与代码」。'
+    );
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(row);
+    expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('pwd');
+    expect(container.querySelector('.sess-tool-attribution')).toBeNull();
+  });
+
+  it.each([
+    ['project.files.read', '本机项目与代码'],
+    ['project.files.edit', '本机项目与代码'],
+    ['agenda.events.read', '本机个人日程'],
+    ['plugin.example.action', '插件资源']
+  ])('uses the same permission record for %s', async (capability, destination) => {
+    render(
+      <ProcessGroupContext.Provider value>
+        <RunTree
+          executionRelation
+          item={callItem({
+            tool: capability,
+            status: 'succeeded',
+            detail: JSON.stringify({
+              applicationDeclaration: { id: 'declaration-reference', capability, destination },
+              permissionReview: 'passed'
+            })
+          })}
+        />
+      </ProcessGroupContext.Provider>
+    );
+    const shield = screen.getByRole('button', { name: '权限审查记录' });
+    const row = screen.getByRole('button', { expanded: false });
+    fireEvent.click(row);
+    expect(screen.getByLabelText('调用工具').textContent).toBe(capability);
+    expect(screen.queryByText(/已申报|declaration-reference/)).toBeNull();
+    fireEvent.focus(shield);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      `本次调用已通过会话权限审查，申报范围为「${destination}」。`
+    );
+  });
+
+  it.each(['skill.read', 'skills-admin.get_skill_revision'])(
+    'shows the same permission record on the inline %s call',
+    async (capability) => {
+      render(
+        <RunTree
+          item={callItem({
+            tool: capability,
+            status: 'succeeded',
+            receipt: {
+              skillName: '代码审查',
+              applicationDeclaration: {
+                id: 'declaration-reference',
+                capability,
+                destination: '技能库'
+              },
+              permissionReview: 'passed'
+            }
+          })}
+        />
+      );
+      const shield = screen.getByRole('button', { name: '权限审查记录' });
+      expect(screen.getByText('已读取技能：代码审查').contains(shield)).toBe(true);
+      fireEvent.focus(shield);
+      expect((await screen.findByRole('tooltip')).textContent).toBe(
+        '本次调用已通过会话权限审查，申报范围为「技能库」。'
+      );
+    }
   );
-  expect(screen.queryByText('已申报 · 本机个人日程')).toBeNull();
-  fireEvent.click(screen.getByRole('button'));
-  expect(screen.getByText('已申报 · 本机个人日程')).toBeTruthy();
-  expect(screen.queryByText('declaration-reference')).toBeNull();
+
+  it.each([undefined, 'pending', 'rejected', 'cancelled'])(
+    'shows no permission status for a declaration with approval %s',
+    (approvalStatus) => {
+      const capability = 'project.files.read';
+      render(
+        <RunTree
+          executionRelation
+          item={callItem({
+            tool: capability,
+            status: 'succeeded',
+            approval: { status: approvalStatus },
+            detail: JSON.stringify({
+              applicationDeclaration: { ...detail.applicationDeclaration, capability }
+            })
+          })}
+        />
+      );
+      expect(screen.queryByRole('button', { name: '权限审查记录' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { expanded: false }));
+      expect(screen.queryByText(/已申报|本机项目与代码/)).toBeNull();
+    }
+  );
+
+  it.each(['running', 'succeeded', 'failed'])(
+    'shows the recorded approval independently of the %s execution status',
+    async (status) => {
+      render(
+        <RunTree
+          item={callItem({
+            tool,
+            status,
+            approval: { status: 'approved', decidedBy: 'policy:review' },
+            detail: JSON.stringify(detail)
+          })}
+        />
+      );
+      const shield = screen.getByRole('button', { name: '权限审查记录' });
+      fireEvent.mouseEnter(shield);
+      expect((await screen.findByRole('tooltip')).textContent).toBe('本次调用的审批已通过。');
+    }
+  );
+
+  it('keeps external tool provenance separate from KeeCo permission review', () => {
+    render(
+      <RunTree
+        item={callItem({
+          tool: 'external.codex.command',
+          status: 'succeeded',
+          externalActivity: { provider: 'codex', evidence: 'external-agent-reported' },
+          approval: { status: 'approved', decidedBy: 'policy:review' },
+          detail: JSON.stringify({ ...detail, permissionReview: 'passed' })
+        })}
+      />
+    );
+    expect(screen.queryByRole('button', { name: '权限审查记录' })).toBeNull();
+  });
 });
 
 describe('command permission record', () => {
@@ -948,7 +1079,7 @@ describe('command permission record', () => {
     expect(row.contains(shield)).toBe(false);
     fireEvent.focus(shield);
     expect((await screen.findByRole('tooltip')).textContent).toBe(
-      '本次命令已通过会话权限审查，申报范围为「本机项目与代码」。'
+      '本次调用已通过会话权限审查，申报范围为「本机项目与代码」。'
     );
     expect(row.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(row);
@@ -986,6 +1117,6 @@ describe('command permission record', () => {
     );
     const shield = screen.getByRole('button', { name: '权限审查记录' });
     fireEvent.mouseEnter(shield);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('本次命令的审批已通过。');
+    expect((await screen.findByRole('tooltip')).textContent).toBe('本次调用的审批已通过。');
   });
 });

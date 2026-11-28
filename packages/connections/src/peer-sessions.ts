@@ -128,7 +128,13 @@ export function peerSessionOperation(
   }
   if (
     method === 'GET' &&
-    [base, `${base}/items`, `${base}/events`, `${base}/fork-origin`].includes(path)
+    [
+      base,
+      `${base}/items`,
+      `${base}/events`,
+      `${base}/fork-origin`,
+      `${base}/context-statistics`
+    ].includes(path)
   )
     return 'read';
   if (method === 'GET' && /^\/api\/v1\/session-submissions\/[A-Za-z0-9_-]{8,200}$/.test(path))

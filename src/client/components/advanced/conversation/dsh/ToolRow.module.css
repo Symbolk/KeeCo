@@ -8,6 +8,31 @@
   flex-shrink: 0;
 }
 
+.content {
+  gap: var(--keeco-space-2);
+}
+
+.permissionRecord {
+  flex: none;
+  vertical-align: middle;
+}
+
+@media (hover: hover) {
+  /* Reserve the button's width so revealing it never changes the text truncation. */
+  .permissionRecord {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .root:hover .permissionRecord,
+  .root:has(:focus-visible) .permissionRecord,
+  .skillRead:hover .permissionRecord,
+  .permissionRecord:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .chevron {
   color: var(--dsw-alias-label-secondary);
 }
@@ -15,15 +40,6 @@
 .title {
   font-weight: 400;
   transition: color 100ms ease;
-}
-
-.sep {
-  flex: none;
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  margin: 0 8px;
-  background: var(--dsw-alias-label-caption);
 }
 
 .summary {
@@ -40,7 +56,6 @@
 
 .summarySuffix {
   flex: none;
-  margin-left: 4px;
   white-space: nowrap;
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
@@ -142,7 +157,9 @@
 }
 
 .imageMeta {
-  white-space: pre-wrap;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
   overflow-wrap: anywhere;
   font: var(--dsw-font-detail);
   color: var(--dsw-alias-label-tertiary);

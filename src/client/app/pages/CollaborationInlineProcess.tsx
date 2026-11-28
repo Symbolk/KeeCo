@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -97,7 +96,6 @@ export function CollaborationInlineProcess({
                 running={running}
               />
             );
-          const failed = entry.calls.some((call) => call.status === 'failed');
           return (
             <Disclosure
               key={entry.id}
@@ -111,11 +109,6 @@ export function CollaborationInlineProcess({
                   {entry.calls.length}
                   {interfaceCopy(' 次')}
                 </span>
-                {failed ? (
-                  <StatusNotice as="span" tone="error">
-                    {interfaceCopy('· 含异常')}
-                  </StatusNotice>
-                ) : null}
                 <ChevronRight size={14} aria-hidden className="collaboration-inline-chevron" />
               </Disclosure.Summary>
               <CollaborationRunInvocationTrace run={run} items={entry.calls} running={running} />

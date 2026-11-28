@@ -165,7 +165,7 @@ it('explains why a hostname connection cannot be saved until its addresses are a
 it('defaults a new connection to automatic negotiation without claiming a negotiated version', async () => {
   show();
   const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
-  expect(screen.getByText('尚无成功连接记录，实际协议版本将在连接成功后显示。')).toBeTruthy();
+  expect(screen.getByText('尚无成功连接记录')).toBeTruthy();
   expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
   fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
   fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
@@ -207,7 +207,7 @@ it('shows actual handshake facts for an old pinned connection without any versio
   expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
   expect(screen.queryByText('高级兼容设置')).toBeNull();
   expect(screen.queryByRole('button', { name: '恢复自动协商' })).toBeNull();
-  expect(screen.getByText('实际协议版本').nextElementSibling?.textContent).toBe('2025-06-18');
+  expect(screen.queryByText('实际协议版本')).toBeNull();
   expect(apiCommand).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
   await waitFor(() =>

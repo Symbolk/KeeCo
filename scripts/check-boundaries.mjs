@@ -108,24 +108,6 @@ export const KNOWN_VIOLATIONS = [
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
   },
   {
-    // The shared plugin catalog page still branches on the permission-control
-    // host key to refresh its UI plugins after an install. Selecting that view
-    // belongs to the plugin's catalog contribution; tracked for the client team.
-    match:
-      'src/client/app/pages/PluginLibraryPage.tsx:424: plugin-detail-owner: Select a plugin view through its contribution. The shared detail renderer must not branch on product identity.',
-    owner: 'client/catalog',
-    reason:
-      'post-install refresh special-cases the permission-control host key; pending catalog-contribution migration'
-  },
-  {
-    // The shared plugin library row hides its enable switch for the memory
-    // plugin. The lifecycle decision belongs to the plugin contribution.
-    match:
-      'src/client/app/pages/PluginLibraryPage.tsx:1972: plugin-detail-owner: Select a plugin view through its contribution. The shared detail renderer must not branch on product identity.',
-    owner: 'client/catalog',
-    reason: 'detail row special-cases the memory builtin; pending catalog-contribution migration'
-  },
-  {
     // The memory plugin host is a Node-side process manager: it spawns uv with
     // the host environment so managed Python builds inherit the toolchain.
     // That is host process plumbing, not service configuration.

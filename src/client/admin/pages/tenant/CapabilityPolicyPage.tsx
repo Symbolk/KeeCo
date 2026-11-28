@@ -208,7 +208,7 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
         actions={
           error ? (
             <Button
-              type="link"
+              type="primary"
               onClick={() => {
                 setError('');
                 void load().catch(() => setError('无法读取企业授权策略。'));
@@ -380,7 +380,7 @@ function PolicyList({
             ]}
           />
         </Form.Item>
-        <Button type="link" htmlType="submit">
+        <Button variant="outlined" htmlType="submit">
           查询
         </Button>
       </Form>

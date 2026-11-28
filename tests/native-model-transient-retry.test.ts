@@ -392,6 +392,9 @@ describe('a bridged run meets a transient refusal', () => {
       expect(result.modelCalls[0]!.receipt?.outcome).toBe('succeeded');
       expect(result.turnEnd).toEqual({ kind: 'completed' });
       expect(result.replies).toBe(1);
+      expect(result.modelCalls[0]?.receipt?.result).toMatchObject({
+        contextStatistics: { version: 1, precision: 'estimate', method: 'utf8-json-bytes' }
+      });
     }
   );
 

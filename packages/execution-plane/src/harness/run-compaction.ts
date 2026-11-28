@@ -80,6 +80,7 @@ declare module '@keeco/harness/runtime/session' {
 
 const size = (value: unknown) => utf8ByteLength(JSON.stringify(value));
 const SUMMARY_KIND = 'run-summary';
+const RECEIPT_PRUNE_BYTES = 4_096;
 /** JSON stores may reorder object keys. Include message identities and array order. */
 // Do not use request.messages here: dispatch hashing omits its transport IDs.
 export const runCompactionSourceDigest = (source: readonly unknown[]): string =>
@@ -562,8 +563,9 @@ export function createNativeRunCompaction(
             ]
           : []
     );
-    // Only replace exact persisted failure text with a separately typed reader.
-    // Unsupported owners, absent receipts and non-text failures stay verbatim.
+    // Keep short failures inline. Large failures can use a typed reader only
+    // when it serves the exact original text. Unsupported owners and non-text
+    // failures stay verbatim.
     // Older summaries recover from their original event before making a locator.
     try {
       for (const receipt of receiptIndex) {
@@ -610,6 +612,7 @@ export function createNativeRunCompaction(
           typeof receipt.tool !== 'string' ||
           !toolFailureReadbackSupported(receipt.tool) ||
           !Array.isArray(blocks) ||
+          size(blocks) < RECEIPT_PRUNE_BYTES ||
           blocks.some((block) => block?.type !== 'text' || typeof block.text !== 'string')
         )
           continue;
@@ -693,7 +696,7 @@ export function createNativeRunCompaction(
           message.role !== 'tool' ||
           message.isError ||
           !tool ||
-          size(message.content) < 4096 ||
+          size(message.content) < RECEIPT_PRUNE_BYTES ||
           message.content.some((block) => block.type !== 'text') ||
           patches.length >= 32
         )

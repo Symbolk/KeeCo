@@ -24,7 +24,11 @@ const supported = [
   'gemini.generate_content',
   'openai.responses'
 ];
-const encoder = new TextEncoder();
+let encoder: TextEncoder | undefined;
+function encodeEvent(text: string): Uint8Array {
+  // The mobile trusted realm installs its UTF-8 facilities during initialization.
+  return (encoder ??= new TextEncoder()).encode(text);
+}
 const MAX_BYTES = 16 * 1024 * 1024;
 // A call id minted here is replayed to the upstream provider, so it takes that
 // protocol's shape.
@@ -751,7 +755,7 @@ function outputResponse(protocol: string, completion: Completion, id: string, mo
 }
 
 function frame(value: Json, event?: string): Uint8Array {
-  return encoder.encode(`${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(value)}\n\n`);
+  return encodeEvent(`${event ? `event: ${event}\n` : ''}data: ${JSON.stringify(value)}\n\n`);
 }
 
 /** Stream conversion is implemented separately so JSON conversion never buffers an SSE stream. */
@@ -1017,7 +1021,7 @@ async function* translatedFrames(
     }
   }
   if (chat(target)) {
-    yield encoder.encode('data: [DONE]\n\n');
+    yield encodeEvent('data: [DONE]\n\n');
   } else if (target === 'anthropic.messages') {
     for (const index of blocks.values()) yield event('content_block_stop', { index });
     yield event('message_delta', {

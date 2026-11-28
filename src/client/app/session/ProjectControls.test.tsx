@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import { i18n } from '../../shared/i18n';
 import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 
 const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
@@ -136,6 +137,19 @@ it('shows why opening a local folder failed instead of failing silently', async 
   expect(onSelect).not.toHaveBeenCalled();
   // The button must return to its idle label so the user can retry.
   expect(screen.getByRole('button', { name: '打开本地文件夹' })).toBeTruthy();
+});
+
+it('labels the open-folder shortcut in English instead of falling back to Chinese', async () => {
+  // `interfaceCopy` returns the Chinese source when a key is unregistered, so an
+  // untranslated shortcut silently ships Chinese copy to English users.
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose project' }));
+    expect(await screen.findByRole('button', { name: 'Open a local folder' })).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
 });
 
 it('reports a failed native picker separately from a cancelled one', async () => {

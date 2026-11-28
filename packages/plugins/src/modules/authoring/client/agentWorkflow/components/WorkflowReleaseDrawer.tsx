@@ -1,3 +1,5 @@
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
@@ -16,12 +18,11 @@ import {
   Popconfirm,
   Radio,
   Space,
-  Spin,
   Tag,
   Typography
 } from '@keeco/components/basic';
 import { Rocket, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 import {
   type WorkflowProductionRelease,
@@ -52,6 +53,8 @@ const CHANNEL_LABELS: Record<WorkflowReleaseChannel, string> = {
 function publishErrorMessage(error: unknown): string {
   const detail = error instanceof Error ? error.message : '';
   const code = error instanceof ApiError ? apiProblemCode(error) : detail;
+  if (code === 'agent_release_revoked')
+    return interfaceCopy('此版本已撤销，请更新配置并发布新版本。');
   if (code?.startsWith('evidence_missing.'))
     return code === 'evidence_missing.safety'
       ? '这份工作流要求安全校验，但尚未提供对应的校验记录。完成校验后才能正式发布。'
@@ -68,11 +71,13 @@ export function WorkflowReleaseDrawer({
   open,
   workflowId,
   prepareCandidate,
+  onReleaseChanged,
   onClose
 }: {
   open: boolean;
   workflowId: string;
   prepareCandidate: () => ReturnType<typeof workflowApi.createProductionCandidate>;
+  onReleaseChanged?: () => Promise<void>;
   onClose: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -82,11 +87,27 @@ export function WorkflowReleaseDrawer({
   const [releases, setReleases] = useState<WorkflowProductionRelease[]>([]);
   const [publishError, setPublishError] = useState<string>();
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const historyRequest = useRef(0);
   const [publishing, setPublishing] = useState(false);
   const [revokingId, setRevokingId] = useState<string>();
   const [progress, setProgress] = useState<string>();
   const [runtime, setRuntime] = useState<WorkflowProductionRuntimeRevision>();
   const [runReleaseId, setRunReleaseId] = useState<string>();
+  const loadReleases = useCallback(async () => {
+    const request = ++historyRequest.current;
+    setLoadingHistory(true);
+    setHistoryFailed(false);
+    try {
+      const history = await workflowApi.listProductionReleases(workflowId);
+      if (request === historyRequest.current) setReleases(history);
+    } catch {
+      if (request === historyRequest.current) setHistoryFailed(true);
+    } finally {
+      if (request === historyRequest.current) setLoadingHistory(false);
+    }
+  }, [workflowId]);
+
   useEffect(() => {
     if (!open) return;
     form.setFieldsValue({
@@ -94,18 +115,10 @@ export function WorkflowReleaseDrawer({
       environmentId: form.getFieldValue('environmentId') || 'production'
     });
     void loadReleases();
-  }, [form, open, workflowId]);
-
-  async function loadReleases() {
-    setLoadingHistory(true);
-    try {
-      setReleases(await workflowApi.listProductionReleases(workflowId));
-    } catch {
-      message.error('发布记录加载失败，请稍后重试');
-    } finally {
-      setLoadingHistory(false);
-    }
-  }
+    return () => {
+      historyRequest.current += 1;
+    };
+  }, [form, loadReleases, open]);
 
   async function publish() {
     try {
@@ -152,7 +165,7 @@ export function WorkflowReleaseDrawer({
       setProgress(undefined);
       form.setFieldValue('releaseNotes', '');
       form.setFieldValue('rolloutConstraints', '');
-      await loadReleases();
+      await Promise.all([loadReleases(), onReleaseChanged?.()]);
       message.success('工作流已发布，可开始使用');
     } catch (error) {
       if (isFormValidationError(error)) return;
@@ -167,8 +180,10 @@ export function WorkflowReleaseDrawer({
     setRevokingId(release.id);
     try {
       await workflowApi.revokeProductionRelease(workflowId, release.id, 'operator_rollback');
+      setRunReleaseId((selected) => (selected === release.id ? undefined : selected));
+      setRuntime((previous) => (previous?.workflowReleaseId === release.id ? undefined : previous));
       message.success('该工作流发布已撤销，后续运行将不再接纳');
-      await loadReleases();
+      await Promise.all([loadReleases(), onReleaseChanged?.()]);
     } catch (error) {
       message.error((error as Error).message || '撤销失败，请确认发布仍处于生效状态');
       throw error;
@@ -265,7 +280,16 @@ export function WorkflowReleaseDrawer({
           </Tag>
         </Space>
         {loadingHistory ? (
-          <Spin />
+          <ContentLoadingIsolation>
+            <ContentState busy title={interfaceCopy('读取中')} />
+          </ContentLoadingIsolation>
+        ) : historyFailed ? (
+          <Alert
+            type="error"
+            showIcon
+            title={interfaceCopy('发布记录读取失败')}
+            action={<Button onClick={() => void loadReleases()}>{interfaceCopy('重试')}</Button>}
+          />
         ) : releases.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('暂无发布记录')} />
         ) : (

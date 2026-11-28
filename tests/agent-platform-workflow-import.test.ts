@@ -366,7 +366,9 @@ contractSuite('memory', async () => ({
   authoring: new WorkflowAuthoringService(new InMemoryAgentPlatformStore())
 }));
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('workflow import (PostgreSQL)', () => {

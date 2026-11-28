@@ -19,9 +19,10 @@ it('removes only the revoked plugin contribution and workspace while retaining t
     version: '1.0.0',
     generation: 'one'
   };
-  function Extension({ workspace }: SessionExtensionOwner) {
+  function Extension(owner: SessionExtensionOwner) {
+    const { workspace } = owner;
     const [count, setCount] = useState(0);
-    useSessionContribution({
+    useSessionContribution(owner, {
       key: 'test',
       composer: {
         key: 'test',
@@ -56,8 +57,8 @@ it('removes only the revoked plugin contribution and workspace while retaining t
     root,
     { ...source, bundledPluginKey: 'other', moduleId: 'other' },
     { name: 'session.extensions', id: 'other' },
-    async () => () => {
-      useSessionContribution({
+    async () => (owner) => {
+      useSessionContribution(owner, {
         key: 'other',
         composer: { key: 'other', controls: <p>Other controls</p> }
       });

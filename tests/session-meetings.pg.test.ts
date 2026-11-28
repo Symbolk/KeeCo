@@ -17,6 +17,11 @@ import { createPgMeetingStore } from '@keeco/plugins/meeting';
 import { PgSessionStore } from '@keeco/session';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
+import {
+  expectMeetingToolProbe,
+  meetingToolProbeReply,
+  removedMeetingTool
+} from './helpers/meeting-tool-probe.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 let inspectedPage: Page | undefined;
@@ -50,19 +55,22 @@ afterEach(async () => {
 
 it('uses the shared conversation and meeting plugin through the online Web composition with real account authentication', async () => {
   const requests: string[] = [];
+  const offeredNames = new Set<string>();
   const modelServer = createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const chunk of request) parts.push(chunk);
     const body = JSON.parse(Buffer.concat(parts).toString());
+    for (const entry of body.tools ?? []) offeredNames.add(entry.function.name);
     const text = JSON.stringify(body.messages);
     requests.push(text);
     sendMeetingModelReply(
       response,
       body,
-      meetingModelReply(body, {
-        notes: '先完成统一会话验收',
-        chat: '会话继续正常，已读取会议资料。'
-      })
+      meetingToolProbeReply(body, 'dotted') ??
+        meetingModelReply(body, {
+          notes: '先完成统一会话验收',
+          chat: '会话继续正常，已读取会议资料。'
+        })
     );
   });
   await new Promise<void>((done) => modelServer.listen(0, '127.0.0.1', done));
@@ -229,15 +237,24 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(authorization.statusCode, authorization.body).toBe(200);
   const requiredTools = [
     'tools.load',
-    'session.meeting.read',
-    'session.meeting.next',
-    'session.meeting.update'
+    'meeting.transcript.read',
+    'meeting.transcript.wait',
+    'meeting.notes.update'
   ];
-  const meetingTools = authorization
-    .json<{
-      capabilities: { id: string; defaultAllowed: boolean; registered: boolean }[];
-    }>()
-    .capabilities.filter((item) => requiredTools.includes(item.id));
+  const capabilities = authorization.json<{
+    capabilities: { id: string; defaultAllowed: boolean; registered: boolean }[];
+  }>().capabilities;
+  expect(capabilities.map((item) => item.id).filter(removedMeetingTool)).toEqual([]);
+  expect(capabilities.map((item) => item.id)).not.toContain('session.model.media');
+  expect(capabilities.map((item) => item.id)).not.toContain('session.model.embed');
+  expect(capabilities.map((item) => item.id)).not.toContain('session.continuation');
+  expect(capabilities).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'model.media', registered: true }),
+      expect.objectContaining({ id: 'model.embed', registered: true })
+    ])
+  );
+  const meetingTools = capabilities.filter((item) => requiredTools.includes(item.id));
   expect(meetingTools.map((item) => item.id).sort()).toEqual([...requiredTools].sort());
   // Session-internal operations use the host's scoped defaults. They cannot be
   // turned into persistent account grants through the capability settings API.
@@ -270,12 +287,16 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.goto(`${origin}/settings`);
   await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
   await page.getByRole('option', { name: '立即追加', exact: true }).click();
-  await page.goto(origin);
+  const created = await post('/api/v1/sessions', {
+    title: '隔离 Web 会议',
+    commandKey: 'web-meeting-acceptance'
+  });
+  expect(created.statusCode, created.body).toBe(201);
+  const { sessionId } = created.json<{ sessionId: string }>();
+  await page.goto(`${origin}/session/${sessionId}?meeting=1`);
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('保留原草稿');
-  await page.getByRole('button', { name: '录音', exact: true }).click();
   await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
-  const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
   const path = `/api/v1/sessions/${sessionId}/meeting`;
   const read = async () => {
     const result = await get(path);
@@ -305,6 +326,18 @@ it('uses the shared conversation and meeting plugin through the online Web compo
       ),
     { timeout: 30000 }
   );
+  const organizing = await read();
+  const organizer = await world.built.runStore!.getRunByIdempotency(
+    { tenantId: me.tenantId, workspaceId: world.config.runtime.workspaceId },
+    `session-input:${organizing.task.inputId}`
+  );
+  expect(organizer).toBeTruthy();
+  await vi.waitFor(() => expectMeetingToolProbe(world.pool, organizer!.id, 'dotted'));
+  expect(
+    organizer?.binding?.tools.map((tool) => tool.capability).filter(removedMeetingTool)
+  ).toEqual([]);
+  expect([...offeredNames].filter(removedMeetingTool)).toEqual([]);
+  report.checks.push('meeting_tools_discovered_authorized_and_executed_legacy_dispatch_refused');
   // Recording opens on the live transcript. Select the summary before asserting it.
   await page
     .locator('.sess-meeting-pane')
@@ -315,7 +348,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     .getByText('先完成统一会话验收', { exact: true })
     .waitFor({ timeout: 30000 });
   await input.fill('根据会议资料继续回答');
-  await page.getByRole('button', { name: /^(发送|立即执行)$/ }).click();
+  await page.getByRole('button', { name: /^(追加到当前任务|加入队列|发送)$/ }).click();
   await page
     .getByText('会话继续正常，已读取会议资料。', { exact: true })
     .waitFor({ timeout: 30000 });

@@ -453,7 +453,10 @@ export function CompanionSettingsForm({
             </AppearanceRow>
           )}
           {tools.isError && (
-            <LoadFailure title={interfaceCopy('工具列表读取失败，原委托已保留。')} onRetry={tools.refetch} />
+            <LoadFailure
+              title={interfaceCopy('工具列表读取失败，原委托已保留。')}
+              onRetry={tools.refetch}
+            />
           )}
           <AppearanceRow title={interfaceCopy('模型')}>
             <Select

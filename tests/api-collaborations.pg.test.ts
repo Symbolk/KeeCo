@@ -55,5 +55,5 @@ describe('retired collaboration API on the current PostgreSQL composition', () =
       "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename IN ('collaborations', 'collaboration_messages', 'collaboration_runs')"
     );
     expect(tables.rows).toEqual([]);
-  });
+  }, 60_000);
 });

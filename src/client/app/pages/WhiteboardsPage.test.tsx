@@ -9,7 +9,7 @@ vi.mock('../../../../packages/plugins/src/modules/whiteboard/client/Canvas', () 
   WhiteboardCanvas: () => null
 }));
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => vi.resetAllMocks());
 vi.mock('@keeco/shared/api/client', async (original) => ({
   ...(await original<object>()),
   apiGet: api.get,
@@ -65,7 +65,7 @@ it('opens the persisted board after creation completes under the navigation guar
     initialEntries: ['/whiteboards']
   });
   render(<RouterProvider router={router} />);
-  fireEvent.click(await screen.findByRole('button', { name: '新建白板' }));
+  fireEvent.click(await screen.findByRole('button', { name: '创建白板' }));
   await waitFor(() => expect(api.command).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   expect(router.state.location.pathname).toBe('/whiteboards');

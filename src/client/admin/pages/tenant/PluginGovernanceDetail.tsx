@@ -150,7 +150,7 @@ export function PluginGovernanceDetail({
           entry.controlVersion !== null &&
           (entry.status === '已加载' ? (
             <Button
-              type="link"
+              variant="outlined"
               disabled={blocked}
               onClick={() => setConfirm(entry.controlVersion!)}
             >

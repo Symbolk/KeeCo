@@ -18,8 +18,16 @@ import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const adminBuild = process.argv[3]?.startsWith('--') ? undefined : process.argv[3];
 const authorizationOnly = process.argv.includes('--authorization-only');
-assert.match(fixture.local, /^http:\/\/127\.0\.0\.1:\d+$/);
+const configured = process.argv.includes('--configured');
+const loopback = /^http:\/\/127\.0\.0\.1:\d+$/;
+if (configured) {
+  assert.match(fixture.community, loopback);
+  assert.match(fixture.admin, loopback);
+} else {
+  assert.match(fixture.local, loopback);
+}
 const hosts = { primary: 'ops.linkee.ac.cn', backup: 'ops.linkee.tlaic.ac.cn' };
+const publisher = (site) => (configured ? fixture.admin : 'https://' + hosts[site]);
 const dir = await mkdtemp(join(tmpdir(), 'keeco-sites-'));
 const original = getGlobalDispatcher();
 const suffix = randomBytes(5).toString('hex');
@@ -42,7 +50,11 @@ async function startHost() {
       personal: { dataRoot: join(dir, 'data') },
       artifacts: { directory: join(dir, 'attachments') },
       identity: { mode: 'local-default', localOrigin, cookieName: 'linkee_' + suffix },
-      pluginCommunity: { origin: 'https://linkee.ac.cn', identityKeyFile: fixture.identityKeyFile },
+      pluginCommunity: {
+        origin: configured ? fixture.community : 'https://linkee.ac.cn',
+        ...(configured ? { publishOrigin: fixture.admin } : {}),
+        identityKeyFile: fixture.identityKeyFile
+      },
       logging: { level: 'error' }
     }),
     {
@@ -84,7 +96,7 @@ async function api(path, body) {
   return response.json();
 }
 async function ops(site, path, token, body, method = body ? 'POST' : 'GET') {
-  const origin = 'https://' + hosts[site];
+  const origin = publisher(site);
   const r = await fetch(origin + '/api' + path, {
     method,
     headers: {
@@ -98,7 +110,7 @@ async function ops(site, path, token, body, method = body ? 'POST' : 'GET') {
   return r.json();
 }
 async function login(site, name) {
-  const redirect_uri = 'https://' + hosts[site] + '/oauth/callback';
+  const redirect_uri = publisher(site) + '/oauth/callback';
   const verifier = randomBytes(32).toString('base64url');
   const auth = await ops(site, '/oauth/authorize', null, {
     username: name,
@@ -110,7 +122,7 @@ async function login(site, name) {
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url')
   });
-  assert.equal(new URL(auth.redirect_uri).origin, 'https://' + hosts[site]);
+  assert.equal(new URL(auth.redirect_uri).origin, publisher(site));
   return (
     await ops(site, '/oauth/token', null, {
       grant_type: 'authorization_code',
@@ -123,6 +135,7 @@ async function login(site, name) {
 }
 const link = 'linkee-community',
   accounts = {};
+const consent = { agreed: true, statementVersion: 'v1' };
 // With a built admin bundle, exercise the real login and consent components on the loopback TLS fixture.
 async function browserApproval(url, site) {
   const root = resolve(adminBuild);
@@ -179,7 +192,7 @@ async function browserApproval(url, site) {
       await page.getByRole('checkbox', { name: '我已阅读隐私政策并同意用户协议' }).check();
       await page.locator('button[type=submit]').click();
     }
-    console.log('Checking browser login on ' + hosts[site]);
+    console.log('Checking browser login on ' + publisher(site));
     await signIn(url.href, 'member');
     await page.getByRole('heading', { name: '允许 KeeCo 连接你的社区账号？' }).waitFor();
     await page.getByRole('checkbox', { name: '投稿技能', exact: true }).check();
@@ -227,7 +240,7 @@ async function browserApproval(url, site) {
 async function authorize(site, owner) {
   const request = await api(link + '/authorize', {});
   const url = new URL(request.url);
-  assert.equal(url.origin, 'https://' + hosts[site]);
+  assert.equal(url.origin, publisher(site));
   const path = '/keeco/authorization/' + url.searchParams.get('keeco');
   assert.equal((await ops(site, path, owner)).state, 'pending');
   assert.ok((await api(link)).authorizationRequest);
@@ -243,78 +256,80 @@ async function authorize(site, owner) {
   return { row, linked };
 }
 try {
-  const sans = Object.values(hosts)
-    .map((host) => 'DNS:' + host)
-    .join(',');
-  await writeFile(
-    join(dir, 'tls.cnf'),
-    '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=server\n[dn]\nCN=KeeCo local acceptance\n[server]\nsubjectAltName=' +
-      sans +
-      '\nbasicConstraints=CA:TRUE\n'
-  );
-  execFileSync(
-    'openssl',
-    [
-      'req',
-      '-new',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-days',
-      '1',
-      '-config',
+  if (!configured) {
+    const sans = Object.values(hosts)
+      .map((host) => 'DNS:' + host)
+      .join(',');
+    await writeFile(
       join(dir, 'tls.cnf'),
-      '-keyout',
-      join(dir, 'key'),
-      '-out',
-      join(dir, 'cert')
-    ],
-    { stdio: 'ignore' }
-  );
-  const cert = await readFile(join(dir, 'cert'));
-  proxy = httpsServer({ key: await readFile(join(dir, 'key')), cert }, (req, res) => {
-    if (!Object.values(hosts).includes(req.headers.host)) {
-      res.writeHead(404).end();
-      return;
-    }
-    if (primaryOffline && req.headers.host === hosts.primary) {
-      res.writeHead(503).end();
-      return;
-    }
-    const upstream = forward(
-      fixture.local + req.url,
-      { method: req.method, headers: req.headers },
-      (response) => {
-        res.writeHead(response.statusCode, response.headers);
-        response.pipe(res);
-      }
+      '[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=server\n[dn]\nCN=KeeCo local acceptance\n[server]\nsubjectAltName=' +
+        sans +
+        '\nbasicConstraints=CA:TRUE\n'
     );
-    res.on('close', () => upstream.destroy());
-    upstream.on('error', () => res.writeHead(502).end());
-    req.pipe(upstream);
-  });
-  const tlsPort = await listen(proxy);
-  dispatcher = new Agent({
-    connect(opts, callback) {
-      if (!Object.values(hosts).includes(opts.hostname)) {
-        callback(new Error('Fixture network is limited to the two ops names'));
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-new',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-config',
+        join(dir, 'tls.cnf'),
+        '-keyout',
+        join(dir, 'key'),
+        '-out',
+        join(dir, 'cert')
+      ],
+      { stdio: 'ignore' }
+    );
+    const cert = await readFile(join(dir, 'cert'));
+    proxy = httpsServer({ key: await readFile(join(dir, 'key')), cert }, (req, res) => {
+      if (!Object.values(hosts).includes(req.headers.host)) {
+        res.writeHead(404).end();
         return;
       }
-      const socket = connect(
-        { host: '127.0.0.1', port: tlsPort, servername: opts.hostname, ca: cert },
-        () => {
-          socket.removeListener('error', failed);
-          callback(null, socket);
+      if (primaryOffline && req.headers.host === hosts.primary) {
+        res.writeHead(503).end();
+        return;
+      }
+      const upstream = forward(
+        fixture.local + req.url,
+        { method: req.method, headers: req.headers },
+        (response) => {
+          res.writeHead(response.statusCode, response.headers);
+          response.pipe(res);
         }
       );
-      const failed = (error) => callback(error);
-      socket.once('error', failed);
-    }
-  });
-  setGlobalDispatcher(dispatcher);
+      res.on('close', () => upstream.destroy());
+      upstream.on('error', () => res.writeHead(502).end());
+      req.pipe(upstream);
+    });
+    const tlsPort = await listen(proxy);
+    dispatcher = new Agent({
+      connect(opts, callback) {
+        if (!Object.values(hosts).includes(opts.hostname)) {
+          callback(new Error('Fixture network is limited to the two ops names'));
+          return;
+        }
+        const socket = connect(
+          { host: '127.0.0.1', port: tlsPort, servername: opts.hostname, ca: cert },
+          () => {
+            socket.removeListener('error', failed);
+            callback(null, socket);
+          }
+        );
+        const failed = (error) => callback(error);
+        socket.once('error', failed);
+      }
+    });
+    setGlobalDispatcher(dispatcher);
+  }
   desktop = await startHost();
-  for (const site of Object.keys(hosts)) {
+  for (const site of configured ? ['primary'] : Object.keys(hosts)) {
     const owner = await login(site, 'member'),
       admin = await login(site, 'admin');
     accounts[site] = owner;
@@ -341,31 +356,55 @@ try {
       await ops(site, '/keeco/connections/' + row.id, owner, undefined, 'DELETE');
       assert.equal((await api(link)).account, null);
       await api(link + '/disconnect', {});
-      console.log('PASS desktop consent, scope query, renewal and revocation on ' + hosts[site]);
+      console.log(
+        'PASS desktop consent, scope query, renewal and revocation on ' + publisher(site)
+      );
       continue;
+    }
+    async function moderate(id, status, reason) {
+      const detail = await ops(site, '/capabilities/detail?id=' + id, owner);
+      await ops(site, '/admin/skills/review', admin, {
+        id,
+        status,
+        revision: detail.reviewRevision,
+        reason
+      });
+      return detail;
     }
     for (const kind of ['plugin', 'agent']) {
       const body = {
         expectedPublisherId: linked.account.id,
         kind,
         key: 'accept.' + site + '.' + suffix + '.' + kind,
+        sourceId: 'local.' + kind + '.' + suffix,
         name: 'Local ' + kind,
         protocol: kind === 'plugin' ? 'native' : 'agent',
         version: '1.0.0',
-        summary: 'Local dual-site acceptance'
+        summary: 'Local dual-site acceptance',
+        authorization: consent
       };
       const first = await api(link + '/contributions', body);
-      const detail = await ops(site, '/capabilities/detail?id=' + first.id, owner);
+      const reviewPath =
+        link +
+        '/contributions?' +
+        new globalThis.URLSearchParams({ kind, sourceId: body.sourceId });
+      assert.equal((await api(reviewPath)).review.reviewStatus, 'pending');
+      const reason = '补充来源说明';
+      const detail = await moderate(first.id, 'rejected', reason);
       assert.equal(detail.author, linked.attribution);
-      await ops(site, '/admin/skills/review', admin, {
-        id: first.id,
-        status: 'approved',
-        revision: detail.reviewRevision,
-        reason: 'Local verification'
-      });
+      assert.equal((await api(reviewPath)).review.reviewNote, reason);
+      assert.equal(
+        (await api(link + '/contributions', { ...body, summary: '补充后的来源说明' })).id,
+        first.id
+      );
+      await moderate(first.id, 'approved', 'Local verification');
       const next = await api(link + '/contributions', { ...body, version: '1.1.0' });
       assert.equal(next.id, first.id);
       assert.equal(next.reviewStatus, 'pending');
+      assert.equal((await api(reviewPath)).review.publishedVersion, '1.0.0');
+      await moderate(next.id, 'approved', 'Local update verification');
+      await ops(site, '/skills/delist', owner, { id: first.id });
+      assert.equal((await api(reviewPath)).review.isListed, false);
     }
     const skill = await api('skill', {
       key: 'sites-' + site + '-' + suffix,
@@ -380,6 +419,7 @@ try {
       slug: 'sites-' + site + '-' + suffix,
       version: '1.0.0',
       changelog: 'Initial version',
+      tags: ['KeeCo'],
       compatibility: { operatingSystems: ['darwin'], clientTypes: ['desktop'] }
     };
     const preview = await api('skills/hub/contributions', fields);
@@ -387,54 +427,78 @@ try {
       await api('skills/hub/contributions', {
         ...fields,
         confirm: true,
+        authorization: consent,
         expectedPublisherId: preview.data.publisherId
       })
     ).data;
     assert.equal(sent.reviewStatus, 'pending');
     assert.equal(
+      (await api('skills/hub/contributions?skillId=' + skill.id)).review.reviewStatus,
+      'pending'
+    );
+    assert.equal(
       (await ops(site, '/capabilities/detail?id=' + sent.remoteAssetId, owner)).author,
       linked.attribution
     );
+    const skillReviewPath = 'skills/hub/contributions?skillId=' + skill.id;
+    await moderate(sent.remoteAssetId, 'approved', 'Local skill verification');
+    const update = {
+      ...fields,
+      version: '1.1.0',
+      confirm: true,
+      authorization: consent,
+      expectedPublisherId: preview.data.publisherId
+    };
+    await api('skills/hub/contributions', update);
+    await moderate(sent.remoteAssetId, 'rejected', '请补充技能更新记录');
+    assert.equal((await api(skillReviewPath)).review.reviewNote, '请补充技能更新记录');
+    assert.equal((await api(skillReviewPath)).review.publishedVersion, '1.0.0');
+    await api('skills/hub/contributions', { ...update, changelog: '已补充技能更新说明' });
+    await moderate(sent.remoteAssetId, 'approved', 'Local skill update verification');
+    await ops(site, '/skills/delist', owner, { id: sent.remoteAssetId });
+    assert.equal((await api(skillReviewPath)).review.isListed, false);
     await ops(site, '/keeco/connections/' + row.id, owner, undefined, 'DELETE');
     const disconnected = await api(link);
     assert.equal(disconnected.account, null);
     assert.equal(disconnected.reconnectRequired, true);
     await api(link + '/disconnect', {});
     console.log(
-      'PASS desktop SQLite through TLS ' +
-        hosts[site] +
+      'PASS desktop SQLite through ' +
+        publisher(site) +
         ' consent/refresh/renewal/skill/plugin/agent/version/revocation'
     );
   }
-  primaryOffline = false;
-  const { row: old } = await authorize('primary', accounts.primary);
-  primaryOffline = true;
-  const { row: next } = await authorize('backup', accounts.backup);
-  await desktop.close();
-  desktop = await startHost();
-  assert.equal(new URL((await api(link)).settingsUrl).hostname, hosts.backup);
-  primaryOffline = false;
-  let revoked = false;
-  for (let i = 0; i < 20 && !revoked; i++) {
-    await api(link);
-    await setTimeout(100);
-    revoked = !!(await ops('primary', '/keeco/connections', accounts.primary)).find(
-      (item) => item.id === old.id
-    )?.revokedAt;
+  if (!configured) {
+    primaryOffline = false;
+    const { row: old } = await authorize('primary', accounts.primary);
+    primaryOffline = true;
+    const { row: next } = await authorize('backup', accounts.backup);
+    await desktop.close();
+    desktop = await startHost();
+    assert.equal(new URL((await api(link)).settingsUrl).hostname, hosts.backup);
+    primaryOffline = false;
+    let revoked = false;
+    for (let i = 0; i < 20 && !revoked; i++) {
+      await api(link);
+      await setTimeout(100);
+      revoked = !!(await ops('primary', '/keeco/connections', accounts.primary)).find(
+        (item) => item.id === old.id
+      )?.revokedAt;
+    }
+    assert.ok(revoked);
+    await api(link + '/disconnect', {});
+    let backupRevoked = false;
+    for (let i = 0; i < 20 && !backupRevoked; i++) {
+      backupRevoked = !!(await ops('backup', '/keeco/connections', accounts.backup)).find(
+        (item) => item.id === next.id
+      )?.revokedAt;
+      if (!backupRevoked) await setTimeout(100);
+    }
+    assert.ok(backupRevoked);
+    console.log(
+      'PASS primary outage, desktop restart, original issuer revocation and backup disconnect'
+    );
   }
-  assert.ok(revoked);
-  await api(link + '/disconnect', {});
-  let backupRevoked = false;
-  for (let i = 0; i < 20 && !backupRevoked; i++) {
-    backupRevoked = !!(await ops('backup', '/keeco/connections', accounts.backup)).find(
-      (item) => item.id === next.id
-    )?.revokedAt;
-    if (!backupRevoked) await setTimeout(100);
-  }
-  assert.ok(backupRevoked);
-  console.log(
-    'PASS primary outage, desktop restart, original issuer revocation and backup disconnect'
-  );
 } finally {
   await desktop?.close();
   setGlobalDispatcher(original);

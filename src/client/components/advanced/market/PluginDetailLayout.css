@@ -11,6 +11,12 @@
   gap: var(--keeco-space-5);
   margin-bottom: var(--keeco-space-8);
 }
+.plugin-detail-header:has(> .plugin-detail-return) {
+  grid-template-columns: auto 64px minmax(0, 1fr) auto;
+}
+.plugin-detail-return {
+  display: flex;
+}
 .plugin-detail-icon {
   display: grid;
   place-items: center;
@@ -188,6 +194,25 @@
   .plugin-detail-header:not([data-compact]):not(:has(.plugin-detail-actions)) {
     grid-template-areas: 'icon title title' 'summary summary summary';
   }
+  .plugin-detail-header:not([data-compact]):has(> .plugin-detail-return) {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-areas: 'back icon title' 'summary summary summary' 'actions actions actions';
+  }
+  .plugin-detail-header:not([data-compact]):has(> .plugin-detail-return) > .plugin-detail-return {
+    grid-area: back;
+    align-self: center;
+  }
+  .plugin-detail-header:not([data-compact]):has(> .plugin-detail-return):has(
+      .plugin-detail-actions
+    ):not(:has(.plugin-detail-actions :is(a, button:not([role='switch'], .keeco-icon-button)))) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'back icon title actions' 'summary summary summary summary';
+  }
+  .plugin-detail-header:not([data-compact]):has(> .plugin-detail-return):not(
+      :has(.plugin-detail-actions)
+    ) {
+    grid-template-areas: 'back icon title' 'summary summary summary';
+  }
   .plugin-detail-summary > :first-child {
     margin-block-start: 0;
   }
@@ -235,9 +260,6 @@
   }
   .plugin-detail-metadata {
     margin-top: var(--keeco-space-8);
-  }
-  .market-detail-navigation.is-inline {
-    margin-bottom: var(--keeco-space-5);
   }
 }
 

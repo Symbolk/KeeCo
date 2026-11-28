@@ -1,13 +1,9 @@
 # Feishu permissions and configuration
 
-Connect a personal calendar account from the Feishu plugin. Configure messaging in enterprise administration → plugin details → online configuration. Secrets are encrypted and not echoed; later operations consume saved values. Application permissions, identity binding, callback verification, destination authorization and provider limits remain required. No conversation keys.
+Connect a personal account from the Feishu plugin. Grant calendar access, then choose calendars under Agenda → Calendar sources.
 
-## Scope and effective configuration
+For enterprise messaging, open Enterprise Administration → Plugins → Feishu → Online Configuration. Enter the app ID and app secret, and configure callback verification. Enter the bot's Open ID if you enable group mentions. Saved secrets remain masked.
 
-Conversation configuration affects subsequent tasks in that conversation. Shared installation configuration affects subsequent executions using the installation. Platform startup configuration follows the deployment workflow. Per-call input is not permanent configuration. Running tasks retain their execution bindings; disablement, revocation and operation permissions are still checked. Check the actual effective, pending or restart-required result after saving.
-
-## Validation
-
-Public conversation fields appear only when the plugin declares them. The backend validates and assembles the saved configuration. Keep invalid input as a draft and correct the reported problem; undeclared fields cannot bypass validation. Use dedicated secret forms, never descriptions, messages or combination JSON.
+After saving, check the app permissions and callback subscription in Feishu, then send a test message. For directory sync, link your organization and grant access to departments and member details in Enterprise Integrations.
 
 [Back to overview](README.md)

@@ -204,7 +204,7 @@ describe('CollaborationPluginWorkspace', () => {
     expect(detail).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '返回插件目录' })).toBeTruthy();
     expect(within(detail).getByText('查找公开资料')).toBeTruthy();
-    expect(within(detail).getByText('harness.tool.v1')).toBeTruthy();
+    expect(within(detail).queryByText('harness.tool.v1')).toBeNull();
     expect(within(detail).getByRole('region', { name: '能力与权限' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));

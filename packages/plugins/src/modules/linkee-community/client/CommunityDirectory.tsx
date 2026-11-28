@@ -2,7 +2,8 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import type { ReactNode } from 'react';
 import {
   CapabilityList,
-  CapabilityListItem
+  CapabilityListItem,
+  CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { ExternalLink, Bot } from 'lucide-react';
@@ -118,7 +119,7 @@ function DirectoryRows({
 }) {
   if (query.isError)
     return <LoadFailure title={copy('无法读取社区目录')} onRetry={query.refetch} />;
-  if (!query.data) return <ContentState busy title={copy('正在读取目录')} />;
+  if (!query.data) return <CapabilityListSkeleton heading label={copy('正在读取目录')} />;
   if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区来源')} />;
   const term = search.trim().toLocaleLowerCase();
   const rows = query.data.plugins.filter((row) => !group || row.tags.includes(group));

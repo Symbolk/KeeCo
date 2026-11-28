@@ -57,7 +57,7 @@ export function KnowledgeSourceDialog({
           </Button>
           {preview && (
             <Button
-              type="text"
+              variant="outlined"
               disabled={busy}
               onClick={() => {
                 setPreview(undefined);

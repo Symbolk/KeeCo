@@ -1,4 +1,5 @@
-import { Alert, Button, Spin } from '@keeco/components/basic';
+import { ContentState } from '@keeco/components/basic/ContentState';
+import { Alert, Button } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -92,7 +93,7 @@ export function PluginOnlineConfiguration({
       <Button type="text" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         {interfaceCopy('在线配置')}
       </Button>
-      {open && query.isLoading && <Spin />}
+      {open && query.isLoading && <ContentState busy title={interfaceCopy('读取中')} />}
       {open && query.isError && (
         <Alert
           type="warning"

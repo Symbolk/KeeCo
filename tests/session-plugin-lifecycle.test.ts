@@ -4,7 +4,7 @@ import { Context, Service, mountServiceScope, type Plugin } from '@keeco/cordis'
 import type { BoundSessionPlugin, BoundTool, ExecutionBinding } from '@keeco/agent-runtime';
 import type { SessionPluginLifecycle } from '@keeco/contracts';
 import { createCompositionPlugin, createCompositionRevision } from '@keeco/plugins';
-import { recordSessionPluginAdoption } from '@keeco/execution-plane';
+import { recordSessionPluginAdoption, sessionPluginComposition } from '@keeco/execution-plane';
 import {
   createMemorySessionCore,
   InMemorySessionStore,
@@ -46,7 +46,12 @@ function composedPlugin(name: string) {
       versionPolicy: 'pinned' as const,
       operations: ['query']
     },
-    sessionPluginProduct: { sourceNamespace: 'ns', packageKey: name, name: `知识订阅` }
+    sessionPluginProduct: {
+      sourceNamespace: 'ns',
+      packageKey: name,
+      name: '知识订阅',
+      icon: '/icons/knowledge.svg'
+    }
   } as unknown as BoundTool;
   const row = {
     selection: tool.sessionPlugin,
@@ -56,7 +61,11 @@ function composedPlugin(name: string) {
     inject: [],
     native: { installationId, generationId: 'generation', entryId: 'entry' }
   } as unknown as BoundSessionPlugin;
-  const binding = { tools: [tool], pluginComposition: [row] } as unknown as ExecutionBinding;
+  const binding = {
+    bindingId: 'test-session-plugin',
+    tools: [tool],
+    pluginComposition: [row]
+  } as unknown as ExecutionBinding;
   return { installationId, tool, row, binding };
 }
 
@@ -183,6 +192,7 @@ describe('a plugin lifecycle in the session', () => {
       expect(items).toHaveLength(1);
       expect(items[0]!.payload).toMatchObject({
         title: '载入插件 知识订阅',
+        pluginProduct: tool.sessionPluginProduct,
         pluginLifecycle: { revision: 1, state: 'pending', dependencies: draft.dependencies }
       });
       expect(projectSessionProcess(items[0]!)).toMatchObject({
@@ -192,6 +202,51 @@ describe('a plugin lifecycle in the session', () => {
       });
     }
   );
+
+  it('uses the saved product when only a different component of an automatic plugin loads', async () => {
+    const { store, tenantId, sessionId, project } = await openSession();
+    const runId = newEntityId();
+    const { tool } = adaptedPlugin('notes', true);
+    const product = {
+      sourceNamespace: 'example',
+      packageKey: 'notes',
+      name: '便签',
+      icon: '/icons/notes.svg'
+    };
+    const at = new Date();
+    await recordSessionPluginAdoption(store, {
+      tenantId,
+      sessionId,
+      runId,
+      tools: [
+        { ...tool, sessionPluginProduct: product },
+        { ...tool, capability: 'notes.list' }
+      ],
+      calls: [
+        {
+          id: newEntityId(),
+          runId,
+          taskId: newEntityId(),
+          kind: 'tool',
+          status: 'succeeded',
+          capabilityId: 'tools.load',
+          capabilityVersion: '1',
+          input: { names: ['notes.list'] },
+          idempotencyKey: 'notes-load',
+          generation: 1,
+          attemptCount: 1,
+          sideEffect: 'none',
+          deadlineAt: null,
+          result: { toolDiscovery: 'catalog-v2', loadedTools: ['notes.list'] },
+          error: null,
+          createdAt: at,
+          updatedAt: at
+        }
+      ]
+    });
+    const [item] = await project();
+    expect(item!.payload).toMatchObject({ title: '载入插件 便签', pluginProduct: product });
+  });
 
   it('keeps a later checkpoint when an older one arrives after it', async () => {
     const { store, tenantId, sessionId, project } = await openSession();
@@ -370,21 +425,40 @@ describe('the plugin lifecycle observer', () => {
   };
 
   it('follows a composed module from its mount to its release', async () => {
-    const { installationId, tool, row, binding } = composedPlugin('knowledge');
-    const { updates, observer, scope } = mount(binding);
-    const observed = observer.scope(scope, [{ row, plugin: knowledge }], [tool]);
-    const fiber = scope.plugin(
-      createCompositionPlugin(
-        createCompositionRevision('run-1', [{ id: 'knowledge', name: 'knowledge' }]),
-        [{ name: 'knowledge', plugin: knowledge }]
-      )
+    const { installationId, binding } = composedPlugin('knowledge');
+    const { tenantId, sessionId, writer, project } = await openSession();
+    const runId = newEntityId();
+    const writes: Promise<boolean>[] = [];
+    const updates: { state: string }[] = [];
+    const observer = pluginLifecycleObserver(binding, ({ title, ...checkpoint }) => {
+      updates.push(checkpoint);
+      writes.push(
+        writer.write(
+          { tenantId },
+          sessionId,
+          runId,
+          { installationId, controlVersion: 2, title },
+          checkpoint,
+          new Date()
+        )
+      );
+    });
+    const owner = new Context();
+    const [plugin] = await sessionPluginComposition(
+      binding,
+      [],
+      async () => {
+        throw new Error('unexpected tool dispatch');
+      },
+      async ({ entry }) => ({ id: entry.id, name: entry.name, plugin: knowledge }),
+      undefined,
+      observer
     );
+    const fiber = owner.plugin(plugin!);
     await fiber;
-    observed.mounted();
-    observed.mounted();
+    await Promise.all(writes);
     expect(states(updates)).toEqual(['mounting', 'mounted']);
     expect(updates[1]).toMatchObject({
-      title: '载入插件 知识订阅',
       pluginId: 'knowledge',
       installationId,
       controlVersion: 2,
@@ -392,9 +466,23 @@ describe('the plugin lifecycle observer', () => {
       dependencies: [],
       effects: { provided: ['knowledge'], capabilities: 1 }
     });
-    await scope.fiber.dispose();
+    expect((await project())[0]?.payload).toMatchObject({
+      title: '载入插件 知识订阅',
+      pluginLifecycle: { state: 'mounted' }
+    });
+    await owner.fiber.dispose();
     await until(() => updates.at(-1)?.state === 'released');
+    await Promise.all(writes);
     expect(states(updates)).toEqual(['mounting', 'mounted', 'releasing', 'released']);
+    expect((await project())[0]?.payload).toMatchObject({
+      pluginLifecycle: { state: 'released' },
+      pluginLifecycleHistory: [
+        { revision: 1, state: 'mounting' },
+        { revision: 2, state: 'mounted' },
+        { revision: 3, state: 'releasing' },
+        { revision: 4, state: 'released' }
+      ]
+    });
   });
 
   it('reports a module whose dependency is missing, then its failed mount', async () => {
@@ -478,8 +566,17 @@ describe('the plugin lifecycle observer', () => {
   });
 
   it('keeps an automatic plugin invisible until a tools.load request mounts it', async () => {
-    const { installationId, binding } = adaptedPlugin('notes', true);
-    const { updates, observer, owner } = mount(binding);
+    const { installationId, binding, tool } = adaptedPlugin('notes', true);
+    const product = {
+      sourceNamespace: 'example',
+      packageKey: 'notes',
+      name: '便签',
+      icon: '/icons/notes.svg'
+    };
+    const { updates, observer, owner } = mount({
+      ...binding,
+      tools: [{ ...tool, sessionPluginProduct: product }]
+    });
     const automatic = owner.plugin({ name: `session-adapter:${installationId}`, apply() {} });
     observer.adapter(automatic, `session-adapter:${installationId}`, false);
     await automatic;
@@ -489,6 +586,7 @@ describe('the plugin lifecycle observer', () => {
     observer.adapter(requested, `session-adapter:${installationId}`, true);
     await requested;
     expect(states(updates)).toEqual(['mounting', 'mounted']);
+    expect(updates.at(-1)).toMatchObject({ title: '载入插件 便签', product });
     await requested.dispose();
     await until(() => updates.at(-1)?.state === 'released');
   });

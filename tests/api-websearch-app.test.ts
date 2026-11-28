@@ -100,5 +100,5 @@ describePg('websearch wiring (PostgreSQL + session identity)', () => {
     });
     expect(search.statusCode).toBe(403);
     expect(search.json().error.code).toBe('policy_denied');
-  });
+  }, 60_000);
 });

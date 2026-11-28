@@ -281,8 +281,8 @@ describe('personal providers in the collaboration model picker', () => {
     await waitFor(() => expect(result.current.providers).toHaveLength(2));
     act(() => result.current.loadProviderModels('personal-a'));
     await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
-    expect(
-      result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')
-    ).toBe(false);
+    expect(result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')).toBe(
+      false
+    );
   });
 });

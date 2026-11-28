@@ -1,3 +1,4 @@
+import { readHistoryTranscript } from '@keeco/agent-protocol';
 import { describe, expect, it } from 'vitest';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type {
@@ -480,7 +481,10 @@ describe('native history projection capacity bridge (four-module separation D-1/
     expect(composer.projections).toHaveLength(1);
     expect(composer.projections[0]!.capacity).toEqual(CAPACITY);
     // No compaction → the snapshot text is passed through unchanged.
-    expect(JSON.parse(assembled.text)).toEqual(SNAPSHOT.sections);
+    expect(readHistoryTranscript(assembled.text)).toEqual([
+      { role: 'user', content: 'hello history' },
+      { role: 'assistant', content: 'prior answer' }
+    ]);
     await assembled.validate();
   });
 
@@ -495,7 +499,10 @@ describe('native history projection capacity bridge (four-module separation D-1/
 
     expect(composer.projections).toHaveLength(1);
     expect('capacity' in composer.projections[0]!).toBe(false);
-    expect(JSON.parse(assembled.text)).toEqual(SNAPSHOT.sections);
+    expect(readHistoryTranscript(assembled.text)).toEqual([
+      { role: 'user', content: 'hello history' },
+      { role: 'assistant', content: 'prior answer' }
+    ]);
     await assembled.validate();
   });
 
@@ -508,7 +515,10 @@ describe('native history projection capacity bridge (four-module separation D-1/
 
     expect(composer.projections).toHaveLength(1);
     expect('capacity' in composer.projections[0]!).toBe(false);
-    expect(JSON.parse(assembled.text)).toEqual(SNAPSHOT.sections);
+    expect(readHistoryTranscript(assembled.text)).toEqual([
+      { role: 'user', content: 'hello history' },
+      { role: 'assistant', content: 'prior answer' }
+    ]);
     await assembled.validate();
   });
 

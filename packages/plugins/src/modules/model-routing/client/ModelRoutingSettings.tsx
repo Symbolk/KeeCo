@@ -2,12 +2,13 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, GripVertical, ListOrdered, Coins, X } from 'lucide-react';
 import {
   Button,
   ChoiceCard,
   ContentState,
+  FormActions,
   IconButton,
   InputNumber,
   Radio,
@@ -17,59 +18,39 @@ import {
   modelRoutingSettingsSchema,
   type ModelRoutingSettings as Settings
 } from '@keeco/contracts';
-import { apiQuery, apiCommand } from '@keeco/shared/api/client';
+import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import {
+  modelRoutingSettingsKey,
+  modelRoutingSettingsPath,
+  useModelRoutingSettings,
+  type ModelRoutingView
+} from './routingSettings';
 import './modelRouting.css';
 
-interface Candidate {
-  value: string;
-  label: string;
-  provider?: string;
-  modelOrigin?: string;
-  capacityKnown: boolean;
-  comparablePrice: boolean;
-  missingFeatures: string[];
-}
-interface View {
-  settings: Settings;
-  defaultKey: string | null;
-  models: Candidate[];
-  recent: {
-    mode: string;
-    selected: { key: string; reason: string };
-    applied: { key: string };
-    createdAt: string;
-  }[];
-}
-const reasons: Record<string, string> = {
-  cost: '预计费用较低',
-  'cost-unknown': '费用未知，保留原模型',
-  'cache-retained': '保留缓存收益',
-  retained: '未达到节省阈值',
-  default: '沿用默认模型',
-  explicit: '按明确选择',
-  role: '按任务角色',
-  priority: '按候选顺序',
-  policy: '按路由策略'
-};
-export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
+export function ModelRoutingSettings({
+  subjectId,
+  inactive = false
+}: {
+  subjectId?: string;
+  inactive?: boolean;
+}) {
   const signal = useSurfaceSignal();
-  const key = ['model-routing', subjectId];
+  const key = modelRoutingSettingsKey(subjectId);
   const client = useQueryClient();
-  const query = useQuery({
-    queryKey: key,
-    enabled: Boolean(subjectId),
-    queryFn: () => apiQuery<View>('/api/self/v1/models/routing', { signal })
-  });
+  const query = useModelRoutingSettings(subjectId);
   const [draft, setDraft] = useState<Settings>();
   const [saved, setSaved] = useState(false);
   const [drag, setDrag] = useState<{ source: string; target: string }>();
   const save = useMutation({
     mutationFn: (input: Settings) =>
-      apiCommand<View>('/api/self/v1/models/routing', modelRoutingSettingsSchema.parse(input), {
-        signal
-      }),
+      apiCommand<ModelRoutingView>(
+        modelRoutingSettingsPath,
+        modelRoutingSettingsSchema.parse(input),
+        {
+          signal
+        }
+      ),
     onSuccess: (view) => {
       if (signal?.aborted) return;
       client.setQueryData(key, view);
@@ -84,7 +65,7 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
     ) : (
       <ContentState busy title={copy('正在加载模型')} />
     );
-  const { models, defaultKey, recent } = query.data;
+  const { models, defaultKey } = query.data;
   const model = (id: string) => models.find((item) => item.value === id);
   const label = (id: string) => model(id)?.label ?? id;
   const strategy = current.strategy ?? (query.data.settings.revision ? 'cost' : undefined);
@@ -105,7 +86,7 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
   };
   const targetAt = (x: number, y: number) =>
     document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-routing-key]')?.dataset.routingKey;
-  const source = (m: Candidate) =>
+  const source = (m: ModelRoutingView['models'][number]) =>
     [m.modelOrigin === 'cloud-enterprise' ? copy('企业提供') : '', m.provider]
       .filter(Boolean)
       .join(' · ');
@@ -132,6 +113,11 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
       <header>
         <h2>{copy('自动路由')}</h2>
         <p>{copy('会话指定模型时始终使用该模型。选择自动时，按这里的设置执行。')}</p>
+        {inactive && (
+          <StatusNotice as="p" tone="info" role="status">
+            {copy('插件已停用。可以保存配置，启用插件后生效。')}
+          </StatusNotice>
+        )}
       </header>
       <div className="model-routing-block">
         <h3>{copy('工作模式')}</h3>
@@ -341,15 +327,12 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
           {copy('保存失败，设置或授权可能已变化。草稿已保留。')}
         </StatusNotice>
       )}
-      <footer>
-        <Button
-          type="primary"
-          loading={save.isPending}
-          disabled={!draft || Boolean(issue)}
-          onClick={() => save.mutate(current)}
-        >
-          {copy('保存')}
-        </Button>
+      <FormActions className="model-routing-save-actions">
+        {saved && (
+          <StatusNotice as="span" tone="success" role="status">
+            {copy('已保存')}
+          </StatusNotice>
+        )}
         {draft && (
           <Button
             type="text"
@@ -363,38 +346,15 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
             {copy('放弃修改并刷新')}
           </Button>
         )}
-        {saved && (
-          <StatusNotice as="span" tone="success" role="status">
-            {copy('已保存')}
-          </StatusNotice>
-        )}
-      </footer>
-      {recent.length > 0 && (
-        <div className="model-routing-block">
-          <h3>{copy('最近路由')}</h3>
-          <ul className="model-routing-history">
-            {recent.map((r, i) => (
-              <li key={r.createdAt + i}>
-                <time dateTime={r.createdAt}>
-                  {new Date(r.createdAt).toLocaleString(interfaceLocale(), {
-                    month: '2-digit',
-                    day: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })}
-                </time>
-                <div>
-                  <strong>{label(r.applied.key)}</strong>
-                  <small>
-                    {r.mode === 'observe' && copy('建议') + ' ' + label(r.selected.key) + ' · '}
-                    {copy(reasons[r.selected.reason] ?? '按路由策略')}
-                  </small>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+        <Button
+          type="primary"
+          loading={save.isPending}
+          disabled={!draft || Boolean(issue)}
+          onClick={() => save.mutate(current)}
+        >
+          {copy('保存')}
+        </Button>
+      </FormActions>
     </section>
   );
 }

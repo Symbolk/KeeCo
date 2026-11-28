@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
@@ -180,16 +181,9 @@ export function StandardPluginManagement({
   };
   const inHeader = headerActions !== undefined;
   if (state.isPending && inHeader) return null;
-  if (state.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取插件安装…')}
-      </StatusNotice>
-    );
+  if (state.isPending) return <ContentState busy title={interfaceCopy('正在读取插件安装…')} />;
   if (state.isError && !state.data)
-    return (
-      <LoadFailure title={interfaceCopy('无法读取插件管理。')} onRetry={state.refetch} />
-    );
+    return <LoadFailure title={interfaceCopy('无法读取插件管理。')} onRetry={state.refetch} />;
   const connectionOnly =
     singleConnection &&
     state.data.installations.every(
@@ -271,13 +265,14 @@ export function StandardPluginManagement({
             const approval = currentApproval(component);
             if (approvals.isError)
               return (
-                <LoadFailure title={interfaceCopy('无法读取连接配置')} onRetry={approvals.refetch} />
+                <LoadFailure
+                  title={interfaceCopy('无法读取连接配置')}
+                  onRetry={approvals.refetch}
+                />
               );
             if (approvals.isPending)
               return (
-                <StatusNotice as="p" tone="loading" role="status" key={component.id}>
-                  {interfaceCopy('正在读取连接配置…')}
-                </StatusNotice>
+                <ContentState busy title={interfaceCopy('正在读取连接配置…')} key={component.id} />
               );
             return (
               <McpApprovalForm
@@ -415,12 +410,6 @@ export function StandardPluginManagement({
               {registrySettings && (
                 <SettingsSection className="mcp-settings-section" title={interfaceCopy('安装信息')}>
                   <dl className="plugin-connection-facts">
-                    <div>
-                      <dt>{interfaceCopy('软件包')}</dt>
-                      <dd>
-                        <code>{row.revision.packageKey}</code>
-                      </dd>
-                    </div>
                     {registrySettings.publisher && (
                       <div>
                         <dt>{interfaceCopy('发布者')}</dt>
@@ -429,7 +418,7 @@ export function StandardPluginManagement({
                     )}
                     <div>
                       <dt>{interfaceCopy('安装版本')}</dt>
-                      <dd>{row.revision.originalVersion ?? row.revision.digest}</dd>
+                      <dd>{row.revision.originalVersion ?? interfaceCopy('未声明版本')}</dd>
                     </div>
                   </dl>
                 </SettingsSection>
@@ -453,7 +442,7 @@ export function StandardPluginManagement({
               {!inHeader && !enablePrompt && !connectionOnly && !registrySettings && (
                 <p>
                   {interfaceCopy('安装版本：')}
-                  {row.revision.originalVersion ?? row.revision.digest} ·{' '}
+                  {row.revision.originalVersion ?? interfaceCopy('未声明版本')} ·{' '}
                   {pluginStatusLabels[row.installation.observedState] ??
                     interfaceCopy('状态待确认')}
                 </p>
@@ -496,7 +485,7 @@ export function StandardPluginManagement({
                   createPortal(
                     <div className="plugin-header-install-actions">
                       {state.data.installations.length > 1 && (
-                        <span>{row.revision.originalVersion ?? row.revision.digest}</span>
+                        <span>{row.revision.originalVersion ?? interfaceCopy('未声明版本')}</span>
                       )}
                       {controls}
                     </div>,
@@ -710,10 +699,6 @@ function McpApprovalForm({
         {approval?.connectionInfo ? (
           <dl className="plugin-connection-facts" aria-label={interfaceCopy('最近成功连接')}>
             <div>
-              <dt>{interfaceCopy('实际协议版本')}</dt>
-              <dd>{approval.connectionInfo.protocolVersion}</dd>
-            </div>
-            <div>
               <dt>{interfaceCopy('服务名称')}</dt>
               <dd>{approval.connectionInfo.server.name}</dd>
             </div>
@@ -731,7 +716,7 @@ function McpApprovalForm({
             </div>
           </dl>
         ) : (
-          <p>{interfaceCopy('尚无成功连接记录，实际协议版本将在连接成功后显示。')}</p>
+          <p>{interfaceCopy('尚无成功连接记录')}</p>
         )}
         <fieldset disabled={busy || active}>
           {!stdio && (

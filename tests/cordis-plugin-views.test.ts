@@ -69,7 +69,7 @@ describe('Cordis plugin surfaces share ownership and preserve distinct execution
       id: 'historical-office',
       installationHandle: 'old-installation',
       configurationRevision: 'old-digest',
-      name: '办公文档',
+      name: 'KeeCo Office',
       selectable: false
     });
     expect(sealed[0]?.cordisIdentity).toBe('cordis:bundled:office');

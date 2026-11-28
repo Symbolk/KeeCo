@@ -16,9 +16,6 @@
 .plugin-capability-search {
   max-width: 16rem;
 }
-.plugin-contract-list > li {
-  border-bottom: 1px solid var(--keeco-color-split);
-}
 .plugin-group-description,
 .plugin-capability-empty {
   color: var(--keeco-color-text-secondary);
@@ -26,8 +23,7 @@
 .plugin-group-description {
   margin: 0 0 var(--keeco-space-2);
 }
-.plugin-action-list,
-.plugin-contract-list {
+.plugin-action-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -46,24 +42,9 @@
 .plugin-action-list p {
   margin: 0;
 }
-.plugin-action-requirement,
-.plugin-operation-contract p {
+.plugin-action-requirement {
   margin-block-start: var(--keeco-space-1);
   color: var(--keeco-color-text-secondary);
-}
-.plugin-operation-contract {
-  font-size: var(--keeco-font-caption);
-}
-.plugin-operation-contract code {
-  overflow-wrap: anywhere;
-}
-.plugin-operation-contract pre {
-  max-height: 20rem;
-  overflow: auto;
-  padding: var(--keeco-space-3);
-  margin: 0;
-  background: var(--keeco-color-bg-fill);
-  border-radius: var(--keeco-radius-md);
 }
 .plugin-capability-matches h3 {
   font-size: var(--keeco-font-body);

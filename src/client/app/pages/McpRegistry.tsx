@@ -2,7 +2,8 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   CapabilityList,
-  CapabilityListItem
+  CapabilityListItem,
+  CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
 import { Button, ContentState, Disclosure } from '@keeco/components/basic';
 import type {
@@ -100,10 +101,13 @@ export function McpRegistry({
     setParams(next, { replace: true, state: location.state });
   };
   if (registry.isError && !registry.data)
-    return (
-      <LoadFailure title={copy('无法读取 MCP 注册中心')} onRetry={registry.refetch} />
+    return <LoadFailure title={copy('无法读取 MCP 注册中心')} onRetry={registry.refetch} />;
+  if (!registry.data)
+    return view === 'registry' ? (
+      <CapabilityListSkeleton heading label={copy('正在读取目录')} />
+    ) : (
+      <ContentState busy title={copy('正在读取目录')} />
     );
-  if (!registry.data) return <ContentState busy title={copy('正在读取目录')} />;
   const refreshError = registry.isError && (
     <LoadFailure title={copy('无法刷新注册中心。')} onRetry={registry.refetch} />
   );

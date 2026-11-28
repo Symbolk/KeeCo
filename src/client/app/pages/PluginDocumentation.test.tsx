@@ -78,3 +78,31 @@ it('resolves only explicitly shipped documents and preserves older Markdown-only
   expect(screen.getByRole('heading', { name: '旧版插件文档' })).toBeTruthy();
   expect(screen.queryByRole('navigation')).toBeNull();
 });
+
+it('shows setup and usage while omitting internal metadata and developer sections', () => {
+  render(
+    <PluginDocumentation
+      presentation="reading"
+      files={[]}
+      markdown={`---
+entry: internal-runtime
+---
+# 使用说明
+连接账号。
+
+## 开发者自述
+这段实现说明只给维护者。
+
+### 技术架构
+内部服务启动顺序。
+
+## 遇到问题
+断开后重新连接。`}
+    />
+  );
+  expect(screen.getByText('连接账号。')).toBeTruthy();
+  expect(screen.getByText('断开后重新连接。')).toBeTruthy();
+  expect(screen.queryByText('开发者自述')).toBeNull();
+  expect(screen.queryByText('内部服务启动顺序。')).toBeNull();
+  expect(screen.queryByText('internal-runtime')).toBeNull();
+});

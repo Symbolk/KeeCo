@@ -12,7 +12,6 @@ import {
 import { packageOrigin } from './capabilityOrigin';
 import {
   catalogRowMatches,
-  localText,
   pluginName,
   type CatalogRow,
   type PluginPackage
@@ -65,7 +64,7 @@ export function packageSection(pkg: PluginPackage): PluginCatalogSection {
  */
 export const pluginShelves = {
   linkee: '灵玑OS',
-  keeco: 'KeeCo集成',
+  keeco: 'KeeCo 内置',
   apps: '应用集成',
   generated: '生成作品',
   community: '社区',
@@ -95,6 +94,7 @@ const keecoOrder = [
   'device-link',
   'keeco-creation',
   'permission-control',
+  'model-routing',
   'documents',
   'knowledge-subscription',
   'projects',
@@ -111,7 +111,6 @@ const keecoOrder = [
   'speech',
   'sessions',
   'coding',
-  'model-routing',
   'automation',
   'skills',
   'workflows',
@@ -279,7 +278,6 @@ export function modulePurpose(row: CordisInventoryEntry, product?: PluginPackage
 }
 
 export const cordisRowKey = (row: CordisInventoryEntry) => 'cordis:' + row.key;
-const coordinate = (key: string, digest: string) => JSON.stringify([key, digest]);
 export function belongsToPackage(row: CordisInventoryEntry, pkg: PluginPackage) {
   return row.package?.key === pkg.packageKey && row.package.digest === pkg.digest;
 }
@@ -287,7 +285,6 @@ export function belongsToPackage(row: CordisInventoryEntry, pkg: PluginPackage) 
 /** Every kind groups by the purpose its manifest declares, the same way for all three catalogs. */
 export function catalogSections(
   packages: PluginPackage[],
-  entries: CordisInventoryEntry[],
   language: string,
   filter: {
     purpose?: string | null;
@@ -298,32 +295,7 @@ export function catalogSections(
   statusOf?: (pkg: PluginPackage) => string
 ) {
   const term = (filter.search ?? '').trim().toLocaleLowerCase();
-  const status = filter.status ?? '';
-  // Saved links may still filter by a module's load state.
-  const runtimeStatus = status.startsWith('cordis-');
-  const groupedModules = new Map<string, CordisInventoryEntry[]>();
-  for (const module of entries) {
-    if (!module.package || (runtimeStatus && status !== 'cordis-' + module.state)) continue;
-    const owner = coordinate(module.package.key, module.package.digest);
-    const modules = groupedModules.get(owner) ?? [];
-    modules.push(module);
-    groupedModules.set(owner, modules);
-  }
-  function matchesModule(module: CordisInventoryEntry) {
-    return [
-      localText(module.name, language),
-      localText(module.summary, language),
-      module.entryId,
-      module.module,
-      module.parent,
-      module.package?.key,
-      ...Object.values(module.localizedTags ?? {}).flatMap((tag) => Object.values(tag)),
-      'Cordis'
-    ]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(term);
-  }
+  const status = filter.status?.startsWith('cordis-') ? '' : filter.status;
   const available = new Set<PluginPurpose>();
   const origins = new Set<CapabilityOrigin>();
   const states = new Set<string>();
@@ -337,11 +309,9 @@ export function catalogSections(
     if (filter.origin && filter.origin !== origin) continue;
     const state = statusOf?.(pkg);
     if (state) states.add(state);
-    const modules = groupedModules.get(coordinate(pkg.packageKey, pkg.digest));
-    if (status && (runtimeStatus ? !modules : state !== status)) continue;
+    if (status && state !== status) continue;
     const row = { name: pluginName(pkg, language), pkg };
-    if (!catalogRowMatches(row, 'plugins', language, term) && !modules?.some(matchesModule))
-      continue;
+    if (!catalogRowMatches(row, 'plugins', language, term)) continue;
     const list = rows.get(purpose) ?? [];
     list.push(row);
     rows.set(purpose, list);

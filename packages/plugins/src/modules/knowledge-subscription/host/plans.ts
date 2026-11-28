@@ -412,10 +412,7 @@ export class KnowledgeSubscriptionPlans {
         // actually resolved as an authorized openai.audio.speech route.
         const authorized = await this.ttsModelIds(actor);
         if (!authorized.includes(modelId))
-          throw new KnowledgeSubscriptionError(
-            '所选语音模型不可用，请从可用列表中重新选择。',
-            400
-          );
+          throw new KnowledgeSubscriptionError('所选语音模型不可用，请从可用列表中重新选择。', 400);
       }
       const remembered = (await this.rememberedVoices(actor.ownerId)).find(
         (row) => row.provider === provider && row.modelId === modelId

@@ -8,7 +8,6 @@ import type { PluginPackage } from './pluginLibraryPresentation';
 import './DeclaredPluginCapabilities.css';
 
 type Action = NonNullable<PluginPackage['publicActions']>[number];
-type Capability = NonNullable<PluginPackage['declaredCapabilities']>[number];
 
 function localized<T>(value: T & { translations?: Record<string, T> }, language: string): T {
   return value.translations?.[language] ?? value.translations?.[language.split('-')[0]!] ?? value;
@@ -144,47 +143,5 @@ export function DeclaredPluginCapabilities({
         </StatusNotice>
       )}
     </div>
-  );
-}
-
-function ContractRow({ contract, action }: { contract: Capability; action?: string | undefined }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <li>
-      <Disclosure
-        className="plugin-operation-contract"
-        onToggle={(event) => setOpen(event.currentTarget.open)}
-      >
-        <Disclosure.Summary>
-          <code>{contract.id}</code>
-        </Disclosure.Summary>
-        {open && (
-          <div>
-            <p>
-              {action
-                ? copy('用于「{{action}}」', { action })
-                : copy('此接口未单独发布为用户操作。')}
-            </p>
-            <pre>{JSON.stringify(contract, null, 2)}</pre>
-          </div>
-        )}
-      </Disclosure>
-    </li>
-  );
-}
-
-export function DeclaredPluginContracts({ pkg }: { pkg: PluginPackage }) {
-  const language = useInterfaceLanguage();
-  const owners = new Map<string, string>();
-  for (const action of actionsOf(pkg)) {
-    const title = localized(action, language).title;
-    for (const id of [action.id, ...(action.implementations ?? [])]) owners.set(id, title);
-  }
-  return (
-    <ul className="plugin-contract-list">
-      {pkg.declaredCapabilities?.map((cap) => (
-        <ContractRow key={cap.id} contract={cap} action={owners.get(cap.id)} />
-      ))}
-    </ul>
   );
 }

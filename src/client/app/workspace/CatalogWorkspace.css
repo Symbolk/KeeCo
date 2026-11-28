@@ -105,9 +105,6 @@
   padding-block: var(--keeco-space-2) var(--keeco-space-4);
   border-bottom: 1px solid var(--keeco-color-split);
 }
-.capabilities-content .market-detail-navigation.is-inline {
-  margin-block-end: var(--keeco-space-2);
-}
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .catalog-page-header .keeco-page-header-main {
     padding-block: var(--keeco-space-3);

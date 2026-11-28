@@ -1,4 +1,5 @@
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
+import { BrowserActivityIndicator, BrowserActivityRow } from './BrowserActivityIndicator';
 import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ActivityIndicator,
@@ -329,10 +330,13 @@ export function SidebarProjects({
       ) : null}
       <section className="sess-project-nav" aria-label={interfaceCopy('项目与会话')}>
         {emptyCatalog ? (
-          <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
-            <Plus size={16} aria-hidden />
-            {interfaceCopy('新建项目')}
-          </ControlButton>
+          <div className="sess-project-heading">
+            <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
+              <Plus size={16} aria-hidden />
+              {interfaceCopy('新建项目')}
+            </ControlButton>
+            <BrowserActivityIndicator />
+          </div>
         ) : (
           <div className="sess-project-heading">
             <h2>
@@ -351,6 +355,7 @@ export function SidebarProjects({
                 )}
               </SidebarSectionButton>
             </h2>
+            <BrowserActivityIndicator />
             <div className="sess-project-row-actions">
               <Dropdown
                 trigger={['click']}
@@ -799,6 +804,7 @@ function ProjectTreeRow({
                   <ActivityIndicator id={activityId} activity={collapsedActivity} />
                 )}
               </button>
+              <BrowserActivityIndicator projectIds={project.members.map((member) => member.id)} />
               <div className="sess-project-hover-actions">
                 {project.lifecycle === 'active' ? (
                   <SidebarLink
@@ -839,22 +845,24 @@ function ProjectTreeRow({
         <div className="sess-project-children">
           {visible.map((session) => (
             <SessionProjectMenu key={session.id} session={session}>
-              <SidebarLink
-                draggable={false}
-                className="sess-history-entry"
-                to={'/session/' + encodeURIComponent(session.id)}
-                onClick={onOpen}
-                aria-current={session.id === activeId ? 'page' : undefined}
-                title={sessionTitle(session)}
-              >
-                <NativeAgentBadge
-                  iconOnly
-                  fallback={session.scheduledTask ? 'automation' : 'keeco'}
-                  source={session.externalAgent}
-                />
-                <SessionHistoryLabel session={session} />
-                <SessionActivityIndicator sessionId={session.id} />
-              </SidebarLink>
+              <BrowserActivityRow sessionId={session.id}>
+                <SidebarLink
+                  draggable={false}
+                  className="sess-history-entry"
+                  to={'/session/' + encodeURIComponent(session.id)}
+                  onClick={onOpen}
+                  aria-current={session.id === activeId ? 'page' : undefined}
+                  title={sessionTitle(session)}
+                >
+                  <NativeAgentBadge
+                    iconOnly
+                    fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                    source={session.externalAgent}
+                  />
+                  <SessionHistoryLabel session={session} />
+                  <SessionActivityIndicator sessionId={session.id} />
+                </SidebarLink>
+              </BrowserActivityRow>
             </SessionProjectMenu>
           ))}
           {showMore ? (

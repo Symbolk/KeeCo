@@ -17,6 +17,7 @@ export function ChangeFileChips({ files }: { files: readonly ChangedFile[] }) {
   const key = files.map((file) => file.path).join('\n');
   const [visible, setVisible] = useState(files.length);
   useLayoutEffect(() => {
+    if (latest.current.length === 1) return;
     const list = listRef.current;
     const boundary = list?.closest<HTMLElement>('[data-step-process]');
     if (!list || !boundary || typeof ResizeObserver === 'undefined') return;
@@ -52,9 +53,10 @@ export function ChangeFileChips({ files }: { files: readonly ChangedFile[] }) {
       window.removeEventListener('resize', update);
     };
   }, [key]);
-  const shown = Math.min(visible, files.length);
+  const single = files.length === 1;
+  const shown = single ? 1 : Math.min(visible, files.length);
   return (
-    <span className="sess-change-files" ref={listRef}>
+    <span className="sess-change-files" data-single={single || undefined} ref={listRef}>
       {files.map((file, index) => (
         <span
           key={file.targetId ? `resource:${file.targetId}` : file.path}

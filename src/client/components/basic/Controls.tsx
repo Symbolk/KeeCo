@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { LoadingOutlined } from '@ant-design/icons';
+import { LoadingLogo } from './LoadingLogo';
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -20,7 +20,7 @@ export const Button = forwardRef<
   useInterfaceLanguage();
   const loadingIcon = (
     <span aria-hidden="true">
-      {(typeof loading === 'object' && loading.icon) || <LoadingOutlined />}
+      {(typeof loading === 'object' && loading.icon) || <LoadingLogo tone="inherit" />}
     </span>
   );
   // A leaving library spinner can retain its accessible text after loading stops.

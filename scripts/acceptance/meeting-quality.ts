@@ -283,7 +283,7 @@ export async function runMeetingQuality(
         const receipts = await host.runs!.store.listNativeToolResults(run.id);
         const positions = new Set<number>();
         for (const receipt of receipts) {
-          if (receipt.tool !== 'session.meeting.read') continue;
+          if (receipt.tool !== 'meeting.transcript.read') continue;
           const page = receipt.value as { section?: string; items?: SessionMeeting['sources'] };
           if (page.section !== 'transcript') continue;
           for (const source of page.items ?? []) {

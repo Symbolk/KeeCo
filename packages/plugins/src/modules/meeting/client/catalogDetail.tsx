@@ -7,7 +7,7 @@ export const recordingCatalogDetail: CatalogDetailProvider = ({ pkg, active }) =
   if ((pkg.hostKey ?? pkg.builtin) !== 'meeting' && pkg.packageKey !== '@keeco/plugins/meeting')
     return;
   return {
-    sections: [
+    leadingSections: [
       {
         key: 'recording-settings',
         label: interfaceCopy('语音与录制设置'),

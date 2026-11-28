@@ -104,7 +104,17 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const slides = view.result?.inspect?.slides ?? [];
-  const [index, setIndex] = useState(0);
+  const [selection, setSelection] = useState<{ id: string; at: number }>();
+  const located = slides.findIndex((slide) => slide.slideId === selection?.id);
+  const index = selection
+    ? located < 0
+      ? Math.max(0, Math.min(selection.at, slides.length - 1))
+      : located
+    : 0;
+  const select = (at: number) => {
+    const id = slides[at]?.slideId;
+    if (id) setSelection({ id, at });
+  };
   const slide = slides[index];
   const [rendered, setRendered] = useState<{ id: string; svg?: string; error?: string }>();
   const [retry, setRetry] = useState(0);
@@ -126,7 +136,7 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   return (
     <div className="office-snapshot-slides">
       <nav aria-label={interfaceCopy('快照幻灯片')}>
-        <TextButton type="text" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+        <TextButton type="text" disabled={index === 0} onClick={() => select(index - 1)}>
           {interfaceCopy('上一页')}
         </TextButton>
         <span>
@@ -135,7 +145,7 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
         <TextButton
           type="text"
           disabled={index >= slides.length - 1}
-          onClick={() => setIndex(index + 1)}
+          onClick={() => select(index + 1)}
         >
           {interfaceCopy('下一页')}
         </TextButton>

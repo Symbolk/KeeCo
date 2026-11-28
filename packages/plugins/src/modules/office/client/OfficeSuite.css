@@ -102,8 +102,11 @@
   left: 0;
   right: 0;
   text-align: center;
+}
+.office-word-page-number,
+.office-word-story [data-word-page-field] {
   font:
-    11px Georgia,
+    10pt Georgia,
     serif;
   color: #939ba8;
 }

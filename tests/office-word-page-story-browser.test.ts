@@ -20,6 +20,8 @@ test('paints saved header and footer PAGE fields in the actual story component',
         import {createRoot} from 'react-dom/client';
         import {OfficeWordPageStory} from './packages/plugins/src/modules/office/client/OfficeWordPageStory';
         const story = ${JSON.stringify(stories)}[0];
+        story.header[0].align = 'left';
+        story.footer[0].align = 'right';
         createRoot(document.getElementById('root')).render(<article className="office-word-paper"
           style={{width:600,height:800,padding:'96px 80px',background:'white',color:'black'}}>
           <OfficeWordPageStory kind="header" label="页眉" paragraphs={story.header} pageNumber={2}/>
@@ -57,6 +59,19 @@ test('paints saved header and footer PAGE fields in the actual story component',
     await page.evaluate(() => document.fonts.ready);
     const fields = page.locator('[data-word-page-field]');
     expect(await fields.allTextContents()).toEqual(['2', '2']);
+    const styles = await fields.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return {
+          color: style.color,
+          fontFamily: style.fontFamily,
+          fontSize: style.fontSize,
+          textAlign: getComputedStyle(node.parentElement!).textAlign
+        };
+      })
+    );
+    expect(styles[0]).toEqual(styles[1]);
+    expect(styles[0]).toMatchObject({ color: 'rgb(147, 155, 168)', textAlign: 'center' });
     const paper = await page.locator('article').boundingBox();
     const header = await fields.nth(0).boundingBox();
     const footer = await fields.nth(1).boundingBox();

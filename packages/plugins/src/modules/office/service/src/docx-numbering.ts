@@ -298,8 +298,7 @@ export function applyDocxListLabels(archive: OoxmlPackage, blocks: Array<Record<
             const targetLevel = Number(index) - 1;
             const resolved =
               targetLevel === depth ? current : resolveNumberingLevel(num, abstract, targetLevel);
-            const targetKind =
-              isLegal && targetLevel !== depth ? 'decimal' : resolved?.kind || kind;
+            const targetKind = isLegal ? 'decimal' : resolved?.kind || kind;
             return numberLabel(values[targetLevel] ?? resolved?.start ?? 1, targetKind);
           });
     block['list'] = { label, level: depth, format: kind };

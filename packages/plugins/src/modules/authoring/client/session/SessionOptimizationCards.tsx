@@ -145,6 +145,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
           />
         </label>
         <SaveButton
+          variant="solid"
           onClick={() => {
             setError('');
             void (async () => {
@@ -445,6 +446,7 @@ export function SessionOptimizationCards(host: Props) {
               {job.state === 'reviewing' && (
                 <>
                   <ControlButton
+                    type="primary"
                     className="sess-optimization-action"
                     disabled={busy}
                     onClick={() => host.decide(job, 'adopt')}

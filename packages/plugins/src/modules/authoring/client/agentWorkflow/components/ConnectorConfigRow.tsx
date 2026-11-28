@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -146,9 +147,7 @@ export function ConnectorConfigRow({
         ) : (
           <>
             {accounts.isLoading || catalog.isLoading ? (
-              <StatusNotice as="p" tone="loading" role="status">
-                {interfaceCopy('正在读取账号…')}
-              </StatusNotice>
+              <ContentState busy title={interfaceCopy('正在读取账号…')} />
             ) : null}
             {accounts.error || catalog.error ? (
               <StatusNotice as="p" tone="warning" role="alert">

@@ -428,6 +428,7 @@ export function SessionCreationCards({
                   creation.confirmation.artifactKeys[0] === artifact.key
                 ) ? (
                   <ControlButton
+                    type="text"
                     className="sess-creation-use"
                     htmlType="button"
                     disabled={readOnly || Boolean(busyId)}
@@ -507,6 +508,7 @@ export function SessionCreationCards({
                         {interfaceCopy('继续优化')}
                       </ControlButton>
                       <SaveButton
+                        variant="outlined"
                         disabled={readOnly || Boolean(busyId)}
                         onClick={() => onDecision(creation, 'keep_draft')}
                       >
@@ -520,6 +522,7 @@ export function SessionCreationCards({
                   creation.confirmation.artifactKeys.length <
                     creation.artifacts.filter((entry) => !entry.publication).length ? (
                     <ControlButton
+                      variant="outlined"
                       htmlType="button"
                       disabled={readOnly || Boolean(busyId)}
                       onClick={() => onPrepare(creation)}
@@ -556,6 +559,7 @@ export function SessionCreationCards({
                 </StatusNotice>
               ) : onCancel && creation.state !== 'published' ? (
                 <ControlButton
+                  variant="outlined"
                   className="sess-creation-stop"
                   htmlType="button"
                   disabled={readOnly || cancelBusyId === creation.id}
@@ -569,6 +573,7 @@ export function SessionCreationCards({
               {creation.resumable && onResume ? (
                 <>
                   <ControlButton
+                    variant="outlined"
                     htmlType="button"
                     disabled={readOnly || Boolean(busyId)}
                     onClick={() => onResume(creation)}

@@ -792,6 +792,7 @@ export interface RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly explanation?: string | null;
     readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
@@ -838,6 +839,7 @@ export interface RunToolApprovalPort {
 
 /** One durable bridged approval row (P11), as persisted. */
 export interface BridgedToolApprovalRecord {
+  readonly explanation?: string | null;
   /** Trusted classification persisted in the existing reason column; old free text has no classification. */
   readonly approvalReason?:
     'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';

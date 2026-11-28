@@ -100,6 +100,17 @@ describe('describeApproval', () => {
       more: 0
     });
   });
+  it.each([
+    ['operation-confirmation', '自动审查超过 60 秒未完成，请确认本次操作。'],
+    ['operation-confirmation', '此操作将向外部收件人发送文件，请确认收件人。'],
+    ['delegation-required', '当前任务仅授权读取这个文件夹，需要授权写入。']
+  ])('shows the persisted actual reason for %s', (reason, explanation) => {
+    const pending = officeEdit([{ type: 'insertParagraph', text: '计划' }], 'on_risk');
+    const payload = pending.payload as Record<string, unknown>;
+    payload.approval = { ...(payload.approval as object), reason, explanation };
+    expect(describeApproval(pending, [uploaded])?.reason).toBe(explanation);
+  });
+
   it('preserves mandatory confirmation reason after durable projection', () => {
     const request = describeApproval(
       item('mandatory', {

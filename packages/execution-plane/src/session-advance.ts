@@ -79,12 +79,18 @@ export interface RunFacts {
 /** The activity a tool's owner declared for it, sealed with the run's tool facts. */
 function declaredActivity(
   run: Pick<RunFacts, 'tools'>,
-  capability: string | undefined
+  capability: string | undefined,
+  operation?: unknown
 ): string | undefined {
-  return run.tools?.find((tool) => tool.capability === capability)?.activity;
+  const bound = run.tools?.find((tool) => tool.capability === capability);
+  const activities = bound?.operationActivities;
+  return activities && typeof operation === 'string' && Object.hasOwn(activities, operation)
+    ? activities[operation]
+    : bound?.activity;
 }
 
 export interface NativeApprovalFacts {
+  readonly explanation?: string | null;
   readonly approvalReason?:
     'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
   readonly callId: string;
@@ -1205,6 +1211,7 @@ export class SessionAdvance {
               status: approval.status,
               requestDigest: approval.argumentsDigest,
               ...(approval.approvalReason ? { reason: approval.approvalReason } : {}),
+              ...(approval.explanation ? { explanation: approval.explanation } : {}),
               requestedAt: approval.requestedAt,
               decidedAt: approval.decidedAt,
               decidedBy: approval.decidedBy,
@@ -1302,6 +1309,7 @@ export class SessionAdvance {
                     status: approval.status,
                     requestDigest: approval.argumentsDigest,
                     ...(approval.approvalReason ? { reason: approval.approvalReason } : {}),
+                    ...(approval.explanation ? { explanation: approval.explanation } : {}),
                     requestedAt: approval.requestedAt,
                     decidedAt: approval.decidedAt,
                     decidedBy: approval.decidedBy,
@@ -1516,8 +1524,7 @@ export class SessionAdvance {
           sealed.actorType !== input.actorType ||
           sealed.status !== 'accepted' ||
           sealed.claim !== null ||
-          JSON.stringify(sealed.attachmentVersionIds) !==
-            JSON.stringify(input.attachmentVersionIds)
+          JSON.stringify(sealed.attachmentVersionIds) !== JSON.stringify(input.attachmentVersionIds)
         )
           continue;
         const authorityCeiling = sealed.authorityCeiling;

@@ -2254,6 +2254,7 @@ export class BridgeApprovalService implements ApprovalService {
           argumentsDigest: sha256Hex(argumentsJson),
           argumentsJson,
           reason: 'operation-confirmation',
+          explanation: reviewed.reason,
           policyRevision: approvalRevision,
           reviewedDecision: { id: reviewed.decisionId, authorityDigest },
           writerFence: hold.ownership.writerFence,
@@ -2396,6 +2397,7 @@ export class BridgeApprovalService implements ApprovalService {
       argumentsDigest,
       argumentsJson,
       reason: input.approvalReason ?? input.reason ?? null,
+      explanation: input.reason ?? null,
       ...(input.policyRevision !== undefined
         ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
         : {}),

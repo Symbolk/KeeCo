@@ -450,6 +450,10 @@ export class SqliteRunStore implements RunStore {
               sql: "CREATE INDEX IF NOT EXISTS agent_runs_active_status_idx ON agent_runs(execution_scope, created_at, id) WHERE status IN ('pending', 'running', 'canceling')"
             }
           ]
+        },
+        {
+          version: 7,
+          statements: [{ sql: 'ALTER TABLE agent_run_tool_approvals ADD COLUMN explanation TEXT' }]
         }
       ]);
     });

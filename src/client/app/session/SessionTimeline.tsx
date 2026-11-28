@@ -100,6 +100,7 @@ import {
   assembleSessionConversation,
   turnAgentProfile,
   liveRootRunId,
+  runInputStartTimes,
   timeOf,
   type PresentationEntry,
   type TimelineEntry,
@@ -1172,7 +1173,7 @@ function AgentTurn({
       compact
       showProgress={showInlineProgress}
       live={turn.live ?? { kind: 'thinking' }}
-      startedAt={turn.startedAt}
+      startedAt={turn.runStartedAt ?? turn.startedAt}
       runIds={turn.runIds}
       state={state}
       items={items}
@@ -1191,7 +1192,7 @@ function AgentTurn({
           indicator: showInlineProgress && (
             <>
               <span className="sess-live-dot" aria-hidden />
-              <LiveElapsed startedAt={turn.startedAt} />
+              <LiveElapsed startedAt={turn.runStartedAt ?? turn.startedAt} />
             </>
           ),
           fallback: liveStatus
@@ -1461,7 +1462,7 @@ function renderTurnActions(params: {
   if (presentation === 'assistant') return null;
   const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
   const text = answer?.text ?? answer?.summary;
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.usageRunIds ?? []);
   const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
   const usage = hasUsage ? (
     <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
@@ -1657,9 +1658,11 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     a.foregroundContinuation === b.foregroundContinuation &&
     a.running === b.running &&
     a.startedAt === b.startedAt &&
+    a.runStartedAt === b.runStartedAt &&
     a.inputSeq === b.inputSeq &&
     a.throughInputSeq === b.throughInputSeq &&
     sameStringArray(a.runIds ?? [], b.runIds ?? []) &&
+    sameStringArray(a.usageRunIds ?? [], b.usageRunIds ?? []) &&
     (a.answer === b.answer ||
       (!!a.answer && !!b.answer && sameTimelineEntry(a.answer, b.answer))) &&
     (a.plan === b.plan || (!!a.plan && !!b.plan && sameTimelineEntry(a.plan, b.plan))) &&
@@ -2702,8 +2705,11 @@ export default function SessionTimeline({
             input.id === record(lastEntry.item.payload)?.inputId
         ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
-  const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
   const awaitingRunId = liveRootRunId(state);
+  const awaitingSince =
+    (awaitingReply && awaitingRunId
+      ? runInputStartTimes(state.inputs).get(awaitingRunId)
+      : undefined) ?? (lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined);
   const awaitingTurn: TurnEntry | undefined = awaitingReply
     ? {
         kind: 'turn',

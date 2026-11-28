@@ -350,7 +350,7 @@ export function SessionStatusRow({
 }: {
   plan: PlanStatus | null | undefined;
   scrollHint?: ReactNode;
-  runningTurn?: Pick<TurnEntry, 'key' | 'startedAt'> | undefined;
+  runningTurn?: Pick<TurnEntry, 'key' | 'startedAt' | 'runStartedAt' | 'runIds'> | undefined;
   children?: ReactNode;
   /** The plugins the main conversation's runs assembled, each with its standing. */
   plugins?: readonly SessionPluginRow[] | null | undefined;
@@ -386,7 +386,10 @@ export function SessionStatusRow({
         <div className="sess-status-run">
           <span className="sess-live-dot" aria-hidden />
           <span role="status">{interfaceCopy('运行中')}</span>
-          <LiveElapsed key={runningTurn.key} startedAt={runningTurn.startedAt} />
+          <LiveElapsed
+            key={liveRunId ?? runningTurn.runIds?.at(-1) ?? runningTurn.key}
+            startedAt={runningTurn.runStartedAt ?? runningTurn.startedAt}
+          />
         </div>
       ) : null}
       <div className="sess-status-actions">

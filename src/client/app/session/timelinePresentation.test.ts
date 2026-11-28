@@ -1013,6 +1013,30 @@ describe('turn grouping', () => {
     );
     expect(turns(entries)[0]?.startedAt).toBe(Date.parse('2026-10-02T00:00:00Z'));
   });
+  it('keeps an unresolved approval active across a steer', () => {
+    const approval = item('approval', 'call', {
+      runId: 'r1',
+      answeringInputSeq: 1,
+      tool: 'files.write',
+      status: 'intended',
+      approval: { status: 'pending' }
+    });
+    const value = state([
+      item('original', 'user_message', { inputSeq: 1, text: '写入文档' }),
+      approval,
+      item('steer', 'user_message', { inputSeq: 2, text: '补充说明' }),
+      item('note', 'agent_message', {
+        runId: 'r1',
+        answeringInputSeq: 2,
+        text: '已收到补充说明。'
+      })
+    ]);
+    value.liveRun = { runId: 'r1' };
+    const [earlier, current] = turns(presentationEntries(value));
+    expect(earlier?.running).toBe(false);
+    expect(ids(earlier?.process?.entries)).toContain(approval.itemId);
+    expect(current?.live).toMatchObject({ kind: 'approval', item: { itemId: approval.itemId } });
+  });
   it('reports the deepest running step of a delegation and puts approvals first', () => {
     const parent = item('parent', 'call', {
       runId: 'r1',

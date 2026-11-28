@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
@@ -418,7 +419,7 @@ function ProjectGitView({
       )}
       <div className="workspace-git-content">
         {(loadingStatus || loadingDiff) && patch !== undefined && (
-          <StatusNotice as="p" tone="loading" className="workspace-git-refreshing" role="status">
+          <StatusNotice placement="overlay" tone="loading" role="status">
             {interfaceCopy('正在刷新…')}
           </StatusNotice>
         )}
@@ -482,13 +483,7 @@ function ProjectGitView({
             </StatusNotice>
           )
         ) : selectedConflict && !loadingStatus ? (
-          <Suspense
-            fallback={
-              <StatusNotice as="p" tone="loading" role="status">
-                {interfaceCopy('加载冲突视图…')}
-              </StatusNotice>
-            }
-          >
+          <Suspense fallback={<ContentState busy title={interfaceCopy('加载冲突视图…')} />}>
             <ProjectGitConflictView
               key={`${projectId}:${selectedConflict}:${revision}`}
               projectId={projectId}

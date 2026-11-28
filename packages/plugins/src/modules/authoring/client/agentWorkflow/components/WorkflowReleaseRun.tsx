@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { localizedAssetField } from '@keeco/contracts';
@@ -5,7 +6,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 
 import { useTranslation } from 'react-i18next';
 import { PrimaryActionButton } from '@keeco/components/basic';
-import { Alert, Button, Input, InputNumber, Select, Space, Spin } from '@keeco/components/basic';
+import { Alert, Button, Input, InputNumber, Select, Space } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -45,7 +46,7 @@ type RunProps = (
 
 export function WorkflowReleaseRun(props: RunProps) {
   const viewer = useCurrentUser();
-  if (!viewer) return <Spin />;
+  if (!viewer) return <ContentState busy title={interfaceCopy('读取中')} />;
   const subjectId = authSubjectId(viewer);
   if (!subjectId)
     return <Alert type="error" title={interfaceCopy('无法读取当前身份，请刷新后重试。')} />;
@@ -324,7 +325,7 @@ function WorkflowReleaseRunForViewer({
     }
   }
 
-  if (loading && !intent) return <Spin />;
+  if (loading && !intent) return <ContentState busy title={interfaceCopy('读取中')} />;
   return (
     <section aria-label={interfaceCopy('运行已发布工作流')}>
       {error ? <Alert type="error" showIcon title={error} /> : null}

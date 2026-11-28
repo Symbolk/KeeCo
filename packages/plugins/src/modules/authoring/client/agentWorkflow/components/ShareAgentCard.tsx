@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -31,10 +32,8 @@ export function ShareAgentCard({ agentId }: { agentId: string }) {
         footer={null}
         overlaySize="compact"
       >
-        {card.isFetching ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取名片…')}
-          </StatusNotice>
+        {card.isPending ? (
+          <ContentState busy title={interfaceCopy('正在读取名片…')} />
         ) : card.isError || !card.data ? (
           <>
             <Alert

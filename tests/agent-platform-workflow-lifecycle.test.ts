@@ -209,6 +209,16 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       });
       expect(revokedAgain.replayed).toBe(true);
       expect(revokedAgain.revocation.id).toBe(revoked.revocation.id);
+      await expect(
+        h.lifecycle.publishRelease({
+          tenantId: 't1',
+          workflowId: workflow.id,
+          revisionId: revision!.id,
+          channel: 'stable',
+          environmentId: 'env-local',
+          actor: 'author-1'
+        })
+      ).rejects.toMatchObject({ code: 'agent_release_revoked' });
     });
 
     it('leaves no release when runtime pin insertion fails', async () => {
@@ -393,7 +403,9 @@ contractSuite('memory', async () => {
   };
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('workflow production chain (PostgreSQL)', () => {

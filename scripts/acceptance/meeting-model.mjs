@@ -29,15 +29,15 @@ export function meetingModelReply(body, labels = {}) {
   let operation;
   let args;
   let content;
-  if (!tool('session.meeting.next') || !tool('session.meeting.update')) {
+  if (!tool('meeting.transcript.wait') || !tool('meeting.notes.update')) {
     operation = 'tools.load';
-    args = { names: ['session.meeting.next', 'session.meeting.update'] };
+    args = { names: ['meeting.transcript.wait', 'meeting.notes.update'] };
   } else if (
     last?.section === 'transcript' &&
     (last.items.length || (last.status === 'ended' && last.processedThrough > 0))
   ) {
     const final = last.status === 'ended';
-    operation = 'session.meeting.update';
+    operation = 'meeting.notes.update';
     args = {
       expectedRevision: last.revision,
       final: last.status === 'ended',
@@ -65,7 +65,7 @@ export function meetingModelReply(body, labels = {}) {
   ) {
     return { content: '会议记录已更新。', page };
   } else {
-    operation = 'session.meeting.next';
+    operation = 'meeting.transcript.wait';
     args = { after: page?.readThrough ?? 0 };
     if (
       page &&

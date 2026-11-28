@@ -160,7 +160,7 @@ export default function MeetingRecordsPage() {
               : interfaceCopy('会议记录读取失败')
           }
           actions={
-            <Button type="text" onClick={() => void query.refetch()}>
+            <Button type="primary" onClick={() => void query.refetch()}>
               {interfaceCopy('重试')}
             </Button>
           }

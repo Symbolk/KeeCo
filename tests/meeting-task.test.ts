@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createMeetingTaskPort } from '../apps/api/src/meeting-task.js';
+import { createMeetingTaskPort, meetingServiceToolScope } from '@keeco/plugins/meeting';
 import type { SessionService, SessionAdmissionStore } from '@keeco/plugins/sessions';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
@@ -74,6 +74,7 @@ it('submits the meeting through ordinary admission and reads its real run status
         tenantId: 'tenant',
         workspaceId: 'workspace',
         marker: 'trusted',
+        meetingOrganization: task.request,
         onBehalfOf: { userId: 'user', source: 'automation' }
       }
     },
@@ -85,10 +86,35 @@ it('submits the meeting through ordinary admission and reads its real run status
       content: task.request,
       executionOptions: {
         taskMode: 'execute',
-        initialTools: ['session.meeting.read', 'session.meeting.next', 'session.meeting.update']
+        initialTools: ['meeting.transcript.read', 'meeting.transcript.wait', 'meeting.notes.update']
       }
     })
   ]);
+  const submission = {
+    actor: submit.mock.calls[0]![1],
+    idempotencyKey: task.submissionToken,
+    sessionId: task.request.sessionId,
+    prompt: '',
+    executionOptions: { approvalMode: 'on_demand', taskMode: 'execute' } as const
+  };
+  const discovery = [
+    'tools.load',
+    'meeting.transcript.read',
+    'meeting.transcript.wait',
+    'meeting.notes.update'
+  ];
+  expect(
+    meetingServiceToolScope(submission, [...discovery, 'office.use', 'project.files.read'])
+  ).toEqual({ kind: 'restricted', tools: discovery });
+  expect(meetingServiceToolScope({ ...submission, sessionId: 'other-session' }, discovery)).toEqual(
+    { kind: 'refused', reason: 'meeting_organization_authorization_invalid' }
+  );
+  expect(
+    meetingServiceToolScope(
+      { ...submission, actor: { ...submission.actor, type: 'human', id: actor.userId } },
+      discovery
+    )
+  ).toEqual({ kind: 'refused', reason: 'meeting_organization_authorization_invalid' });
   expect(submit.mock.calls[0]?.[2]).not.toHaveProperty('text');
   await expect(port.submit(actor, 'other-session', task)).rejects.toThrow(
     'meeting_operation_identity_mismatch'

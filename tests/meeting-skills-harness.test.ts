@@ -32,9 +32,9 @@ it('loads a published meeting skill and reads the full transcript through author
         if (step === 0)
           call = {
             name: 'tools_load',
-            arguments: JSON.stringify({ names: ['session.meeting.read'] })
+            arguments: JSON.stringify({ names: ['meeting.transcript.read'] })
           };
-        else if (step === 1) call = { name: 'session_meeting_read', arguments: '{}' };
+        else if (step === 1) call = { name: 'meeting_transcript_read', arguments: '{}' };
         else {
           const last = body.messages
             .filter((message: { role: string }) => message.role === 'tool')
@@ -44,7 +44,7 @@ it('loads a published meeting skill and reads the full transcript through author
           expect(page.through).toBe(85);
           pages.push(page);
           if (page.next)
-            call = { name: 'session_meeting_read', arguments: JSON.stringify(page.next) };
+            call = { name: 'meeting_transcript_read', arguments: JSON.stringify(page.next) };
         }
         if (call) expect(names).toContain(call.name);
         step++;

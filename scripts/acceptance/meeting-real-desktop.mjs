@@ -363,9 +363,9 @@ acceptance: try {
   const grants = capabilities.filter((c) =>
     [
       'tools.load',
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update'
+      'meeting.transcript.read',
+      'meeting.transcript.wait',
+      'meeting.notes.update'
     ].includes(c.id)
   );
   assert.equal(grants.length, 4);

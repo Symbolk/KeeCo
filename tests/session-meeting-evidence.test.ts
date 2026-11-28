@@ -4,8 +4,8 @@ import type { CapabilityPermissions } from '../packages/execution-plane/src/capa
 import {
   createSessionMeetingEvidenceReader,
   createSessionMeetingTaskTools
-} from '../packages/execution-plane/src/session-meeting-evidence.js';
-import { authorizeSessionMeetingReceipt } from '../packages/execution-plane/src/session-meeting-evidence.js';
+} from '@keeco/plugins/meeting';
+import { authorizeSessionMeetingReceipt } from '@keeco/plugins/meeting';
 
 it('binds the current session to the resolved account and refuses revocation during the read', async () => {
   const permissions = {
@@ -56,7 +56,7 @@ it('rechecks source authority for receipt replay and refuses changed draft evide
   const read = vi.fn(async () => page);
   const evidence = {
     callId: 'read-call',
-    tool: 'session.meeting.read',
+    tool: 'meeting.transcript.read',
     arguments: { encoding: 'stored-json' as const, content: '{}' },
     result: { encoding: 'stored-json' as const, content: JSON.stringify(page) }
   };

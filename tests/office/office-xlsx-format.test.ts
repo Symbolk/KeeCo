@@ -2183,9 +2183,7 @@ describe('XLSX worksheet structure edits', () => {
     const engine = new XlsxFormatEngine();
     const source = threeDimensionalWorkbook();
     const spanOf = (document: Uint8Array): string => {
-      const workbook = new TextDecoder().decode(
-        new OoxmlPackage(document).part('xl/workbook.xml')
-      );
+      const workbook = new TextDecoder().decode(new OoxmlPackage(document).part('xl/workbook.xml'));
       return /<definedName name="Span">([^<]*)<\/definedName>/.exec(workbook)![1]!;
     };
 
@@ -2211,9 +2209,7 @@ describe('XLSX worksheet structure edits', () => {
 
     // Deleting the end (Gamma) pulls that end back to the previous tab.
     const end = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's8' }]);
-    expect(formulasOf(end.document, 'xl/worksheets/sheet9.xml')[0]).toBe(
-      `SUM('Alpha:Beta X'!A1)`
-    );
+    expect(formulasOf(end.document, 'xl/worksheets/sheet9.xml')[0]).toBe(`SUM('Alpha:Beta X'!A1)`);
     expect(spanOf(end.document)).toBe(`'Alpha:Beta X'!$A$1`);
 
     // Deleting the workbook's last sheet shrinks a span that ended on it and
@@ -2228,8 +2224,9 @@ describe('XLSX worksheet structure edits', () => {
 
     // Every result still recalculates and passes a structural re-inspection.
     for (const result of [start, middle, end, last]) {
-      expect(new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml')))
-        .toContain('fullCalcOnLoad="1"');
+      expect(
+        new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml'))
+      ).toContain('fullCalcOnLoad="1"');
       expect(engine.inspect(result.document).metadata).toMatchObject({
         sheetStructureEditable: true
       });
@@ -2293,9 +2290,7 @@ describe('XLSX worksheet structure edits', () => {
     expect(renamed).toContain(`location="'Summary'!B2"`);
     expect(renamed).toContain('r:id="rId1"');
 
-    const deleted = decode(
-      engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]).document
-    );
+    const deleted = decode(engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]).document);
     expect(deleted).toContain('location="#REF!A1"');
     expect(deleted).toContain(`location="'Summary'!B2"`);
     expect(deleted).toContain('r:id="rId1"');
@@ -2307,9 +2302,7 @@ describe('XLSX worksheet structure edits', () => {
       const engine = new XlsxFormatEngine();
       const source = externallyReferencedWorkbook();
       const result = engine.apply(source, [
-        type === 'renameSheet'
-          ? { type, sheetId: 's5', name: 'Report' }
-          : { type, sheetId: 's5' }
+        type === 'renameSheet' ? { type, sheetId: 's5', name: 'Report' } : { type, sheetId: 's5' }
       ]);
       const archive = new OoxmlPackage(result.document);
       const worksheet = parseXml(archive.part('xl/worksheets/sheet1.xml'));
@@ -2849,21 +2842,21 @@ describe('XLSX worksheet structure edits', () => {
       const part = 'xl/worksheets/sheet1.xml';
       const source = original.replaceParts({
         [part]: bytes(
-          new TextDecoder().decode(original.part(part)).replace(
-            '</worksheet>',
-            '<extLst><ext uri="validation" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">' +
-              '<x14:dataValidations count="1"><x14:dataValidation type="custom">' +
-              '<x14:formula1><xm:f>Data!$A$1</xm:f></x14:formula1>' +
-              '<x14:formula2><xm:f>IF(Summary!A1="Data!A1",Data!A2,0)</xm:f></x14:formula2>' +
-              '<xm:sqref>B1</xm:sqref></x14:dataValidation></x14:dataValidations>' +
-              '</ext></extLst></worksheet>'
-          )
+          new TextDecoder()
+            .decode(original.part(part))
+            .replace(
+              '</worksheet>',
+              '<extLst><ext uri="validation" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">' +
+                '<x14:dataValidations count="1"><x14:dataValidation type="custom">' +
+                '<x14:formula1><xm:f>Data!$A$1</xm:f></x14:formula1>' +
+                '<x14:formula2><xm:f>IF(Summary!A1="Data!A1",Data!A2,0)</xm:f></x14:formula2>' +
+                '<xm:sqref>B1</xm:sqref></x14:dataValidation></x14:dataValidations>' +
+                '</ext></extLst></worksheet>'
+            )
         )
       });
       const result = engine.apply(source, [
-        type === 'renameSheet'
-          ? { type, sheetId: 's5', name: 'Report' }
-          : { type, sheetId: 's5' }
+        type === 'renameSheet' ? { type, sheetId: 's5', name: 'Report' } : { type, sheetId: 's5' }
       ]);
       const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part(part));
       const prefix = type === 'renameSheet' ? 'Report!' : '#REF!';
@@ -2961,9 +2954,7 @@ describe('XLSX worksheet structure edits', () => {
     // only — delete no longer appears in it.
     expect(inspected.sheetStructureEditable).toBe(false);
     expect(String(inspected.sheetStructureReason)).not.toContain('删除');
-    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /chart/
-    );
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/chart/);
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
       /not removable yet/
     );
@@ -3237,6 +3228,36 @@ describe('XLSX worksheet structure edits', () => {
     expect(keeperRels).toContain(`Target="##REF!C5"`);
     // The remaining package graph is closed: no dangling relationship target,
     // no dead content-type override.
+    expectPackageConsistent(archive);
+  });
+
+  test('keeps shared drawing and chart relationships when deleting their original sheet', () => {
+    const original = new OoxmlPackage(ownedObjectsWorkbook());
+    const source = original.replaceParts({
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdDrw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+      ),
+      'xl/charts/chart1.xml': bytes(
+        new TextDecoder()
+          .decode(original.part('xl/charts/chart1.xml'))
+          .replaceAll('Data!', 'Keeper!')
+      )
+    });
+    const result = new XlsxFormatEngine().apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    const before = new OoxmlPackage(source);
+    for (const part of [
+      'xl/drawings/drawing1.xml',
+      'xl/drawings/_rels/drawing1.xml.rels',
+      'xl/charts/chart1.xml',
+      'xl/charts/_rels/chart1.xml.rels',
+      'xl/charts/colors1.xml',
+      'xl/media/image1.png',
+      'xl/media/image2.png'
+    ]) {
+      expect(archive.has(part), part).toBe(true);
+      expect(archive.part(part)).toEqual(before.part(part));
+    }
     expectPackageConsistent(archive);
   });
 
@@ -4361,8 +4382,9 @@ describe('XLSX worksheet structure edits', () => {
     expect(sheets.find((sheet) => sheet.sheetId === 's2')?.tabColor).toBeUndefined();
     // The cell data is untouched: coloring only adds the sheetPr/tabColor node.
     const cellsOf = (content: Uint8Array) =>
-      (engine.inspect(content).metadata as { sheets: { sheetId: string; cells: unknown[] }[] })
-        .sheets.find((sheet) => sheet.sheetId === 's1')?.cells;
+      (
+        engine.inspect(content).metadata as { sheets: { sheetId: string; cells: unknown[] }[] }
+      ).sheets.find((sheet) => sheet.sheetId === 's1')?.cells;
     expect(cellsOf(colored.document)).toEqual(cellsOf(twoSheets));
 
     // A second color replaces the first instead of stacking two tabColor nodes.

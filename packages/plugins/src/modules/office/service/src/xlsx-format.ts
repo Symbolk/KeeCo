@@ -2225,6 +2225,17 @@ function sharedOwnedParts(
       // file leaves with its owner, and an owner kept here still counts.
       if (file.owner === sheetPart) continue;
       if (candidates.has(file.owner) && !kept.has(file.owner)) continue;
+      // A retained owner still needs its relationship IDs to resolve. The
+      // relationship file is not itself a relationship target.
+      const rels = posix.join(
+        file.owner.slice(0, file.owner.lastIndexOf('/')),
+        '_rels',
+        `${posix.basename(file.owner)}.rels`
+      );
+      if (candidates.has(rels) && !kept.has(rels)) {
+        kept.add(rels);
+        changed = true;
+      }
       for (const part of file.targets)
         if (candidates.has(part) && !kept.has(part)) {
           kept.add(part);
@@ -2488,10 +2499,7 @@ function deletedSheetResolver(
   const deleted = order[deletedIndex] ?? '';
   return (referenced, reference) => {
     if (!sameSheetName(referenced, deleted)) return undefined;
-    if (
-      reference.names.length < 2 ||
-      reference.names.every((name) => sameSheetName(name, deleted))
-    )
+    if (reference.names.length < 2 || reference.names.every((name) => sameSheetName(name, deleted)))
       return null;
     // The hit end shrinks toward the tab that neighboured the deleted sheet;
     // when the deleted sheet sits at the edge of the workbook, fall back to
@@ -2515,10 +2523,7 @@ const SHEET_REFERENCE_TOKEN = /[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*
  * unrelated `OtherData!A1` into `OtherReport!A1`. Excel reads names by longest
  * match, and so does this scanner.
  */
-function rewriteFormulaSheetReferences(
-  formula: string,
-  resolve: SheetReferenceResolver
-): string {
+function rewriteFormulaSheetReferences(formula: string, resolve: SheetReferenceResolver): string {
   let output = '';
   let index = 0;
   // Scan one bare or quoted sheet-name token; returns the offset behind it.
@@ -2693,9 +2698,7 @@ function rewriteWorksheetSheetReferences(
         patches.push({
           start: element.start,
           end: element.openEnd,
-          bytes: encoder.encode(
-            openMarkup(element, { location: `${hash ? '#' : ''}${rewritten}` })
-          )
+          bytes: encoder.encode(openMarkup(element, { location: `${hash ? '#' : ''}${rewritten}` }))
         });
       return;
     }
@@ -3214,8 +3217,7 @@ function unsupportedSheetReferences(
     const values: string[] = [];
     walkElements(parseXml(archive.part(name)), (element) => {
       for (const attribute of element.attrs) values.push(attribute.value);
-      for (const child of element.children)
-        if (child.kind === 'text') values.push(child.text);
+      for (const child of element.children) if (child.kind === 'text') values.push(child.text);
     });
     const addressed = new Set<string>();
     const sql = name.startsWith('xl/queryTables/') || name === 'xl/connections.xml';
@@ -3289,11 +3291,7 @@ function nextCopyName(source: string, catalog: SheetEntry[]): string {
   throw new OfficeError('operationUnsupported', 'Worksheet copy names are exhausted.');
 }
 
-function workbookViewPatches(
-  root: XmlElement,
-  count: number,
-  remap: (index: number) => number
-) {
+function workbookViewPatches(root: XmlElement, count: number, remap: (index: number) => number) {
   const group = child(root, 'bookViews');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   for (const view of group ? directChildren(group, SHEET, 'workbookView') : []) {
@@ -5947,8 +5945,7 @@ export class XlsxFormatEngine {
         sheetRenameEditable: !renameBlocked,
         ...(!structure.structureSafe
           ? {
-              sheetStructureReason:
-                '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
+              sheetStructureReason: '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
               sheetStructureConstraint: protectedWorkbook
                 ? 'protected_workbook'
                 : 'external_or_structured_references'

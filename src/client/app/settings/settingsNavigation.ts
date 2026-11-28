@@ -1,4 +1,3 @@
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { PanelsTopLeft } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
@@ -26,11 +25,16 @@ export const settingsGroups = [
   {
     label: '账号与设备',
     items: [
-      { id: 'account', label: '账号', href: '/profile', Icon: spectrumIcons.profile },
+      { id: 'account', label: '账号', href: '/profile', navigationIcon: 'account' },
       { id: 'devices', label: '我的设备', href: '/profile/devices', navigationIcon: 'device' },
-      { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: spectrumIcons.key },
-      { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: spectrumIcons.chart },
-      { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: spectrumIcons.billing }
+      {
+        id: 'api-keys',
+        label: 'API Keys',
+        href: '/profile/api-keys',
+        navigationIcon: 'api-keys'
+      },
+      { id: 'token', label: 'Token 用量', href: '/profile/token', navigationIcon: 'token-usage' },
+      { id: 'billing', label: '费用账单', href: '/profile/billing', navigationIcon: 'billing' }
     ]
   },
   {
@@ -70,8 +74,7 @@ export const settingsGroups = [
         label: '版本与帮助',
         href: '/settings?section=about',
         navigationIcon: 'about'
-      },
-      { id: 'downloads', label: '下载应用', href: '/profile/downloads', navigationIcon: 'download' }
+      }
     ]
   }
 ] as const;
@@ -132,6 +135,7 @@ export function translatedSettingsGroups(options?: {
 /** The compact shell and settings content share one route-derived title. */
 export function settingsPageTitle(path: string, search = '', hash = ''): string {
   const id = settingsSectionFor(path, search, hash);
+  if (id === 'downloads') return interfaceCopy('下载应用');
   const detail = new URLSearchParams(search).get('section');
   const details: Record<string, string> = {
     appearance: '语言与字体',

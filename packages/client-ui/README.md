@@ -34,6 +34,10 @@ ctx.slots.register(
 
 组件可调用 `useSlotSignal()`。宿主在视图卸载、资源/项目身份变化或插件卸载时取消该信号；异步读取应使用该信号并忽略取消后的结果。资源权限仍由宿主接口校验。
 
+内置会话扩展通过 `session.extensions` 发现自身的会话绑定。发现失败不能向宿主输入区提交通用错误条；插件应在确认当前会话有自己的业务记录后才贡献对应界面。内部 `useSessionContribution(owner, contribution)` 同时核对宿主的 `scopeKey`、`sessionId` 和活动插槽信号，切换会话或撤销插件后旧回调失效。输入区控件、时间线卡片、工作区和覆盖层在投影到宿主后仍保留各自的错误边界；受管回调失败只撤下该扩展的贡献，包括其导航阻塞状态，保留宿主草稿和其他扩展。插件自行处理的业务错误仍在其所属视图中提供重试。可选会话扩展的加载失败或候选绑定冲突不会替换主会话界面。
+
+上述机制隔离受管 React 视图和回调的故障，不是任意 JavaScript 的安全沙箱，也不授予数据访问、会话提交或发布权限。
+
 运行 `npm run build -w @keeco/client-ui` 生成 JavaScript 和声明。分发同时包含浏览器源码与 dist；不要求私有 workspace 路径。`clientUIPackage.test.tsx` 将发布文件与公开 peer 复制到独立临时目录，验证类型、构建、真实 factory 协议、交互与释放。
 
 这不是完整 DSH SDK。旧 `keeco-dsh-client/1` 装饰契约保持原有行为；DSH Session hooks、完整 props、Factory、chain/hoc 和完整应用外壳尚未开放。原生组件错误目前按渲染位置隔离和重试，不宣称具有 DSH 的全局候选退役行为。

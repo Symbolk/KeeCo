@@ -1,5 +1,5 @@
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { LoaderCircle } from 'lucide-react';
 import './CollaborationHistoryLoadingBar.css';
 
 export function CollaborationHistoryLoadingBar() {
@@ -11,7 +11,7 @@ export function CollaborationHistoryLoadingBar() {
       role="status"
       aria-label={interfaceCopy('会话历史加载中')}
     >
-      <LoaderCircle className="collaboration-history-loading-spin" size={14} aria-hidden />
+      <LoadingLogo size={14} aria-hidden />
       {interfaceCopy('会话历史加载中...')}
     </div>
   );

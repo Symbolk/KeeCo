@@ -164,7 +164,7 @@ export default function ConnectedDataPage() {
               {!readOnly && (
                 <div className="materials-detail-actions">
                   <Button
-                    type="text"
+                    variant="outlined"
                     danger
                     icon={<Trash2 size={16} />}
                     onClick={() => setConfirming(true)}
@@ -192,7 +192,7 @@ export default function ConnectedDataPage() {
                     : interfaceCopy('资料读取失败，请重试。')
               }
               actions={
-                <Button type="text" onClick={() => void query.refetch()}>
+                <Button type="primary" onClick={() => void query.refetch()}>
                   {interfaceCopy('重试')}
                 </Button>
               }

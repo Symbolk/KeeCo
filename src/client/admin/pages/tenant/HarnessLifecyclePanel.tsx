@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useState } from 'react';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { useQuery } from '@tanstack/react-query';
@@ -10,7 +11,6 @@ import {
   Empty,
   Grid,
   Space,
-  Spin,
   Table
 } from '@keeco/components/basic';
 import { apiGet } from '../../../shared/api/client';
@@ -93,7 +93,7 @@ export function HarnessLifecyclePanel({ tenantId }: { tenantId: string }) {
       />
     );
   }
-  if (!query.data) return <Spin aria-label="正在读取插件运行状态" />;
+  if (!query.data) return <ContentState busy title="正在读取插件运行状态" />;
   const { installations, cleanupTasks, restartRequired } = query.data;
   const restarting = new Set(restartRequired.map((row) => row.installationId));
   const selected = installations.find((row) => row.installationId === selectedId);

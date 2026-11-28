@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -37,15 +38,7 @@ export function QueryMessage({
         </ControlButton>
       </div>
     );
-  if (loading)
-    return (
-      <StatusNotice as="div" tone="loading" className="os-loading" role="status">
-        {interfaceCopy('正在加载…')}
-        <i />
-        <i />
-        <i />
-      </StatusNotice>
-    );
+  if (loading) return <ContentState busy title={interfaceCopy('正在加载…')} />;
   if (error)
     return (
       <StatusNotice as="div" tone="warning" className="os-empty" role="status">

@@ -1,4 +1,5 @@
 import './PickerControls.css';
+import { ContentSpinIndicator } from './ContentLoadingBoundary';
 import './foundations.css';
 import { ConfigProvider, type ConfigProviderProps } from 'antd';
 import { themeForeground } from '@keeco/shared/theme';
@@ -43,6 +44,7 @@ export function ComponentsProvider({
   return (
     <ConfigProvider
       {...props}
+      spin={{ ...props.spin, indicator: <ContentSpinIndicator /> }}
       button={{ ...button, color: 'default', variant: 'text' }}
       input={{
         ...props.input,

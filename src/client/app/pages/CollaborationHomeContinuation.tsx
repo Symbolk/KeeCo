@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -127,9 +128,7 @@ export function CollaborationHomeContinuation({
           </ControlButton>
         </StatusNotice>
       ) : loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在加载最近会话…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在加载最近会话…')} />
       ) : filtered.length ? (
         <div className="collaboration-home-task-grid">
           {visible.map((item) => (

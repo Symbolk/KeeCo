@@ -4,9 +4,12 @@ import './NavigationIcon.css';
 
 export type NavigationIconName =
   | 'about'
+  | 'account'
   | 'agents'
+  | 'api-keys'
   | 'applications'
   | 'automation'
+  | 'billing'
   | 'capabilities'
   | 'connected-materials'
   | 'console'
@@ -37,6 +40,7 @@ export type NavigationIconName =
   | 'skills'
   | 'system'
   | 'templates'
+  | 'token-usage'
   | 'workflows';
 
 const assets = import.meta.glob<string>('./navigation/*.svg', {

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -136,17 +137,12 @@ export function PeerNearbyDevices({
       <Button type="text" disabled={busy} onClick={onInvite}>
         {interfaceCopy('让对方扫描此码')}
       </Button>
-      <Button type="text" disabled={busy} onClick={onJoin}>
+      <Button variant="outlined" disabled={busy} onClick={onJoin}>
         {interfaceCopy('我有对方的连接码')}
       </Button>
     </div>
   );
-  if (interfaces.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取网络…')}
-      </StatusNotice>
-    );
+  if (interfaces.isPending) return <ContentState busy title={interfaceCopy('正在读取网络…')} />;
   if (interfaces.isError)
     return (
       <Alert

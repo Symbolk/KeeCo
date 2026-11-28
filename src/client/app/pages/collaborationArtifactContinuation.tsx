@@ -57,6 +57,7 @@ export function CollaborationArtifactContinuation({
         </div>
         {onContinueEdit ? (
           <ControlButton
+            variant="outlined"
             htmlType="button"
             className="artifact-continuation-edit"
             onClick={() => onContinueEdit(current.version)}

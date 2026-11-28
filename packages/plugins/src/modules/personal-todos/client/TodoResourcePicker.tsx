@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import type { TodoDetails } from '@keeco/contracts';
@@ -80,11 +81,7 @@ export function TodoResourcePicker({
             <Button onClick={() => setRetry((n) => n + 1)}>重试</Button>
           </StatusNotice>
         )}
-        {busy && (
-          <StatusNotice as="p" tone="loading" role="status">
-            正在读取…
-          </StatusNotice>
-        )}
+        {busy && <ContentState busy title={'正在读取…'} />}
         {!!result?.unavailable.length && (
           <StatusNotice as="p" tone="warning" role="status">
             部分资料不可访问。

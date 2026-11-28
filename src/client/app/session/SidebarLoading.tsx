@@ -11,16 +11,29 @@ import {
 
 const SidebarLoadingContext = createContext<(() => () => void) | null>(null);
 
-export function SidebarLoadingScope({ children }: { children: ReactNode }) {
+export function SidebarLoadingScope({
+  children,
+  overlay = false,
+  showNotice = true,
+  onPendingChange
+}: {
+  children: ReactNode;
+  overlay?: boolean;
+  showNotice?: boolean;
+  onPendingChange?: (pending: boolean) => void;
+}) {
   const [pending, setPending] = useState(0);
   const register = useCallback(() => {
     setPending((count) => count + 1);
     return () => setPending((count) => count - 1);
   }, []);
+  const busy = pending > 0;
+  useLayoutEffect(() => onPendingChange?.(busy), [busy, onPendingChange]);
+  useLayoutEffect(() => () => onPendingChange?.(false), [onPendingChange]);
 
   return (
     <SidebarLoadingContext.Provider value={register}>
-      {pending > 0 && <LoadingNotice label={interfaceCopy('读取中…')} />}
+      {busy && showNotice && <LoadingNotice label={interfaceCopy('读取中…')} overlay={overlay} />}
       {children}
     </SidebarLoadingContext.Provider>
   );
@@ -33,9 +46,15 @@ export function SidebarLoading({ label }: { label: string }) {
   return register ? null : <LoadingNotice label={label} />;
 }
 
-function LoadingNotice({ label }: { label: string }) {
+function LoadingNotice({ label, overlay = false }: { label: string; overlay?: boolean }) {
   return (
-    <StatusNotice as="p" tone="loading" className="sess-muted" role="status">
+    <StatusNotice
+      as="p"
+      tone="loading"
+      className="sess-muted"
+      role="status"
+      placement={overlay ? 'overlay' : 'inline'}
+    >
       {label}
     </StatusNotice>
   );

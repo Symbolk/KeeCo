@@ -31,16 +31,18 @@ describe('AgentInputComposer add menu', () => {
     );
   });
 
-  it('keeps the trigger hints pinned while only the Add menu candidates scroll', () => {
+  it('keeps the Add title pinned while its candidates scroll within the available height', () => {
     expect(getRule('.agent-home-composer-palette.is-cascade.is-add')).toMatch(
-      /grid-template-rows\s*:\s*auto minmax\(0, 1fr\) auto/
+      /grid-template-rows\s*:\s*auto minmax\(0, 1fr\)\s*;/
     );
     const candidates = getRule(
       '.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups'
     );
     expect(candidates).toMatch(/overflow-y\s*:\s*auto/);
     expect(candidates).toMatch(/min-height\s*:\s*0/);
-    expect(getRule('.agent-home-palette-shortcuts')).toMatch(/flex-wrap\s*:\s*wrap/);
+    expect(getRule('.agent-home-composer-palette.is-cascade')).toContain(
+      '--composer-palette-available-height'
+    );
   });
 });
 

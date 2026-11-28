@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -95,7 +96,7 @@ function ActionFilter({ value, onApply }: { value: string; onApply: (action: str
         <span>动作名称（完整匹配）</span>
         <Input maxLength={160} value={draft} onChange={(event) => setDraft(event.target.value)} />
       </label>
-      <Button type="text" color="primary" htmlType="submit">
+      <Button variant="outlined" color="primary" htmlType="submit">
         查询
       </Button>
     </form>
@@ -267,9 +268,7 @@ export default function EnterpriseAuditPage() {
               <Notice tone="info" title="没有这条记录" description="当前企业下没有这条审计记录。" />
             )
           ) : (
-            <StatusNotice as="p" tone="loading" role="status">
-              读取中
-            </StatusNotice>
+            <ContentState busy title={'读取中'} />
           )
         ) : list.isSuccess ? (
           rows.length === 0 ? (
@@ -359,9 +358,7 @@ export default function EnterpriseAuditPage() {
             </>
           )
         ) : (
-          <StatusNotice as="p" tone="loading" role="status">
-            读取中
-          </StatusNotice>
+          <ContentState busy title={'读取中'} />
         )}
       </section>
     </ProPageContainer>

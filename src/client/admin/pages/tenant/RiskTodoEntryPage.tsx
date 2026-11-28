@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -115,11 +116,7 @@ export default function RiskTodoEntryPage({
             刷新
           </Button>
         </header>
-        {phase === 'loading' ? (
-          <StatusNotice as="p" tone="loading" role="status" aria-busy="true">
-            读取中
-          </StatusNotice>
-        ) : null}
+        {phase === 'loading' ? <ContentState busy title={'读取中'} /> : null}
         {phase === 'unavailable' ? (
           <StatusNotice as="div" tone="warning" className="keeco-policy-unavailable" role="status">
             <strong>暂不可用</strong>

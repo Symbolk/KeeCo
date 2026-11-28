@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { formatDateTime } from '@keeco/shared/dateTime';
@@ -182,7 +183,7 @@ export function TodoLinksEditor({
         >
           安排时间
         </Button>
-        <Button disabled={disabled} onClick={() => setMode('url')}>
+        <Button variant="outlined" disabled={disabled} onClick={() => setMode('url')}>
           添加链接
         </Button>
         <FilePicker
@@ -225,9 +226,7 @@ export function TodoLinksEditor({
         {mode === 'calendar' && (
           <div className="keeco-todo-links">
             {agenda.isPending ? (
-              <StatusNotice as="p" tone="loading" role="status">
-                正在读取日程…
-              </StatusNotice>
+              <ContentState busy title={'正在读取日程…'} />
             ) : agenda.isError ? (
               <StatusNotice as="p" tone="error" role="alert">
                 日程读取失败或无权访问。<Button onClick={() => void agenda.refetch()}>重试</Button>

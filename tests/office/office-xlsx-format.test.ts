@@ -2316,6 +2316,97 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+  /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) where Summary's internal
+   * hyperlink is spelled the way a producer that escapes its relationship
+   * targets writes it: the jump lives in the `#` fragment of an external-mode
+   * relationship and is repeated in the worksheet's own `location`. */
+  function escapedFragmentWorkbook(target: string, sheetName = 'Data'): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Summary' }]);
+    const archive = new OoxmlPackage(added.document);
+    const decodePart = (part: string): string => new TextDecoder().decode(archive.part(part));
+    return archive.replaceParts({
+      'xl/workbook.xml': bytes(
+        decodePart('xl/workbook.xml').replace('name="Data"', `name="${sheetName}"`)
+      ),
+      'xl/worksheets/sheet1.xml': bytes(
+        decodePart('xl/worksheets/sheet1.xml').replace(
+          '</worksheet>',
+          `<hyperlinks><hyperlink ref="B9" xmlns:r="${REL}" r:id="rId3" location="'${sheetName}'!A1"/></hyperlinks></worksheet>`
+        )
+      ),
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId3" Type="${REL}/hyperlink" Target="${target}" TargetMode="External"/></Relationships>`
+      )
+    });
+  }
+
+  const fragmentTargetOf = (document: Uint8Array): string =>
+    new TextDecoder().decode(
+      new OoxmlPackage(document).part('xl/worksheets/_rels/sheet1.xml.rels')
+    );
+
+  test('renaming follows an internal hyperlink target escaped as a URI fragment', () => {
+    const engine = new XlsxFormatEngine();
+    // A space cannot stay literal in a relationship target, so producers that
+    // follow the URI rules escape it. The scanner reads references the way
+    // Excel spells them, so the target is decoded first — and written back
+    // escaped the same way, keeping the jump and the `location` beside it in
+    // step instead of leaving one of them on the old name.
+    const source = escapedFragmentWorkbook("#'Q1%20Data'!A1", 'Q1 Data');
+    const result = engine.apply(source, [
+      { type: 'renameSheet', sheetId: 's5', name: 'Q1 Report' }
+    ]);
+    expect(fragmentTargetOf(result.document)).toContain(
+      `Target="#'Q1%20Report'!A1" TargetMode="External"`
+    );
+    const summary = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/worksheets/sheet1.xml')
+    );
+    expect(summary).toContain(`location="'Q1 Report'!A1"`);
+    expectPackageIntact(new OoxmlPackage(source), new OoxmlPackage(result.document));
+  });
+
+  test('renaming an escaped fragment target keeps the escape style of the file', () => {
+    const engine = new XlsxFormatEngine();
+    // Non-ASCII names are either literal or escaped as UTF-8, in upper or lower
+    // case hex; the rewrite reproduces whichever style the file already used
+    // instead of respelling the whole target.
+    const source = escapedFragmentWorkbook("#'%e6%95%b0%e6%8d%ae'!A1", '数据');
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: '报表' }]);
+    expect(fragmentTargetOf(result.document)).toContain(
+      `Target="#%e6%8a%a5%e8%a1%a8!A1" TargetMode="External"`
+    );
+    expect(fragmentTargetOf(result.document)).not.toContain('%e6%95%b0');
+  });
+
+  test('refuses a rename an escaped fragment it cannot respell still references', () => {
+    const engine = new XlsxFormatEngine();
+    // `%27` for the quotes is an escape style the engine cannot reproduce, so
+    // rewriting the target would respell all of it. Refusing names the part and
+    // only blocks the sheet the fragment addresses; the other tab renames, and
+    // nothing is written before the refusal.
+    const source = escapedFragmentWorkbook('#%27Data%27!A1');
+    const part = 'xl/worksheets/_rels/sheet1.xml.rels';
+    const inspected = engine.inspect(source).metadata;
+    expect(inspected.sheetRenameEditable).toBe(false);
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]!.renameBlocked).toBe(true);
+    expect(String(inspectedSheets[0]!.renameReason)).toContain(part);
+    expect(inspectedSheets[1]!.renameBlocked).toBeUndefined();
+
+    expect(() =>
+      engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }])
+    ).toThrow(/转义/);
+
+    const renamed = engine.apply(source, [
+      { type: 'renameSheet', sheetId: 's6', name: 'Overview' }
+    ]);
+    // The untouched fragment still addresses Data, which still exists.
+    expect(fragmentTargetOf(renamed.document)).toContain(`Target="#%27Data%27!A1"`);
+    expectPackageIntact(new OoxmlPackage(source), new OoxmlPackage(renamed.document));
+  });
+
   /** Data (s5, sheet9.xml) + Summary (s6, sheet1.xml) with cross-sheet formula
    * references, defined names (global, sheet-scoped, later index) and a calc
    * chain: the shape real Excel uploads arrive in. */

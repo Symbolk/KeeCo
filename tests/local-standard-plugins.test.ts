@@ -500,9 +500,12 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await page.goto(origin + '/market/plugins?plugin=linkeemem');
   await page.getByRole('switch', { name: '启用本机记忆服务' }).click();
   await expect
-    .poll(async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state, {
-      timeout: 90_000
-    })
+    .poll(
+      async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
+      {
+        timeout: 90_000
+      }
+    )
     .toBe('running');
   await page.getByRole('link', { name: 'LinkeeMem', exact: true }).click({ timeout: 20_000 });
   await page.getByRole('button', { name: /^管理共享/ }).click();

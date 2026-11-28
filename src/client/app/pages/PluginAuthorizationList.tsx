@@ -1,10 +1,11 @@
-import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ContentState } from '@keeco/components/basic';
+import { CapabilityListSkeleton } from '@keeco/components/advanced/market/CapabilityList';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { apiGet } from '@keeco/shared/api/client';
@@ -106,7 +107,6 @@ export function PluginAuthorizationList() {
     setError('');
     try {
       await setPluginEnabled(row.installation, enabled);
-      await client.invalidateQueries({ queryKey: ['plugin-installations'] });
       await refreshUIPlugins(client);
     } catch (cause) {
       setError(standardPluginActionFailure(cause));
@@ -126,10 +126,10 @@ export function PluginAuthorizationList() {
           {error}
         </StatusNotice>
       )}
-      {query.isPending && <ContentState busy title={copy('正在读取目录')} />}
-      {query.isError && (
-        <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
-      )}
+      {query.isPending && <CapabilityListSkeleton layout="list" label={copy('正在读取目录')} />}
+      <LoadFailureScope>
+        {query.isError && <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />}
+      </LoadFailureScope>
       {query.isSuccess && !rows.length && (
         <ContentState
           title={copy('尚未安装插件')}

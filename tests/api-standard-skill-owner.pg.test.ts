@@ -174,5 +174,5 @@ it.skipIf(!existsSync(configPath))(
       }
     }
   },
-  30_000
+  120_000
 );

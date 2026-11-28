@@ -308,7 +308,7 @@ export function PluginConfigurationForm({
                   cancelText={interfaceCopy('取消')}
                   onConfirm={() => lifecycle('disable')}
                 >
-                  <Button danger type="text" size="small">
+                  <Button danger variant="outlined" size="small">
                     {interfaceCopy('停用')}
                   </Button>
                 </Popconfirm>

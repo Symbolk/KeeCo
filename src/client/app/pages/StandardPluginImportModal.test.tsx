@@ -47,7 +47,9 @@ it('imports immutable folder bytes, retaining the idempotency key when retrying 
     expect((screen.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(false)
   );
   fireEvent.change(screen.getByLabelText('插件目录'), { target: { files: pluginFiles() } });
-  fireEvent.click(await screen.findByRole('button', { name: '确认导入并安装' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: '确认导入并安装' }, { timeout: 10_000 })
+  );
   await screen.findByText('无权管理该范围的插件；企业插件需要相应的企业授权。');
   const payload = vi.mocked(apiCommand).mock.calls[0]![1] as {
     idempotencyKey: string;

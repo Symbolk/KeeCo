@@ -11,7 +11,15 @@ import { modelSelectionPlugin, sealModelDispatchInput } from '@keeco/harness';
 import { createModelRoutingPlugin, type ModelSelectionRequest } from '@keeco/execution-plane';
 import { SqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';
 import Fastify from 'fastify';
-import { openComposition, personalLocalProfile } from '@keeco/plugins/composition';
+import {
+  openComposition,
+  personalLocalProfile,
+  readHostBundle,
+  HostBundleOwner,
+  initializeHostBundle
+} from '@keeco/plugins/composition';
+import { InMemoryPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import type { ModelView } from '@keeco/model-gateway';
 import { mountModelRouting, modelRoutingStore } from '../apps/api/src/model-routing.js';
 
@@ -86,6 +94,23 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
   cleanup.push(() => composition.dispose());
   const app = Fastify();
   cleanup.push(() => app.close());
+  const bundle = await readHostBundle('model-routing');
+  const pluginActor = {
+    tenantId: actor.tenantId,
+    subjectId: actor.userId,
+    subjectKind: 'user' as const
+  };
+  const host: HostBundleOwner = new HostBundleOwner({
+    bundles: [bundle],
+    composition,
+    platform: 'desktop',
+    service: (): StandardPluginService => platform
+  });
+  const platform = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true },
+    owners: { 'bundle-host': host }
+  });
   const remote = (connection: string, capacity: number | null): ModelView => ({
     id: 'shared-remote-id',
     modelId: 'connected/' + connection + '/device/tenant/shared-remote-id',
@@ -114,22 +139,32 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
   });
   const baseline = {
       ...remote('baseline', 16000),
+      name: 'Default chat',
       protocolCapabilities: { parameterProfile: 'baseline' }
     },
-    partial = remote('partial', null),
+    partial = { ...remote('partial', null), name: 'Candidate chat' },
     tooSmall = remote('small', 64);
   let rows = [baseline, partial, tooSmall];
+  let authenticated = true;
+  const routingStore = await modelRoutingStore({ sqlite: db });
   const router = await mountModelRouting({
     app,
     context: ctx,
     composition,
-    store: await modelRoutingStore({ sqlite: db }),
-    actor: async () => actor,
+    enabled: async () => host.lifetime(bundle.supply.packageKey).active,
+    store: routingStore,
+    actor: async () => {
+      if (!authenticated) throw new Error('authentication_required');
+      return actor;
+    },
     executionActor: async () => actor,
     models: async () => rows,
     defaultModel: async () => ({ effectiveModelId: baseline.modelId })
   });
   const url = '/api/self/v1/models/routing';
+  const installed = await initializeHostBundle(platform, pluginActor, bundle, { enabled: false });
+  expect(installed.observedState).toBe('installed_disabled');
+  expect((await app.inject({ url })).statusCode).toBe(200);
   const view = (await app.inject({ url })).json();
   expect(view.defaultKey).toBe(baseline.modelId);
   expect(view.models.map((m: { value: string }) => m.value)).toEqual(rows.map((m) => m.modelId));
@@ -164,14 +199,51 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
       },
       AbortSignal.timeout(2000)
     );
-  expect((await decide('observe'))?.key).toBe(baseline.modelId);
+  expect(await decide('configured-before-enabling')).toBeNull();
+  expect(host.lifetime(bundle.supply.packageKey).active).toBe(false);
+  const enabled = await platform.enable(pluginActor, installed.id, installed.controlVersion);
+  const observed = await decide('observe');
+  expect(observed?.key).toBe(baseline.modelId);
+  expect(observed?.modelRoute).toBeUndefined();
   expect((await app.inject({ url })).json().recent[0].selected.key).toBe(partial.modelId);
   expect((await save(1, 'auto')).statusCode).toBe(200);
-  expect(await decide('auto')).toMatchObject({ key: partial.modelId, reason: 'priority' });
+  const modelRoute = {
+    defaultModel: 'Default chat',
+    selectedModel: 'Candidate chat',
+    reason: 'priority'
+  };
+  expect(await decide('auto')).toMatchObject({ key: partial.modelId, modelRoute });
+  const captured = (await routingStore.find(ownerId, 'auto'))!;
+  expect(captured.snapshot).toMatchObject({
+    settingsRevision: 2,
+    defaultKey: baseline.modelId,
+    modelNames: { [baseline.modelId]: 'Default chat', [partial.modelId]: 'Candidate chat' },
+    role: 'main',
+    inputTokens: 100,
+    outputTokens: 1,
+    inputEstimateMethod: 'utf8-bytes',
+    defaultEstimatedCostMicros: null,
+    orderedKeys: candidates,
+    requiredCapabilities: ['tools']
+  });
+  expect(captured.snapshot?.candidates).toEqual(
+    rows.map((row) => ({
+      key: row.modelId,
+      capabilities: row.modelFeatures,
+      contextWindowTokens: row.contextLength,
+      maxOutputTokens: row.maxOutputTokens
+    }))
+  );
   rows = [baseline, { ...partial, contextLength: 2048, maxOutputTokens: 128 }, tooSmall];
   expect((await decide('short-output'))?.key).toBe(partial.modelId);
+  rows = [baseline, { ...partial, name: 'Renamed chat' }, tooSmall];
+  expect((await decide('auto'))?.modelRoute).toEqual(modelRoute);
+  expect(await routingStore.find(ownerId, 'auto')).toEqual(captured);
+  expect((await app.inject({ url: url + '/records' })).json().records).toContainEqual(captured);
   expect(await decide('explicit', baseline.modelId)).toBeNull();
-  expect((await decide('with-controls', 'auto', true))?.key).toBe(baseline.modelId);
+  const retained = await decide('with-controls', 'auto', true);
+  expect(retained?.key).toBe(baseline.modelId);
+  expect(retained?.modelRoute).toBeUndefined();
   rows = [baseline, tooSmall];
   await expect(decide('auto')).rejects.toThrow();
   expect((await decide('after-revocation'))?.key).toBe(baseline.modelId);
@@ -179,6 +251,23 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
   expect((await decide('saved-with-retired-candidate'))?.key).toBe(baseline.modelId);
   expect((await save(3, 'auto', ['unrelated-revoked-key'])).statusCode).toBe(409);
   expect((await save(3, 'off', [partial.modelId])).statusCode).toBe(200);
+  const stopped = await platform.disable(pluginActor, enabled.id, enabled.controlVersion);
+  expect((await app.inject({ url })).json().settings).toMatchObject({ revision: 4, mode: 'off' });
+  expect((await save(4, 'auto', [partial.modelId])).statusCode).toBe(200);
+  expect(await decide('stopped')).toBeNull();
+  expect(await initializeHostBundle(platform, pluginActor, bundle, { enabled: false })).toEqual(
+    stopped
+  );
+  await platform.enable(pluginActor, stopped.id, stopped.controlVersion);
+  expect((await app.inject({ url })).json().settings).toMatchObject({
+    revision: 5,
+    mode: 'auto',
+    candidates: [partial.modelId]
+  });
+  authenticated = false;
+  expect((await app.inject({ url })).statusCode).toBe(401);
+  expect((await app.inject({ url: url + '/records' })).statusCode).toBe(401);
+  expect((await save(5, 'off')).statusCode).toBe(401);
 });
 
 it('persists model routing, honors observation/explicit modes, deduplicates and rechecks revocation', async () => {
@@ -247,7 +336,18 @@ it('persists model routing, honors observation/explicit modes, deduplicates and 
     revision: 0
   });
   expect((await service.select(request, signal()))?.key).toBe('default');
-  expect((await store.recent(accountId))[0]?.selected.key).toBe('candidate');
+  const observation = (await store.recent(accountId))[0]!;
+  expect(observation.selected.key).toBe('candidate');
+  expect(observation.selected.estimatedCostMicros).toBeCloseTo(0.0002, 8);
+  expect(observation.applied.estimatedCostMicros).toBeCloseTo(0.002, 8);
+  expect(observation.snapshot).toMatchObject({
+    settingsRevision: 1,
+    defaultKey: 'default',
+    defaultEstimatedCostMicros: 0.002,
+    minimumSavingsRatio: 0.1,
+    inputTokens: 100,
+    outputTokens: 100
+  });
   await expect(
     store.save(accountId, { mode: 'off', candidates: [], minimumSavingsRatio: 0.1, revision: 0 })
   ).rejects.toThrow('conflict');
@@ -292,10 +392,12 @@ it('persists model routing, honors observation/explicit modes, deduplicates and 
       }
     }).requestDigest
   };
+  delete oldReceipt.snapshot;
   await store.retain(accountId, 'historical', oldReceipt);
   const replay = { ...next, idempotencyKey: 'historical' };
   expect(await service.select(replay, signal())).toEqual(prior.applied);
   expect(await store.find(accountId, 'historical')).toEqual(oldReceipt);
+  expect((await store.find(accountId, 'historical'))?.snapshot).toBeUndefined();
   await expect(service.select({ ...replay, prompt: 'different' }, signal())).rejects.toThrow(
     'idempotency'
   );

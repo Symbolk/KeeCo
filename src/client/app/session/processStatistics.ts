@@ -1,6 +1,4 @@
-/** Counted titles for a closed process group. DSH still owns segmentation, group
- * identity and the live title; this reads its ranked counts and the host's call
- * views for the files a change touched. */
+/** Count visible calls by meaning and outcome. DSH owns group boundaries and live progress. */
 import { projectFileActivity } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { callClause, presentCall, record } from './callPresentation';
@@ -55,16 +53,16 @@ export interface GroupStatistics {
   /** Commands and code runs: one per call. */
   run: number;
   failed: number;
+  stopped: number;
+  pending: number;
+  unknown: number;
   /** Changed files in first-seen order. */
   files: ChangedFile[];
   /** Changes whose call named no path. Never folded into `files`. */
   unresolved: number;
-  /** Remaining categories in DSH's ranking. */
+  /** Other completed operations, most frequent first. */
   others: { kind: string; label: string; count: number }[];
 }
-
-const EXPLORE = new Set(['read', 'readImage', 'search', 'webSearch', 'webFetch']);
-const RUN = new Set(['commands', 'code']);
 
 /** Lexical normalization only: separators unified, `.` and `..` folded. */
 export function normalizeChangedPath(path: string): string {
@@ -86,40 +84,43 @@ function changedPath(call: ReturnType<typeof presentCall>): string | undefined {
   return typeof path === 'string' && path ? path : undefined;
 }
 
-/** The three counted clauses of a group plus whatever else DSH ranked into it. */
-export function summarizeGroup(
-  group: ConversationProcessGroup,
-  labels: Record<string, string> = activityLabelsFor(group)
-): GroupStatistics {
-  const others: GroupStatistics['others'] = [];
-  let rankedChanges = 0;
-  for (const { kind, count } of group.summary.counts) {
-    if (kind === 'edit' || kind === 'write') rankedChanges += count;
-    else if (!EXPLORE.has(kind) && !RUN.has(kind))
-      others.push({ kind, label: labels[kind] ?? labels.tools!, count });
-  }
-  // The three clauses follow the entries, so a live payload and a re-read agree.
+function otherActivity(call: ReturnType<typeof presentCall>): string {
+  if (
+    call.identity === 'agent.plan' ||
+    ['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(call.identity)
+  )
+    return 'plan';
+  if (call.category === 'discovery') return 'discovery';
+  if (call.category === 'team') return 'subagents';
+  if (call.category === 'question') return 'questions';
+  return 'tools';
+}
+
+export function summarizeGroup(group: ConversationProcessGroup): GroupStatistics {
   let explore = 0;
   let run = 0;
   let failed = 0;
-  let changes = 0;
-  let generic = 0;
+  let stopped = 0;
+  let pending = 0;
+  let unknown = 0;
   let unresolved = 0;
+  const others = new Map<string, GroupStatistics['others'][number]>();
   const files = new Map<string, ChangedFile>();
   for (const entry of group.entries) {
     if (entry.kind !== 'item' || entry.item.kind !== 'call') continue;
     const call = presentCall(entry.item.payload);
-    const match = callClause(call);
-    if (!match) continue;
-    if (match.generic) generic++;
-    if (match.clause === 'change') changes++;
-    if (call.status === 'failed') {
-      failed++;
+    if (call.status !== 'succeeded' || call.resultTone === 'error') {
+      if (call.status === 'failed' || call.status === 'completed' || call.resultTone === 'error')
+        failed++;
+      else if (call.status === 'cancelled' || call.status === 'superseded') stopped++;
+      else if (call.status === 'unknown') unknown++;
+      else pending++;
       continue;
     }
-    if (match.clause === 'explore') explore++;
-    else if (match.clause === 'run') run++;
-    else {
+    const clause = call.resultUnconfirmed ? undefined : callClause(call)?.clause;
+    if (clause === 'explore') explore++;
+    else if (clause === 'run') run++;
+    else if (clause === 'change') {
       const path = changedPath(call);
       if (path) {
         const targetId = call.activity?.targetId;
@@ -133,21 +134,30 @@ export function summarizeGroup(
           });
         }
       } else unresolved++;
+    } else {
+      const kind = call.resultUnconfirmed ? 'tools' : otherActivity(call);
+      const label =
+        kind === 'discovery' ? '查看可用能力' : (activityLabels[kind] ?? activityLabels.tools!);
+      const previous = others.get(kind);
+      others.set(kind, {
+        kind,
+        label,
+        count: (previous?.count ?? 0) + 1
+      });
     }
   }
-  // DSH ranked a change whose row is not among these entries: keep it as an unknown path.
-  if (rankedChanges > changes) unresolved += rankedChanges - changes;
-  // Entries moved into a clause leave the generic count DSH gave them.
-  const tools = others.find((other) => other.kind === 'tools');
-  if (tools && generic) tools.count -= generic;
-  const remaining = others.filter((other) => other.count > 0);
+  const context = group.summary.counts.find(({ kind }) => kind === 'context');
+  if (context) others.set('context', { ...context, label: activityLabels.context! });
   return {
     explore,
     run,
     failed,
+    stopped,
+    pending,
+    unknown,
     files: [...files.values()],
     unresolved,
-    others: remaining
+    others: [...others.values()].sort((a, b) => b.count - a.count)
   };
 }
 
@@ -157,6 +167,10 @@ export function changeOnly(statistics: GroupStatistics): boolean {
     statistics.files.length > 0 &&
     statistics.explore === 0 &&
     statistics.run === 0 &&
+    statistics.failed === 0 &&
+    statistics.stopped === 0 &&
+    statistics.pending === 0 &&
+    statistics.unknown === 0 &&
     statistics.others.length === 0
   );
 }
@@ -166,8 +180,16 @@ export function statisticsActivity(statistics: GroupStatistics): string {
   if (statistics.files.length || statistics.unresolved) return 'edit';
   if (statistics.run) return 'commands';
   if (statistics.explore) return 'read';
-  if (statistics.failed) return 'tools';
-  return statistics.others[0]?.kind ?? 'thinking';
+  const other = statistics.others[0]?.kind;
+  if (
+    other === 'discovery' ||
+    statistics.failed ||
+    statistics.stopped ||
+    statistics.pending ||
+    statistics.unknown
+  )
+    return 'tools';
+  return other ?? 'thinking';
 }
 
 const counted = (count: number, one: string, other: string) =>
@@ -187,8 +209,19 @@ export function closedGroupTitle(statistics: GroupStatistics): string {
       ? interfaceCopy('修改 {{v0}} 次（路径未知）', { v0: statistics.unresolved })
       : undefined,
     statistics.failed > 0 ? interfaceCopy('{{v0}} 项失败', { v0: statistics.failed }) : undefined,
-    ...statistics.others.map(({ label, count }) =>
-      interfaceCopy(`${label} {{v0}} 次`, { v0: count })
+    statistics.stopped > 0
+      ? interfaceCopy('{{v0}} 项已停止', { v0: statistics.stopped })
+      : undefined,
+    statistics.pending > 0
+      ? interfaceCopy('{{v0}} 项进行中', { v0: statistics.pending })
+      : undefined,
+    statistics.unknown > 0
+      ? interfaceCopy('{{v0}} 项结果待核对', { v0: statistics.unknown })
+      : undefined,
+    ...statistics.others.map(({ kind, label, count }) =>
+      kind === 'tools'
+        ? counted(count, '调用 1 次工具', '调用 {{v0}} 次工具')
+        : interfaceCopy(`${label} {{v0}} 次`, { v0: count })
     )
   ].filter((part): part is string => part !== undefined);
   return parts.join(interfaceCopy('，')) || interfaceCopy('思考');

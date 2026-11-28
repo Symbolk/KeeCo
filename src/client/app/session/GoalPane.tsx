@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { GoalCalendarDecision } from './GoalCalendarDecision';
@@ -341,11 +342,7 @@ function GoalPaneContent({
           {interfaceCopy('刷新状态')}
         </ControlButton>
       </header>
-      {loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取目标…')}
-        </StatusNotice>
-      ) : null}
+      {loading ? <ContentState busy title={interfaceCopy('正在读取目标…')} /> : null}
       {!loading && !goals.length && !error ? (
         <StatusNotice as="p" tone="neutral" className="sess-goal-empty">
           {interfaceCopy(
@@ -639,6 +636,7 @@ function GoalPaneContent({
             )}
           </p>
           <ControlButton
+            type="primary"
             htmlType="submit"
             disabled={
               busy || paused || (bindings === null ? !objective.trim() : bindings.length !== 2)

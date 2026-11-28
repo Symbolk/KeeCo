@@ -6,6 +6,7 @@ import { Tooltip } from '@keeco/components/basic';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
@@ -16,6 +17,8 @@ import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
+import { capabilitySection } from './capabilitySections';
+import { useCapabilitySidebar } from './CapabilitySidebarContext';
 
 const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
@@ -32,16 +35,19 @@ export function WorkspaceNavigation({
   const location = useLocation();
   const mobile = useCompactViewport();
   const updates = usePluginUpdates(!mobile);
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
-  const historyToggleLabel = history?.historyOpen
-    ? interfaceCopy('收起会话侧栏')
-    : interfaceCopy('展开会话侧栏');
-  const homeLabel =
-    history && homeActive
-      ? `${workspaceHomeEntry.title} · ${historyToggleLabel}`
-      : workspaceHomeEntry.title;
+  const capabilitySidebar = useCapabilitySidebar();
+  const sidebar =
+    homeActive && history
+      ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
+      : status === 'authenticated' && authSubjectId(user) && capabilitySection(location.pathname)
+        ? capabilitySidebar
+        : undefined;
+  const sidebarToggleLabel = homeActive
+    ? interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏')
+    : interfaceCopy(sidebar?.open ? '收起侧栏' : '展开侧栏');
   const searchLabel = interfaceCopy('搜索全部内容');
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
@@ -90,26 +96,40 @@ export function WorkspaceNavigation({
     <>
       <nav className="workspace-rail" aria-label={interfaceCopy('主导航')}>
         <div className="workspace-rail-primary">
-          <Tooltip {...workspaceRailTooltipProps} title={homeLabel}>
-            {history && homeActive ? (
-              <SidebarRailButton
-                aria-label={`${workspaceHomeEntry.title}，${historyToggleLabel}`}
-                aria-current="page"
-                aria-expanded={history.historyOpen}
-                onClick={history.toggleHistory}
-              >
-                <NavigationIcon name="home" active collapsed={!history.historyOpen} />
-              </SidebarRailButton>
-            ) : (
-              <SidebarLink
-                kind="rail"
-                to={workspaceHomeEntry.href}
-                aria-label={workspaceHomeEntry.title}
-                aria-current={homeActive ? 'page' : undefined}
-              >
-                <NavigationIcon name="home" active={homeActive} />
-              </SidebarLink>
+          <div className="workspace-rail-history-slot">
+            {sidebar && (
+              <Tooltip {...workspaceRailTooltipProps} title={sidebarToggleLabel}>
+                <SidebarRailButton
+                  aria-label={sidebarToggleLabel}
+                  aria-controls={sidebar.id}
+                  aria-expanded={sidebar.open}
+                  onClick={sidebar.toggle}
+                >
+                  <span className="workspace-rail-history-mark" aria-hidden="true" />
+                </SidebarRailButton>
+              </Tooltip>
             )}
+          </div>
+          <Tooltip {...workspaceRailTooltipProps} title={workspaceHomeEntry.title}>
+            <SidebarLink
+              kind="rail"
+              to={workspaceHomeEntry.href}
+              aria-label={workspaceHomeEntry.title}
+              aria-current={homeActive ? 'page' : undefined}
+              onClick={(event) => {
+                if (
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  history?.beforeNavigate?.() === false
+                )
+                  event.preventDefault();
+              }}
+            >
+              <NavigationIcon name="home" active={homeActive} />
+            </SidebarLink>
           </Tooltip>
           {railEntries.map(({ key, title, href, icon, matches }) => {
             const retained = [...surfaces]

@@ -27,6 +27,8 @@ export interface SessionPluginMention extends AgentInputComposerPluginOption {
   packageKey?: string | undefined;
   installationId?: string | undefined;
   source?: string | undefined;
+  /** Current catalog artwork, ahead of a shortcut remembered from an older release. */
+  icon?: string | undefined;
 }
 
 function availableSelection(
@@ -49,20 +51,34 @@ function availableSelection(
   return selection;
 }
 
-function pluginUsage(item: ExecutionPluginCatalogItemView): HomeRecentEntry | undefined {
+export function sessionPluginIdentity(item: ExecutionPluginCatalogItemView) {
   const selection = item.selection;
   if (!selection) return;
   const packageKey =
     item.packageKey ?? ('cordis' in selection ? selection.cordis.packageKey : undefined);
   if (!packageKey) return;
   return {
-    kind: 'plugin',
     packageKey: storedBuiltinPackageName(packageKey),
     installationId:
-      'installationId' in selection ? selection.installationId : item.installationHandle,
-    name: item.name,
-    icon: item.icon
+      'installationId' in selection ? selection.installationId : item.installationHandle
   };
+}
+
+function pluginUsage(item: ExecutionPluginCatalogItemView): HomeRecentEntry | undefined {
+  const identity = sessionPluginIdentity(item);
+  return identity && { kind: 'plugin', ...identity };
+}
+
+export function useSessionPluginCatalog(enabled: boolean) {
+  const { user, status } = useAuth();
+  const subject = authSubjectId(user);
+  return useQuery({
+    queryKey: [...queryKeys.sessionPluginCatalog.current, subject, user?.tenantId],
+    enabled: status === 'authenticated' && Boolean(subject) && enabled,
+    queryFn: ({ signal }) =>
+      apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins', { signal }),
+    retry: false
+  });
 }
 
 export function useSessionPlugins(
@@ -83,13 +99,7 @@ export function useSessionPlugins(
   const latest = useRef(selected);
   latest.current = selected;
   const authenticated = status === 'authenticated' && Boolean(subject);
-  const catalog = useQuery({
-    queryKey: [...queryKeys.sessionPluginCatalog.current, subject, user?.tenantId],
-    enabled: authenticated && (loadMentions || editing || browsing || !!selected.length),
-    queryFn: ({ signal }) =>
-      apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins', { signal }),
-    retry: false
-  });
+  const catalog = useSessionPluginCatalog(loadMentions || editing || browsing || !!selected.length);
   const items = (catalog.data?.items ?? []).map((item) => display(item));
   const current = selected.map((pin) => availableSelection(items, pin) ?? pin);
   const choices = items.filter(
@@ -145,14 +155,15 @@ export function useSessionPlugins(
   const mentions: SessionPluginMention[] = choices.map((item) => {
     const value = item.selection!;
     const id = sessionPluginSelectionKey(value);
-    const packageKey = item.packageKey ?? ('cordis' in value ? value.cordis.packageKey : undefined);
+    const identity = sessionPluginIdentity(item);
     return {
       id,
       name: item.name,
       description: item.summary,
-      packageKey: packageKey ? storedBuiltinPackageName(packageKey) : undefined,
+      packageKey: identity?.packageKey,
       installationId: 'installationId' in value ? value.installationId : item.installationHandle,
       source: item.providerName,
+      icon: item.cordisDocument?.product.icon ?? item.icon,
       disabled: !!disabledReason,
       selected: selected.some((pin) => sessionPluginSelectionKey(pin) === id),
       onSelect: () => openMention(item, value.operations)

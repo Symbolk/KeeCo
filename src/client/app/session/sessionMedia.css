@@ -74,7 +74,7 @@
 .sess-media-action:hover,
 .sess-source-link:hover,
 .sess-photo-open:hover,
-.sess-file-open:hover {
+.sess-media-file[data-kind='file']:has(.sess-file-open:hover) {
   background: var(--keeco-color-bg-fill);
 }
 .sess-message-markdown a.sess-source-link,

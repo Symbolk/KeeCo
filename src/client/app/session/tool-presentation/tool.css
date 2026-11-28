@@ -64,10 +64,6 @@ a.sess-tool-provider:focus-visible {
   font-size: var(--keeco-font-caption);
   overflow-wrap: anywhere;
 }
-.sess-tool-attribution > span + span::before {
-  content: '·';
-  margin-inline-end: 8px;
-}
 .sess-tool-empty {
   color: var(--sess-muted);
   font-size: var(--keeco-font-body);
@@ -218,7 +214,6 @@ button.sess-tool-file-link {
   display: inline-flex;
   flex: 0 1 auto;
   min-width: 0;
-  margin-left: 8px;
   color: var(--dsw-alias-label-secondary);
 }
 .sess-tool-subject-text {
@@ -237,7 +232,6 @@ button.sess-tool-file-link {
   display: inline-flex;
   flex: none;
   gap: 4px;
-  margin-left: 4px;
   font-family: var(--keeco-font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
 }

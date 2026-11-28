@@ -197,8 +197,11 @@ describe('native OmniRoute core integration', () => {
         request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
       });
       expect(result.status).toBe(200);
-      expect(f.captured.map((item) => item.path)).toEqual(['/primary/v1/messages']);
-      expect(f.captured[0]?.body.max_tokens).toBe(25_600);
+      expect(f.captured.map((item) => item.path)).toEqual([
+        '/primary/v1/models/primary-model',
+        '/primary/v1/messages'
+      ]);
+      expect(f.captured[1]?.body.max_tokens).toBe(25_600);
     }
   );
 
@@ -244,10 +247,14 @@ describe('native OmniRoute core integration', () => {
         choices: [{ message: { content: 'backup OK' } }]
       });
       expect(f.captured.map((c) => c.path)).toEqual([
+        '/primary/v1/models/primary-model',
         '/primary/v1/messages',
+        '/backup/v1/models/backup-model',
         '/backup/v1/messages'
       ]);
-      expect(f.captured.map((c) => c.body.max_tokens)).toEqual([25_600, 25_600]);
+      expect(
+        f.captured.filter((c) => c.path.endsWith('/messages')).map((c) => c.body.max_tokens)
+      ).toEqual([25_600, 25_600]);
     }
   );
 

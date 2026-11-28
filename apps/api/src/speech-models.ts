@@ -46,7 +46,8 @@ export async function listTtsSpeechModels(
   actor: ModelPrincipal
 ): Promise<Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>> {
   const subjects = (await deps.policy.subjects?.(actor)) ?? [actor];
-  const result: Array<{ modelId: string; name: string; source: string; upstreamModelId: string }> = [];
+  const result: Array<{ modelId: string; name: string; source: string; upstreamModelId: string }> =
+    [];
   for (const tenantId of new Set(subjects.map((subject) => subject.tenantId))) {
     for (const model of await deps.store.listModels(tenantId, {})) {
       try {

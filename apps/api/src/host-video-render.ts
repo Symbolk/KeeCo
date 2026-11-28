@@ -228,13 +228,18 @@ export async function renderHostVideo(options: {
     );
 
     const facts = JSON.parse(
-      (
-        await exec(ffprobe, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', output])
-      ).stdout
+      (await exec(ffprobe, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', output]))
+        .stdout
     );
     if (
-      !facts.streams.some((s: { codec_type: string; codec_name: string }) => s.codec_type === 'video' && s.codec_name === 'h264') ||
-      !facts.streams.some((s: { codec_type: string; codec_name: string }) => s.codec_type === 'audio' && s.codec_name === 'aac') ||
+      !facts.streams.some(
+        (s: { codec_type: string; codec_name: string }) =>
+          s.codec_type === 'video' && s.codec_name === 'h264'
+      ) ||
+      !facts.streams.some(
+        (s: { codec_type: string; codec_name: string }) =>
+          s.codec_type === 'audio' && s.codec_name === 'aac'
+      ) ||
       Number(facts.format.duration) < 1
     )
       throw new Error('host_video_codec_invalid');

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { useLocation } from 'react-router-dom';
@@ -37,9 +38,11 @@ export function RemoteSessionNavigation({
         />
       )}
       {query.isPending && (
-        <StatusNotice as="p" tone="loading" role="status" className="remote-session-status">
-          {interfaceCopy('正在读取会话…')}
-        </StatusNotice>
+        <ContentState
+          busy
+          title={interfaceCopy('正在读取会话…')}
+          className="remote-session-status"
+        />
       )}
       {query.data &&
         !query.isPending &&

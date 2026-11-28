@@ -1,6 +1,8 @@
 import { isPermissionSlot } from './permissionControl';
 import { Service, Context } from '@keeco/cordis';
 import { createContext, lazy, type ComponentType } from 'react';
+/** Host-owned retirement of one optional surface occurrence. */
+export const SurfaceFailureContext = createContext<(() => void) | undefined>(undefined);
 export {
   SlotSignalContext as SignalContext,
   useSlotSignal as useSurfaceSignal

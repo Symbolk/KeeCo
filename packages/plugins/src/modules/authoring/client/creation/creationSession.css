@@ -1,0 +1,21 @@
+.creation-file-text {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 12px;
+  background: var(--sess-subtle);
+  font-size: 12px;
+}
+.creation-file + .creation-file {
+  border-top: 1px solid var(--sess-border);
+}
+.creation-contract {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+}
+.creation-contract dd {
+  margin: 0;
+}
+.creation-review {
+  margin-block: 12px;
+}

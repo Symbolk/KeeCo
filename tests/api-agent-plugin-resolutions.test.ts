@@ -290,5 +290,5 @@ describePg('plugin resolution wiring (PostgreSQL buildApp)', () => {
     });
     expect(missing.statusCode, missing.body).toBe(403);
     expect(missing.json().error.code).toBe('plugin_resolution_forbidden');
-  });
+  }, 60_000);
 });

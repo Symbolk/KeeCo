@@ -2313,7 +2313,7 @@ describe('AgentWorkbenchPage', () => {
     expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
     expect(screen.queryByRole('dialog', { name: '连接运行智能体' })).toBeNull();
-    expect(screen.getByRole('button', { name: '重新调试' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '重新调试' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: '校验结果' })).toBeNull();
   });
 
@@ -2362,7 +2362,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('dialog', { name: '调试对话' })).toBeNull();
     expect(await screen.findByRole('region', { name: '工作流调试' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
-    expect(screen.getByRole('button', { name: '重新调试' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '重新调试' })).toBeTruthy();
     expect(screen.queryByText('事件数据')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '关闭调试' }));

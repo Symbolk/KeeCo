@@ -331,7 +331,9 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
 
 contractSuite('memory', () => Promise.resolve(makeHarness(new InMemoryAgentPlatformStore())));
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('agent construction (PostgreSQL)', () => {

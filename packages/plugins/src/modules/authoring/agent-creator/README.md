@@ -20,15 +20,6 @@
 
 需求笔记只属于本次任务，不会变成长久偏好或发布授权。选择保留草稿后等待你的新要求；继续优化沿用当前草稿，修改后重新验证。发布和采用以会话中的真实确认及宿主回执为准。
 
-## 包内容
-
-- `keeco.yaml`：插件和随包技能的资源清单。
-- `plugin.json`：Agent Plugins 发行元数据。
-- [技能指令](skills/agent-creator/SKILL.md)：本插件实际加载的指导。
-- `skills/agent-creator/references/`：按需阅读的流程与限制。
-
-这些文件随插件交付；Cordis 注册、数据权限和预算仍由 KeeCo 宿主负责。
-
 ## 进一步了解
 
 - [工作流程与结果解读](skills/agent-creator/references/workflow.md)
@@ -36,4 +27,4 @@
 
 ## 配置与任务设置
 
-插件没有独立安装参数；创建／优化过程的任务设置、预算和生效范围见[配置逻辑与表单](configuration.md)。
+插件没有独立安装参数；创建／优化过程的任务设置、预算和生效范围见[任务设置](configuration.md)。

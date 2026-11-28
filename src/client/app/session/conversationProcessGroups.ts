@@ -1,5 +1,5 @@
 import { DshProcessState, DshGroupStore, type DshProcessData } from '@keeco/session/conversation';
-import { hasPendingApproval, presentCall, record } from './callPresentation';
+import { callClause, hasPendingApproval, presentCall, record } from './callPresentation';
 import type { TimelineEntry } from './timelinePresentation';
 
 export interface ConversationProcessGroup {
@@ -29,7 +29,13 @@ function dshToolName(call: ReturnType<typeof presentCall>): string {
   if (call.activityAction === 'search' || (!call.activityAction && call.identity === 'web.search'))
     return 'web_search';
   if (call.identity === 'agent.plan') return 'todo_write';
-  return categoryTools[call.category] ?? call.identity;
+  const clause = callClause(call);
+  return (
+    categoryTools[call.category] ??
+    (clause?.generic
+      ? { explore: 'read', change: 'edit', run: 'exec_command' }[clause.clause]
+      : call.identity)
+  );
 }
 
 /** Host input adapter only. DSH owns segmentation, stable group identity,
@@ -82,17 +88,16 @@ export class ConversationProcessGroups {
         const standalone =
           actionable(entry) ||
           (!discoveryNote &&
-            ((!foldReplies && !!call?.dedicatedToolRow) ||
-              (entry.kind === 'preview'
-                ? !toolPreviews.has(key)
-                : (entry.item.kind === 'agent_message'
-                    ? !foldReplies
-                    : ['user_message', 'question'].includes(entry.item.kind) ||
-                      (entry.item.kind === 'plan' && !foldReplies)) ||
-                  (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
-                  (item?.process?.kind === 'decision' && item.process.role === 'control') ||
-                  ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
-                  (item?.process?.role === 'result' && item.process.kind !== 'decision'))));
+            (entry.kind === 'preview'
+              ? !toolPreviews.has(key)
+              : (entry.item.kind === 'agent_message'
+                  ? !foldReplies
+                  : ['user_message', 'question'].includes(entry.item.kind) ||
+                    (entry.item.kind === 'plan' && !foldReplies)) ||
+                (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
+                (item?.process?.kind === 'decision' && item.process.role === 'control') ||
+                ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
+                (item?.process?.role === 'result' && item.process.kind !== 'decision')));
         const args = record(call?.input) ?? {};
         const invocation = call
           ? {

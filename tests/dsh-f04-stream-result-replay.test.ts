@@ -682,7 +682,12 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       reasoning: 'think complete',
       toolCalls: [{ id: 'call-9', name: 'lookup', arguments: '{"q":1}' }],
       usage: { promptTokens: 11, completionTokens: 7, totalTokens: 18 },
-      finish: { kind: 'tool-calls' }
+      finish: { kind: 'tool-calls' },
+      contextStatistics: expect.objectContaining({
+        method: 'utf8-json-bytes',
+        precision: 'estimate',
+        version: 1
+      })
     });
     expect(row?.receipt?.usage?.totalTokens).toBe(18);
     expect(textBlocksOf(first.chunks)).toBe('parDIFFERENT');

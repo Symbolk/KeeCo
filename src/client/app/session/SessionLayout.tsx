@@ -1,10 +1,12 @@
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
+import { BrowserActivityProvider, BrowserActivityRow } from './BrowserActivityIndicator';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, SplitHandle } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
+import { HomeStartupSkeleton } from '../desktop/HomeStartupSkeleton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   SidebarLink,
@@ -28,6 +30,8 @@ import {
   useContext,
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,6 +41,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, PanelLeft, Plus, X } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ApiError } from '@keeco/shared/api';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -82,9 +87,12 @@ export interface SessionLayoutContext {
     error?: string | undefined;
   };
   mobileSidebarHistory?: ReactNode;
+  reportHomeStartupPending?: ((pending: boolean | undefined) => void) | undefined;
+  reportWorkspaceOpen?: (open: boolean) => void;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
+  historyPanelId: string;
   refreshHistory: () => void;
   setDraftNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   reportActiveSession?: (session: ActiveSessionActivity | null) => void;
@@ -190,8 +198,15 @@ function SessionLayoutHost({
   useEffect(() => setHistoryDevice(routeDevice), [routeDevice]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
+  const [workspaceOpen, reportWorkspaceOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
+  const historyPanelId = useId();
   const historyVisible = (mobile || historyAvailable) && historyOpen;
+  const [sidebarPending, setSidebarPending] = useState(false);
+  const [homePending, setHomePending] = useState<boolean>();
+  const homeRoute = Boolean(navigation) && isDesktopHome(location);
+  // The startup overlay belongs to the first home opening. Later updates are local.
+  const [homeStartupComplete, setHomeStartupComplete] = useState(!homeRoute);
   const defaultHistoryWidth = navigation
     ? HISTORY_WIDTH_FLOOR_UNIFIED
     : HISTORY_WIDTH_FLOOR_SESSION;
@@ -280,9 +295,15 @@ function SessionLayoutHost({
   }, []);
   const closeHistory = useCallback(() => {
     // Leave the subtree before React marks it hidden. Restore the opener after
-    // the content's inert state is removed by the existing effect cleanup.
+    // the mobile content's inert state is removed by the existing effect cleanup.
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && sidebarRef.current?.contains(focused)) focused.blur();
+    if (
+      focused instanceof HTMLElement &&
+      (sidebarRef.current?.contains(focused) || historyPanel.current?.contains(focused))
+    )
+      focused.blur();
+    historyDrag.current = null;
+    setHistoryResizing(false);
     setHistoryOpen(false);
   }, []);
   const openNewSession = useCallback(() => {
@@ -339,10 +360,11 @@ function SessionLayoutHost({
     }
     return false;
   });
-  useEffect(() => {
-    if (mobile) closeHistory();
+  useLayoutEffect(() => {
+    if (mobile) return;
+    if (workspaceOpen) closeHistory();
     else setHistoryOpen(true);
-  }, [mobile, closeHistory]);
+  }, [mobile, workspaceOpen, closeHistory]);
   useEffect(() => {
     if (mobile) closeHistory();
   }, [location.pathname, location.search, mobile, closeHistory]);
@@ -371,6 +393,20 @@ function SessionLayoutHost({
   const historyLoaded = useRef(false);
   const identity = `${user?.tenantId}:${user?.id}`;
   const [loadedIdentity, setLoadedIdentity] = useState(identity);
+  const initialSidebarPending =
+    !mobile &&
+    historyVisible &&
+    !historyDevice &&
+    (sidebarPending ||
+      (status === 'authenticated' && (catalog.loading || (!historyLoaded.current && !failedPage))));
+  const homeStarting = homeRoute && !homeStartupComplete;
+  const homeStartupVisible =
+    homeStarting && homePending !== undefined && (homePending || initialSidebarPending);
+  useLayoutEffect(() => {
+    if (!homeRoute || (homePending === false && !initialSidebarPending)) {
+      setHomeStartupComplete(true);
+    }
+  }, [homeRoute, homePending, initialSidebarPending]);
   useEffect(() => {
     setSessions([]);
     setFailedPage(undefined);
@@ -516,7 +552,9 @@ function SessionLayoutHost({
       refreshHistory: () => setReload((value) => value + 1),
       setDraftNavigationGuard,
       reportActiveSession,
+      reportWorkspaceOpen,
       historyOpen: historyVisible,
+      historyPanelId,
       toggleHistory: () => (historyVisible ? closeHistory() : openHistory()),
       beforeNavigate: () => {
         if (navigationGuard.current && !navigationGuard.current()) return false;
@@ -526,6 +564,7 @@ function SessionLayoutHost({
     }),
     [
       historyVisible,
+      historyPanelId,
       setDraftNavigationGuard,
       mobile,
       setProjectFilesOpener,
@@ -547,25 +586,27 @@ function SessionLayoutHost({
   const historyEntry = (entry: SessionSummary) => (
     <li key={entry.id}>
       <SessionProjectMenu session={entry}>
-        <SidebarLink
-          draggable={false}
-          to={`/session/${encodeURIComponent(entry.id)}`}
-          className="sess-history-entry"
-          aria-current={entry.id === activeId ? 'page' : undefined}
-          title={sessionTitle(entry)}
-          onClick={() => {
-            if (mobile) closeHistory();
-          }}
-        >
-          <NativeAgentBadge
-            iconOnly
-            fallback={entry.scheduledTask ? 'automation' : 'keeco'}
-            source={entry.externalAgent}
-          />
-          <SessionHistoryLabel session={entry} projectName={projectNames(entry.projectId)} />
-          <SessionActivityIndicator sessionId={entry.id} />
-          {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
-        </SidebarLink>
+        <BrowserActivityRow sessionId={entry.id}>
+          <SidebarLink
+            draggable={false}
+            to={`/session/${encodeURIComponent(entry.id)}`}
+            className="sess-history-entry"
+            aria-current={entry.id === activeId ? 'page' : undefined}
+            title={sessionTitle(entry)}
+            onClick={() => {
+              if (mobile) closeHistory();
+            }}
+          >
+            <NativeAgentBadge
+              iconOnly
+              fallback={entry.scheduledTask ? 'automation' : 'keeco'}
+              source={entry.externalAgent}
+            />
+            <SessionHistoryLabel session={entry} projectName={projectNames(entry.projectId)} />
+            <SessionActivityIndicator sessionId={entry.id} />
+            {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
+          </SidebarLink>
+        </BrowserActivityRow>
       </SessionProjectMenu>
     </li>
   );
@@ -689,7 +730,10 @@ function SessionLayoutHost({
             )}
           </div>
         )}
-        <div className="sess-history-scroll">
+        <div
+          className="sess-history-scroll"
+          aria-busy={!mobile && !historyDevice && sidebarPending ? true : undefined}
+        >
           {devicePicker && historyDevice ? (
             <RemoteSessionNavigation
               showDirectoryError={false}
@@ -698,7 +742,11 @@ function SessionLayoutHost({
               beforeNavigate={() => navigationGuard.current?.() ?? true}
             />
           ) : (
-            <SidebarLoadingScope>
+            <SidebarLoadingScope
+              overlay
+              showNotice={!homeStartupVisible}
+              onPendingChange={mobile ? undefined : setSidebarPending}
+            >
               {status === 'authenticated' ? (
                 <PinnedSessions
                   heading={mobile ? interfaceCopy('置顶') : undefined}
@@ -749,177 +797,198 @@ function SessionLayoutHost({
           loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
           error
         },
-        mobileSidebarHistory: mobile && historyAvailable ? historyContent() : undefined
+        mobileSidebarHistory: mobile && historyAvailable ? historyContent() : undefined,
+        reportHomeStartupPending: homeStarting ? setHomePending : undefined
       }}
     >
-      <SessionActivityProvider
+      <BrowserActivityProvider
         key={identity}
-        active={activeSession}
         enabled={status === 'authenticated' && historyAvailable}
       >
-        <div
-          className={`sess-root${navigation ? ' unified-workspace' : ''}`}
-          data-history-open={historyVisible}
-          data-mobile-conversation={mobile && conversationHeader}
-          onClickCapture={(event) => {
-            const anchor = (event.target as Element).closest('a');
-            if (
-              (anchor?.getAttribute('href')?.startsWith('/session') ||
-                anchor?.classList.contains('sess-new-session')) &&
-              !(mobile && anchor?.hasAttribute('aria-expanded')) &&
-              navigationGuard.current &&
-              !navigationGuard.current()
-            ) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-          }}
+        <SessionActivityProvider
+          key={identity}
+          active={activeSession}
+          enabled={status === 'authenticated' && historyAvailable}
         >
-          {!mobile && navigation}
-          {mobile ? (
-            <aside
-              ref={sidebarRef}
-              className="workspace-mobile-sidebar"
-              aria-label={interfaceCopy('主导航')}
-              inert={!historyVisible}
-              aria-hidden={!historyVisible}
-            >
-              {navigation}
-              {!navigation && historyAvailable && (
-                <nav
-                  className="sess-history sess-history-sheet"
-                  aria-label={interfaceCopy('会话历史')}
-                >
-                  {historyContent()}
-                </nav>
-              )}
-            </aside>
-          ) : (
-            <nav
-              ref={historyPanel}
-              className="sess-history"
-              aria-label={interfaceCopy('会话历史')}
-              hidden={!historyVisible}
-              data-resizing={historyResizing || undefined}
-              style={{ width: historyWidth, flexBasis: historyWidth }}
-            >
-              {historyVisible ? (
-                <SplitHandle
-                  edge="right"
-                  active={historyResizing}
-                  aria-label={interfaceCopy('调整会话列表宽度')}
-                  aria-valuemin={HISTORY_WIDTH_MIN}
-                  aria-valuemax={HISTORY_WIDTH_MAX}
-                  aria-valuenow={historyWidth}
-                  title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
-                  onDoubleClick={resetHistoryWidth}
-                  onKeyDown={(event) => {
-                    const step = event.shiftKey ? 80 : 24;
-                    const next =
-                      event.key === 'ArrowRight'
-                        ? historyWidth + step
-                        : event.key === 'ArrowLeft'
-                          ? historyWidth - step
-                          : event.key === 'Home'
-                            ? HISTORY_WIDTH_MIN
-                            : event.key === 'End'
-                              ? maxHistoryWidth()
-                              : undefined;
-                    if (next === undefined) return;
-                    event.preventDefault();
-                    applyHistoryWidth(next);
-                  }}
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) return;
-                    event.preventDefault();
-                    historyDrag.current = {
-                      x: event.clientX,
-                      width: historyPanel.current?.getBoundingClientRect().width || historyWidth
-                    };
-                    setHistoryResizing(true);
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                  }}
-                  onPointerMove={(event) => {
-                    if (!historyDrag.current) return;
-                    applyHistoryWidth(
-                      historyDrag.current.width + event.clientX - historyDrag.current.x
-                    );
-                  }}
-                  onPointerUp={(event) => {
-                    historyDrag.current = null;
-                    setHistoryResizing(false);
-                    if (event.currentTarget.hasPointerCapture(event.pointerId))
-                      event.currentTarget.releasePointerCapture(event.pointerId);
-                  }}
-                  onPointerCancel={() => {
-                    historyDrag.current = null;
-                    setHistoryResizing(false);
-                  }}
-                  onLostPointerCapture={() => {
-                    historyDrag.current = null;
-                    setHistoryResizing(false);
-                  }}
-                />
-              ) : null}
-              {historyContent()}
-            </nav>
-          )}
-          <main
-            key={identity}
-            className="sess-main"
-            inert={mobile && historyVisible ? true : undefined}
+          <div
+            className={`sess-root${navigation ? ' unified-workspace' : ''}`}
+            inert={homeStartupVisible || undefined}
+            data-history-open={historyVisible}
+            data-mobile-conversation={mobile && conversationHeader}
+            onClickCapture={(event) => {
+              const anchor = (event.target as Element).closest('a');
+              if (
+                (anchor?.getAttribute('href')?.startsWith('/session') ||
+                  anchor?.classList.contains('sess-new-session')) &&
+                !(mobile && anchor?.hasAttribute('aria-expanded')) &&
+                navigationGuard.current &&
+                !navigationGuard.current()
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
           >
-            {mobile && navigation && !mobileHome && !conversationHeader && (
-              <header className="mobile-page-header">
-                <Button
-                  htmlType="button"
-                  aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
-                  className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
-                  icon={
-                    settingsDetail ? (
-                      <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
-                    ) : (
-                      <NavigationMenuIcon />
-                    )
-                  }
-                  aria-expanded={settingsDetail ? undefined : historyVisible}
-                  onClick={() => {
-                    if (!settingsDetail) context.toggleHistory();
-                    else if (context.beforeNavigate?.())
-                      navigate('/settings', { state: location.state });
-                  }}
-                ></Button>
-                <h1>
-                  {settingsSurface
-                    ? settingsPageTitle(location.pathname, location.search, location.hash)
-                    : 'KeeCo'}
-                </h1>
-                <Button
-                  htmlType="button"
-                  aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
-                  onClick={() => {
-                    if (settingsSurface) {
-                      closeSettings();
-                      return;
-                    }
-                    if (context.beforeNavigate?.()) navigate('/');
-                  }}
-                >
-                  <X size={22} />
-                </Button>
-              </header>
+            {!mobile && navigation}
+            {mobile ? (
+              <aside
+                ref={sidebarRef}
+                className="workspace-mobile-sidebar"
+                aria-label={interfaceCopy('主导航')}
+                inert={!historyVisible}
+                aria-hidden={!historyVisible}
+              >
+                {navigation}
+                {!navigation && historyAvailable && (
+                  <nav
+                    className="sess-history sess-history-sheet"
+                    aria-label={interfaceCopy('会话历史')}
+                  >
+                    {historyContent()}
+                  </nav>
+                )}
+              </aside>
+            ) : (
+              <nav
+                ref={historyPanel}
+                id={historyPanelId}
+                className="sess-history sess-history-column"
+                aria-label={interfaceCopy('会话历史')}
+                aria-hidden={!historyVisible}
+                inert={!historyVisible}
+                hidden={!historyAvailable}
+                data-resizing={historyResizing || undefined}
+                style={{
+                  width: historyWidth,
+                  flexBasis: historyWidth,
+                  marginInlineEnd: historyVisible ? 0 : -historyWidth
+                }}
+              >
+                {historyVisible ? (
+                  <SplitHandle
+                    edge="right"
+                    active={historyResizing}
+                    aria-label={interfaceCopy('调整会话列表宽度')}
+                    aria-valuemin={HISTORY_WIDTH_MIN}
+                    aria-valuemax={HISTORY_WIDTH_MAX}
+                    aria-valuenow={historyWidth}
+                    title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
+                    onDoubleClick={resetHistoryWidth}
+                    onKeyDown={(event) => {
+                      const step = event.shiftKey ? 80 : 24;
+                      const next =
+                        event.key === 'ArrowRight'
+                          ? historyWidth + step
+                          : event.key === 'ArrowLeft'
+                            ? historyWidth - step
+                            : event.key === 'Home'
+                              ? HISTORY_WIDTH_MIN
+                              : event.key === 'End'
+                                ? maxHistoryWidth()
+                                : undefined;
+                      if (next === undefined) return;
+                      event.preventDefault();
+                      applyHistoryWidth(next);
+                    }}
+                    onPointerDown={(event) => {
+                      if (event.button !== 0) return;
+                      event.preventDefault();
+                      historyDrag.current = {
+                        x: event.clientX,
+                        width: historyPanel.current?.getBoundingClientRect().width || historyWidth
+                      };
+                      setHistoryResizing(true);
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    }}
+                    onPointerMove={(event) => {
+                      if (!historyDrag.current) return;
+                      applyHistoryWidth(
+                        historyDrag.current.width + event.clientX - historyDrag.current.x
+                      );
+                    }}
+                    onPointerUp={(event) => {
+                      historyDrag.current = null;
+                      setHistoryResizing(false);
+                      if (event.currentTarget.hasPointerCapture(event.pointerId))
+                        event.currentTarget.releasePointerCapture(event.pointerId);
+                    }}
+                    onPointerCancel={() => {
+                      historyDrag.current = null;
+                      setHistoryResizing(false);
+                    }}
+                    onLostPointerCapture={() => {
+                      historyDrag.current = null;
+                      setHistoryResizing(false);
+                    }}
+                  />
+                ) : null}
+                {historyContent()}
+              </nav>
             )}
-            {children ?? <Outlet context={context} />}
-          </main>
-          {mobile && historyVisible && (
-            <Button
-              className="mobile-navigation-dismiss"
-              aria-label={interfaceCopy('收起导航')}
-              onClick={() => closeHistory()}
+            <main
+              key={identity}
+              className="sess-main"
+              inert={mobile && historyVisible ? true : undefined}
+            >
+              {mobile && navigation && !mobileHome && !conversationHeader && (
+                <header className="mobile-page-header">
+                  <Button
+                    htmlType="button"
+                    aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
+                    className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
+                    icon={
+                      settingsDetail ? (
+                        <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
+                      ) : (
+                        <NavigationMenuIcon />
+                      )
+                    }
+                    aria-expanded={settingsDetail ? undefined : historyVisible}
+                    onClick={() => {
+                      if (!settingsDetail) context.toggleHistory();
+                      else if (context.beforeNavigate?.())
+                        navigate('/settings', { state: location.state });
+                    }}
+                  ></Button>
+                  <h1>
+                    {settingsSurface
+                      ? settingsPageTitle(location.pathname, location.search, location.hash)
+                      : 'KeeCo'}
+                  </h1>
+                  <Button
+                    htmlType="button"
+                    aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
+                    onClick={() => {
+                      if (settingsSurface) {
+                        closeSettings();
+                        return;
+                      }
+                      if (context.beforeNavigate?.()) navigate('/');
+                    }}
+                  >
+                    <X size={22} />
+                  </Button>
+                </header>
+              )}
+              {children ?? <Outlet context={context} />}
+            </main>
+            {mobile && historyVisible && (
+              <Button
+                className="mobile-navigation-dismiss"
+                aria-label={interfaceCopy('收起导航')}
+                onClick={() => closeHistory()}
+              />
+            )}
+          </div>
+          {homeStartupVisible && (
+            <HomeStartupSkeleton
+              compact={mobile}
+              historyWidth={!mobile && historyVisible ? historyWidth : undefined}
+              subjectId={authSubjectId(user)}
             />
           )}
-        </div>
-      </SessionActivityProvider>
+        </SessionActivityProvider>
+      </BrowserActivityProvider>
     </SharedSessionLayout.Provider>
   );
 }

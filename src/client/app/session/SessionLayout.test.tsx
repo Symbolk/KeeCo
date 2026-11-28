@@ -80,7 +80,7 @@ vi.mock('./sessionApi', () => ({
   }
 }));
 function Content() {
-  const { toggleHistory, openProjectFiles, setProjectFilesOpener } =
+  const { toggleHistory, openProjectFiles, setProjectFilesOpener, reportWorkspaceOpen } =
     useOutletContext<SessionLayoutContext>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -96,6 +96,8 @@ function Content() {
         </div>
       )}
       <button onClick={toggleHistory}>打开历史</button>
+      <button onClick={() => reportWorkspaceOpen?.(true)}>打开标签页</button>
+      <button onClick={() => reportWorkspaceOpen?.(false)}>收起标签页</button>
       <textarea
         aria-label="局部编辑器"
         onKeyDown={(event) => {
@@ -246,7 +248,8 @@ function installBackCarrier(): void {
       operation: string;
       payload: Record<string, unknown> | null;
     }) => {
-      backHarness.calls.push({ operation: envelope.operation, payload: envelope.payload });
+      if (envelope.operation === 'navigation.back.consume')
+        backHarness.calls.push({ operation: envelope.operation, payload: envelope.payload });
       return Promise.resolve({
         kind: 'result',
         protocol: { major: 1, minor: 4 },
@@ -516,6 +519,34 @@ it('collapses unassigned history independently without a separate search entry',
   expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
+
+it.each([false, true])(
+  'follows workspace visibility only for the desktop history column (compact=%s)',
+  async (compact) => {
+    appearance.compact = compact;
+    render(<Fixture />);
+    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+    const history = screen.getByRole('navigation', { name: '会话历史' });
+    const link = await within(history).findByRole('link', { name: '测试会话' });
+    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+    else link.focus();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开标签页' }));
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    expect(document.activeElement).not.toBe(link);
+    if (!compact) expect(history.hasAttribute('inert')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
+    if (compact) {
+      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    } else {
+      expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+      expect(within(history).getByRole('link', { name: '测试会话' })).toBe(link);
+      expect(history.hasAttribute('inert')).toBe(false);
+    }
+  }
+);
+
 it.each(['ios', 'android'])(
   'closes the %s drawer after selecting a conversation and restores the content',
   async (style) => {

@@ -223,9 +223,11 @@ export default function SessionAgentDebugConversation({
             <section className="sess-history-group">
               <h2>{interfaceCopy('调试会话')}</h2>
               {debugHistory.isLoading ? (
-                <StatusNotice as="p" tone="loading" className="sess-history-empty" role="status">
-                  {interfaceCopy('读取中…')}
-                </StatusNotice>
+                <ContentState
+                  busy
+                  title={interfaceCopy('读取中…')}
+                  className="sess-history-empty"
+                />
               ) : debugHistory.error ? (
                 <StatusNotice as="p" tone="error" className="sess-history-empty" role="alert">
                   {interfaceCopy('调试历史读取失败')}
@@ -304,6 +306,7 @@ export default function SessionAgentDebugConversation({
             <History size={17} />
           </ControlButton>
           <ControlButton
+            variant="outlined"
             htmlType="button"
             className="sess-text-button"
             disabled={busy || !sessionId}
@@ -333,6 +336,7 @@ export default function SessionAgentDebugConversation({
               onSurfaceApplied={session.refresh}
               hasOlder={session.hasOlder}
               loadingOlder={session.loadingOlder}
+              olderHistoryFailed={session.olderHistoryFailed}
               onLoadOlder={session.loadOlder}
             />
           )}
@@ -370,7 +374,7 @@ export default function SessionAgentDebugConversation({
                   tone="error"
                   title={connectionRequests.error}
                   actions={
-                    <ControlButton onClick={() => void connectionRequests.refresh()}>
+                    <ControlButton type="primary" onClick={() => void connectionRequests.refresh()}>
                       {interfaceCopy('重试')}
                     </ControlButton>
                   }

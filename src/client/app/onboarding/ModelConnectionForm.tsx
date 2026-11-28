@@ -601,11 +601,24 @@ export function ModelSetupWizard({
               {
                 validator: (_, value: string) => {
                   if (!value?.trim()) return Promise.resolve();
-                  if (/^https?:\/\//i.test(value.trim()) && isProviderEndpoint(value))
-                    return Promise.resolve();
-                  return Promise.reject(
-                    new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
-                  );
+                  const trimmed = value.trim();
+                  if (!/^https?:\/\//i.test(trimmed) || !isProviderEndpoint(trimmed))
+                    return Promise.reject(
+                      new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
+                    );
+                  // Saving strips trailing slashes, so judge the same normalized
+                  // path here; otherwise `…/chat/completions/` would slip past and
+                  // only surface later as an opaque discovery failure.
+                  const path = new URL(trimmed).pathname.replace(/\/+$/, '');
+                  if (/\/(chat\/completions|messages|responses|models)$/i.test(path))
+                    return Promise.reject(
+                      new Error(
+                        interfaceCopy(
+                          '请填写基础地址（如 https://api.example.com/v1），不要包含 /chat/completions 等具体接口路径'
+                        )
+                      )
+                    );
+                  return Promise.resolve();
                 }
               }
             ]}

@@ -66,7 +66,7 @@ async function fixture(native = false, strategy = 'office-current-run-v1') {
     const args = f.trace.invocation.arguments;
     const evidence: RunToolEvidence = {
       callId: `canonical-${i}`,
-      tool: 'session.office',
+      tool: 'office.use',
       arguments: {
         content: native ? JSON.stringify(JSON.parse(args), null, 2) : args,
         encoding: native ? 'stored-json' : 'recorded-json'
@@ -82,9 +82,9 @@ async function fixture(native = false, strategy = 'office-current-run-v1') {
       {
         role: 'assistant',
         content: '',
-        toolCalls: [{ id, name: 'session.office', arguments: args }]
+        toolCalls: [{ id, name: 'office.use', arguments: args }]
       },
-      { role: 'tool', content, toolCallId: id, ...(native ? {} : { toolName: 'session.office' }) }
+      { role: 'tool', content, toolCallId: id, ...(native ? {} : { toolName: 'office.use' }) }
     );
   }
   const runs = {
@@ -290,7 +290,7 @@ describe('current Run Office working window', () => {
                   reference: 'source',
                   callId: 'source',
                   toolCallId: 'call-0',
-                  tool: 'session.office',
+                  tool: 'office.use',
                   content: f.transcript[2]!.content,
                   digest: historyContentDigest(f.transcript[2]!.content),
                   arguments: mode === 'arguments' ? '{}' : f.trace.invocation.arguments
@@ -563,7 +563,7 @@ describe('current Run Office working window', () => {
                       toolCalls: [
                         {
                           id: `write-${writes}`,
-                          name: 'session.office',
+                          name: 'office.use',
                           arguments: f.trace.invocation.arguments
                         }
                       ]
@@ -573,7 +573,7 @@ describe('current Run Office working window', () => {
             },
             [
               {
-                id: 'session.office',
+                id: 'office.use',
                 version: '1.0.0',
                 sideEffect: 'idempotent',
                 inputSchema: { type: 'object' },
@@ -614,11 +614,7 @@ describe('current Run Office working window', () => {
           {
             idempotencyKey: 'current-window',
             prompt: '保留用户约束',
-            tools: [
-              'agent.result',
-              'session.office',
-              ...(combined ? ['session.evidence.read'] : [])
-            ]
+            tools: ['agent.result', 'office.use', ...(combined ? ['session.evidence.read'] : [])]
           },
           // This fixture authorizes its four in-memory writes; approval behavior has its own suite.
           {
@@ -688,16 +684,14 @@ describe('current Run Office working window', () => {
         );
       f.run.binding = {
         ...f.run.binding!,
-        tools: [
-          'agent.result',
-          'session.office',
-          ...(combined ? ['session.evidence.read'] : [])
-        ].map((capability) => ({
-          capability,
-          capabilityVersion: '1.0.0',
-          plugin: null,
-          operations: []
-        }))
+        tools: ['agent.result', 'office.use', ...(combined ? ['session.evidence.read'] : [])].map(
+          (capability) => ({
+            capability,
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: []
+          })
+        )
       };
       let writes = 0;
       const seen: ModelGenerateRequest[] = [];
@@ -720,7 +714,7 @@ describe('current Run Office working window', () => {
         // The test exercises context persistence, not model behavior or user approval.
         generation.internalContext().provide('approval', {
           check: async (execution) =>
-            ['session.office', 'session.evidence.read', 'agent.result'].includes(execution.name)
+            ['office.use', 'session.evidence.read', 'agent.result'].includes(execution.name)
               ? { kind: 'allow' as const }
               : { kind: 'deny' as const, reason: 'outside Office context fixture grant' },
           request: async () => {
@@ -740,7 +734,7 @@ describe('current Run Office working window', () => {
                     toolCalls: [
                       {
                         id: `native-write-${writes}`,
-                        name: 'session.office',
+                        name: 'office.use',
                         arguments: f.trace.invocation.arguments
                       }
                     ]
@@ -770,7 +764,7 @@ describe('current Run Office working window', () => {
             specs: [
               ...specs,
               {
-                id: 'session.office',
+                id: 'office.use',
                 description: 'Office fixture',
                 sideEffect: 'idempotent',
                 schema: {
@@ -781,7 +775,7 @@ describe('current Run Office working window', () => {
             ],
             runFor: async () => f.run,
             invoke: async (id) => {
-              if (id !== 'session.office') throw new Error('unexpected read');
+              if (id !== 'office.use') throw new Error('unexpected read');
               return { ...f.trace.result, version: ++writes };
             }
           })

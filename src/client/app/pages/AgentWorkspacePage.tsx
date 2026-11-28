@@ -62,7 +62,7 @@ export default function AgentWorkspacePage() {
           tone="error"
           title={interfaceCopy('无法加载智能体安装信息')}
           actions={
-            <Button type="text" onClick={() => void installationsQuery.refetch()}>
+            <Button type="primary" onClick={() => void installationsQuery.refetch()}>
               {interfaceCopy('重试')}
             </Button>
           }

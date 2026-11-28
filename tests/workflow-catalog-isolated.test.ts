@@ -19,8 +19,9 @@ import { registerWorkflowCatalogRoutes } from '../apps/api/src/workflow-catalog.
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 // Storage and publication metadata only. No workflow execution or model substitute.
+const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 for (const driver of ['sqlite', 'postgres'] as const) {
-  const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
+  const test = driver === 'postgres' && !existsSync(databaseConfig) ? it.skip : it;
   test(`${driver}: real catalog pages, owner isolation, publication and revocation`, async () => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-catalog-'));
     const cleanup: (() => Promise<unknown>)[] = [() => rm(root, { recursive: true, force: true })];
@@ -31,7 +32,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         cleanup.push(() => db.close());
         store = await SqliteAgentPlatformStore.open(db);
       } else {
-        const config = await loadConfig('.local/test-database.yaml');
+        const config = await loadConfig(databaseConfig);
         if (!config.database) throw new Error('Isolated test database required');
         const schema = `workflow_catalog_${randomBytes(6).toString('hex')}`;
         const pool = createPool(boundedTestDatabase(config.database, schema), () => {});

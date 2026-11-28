@@ -1,6 +1,8 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button, InlineTabs, Input } from '@keeco/components/basic';
+import { Button, IconButton, InlineTabs, Input } from '@keeco/components/basic';
+import { ChevronLeft } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type {
@@ -121,9 +123,11 @@ export function WorkflowDebugPage({
   return (
     <section className="workflow-console-debug" aria-label={interfaceCopy('工作流调试')}>
       <div className="workflow-console-editor-bar">
-        <Button type="text" onClick={onBack}>
-          {interfaceCopy('返回列表')}
-        </Button>
+        <IconButton
+          label={interfaceCopy('返回列表')}
+          icon={<ChevronLeft size={20} aria-hidden />}
+          onClick={onBack}
+        />
         <h1>
           {workflowName} · {interfaceCopy('调试')}
         </h1>
@@ -298,12 +302,7 @@ function DebugHistory({
     (item) =>
       item.workflowId === workflowId && item.runtimeAuthority === 'debug' && item.depth === 0
   );
-  if (query.isLoading)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取调试历史')}
-      </StatusNotice>
-    );
+  if (query.isLoading) return <ContentState busy title={interfaceCopy('正在读取调试历史')} />;
   return (
     <div className="workflow-console-debug-history" aria-label={interfaceCopy('调试历史')}>
       {items.map((item) => (

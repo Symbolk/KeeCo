@@ -41,6 +41,7 @@ export interface HostStatusSnapshot {
 }
 
 export interface HostBridge {
+  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserDisplay;
   readonly localFiles?: DesktopLocalFiles;
   acquireCaptureWakeLock?(): Promise<number>;
   releaseCaptureWakeLock?(id: number): Promise<void>;

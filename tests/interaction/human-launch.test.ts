@@ -261,7 +261,7 @@ it('reports failed browser navigation without leaking a live resource and permit
     navigate: vi
       .fn()
       .mockRejectedValueOnce(new Error('page.goto: network failure'))
-      .mockResolvedValue(undefined)
+      .mockResolvedValue({ url: 'https://example.test/', revision: 1 })
   });
   const browser = { provider, nodeId: newEntityId(), maxLive: 1 };
   const launch = createHumanInteractionLauncher({ ...f.input, browser });
@@ -276,4 +276,40 @@ it('reports failed browser navigation without leaking a live resource and permit
   const resource = await launch(f.principal, request);
   expect(resource.kind).toBe('browser');
   expect(await f.store.countResourcesByNode(browser.nodeId, ['ready', 'active'])).toBe(1);
+});
+
+it('lets a second browser navigate while the first waits for its response and still enforces capacity', async () => {
+  const f = setup();
+  const slowUrl = 'https://slow.example.test/';
+  const fastUrl = 'https://fast.example.test/';
+  const committedUrl = 'https://fast.example.test/redirected';
+  const started = Promise.withResolvers<void>();
+  const slow = Promise.withResolvers<{ url: string; revision: number }>();
+  const provider = Object.assign(f.provider, {
+    noteBinding: vi.fn(),
+    navigate: vi.fn(async (_binding, url: string) => {
+      if (url !== slowUrl) return { url: committedUrl, revision: 1 };
+      started.resolve();
+      return slow.promise;
+    })
+  });
+  const recordBrowserPage = vi.fn(async () => {});
+  const launch = createHumanInteractionLauncher({
+    ...f.input,
+    browser: { provider, nodeId: newEntityId(), maxLive: 2 },
+    recordBrowserPage
+  });
+  const first = launch(f.principal, { kind: 'browser', url: slowUrl });
+  try {
+    await started.promise;
+    const second = await launch(f.principal, { kind: 'browser', url: fastUrl });
+    expect(second.url).toBe(committedUrl);
+    expect(recordBrowserPage).toHaveBeenCalledWith(second.resourceId, committedUrl);
+    await expect(launch(f.principal, { kind: 'browser', url: fastUrl })).rejects.toThrow(
+      '此设备已达到并发上限'
+    );
+  } finally {
+    slow.resolve({ url: slowUrl, revision: 1 });
+    await first;
+  }
 });

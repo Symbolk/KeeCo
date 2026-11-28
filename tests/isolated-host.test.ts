@@ -294,6 +294,25 @@ describe('isolated plugin host', () => {
     expect(receipt.output).toBeUndefined();
   });
 
+  it('rejects JSON primitive and array lines on fd 3 without crashing the host', async () => {
+    const target = makeTarget(
+      [
+        { id: 'sbx.abuse', entry: `${FIXTURES}protocol-abuse.mjs` },
+        { id: 'sbx.echo', entry: `${FIXTURES}echo.mjs` }
+      ],
+      { timeoutMs: 3_000 }
+    );
+    targets.push(target);
+    for (const mode of ['null', 'number', 'array']) {
+      const receipt = await target.execute(makeCommand('sbx.abuse', { mode }));
+      expect(receipt.outcome).toBe('failed');
+      expect(receipt.error?.code).toBe('sandbox_protocol');
+      expect(receipt.output).toBeUndefined();
+      const after = await target.execute(makeCommand('sbx.echo', { text: `after-${mode}` }));
+      expect(after.outcome).toBe('succeeded');
+    }
+  });
+
   it(
     POSIX ? 'kills timeout grandchildren with the process tree' : 'skips tree-kill on non-POSIX',
     async (ctx) => {

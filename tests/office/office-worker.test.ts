@@ -230,12 +230,14 @@ describe('bounded compute worker host', () => {
     // The spin still exceeds it by 40x; ordinary recovery must not race a 120ms cold start.
     const host = makeHost({ computeTimeoutMs: 1500 });
     await expect(host.run({ operation: '__spin', spinMs: 60_000 })).rejects.toThrow(/time budget/);
+    expect(host.liveWorkerCount).toBe(0);
     // The worker actually exited: the next compute still works.
     const again = await host.run<{ metadata: { slides: unknown[] } }>({
       operation: 'inspect',
       content: createPresentation('after spin')
     });
     expect(again.metadata.slides.length).toBeGreaterThan(0);
+    expect(host.liveWorkerCount).toBe(0);
   });
 
   test('an aborted compute is terminated, not left running', async () => {
@@ -244,6 +246,7 @@ describe('bounded compute worker host', () => {
     const job = host.run({ operation: '__spin', spinMs: 30_000 }, controller.signal);
     setTimeout(() => controller.abort(), 50);
     await expect(job).rejects.toThrow(/aborted/);
+    expect(host.liveWorkerCount).toBe(0);
   });
 
   test('dispose drains the queue and rejects later runs', async () => {
@@ -264,5 +267,50 @@ describe('bounded compute worker host', () => {
     const thirdResult = (await third) as Error;
     expect(String(thirdResult.message ?? thirdResult)).toMatch(/queue is full/);
     await Promise.all([first, second]).catch(() => undefined);
+  });
+
+  test('retires worker threads after each completed or failed compute job without leaking', async () => {
+    const host = makeHost({ maxWorkers: 2, computeTimeoutMs: 5_000 });
+    const content = createPresentation('retire');
+    for (let i = 0; i < 5; i++) {
+      const result = await host.run<{ metadata: { slides: unknown[] } }>({
+        operation: 'inspect',
+        content
+      });
+      expect(result.metadata.slides.length).toBeGreaterThan(0);
+      expect(host.liveWorkerCount).toBe(0);
+    }
+
+    await expect(
+      host.run({
+        operation: 'inspect',
+        format: 'docx',
+        content: Buffer.from('not-a-valid-zip')
+      })
+    ).rejects.toThrow();
+    expect(host.liveWorkerCount).toBe(0);
+
+    const recovered = await host.run<{ metadata: { slides: unknown[] } }>({
+      operation: 'inspect',
+      content
+    });
+    expect(recovered.metadata.slides.length).toBeGreaterThan(0);
+    expect(host.liveWorkerCount).toBe(0);
+  });
+
+  test('bounded concurrency waits for retiring workers and dispose drains cleanly on settlement', async () => {
+    const host = makeHost({ maxWorkers: 1, queueLimit: 4, computeTimeoutMs: 5_000 });
+    const content = createPresentation('drain');
+    const results = await Promise.all([
+      host.run<{ metadata: { slides: unknown[] } }>({ operation: 'inspect', content }),
+      host.run<{ metadata: { slides: unknown[] } }>({ operation: 'inspect', content }),
+      host.run<{ metadata: { slides: unknown[] } }>({ operation: 'inspect', content })
+    ]);
+    expect(results).toHaveLength(3);
+    expect(host.liveWorkerCount).toBe(0);
+
+    const inFlight = host.run({ operation: 'inspect', content });
+    await Promise.allSettled([inFlight, host.dispose()]);
+    expect(host.liveWorkerCount).toBe(0);
   });
 });

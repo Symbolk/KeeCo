@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileAudioPlayer } from '@keeco/components/advanced/resourceDocument/FilePlayback';
@@ -838,11 +839,7 @@ function MeetingRecordContent({
                 label: `${new Date(entry.at).toLocaleString()}${entry.final ? ' · 会后整理' : ''}`
               }))}
             />
-            {historyLoading ? (
-              <StatusNotice as="p" tone="loading" role="status">
-                正在读取整理记录…
-              </StatusNotice>
-            ) : null}
+            {historyLoading ? <ContentState busy title={'正在读取整理记录…'} /> : null}
             {historyError ? (
               <StatusNotice as="p" tone="error" role="alert">
                 {historyError}

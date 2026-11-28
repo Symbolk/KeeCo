@@ -11,7 +11,12 @@ import { createPool } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/plugins/sessions';
 import { createPgMeetingStore } from '@keeco/plugins/meeting';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
-import { sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
+import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
+import {
+  expectMeetingToolProbe,
+  meetingToolProbeReply,
+  removedMeetingTool
+} from './helpers/meeting-tool-probe.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -19,13 +24,22 @@ afterEach(async () => {
 });
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
-  'recovers saved meeting research and reads evidence in an independent worker with API offline',
+  'runs meeting organization and recovers read-only research in an independent worker with API offline',
   async () => {
     const observed: string[] = [];
+    const offeredNames = new Set<string>();
     const model = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
+      for (const entry of body.tools ?? []) offeredNames.add(entry.function.name);
+      if (JSON.stringify(body.messages).includes('meeting.organize')) {
+        const reply =
+          meetingToolProbeReply(body, 'wire') ??
+          meetingModelReply(body, { notes: 'Worker 已整理原文' });
+        sendMeetingModelReply(res, body, reply);
+        return;
+      }
       const tool = (name: string) =>
         body.tools?.find(
           (entry: { function: { name: string } }) =>
@@ -48,16 +62,16 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         (page: { section?: string }) => page.section === 'transcript'
       );
       observed.push(seen);
-      const operation = !tool('session.meeting.read')
+      const operation = !tool('meeting.transcript.read')
         ? 'tools.load'
         : !hasQuestions
-          ? 'session.meeting.read'
+          ? 'meeting.transcript.read'
           : !hasTranscript
-            ? 'session.meeting.read'
+            ? 'meeting.transcript.read'
             : null;
       const args =
         operation === 'tools.load'
-          ? { names: ['session.meeting.read'] }
+          ? { names: ['meeting.transcript.read'] }
           : !hasQuestions
             ? { section: 'questions', revision: 1 }
             : { section: 'transcript', through: 1 };
@@ -140,6 +154,35 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       { action: 'state', status: 'ended', durationMs: 1 }
     ])
       expect((await post(path, payload)).statusCode).toBe(200);
+    const organizerSessionId = newEntityId();
+    await new PgSessionStore(sessionPool).createSession({
+      sessionId: organizerSessionId,
+      tenantId: me.tenantId,
+      workspaceId: world.config.runtime.workspaceId,
+      ownerType: 'human',
+      ownerId: me.id,
+      title: '隔离后台会议整理',
+      now: new Date()
+    });
+    const organizerPath = `/api/v1/sessions/${organizerSessionId}/meeting`;
+    for (const payload of [
+      { action: 'start' },
+      { action: 'append', position: 1, elapsedMs: 1, text: '这是 Worker 验证的会议原文。' },
+      { action: 'state', status: 'ended', durationMs: 1 }
+    ]) {
+      const response = await post(organizerPath, payload);
+      expect(response.statusCode, response.body).toBe(200);
+    }
+    // The API admits the real plugin request; only the separate worker may execute it.
+    await world.built.runtime.context.agentRuns.runs.quiesce();
+    const submitted = await post(organizerPath, {
+      action: 'analyze',
+      modelId: selected.json().data.id
+    });
+    expect(submitted.statusCode, submitted.body).toBe(200);
+    const organizerInputId = submitted.json().meeting.task.inputId;
+    expect(organizerInputId).toBeTruthy();
+    expect(offeredNames.size).toBe(0);
     await world.app.close();
     // Simulate a final revision committed just before process loss; there is no
     // follow-up token/input yet. Only the independent worker can prepare/admit it.
@@ -229,12 +272,16 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         );
       });
     const savedTask = (await store.read(sessionId))!.meeting.research!.task!;
-    const run = await new PgRunStore(world.pool).getRunByIdempotency(
-      { tenantId: me.tenantId, workspaceId: world.config.runtime.workspaceId },
-      `session-input:${savedTask.inputId}`
-    );
+    const runs = new PgRunStore(world.pool);
+    const scope = { tenantId: me.tenantId, workspaceId: world.config.runtime.workspaceId };
+    const run = await runs.getRunByIdempotency(scope, `session-input:${savedTask.inputId}`);
     expect(run?.output).toContain('考拉 · 会后思考');
     expect(observed.some((value) => value.includes('价格是否造成流失'))).toBe(true);
+    const researchTools = run?.binding?.tools.map((tool) => tool.capability) ?? [];
+    expect(researchTools).toContain('meeting.transcript.read');
+    expect(researchTools).not.toContain('meeting.notes.update');
+    expect(researchTools).not.toContain('meeting.transcript.wait');
+    expect(researchTools.filter(removedMeetingTool)).toEqual([]);
     expect((await store.read(sessionId))?.meeting.research?.task?.inputId).toBeTruthy();
     expect(
       (
@@ -244,6 +291,24 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         )
       ).rows
     ).toHaveLength(1);
+    const organizer = () => runs.getRunByIdempotency(scope, `session-input:${organizerInputId}`);
+    await expect
+      .poll(async () => (await organizer())?.status, {
+        timeout: 45000,
+        message: 'Independent worker must execute the accepted organizer input'
+      })
+      .toBe('succeeded');
+    const organized = (await organizer())!;
+    expect(
+      organized.binding?.tools.map((tool) => tool.capability).filter(removedMeetingTool)
+    ).toEqual([]);
+    expect([...offeredNames].filter(removedMeetingTool)).toEqual([]);
+    await expectMeetingToolProbe(world.pool, organized.id, 'wire');
+    const workerMeeting = (await store.read(organizerSessionId))?.meeting;
+    expect(workerMeeting?.finalized).toBe(true);
+    expect(workerMeeting?.digest.notes).toEqual([
+      expect.objectContaining({ text: 'Worker 已整理原文', sources: [1] })
+    ]);
   },
-  90000
+  120000
 );

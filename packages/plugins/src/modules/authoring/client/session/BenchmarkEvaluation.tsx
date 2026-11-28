@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
@@ -229,9 +230,7 @@ export function BenchmarkEvaluation({
             {error}
           </StatusNotice>
         ) : !receipt || receipt.id !== selected?.id ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取测试结果…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取测试结果…')} />
         ) : (
           <div className="sess-benchmark-receipt">
             <p className="sess-benchmark-muted">{resultLabel(selected?.label ?? '')}</p>

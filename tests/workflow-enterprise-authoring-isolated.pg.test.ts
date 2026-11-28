@@ -3,8 +3,8 @@ import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
-  'binds enterprise workflows to the managing member and refuses use-only access to another member’s draft',
+it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
+  'uses enterprise management authority for workflow and agent publication',
   async () => {
     const world = await cloudCredentialWorld();
     try {
@@ -63,7 +63,18 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         method: 'POST',
         url: base + '?' + target,
         headers,
-        payload: { name: 'Enterprise draft' }
+        payload: {
+          name: 'Enterprise draft',
+          spec: {
+            apiVersion: 'workflow.tlaic.io/v1alpha1',
+            kind: 'Workflow',
+            metadata: { key: 'enterprise-draft', name: 'Enterprise draft' },
+            graph: { nodes: [{ id: 'extract', kind: 'tool', name: 'Extract' }], controlEdges: [] },
+            triggerContract: {
+              triggers: [{ id: 'manual', kind: 'manual' }]
+            }
+          }
+        }
       });
       expect(created.statusCode, created.body).toBe(201);
       const workflowId = created.json().id;
@@ -83,6 +94,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const use = { cookie: member.cookie, origin };
       for (const request of [
         { method: 'GET', url: base + '/draft' + query },
+        { method: 'GET', url: base + '/releases' + query },
+        { method: 'POST', url: base + '/candidates' + query },
+        { method: 'POST', url: base + '/releases/revocations' + query },
         {
           method: 'POST',
           url: base + '/draft/save' + query,
@@ -102,6 +116,122 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       );
       const approvers = await world.app.inject({ url: base + '/approvers?' + target, headers });
       expect(approvers.statusCode, approvers.body).toBe(200);
+
+      const operation = (path: string, values: Record<string, string> = {}, payload?: object) =>
+        world.app.inject({
+          method: 'POST',
+          url:
+            base +
+            path +
+            '?' +
+            new URLSearchParams({ workflowId, enterpriseId: tenantId, ...values }),
+          headers,
+          ...(payload ? { payload } : {})
+        });
+      const candidate = await operation('/candidates');
+      expect(candidate.statusCode, candidate.body).toBe(201);
+      const candidateId = candidate.json().candidate.id as string;
+      const evidence = await operation('/candidates/validations', { candidateId });
+      expect(evidence.statusCode, evidence.body).toBe(200);
+      expect(evidence.json()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ result: 'passed' })])
+      );
+      const admission = await operation('/candidates/admission-decisions', { candidateId });
+      expect(admission.statusCode, admission.body).toBe(201);
+      expect(admission.json().decision.outcome).toBe('approved');
+      const published = await operation(
+        '/releases',
+        {},
+        {
+          revisionId: admission.json().revision.id,
+          channel: 'stable',
+          environmentId: 'production'
+        }
+      );
+      expect(published.statusCode, published.body).toBe(201);
+      const releaseId = published.json().release.id as string;
+      const directory = async () => {
+        const rows = await world.app.inject({ url: base + '?' + target, headers });
+        expect(rows.statusCode, rows.body).toBe(200);
+        return (rows.json() as Array<{ id: string }>).find((row) => row.id === workflowId);
+      };
+      expect(await directory()).toMatchObject({
+        releaseStatus: 'stable',
+        latestRelease: { id: releaseId },
+        graph: { nodeCount: 1 }
+      });
+      const revoked = await operation(
+        '/releases/revocations',
+        { releaseId },
+        { reasonCode: 'test' }
+      );
+      expect(revoked.statusCode, revoked.body).toBe(200);
+      expect(await directory()).toMatchObject({ releaseStatus: 'revoked', latestRelease: null });
+
+      const agentBase = '/api/v1/agents';
+      const agent = await world.app.inject({
+        method: 'POST',
+        url: agentBase + '?' + target,
+        headers,
+        payload: {
+          name: 'Enterprise agent',
+          spec: {
+            apiVersion: 'agent.tlaic.io/v1alpha1',
+            kind: 'Agent',
+            metadata: { key: 'enterprise-agent', name: 'Enterprise agent' },
+            instructions: { system: 'You help users.' },
+            graph: { nodes: [], controlEdges: [] },
+            executionRequirements: {
+              deploymentTarget: 'platform',
+              sandboxProvider: '',
+              networkPolicy: 'isolated'
+            },
+            triggerContract: { triggers: [{ id: 't1', kind: 'conversation' }] }
+          }
+        }
+      });
+      expect(agent.statusCode, agent.body).toBe(201);
+      const agentId = agent.json().id as string;
+      const agentQuery = '?agentId=' + agentId + '&' + target;
+      const built = await world.app.inject({
+        method: 'POST',
+        url: agentBase + '/candidates/build' + agentQuery,
+        headers,
+        payload: { expectedDraftVersion: 1 }
+      });
+      expect(built.statusCode, built.body).toBe(201);
+      const agentApproval = await world.app.inject({
+        method: 'POST',
+        url:
+          agentBase +
+          '/candidates/admission-decisions' +
+          agentQuery +
+          '&candidateId=' +
+          built.json().candidate.id,
+        headers,
+        payload: {}
+      });
+      expect(agentApproval.statusCode, agentApproval.body).toBe(201);
+      expect(agentApproval.json().decision.outcome, agentApproval.body).toBe('approved');
+      const publishAgent = (requestHeaders: typeof headers) =>
+        world.app.inject({
+          method: 'POST',
+          url: agentBase + '/releases' + agentQuery,
+          headers: requestHeaders,
+          payload: {
+            revisionId: agentApproval.json().revision.id,
+            channel: 'stable',
+            publicationTarget: 'enterprise'
+          }
+        });
+      expect((await publishAgent({ ...headers, origin: 'http://other.example' })).statusCode).toBe(
+        403
+      );
+      const enterpriseRelease = await publishAgent(headers);
+      expect(enterpriseRelease.statusCode, enterpriseRelease.body).toBe(201);
+      const release = enterpriseRelease.json();
+      expect(release).toMatchObject({ agentId, channel: 'stable' });
+      expect(release).not.toHaveProperty('store');
     } finally {
       await world.close();
     }

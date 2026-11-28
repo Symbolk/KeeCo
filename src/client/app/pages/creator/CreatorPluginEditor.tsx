@@ -315,7 +315,7 @@ export function CreatorPluginEditor({
             {view === 'manifest' ? (
               <MultilineInput
                 aria-label="keeco.yaml"
-                className="creator-plugin-manifest"
+                monospace
                 value={manifest}
                 rows={24}
                 spellCheck={false}

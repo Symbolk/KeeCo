@@ -3324,6 +3324,38 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
+  test.each(['SalesTable', 'salestable', 'SalesTableOther'])(
+    'checks a pivot cache table-name source before deleting its sheet (%s)',
+    (name) => {
+      const original = new OoxmlPackage(ownedObjectsWorkbook());
+      const source = original.replaceParts({
+        'xl/_rels/workbook.xml.rels': bytes(
+          new TextDecoder()
+            .decode(original.part('xl/_rels/workbook.xml.rels'))
+            .replace(
+              '</Relationships>',
+              `<Relationship Id="rIdPivot" Type="${REL}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>`
+            )
+        ),
+        'xl/pivotCache/pivotCacheDefinition1.xml': bytes(
+          `<pivotCacheDefinition xmlns="${SHEET}"><cacheSource type="worksheet"><worksheetSource name="${name}"/></cacheSource></pivotCacheDefinition>`
+        )
+      });
+      const engine = new XlsxFormatEngine();
+      const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      if (name === 'SalesTableOther') {
+        expect(sheets[0]).not.toHaveProperty('deleteBlocked');
+        expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).not.toThrow();
+      } else {
+        expect(sheets[0]!.deleteBlocked).toBe(true);
+        expect(String(sheets[0]!.deleteReason)).toContain('SalesTable');
+        expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+          /SalesTable/
+        );
+      }
+    }
+  );
+
   test('blocks deleting a worksheet whose table other formulas still use', () => {
     const engine = new XlsxFormatEngine();
     const original = new OoxmlPackage(ownedObjectsWorkbook());

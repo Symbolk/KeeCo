@@ -2291,17 +2291,22 @@ function structuredReferenceToRemovedTable(
   for (const part of carriers) {
     if (removed.has(part) || !archive.has(part)) continue;
     const candidates: string[] = [];
+    let sourceTable: string | undefined;
     walkElements(parseXml(archive.part(part)), (element) => {
       // A pivot cache can source a table by name instead of a sheet.
-      if (element.localName === 'worksheetSource') {
+      if (element.ns === SHEET && element.localName === 'worksheetSource') {
         const name = attr(element, 'name');
-        if (name) candidates.push(name);
+        if (name)
+          sourceTable ??= tables.find(
+            (table) => table.toLocaleLowerCase('en-US') === name.toLocaleLowerCase('en-US')
+          );
       }
       if (formulaElements.has(element.localName) && element.end !== element.openEnd)
         candidates.push(text(element));
       for (const attribute of element.attrs)
         if (referenceAttributes.has(attribute.localName)) candidates.push(attribute.value);
     });
+    if (sourceTable) return sourceTable;
     for (const value of candidates)
       if (mentioned.test(value))
         return tables.find((table) => new RegExp(`${escape(table)}\\[`, 'i').test(value));

@@ -45,6 +45,8 @@ export interface ModelMessage {
   contentParts?: readonly ModelContentPart[];
   toolCallId?: string;
   toolName?: string;
+  /** Set on an unsuccessful tool receipt. Absent for older or successful messages. */
+  isError?: true;
   /**
    * Assistant entries since transcript version 2: the model-emitted tool calls
    * verbatim. This is the persistent tool-call contract (R06) — protocol

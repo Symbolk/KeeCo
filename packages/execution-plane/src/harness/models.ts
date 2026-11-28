@@ -806,7 +806,8 @@ function mapNativeModelParts(
         transcript.push({
           role: 'tool',
           ...mapContent(blocks, 'tool'),
-          ...(typeof callId === 'string' ? { toolCallId: callId } : {})
+          ...(typeof callId === 'string' ? { toolCallId: callId } : {}),
+          ...(message.role === 'tool' && message.isError === true ? { isError: true } : {})
         });
         break;
       }

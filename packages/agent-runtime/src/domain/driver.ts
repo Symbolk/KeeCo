@@ -434,7 +434,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
               ? { contentParts: [{ type: 'text' as const, text: outcome.output }, ...media] }
               : {};
           })()
-        : {}),
+        : { isError: true as const }),
       content: outcome ? outcome.output : 'tool result unavailable',
       toolCallId: pending.toolCallId,
       toolName: pending.name

@@ -1041,4 +1041,81 @@ export class SqliteAutomationStore implements AutomationStore {
       return true;
     });
   }
+  async nextWorkAt(after?: number): Promise<number | null> {
+    let earliest: number | null = null;
+    const push = (value: number | null | undefined) => {
+      if (
+        value !== null &&
+        value !== undefined &&
+        Number.isFinite(value) &&
+        (after === undefined || value > after)
+      ) {
+        earliest = earliest === null ? value : Math.min(earliest, value);
+      }
+    };
+    const parseIso = (value: unknown) => {
+      if (typeof value !== 'string') return;
+      const ms = Date.parse(value);
+      if (Number.isFinite(ms)) push(ms);
+    };
+    const afterIso = after === undefined ? null : new Date(after).toISOString();
+    const canonical = (
+      await this.db.query(
+        `SELECT ${nextDueAtUtcExpr} AS next_due_at FROM automation_tasks
+         WHERE ${activeTaskWhere}
+           AND ${nextDueAtUtcExpr} IS NOT NULL
+           AND (? IS NULL OR ${nextDueAtUtcExpr} > ?)
+         ORDER BY ${nextDueAtUtcExpr}, id
+         LIMIT 1`,
+        [afterIso, afterIso]
+      )
+    ).rows[0];
+    if (canonical) parseIso(canonical.next_due_at);
+    const { rows: legacy } = await this.db.query(
+      `SELECT facts FROM automation_tasks WHERE ${legacyDueWhere}`
+    );
+    for (const { facts } of legacy) {
+      const task = parseNonSqlJson<StoredTask>(facts);
+      if (task?.enabled && !task.deleted && typeof task.nextDueAt === 'string') {
+        parseIso(task.nextDueAt);
+      }
+    }
+    for (const task of await this.nonSqlTasks()) {
+      if (task?.enabled && !task.deleted && typeof task.nextDueAt === 'string') {
+        parseIso(task.nextDueAt);
+      }
+    }
+    const leaseUntilExpr =
+      "CASE WHEN json_valid(facts) AND json_type(facts, '$.leaseUntil') IN ('integer', 'real') THEN json_extract(facts, '$.leaseUntil') END";
+    const nextRunExpr = `max(${availableAtExpr}, coalesce(${leaseUntilExpr}, ${availableAtExpr}))`;
+    const runRow = (
+      await this.db.query(
+        `SELECT ${nextRunExpr} AS available_at FROM automation_runs
+         WHERE ${jsonFieldExpr('facts', '$.run.status')} IN ('pending', 'running')
+           AND ${availableAtExpr} IS NOT NULL
+           AND (${jsonType('$.leaseUntil')} = 'null' OR ${jsonType('$.leaseUntil')} IN ('integer', 'real'))
+           AND (? IS NULL OR ${nextRunExpr} > ?)
+         ORDER BY ${nextRunExpr}, id
+         LIMIT 1`,
+        [after ?? null, after ?? null]
+      )
+    ).rows[0];
+    if (runRow) {
+      push(normalizeAvailableAt(runRow.available_at as number | null | undefined));
+    }
+    for (const fallback of await this.nonSqlRuns(undefined, true)) {
+      const availableAt = normalizeAvailableAt(fallback.availableAt);
+      const validLease =
+        fallback.leaseUntil === null ||
+        (typeof fallback.leaseUntil === 'number' && Number.isFinite(fallback.leaseUntil));
+      if (isActiveRun(fallback) && availableAt !== null && validLease) {
+        const deadline =
+          typeof fallback.leaseUntil === 'number'
+            ? Math.max(availableAt, fallback.leaseUntil)
+            : availableAt;
+        push(deadline);
+      }
+    }
+    return earliest;
+  }
 }

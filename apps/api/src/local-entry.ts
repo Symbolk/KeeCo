@@ -11025,12 +11025,31 @@ export async function startPersonalLocal(
       ? { execution: runtime.context.personalLocalRuns.execution }
       : undefined);
   if (delegationOptions) {
+    let wakeRecovery: (() => void) | undefined;
+    const withDelegationWake = <T extends object>(target: T, methods: readonly (keyof T)[]): T => {
+      const methodSet = new Set<PropertyKey>(methods);
+      return new Proxy(target, {
+        get(t, prop) {
+          const value = Reflect.get(t, prop, t);
+          if (typeof value !== 'function') return value;
+          if (!methodSet.has(prop)) return value.bind(t);
+          return async (...args: unknown[]) => {
+            const result = await (value as (...a: unknown[]) => Promise<unknown>).apply(t, args);
+            wakeRecovery?.();
+            return result;
+          };
+        }
+      });
+    };
     delegationCommands = new SqliteDelegationCommands(database);
     await delegationCommands.initialize();
-    const inbox = new SqliteDelegationInboxStore(database, {
-      captureUnknownCancellations: Boolean(outboundSealer),
-      maxLiveOrders: 50
-    });
+    const inbox = withDelegationWake(
+      new SqliteDelegationInboxStore(database, {
+        captureUnknownCancellations: Boolean(outboundSealer),
+        maxLiveOrders: 50
+      }),
+      ['receiveOrder', 'receiveCancel', 'renewOrder']
+    );
     await inbox.initialize();
     // R16/R24 budget seam (A04 round 12): injected ledger wins; otherwise the
     // SQLite composition inserts A03's SqliteBudgetReservations over the SAME
@@ -11131,7 +11150,10 @@ export async function startPersonalLocal(
     // this recovery — no second ledger gets minted beside it. The 'delegations'
     // domain migrates strictly +1, so the outbox v2 store initializes between
     // the inbox (v1, above) and the usage ledger (v3).
-    const outbox = new SqliteDelegationOutboxStore(database);
+    const outbox = withDelegationWake(new SqliteDelegationOutboxStore(database), [
+      'recordOrder',
+      'markCancelRequested'
+    ]);
     delegationOutbox = outbox;
     await outbox.initialize();
     const usage = new SqliteDelegationUsageStore(database);
@@ -11429,19 +11451,33 @@ export async function startPersonalLocal(
     let outboundScanCursor: string | undefined;
     const RECONCILE_SESSION_PAGE = 50;
     const RECONCILE_ORDER_LIMIT = 50;
-    const reconcileRemoteOrders = async (tenantId: string): Promise<void> => {
+    const reconcileRemoteOrders = async (
+      tenantId: string
+    ): Promise<{ progressed: boolean; hasMore: boolean }> => {
       const resolved = await resolveDelegationInitiator();
-      if (!resolved) return;
+      if (!resolved) return { progressed: false, hasMore: false };
       const page = await sessions.delegations.scanSessionsWithOutboundDelegations(
         RECONCILE_SESSION_PAGE,
         outboundScanCursor
       );
       outboundScanCursor =
         page.length === RECONCILE_SESSION_PAGE ? page[page.length - 1]!.sessionId : undefined;
+      let progressed = false;
       for (const target of page) {
         if (target.tenantId !== tenantId) continue;
         try {
-          await resolved.initiator.reconcile({ tenantId }, target.sessionId, RECONCILE_ORDER_LIMIT);
+          const outcomes = await resolved.initiator.reconcile(
+            { tenantId },
+            target.sessionId,
+            RECONCILE_ORDER_LIMIT
+          );
+          if (
+            outcomes.some(
+              (o) => !['still_pending', 'unreachable', 'local_failure'].includes(o.outcome)
+            )
+          ) {
+            progressed = true;
+          }
         } catch (error) {
           // One session's store/transport failure must not stop the beat for
           // its siblings; the next pass retries it from the same enumeration.
@@ -11451,28 +11487,77 @@ export async function startPersonalLocal(
           );
         }
       }
+      return { progressed, hasMore: outboundScanCursor !== undefined };
     };
-    let recoveryTimer: ReturnType<typeof setInterval> | null = null;
+    let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+    let recoveryScheduledAt: number | undefined;
     let recoveryPass: Promise<unknown> | undefined;
+    let recoveryStopped = false;
+    const stopRecoveryTimer = () => {
+      recoveryStopped = true;
+      if (recoveryTimer) {
+        clearTimeout(recoveryTimer);
+        recoveryTimer = null;
+        recoveryScheduledAt = undefined;
+      }
+    };
     app.addHook('onClose', async () => {
-      if (recoveryTimer) clearInterval(recoveryTimer);
+      stopRecoveryTimer();
       await recoveryPass;
     });
     const recoveryIntervalMs =
       delegationOptions.recoveryIntervalMs ?? (peerDelegation ? 1000 : undefined);
     if (recoveryIntervalMs !== undefined) {
-      recoveryTimer = setInterval(() => {
-        if (recoveryPass) return;
+      const maxRecoveryIntervalMs =
+        delegationOptions.recoveryIntervalMs !== undefined ? recoveryIntervalMs : 15_000;
+      let recoveryDelayMs = recoveryIntervalMs;
+      let recoveryWakeRequested = false;
+      const scheduleRecovery = (delayMs: number) => {
+        if (recoveryStopped) return;
+        const bounded = Math.max(0, Math.ceil(delayMs));
+        const targetAt = Date.now() + bounded;
+        if (recoveryTimer && recoveryScheduledAt !== undefined && recoveryScheduledAt <= targetAt)
+          return;
+        if (recoveryTimer) clearTimeout(recoveryTimer);
+        recoveryScheduledAt = targetAt;
+        recoveryTimer = setTimeout(runRecoveryPass, bounded);
+        recoveryTimer.unref?.();
+      };
+      wakeRecovery = () => {
+        if (recoveryStopped) return;
+        recoveryDelayMs = recoveryIntervalMs;
+        if (recoveryPass) {
+          recoveryWakeRequested = true;
+          return;
+        }
+        scheduleRecovery(0);
+      };
+      const runRecoveryPass = () => {
+        if (recoveryStopped || recoveryPass) return;
+        if (recoveryTimer) {
+          clearTimeout(recoveryTimer);
+          recoveryTimer = null;
+          recoveryScheduledAt = undefined;
+        }
         // The passes are scoped to THIS host's singleton tenant — resolved,
         // not assumed; before first bootstrap there is no tenant and nothing
         // to do. fenceAndRecover (R09 old-owner convergence) is the second
         // beat uses the original handoff records and paired device identity.
         // A sealed source never resumes merely because its transport recovered.
+        let hasWork = false;
+        let hasMorePages = false;
+        let failed = false;
         recoveryPass = resolveActor()
           .then(async (actor) => {
             if (!actor) return;
-            await service.recover(actor.tenantId, 50);
-            await service.fenceAndRecover(actor.tenantId, 50);
+            const recovered = await service.recover(actor.tenantId, 50);
+            if (recovered.some((r) => !['live', 'waiting', 'unverifiable'].includes(r.outcome))) {
+              hasWork = true;
+            }
+            const fenced = await service.fenceAndRecover(actor.tenantId, 50);
+            if (fenced.some((r) => !['live', 'waiting', 'unverifiable'].includes(r.outcome))) {
+              hasWork = true;
+            }
             // A04 request 17: the terminal true-up rides the same beat —
             // pending reservations whose runs ended settle with their real
             // (or conservatively full) totals on every pass.
@@ -11481,14 +11566,32 @@ export async function startPersonalLocal(
             // target has not admitted yet (R01-safe re-send by the same key
             // and digest). Last on the beat so a transport stall can never
             // delay the target-side recover/fence passes above.
-            await reconcileRemoteOrders(actor.tenantId);
+            const outbound = await reconcileRemoteOrders(actor.tenantId);
+            if (outbound.progressed) hasWork = true;
+            if (outbound.hasMore) hasMorePages = true;
           })
-          .catch((error) => app.log.warn(error, 'delegation recovery pass failed'))
+          .catch((error) => {
+            failed = true;
+            app.log.warn(error, 'delegation recovery pass failed');
+          })
           .finally(() => {
             recoveryPass = undefined;
+            if (recoveryStopped) return;
+            if (recoveryWakeRequested) {
+              recoveryWakeRequested = false;
+              recoveryDelayMs = recoveryIntervalMs;
+              scheduleRecovery(0);
+            } else if ((hasWork || hasMorePages) && !failed) {
+              recoveryDelayMs = recoveryIntervalMs;
+              scheduleRecovery(recoveryIntervalMs);
+            } else {
+              const next = recoveryDelayMs;
+              recoveryDelayMs = Math.min(maxRecoveryIntervalMs, recoveryDelayMs * 2);
+              scheduleRecovery(next);
+            }
           });
-      }, recoveryIntervalMs);
-      recoveryTimer.unref?.();
+      };
+      scheduleRecovery(recoveryIntervalMs);
     }
     // A04 request 17: one true-up pass at boot, independent of the timer —
     // a restart holding a terminal run with a still-pending reservation
@@ -11511,8 +11614,7 @@ export async function startPersonalLocal(
       budget,
       budgetRecovery,
       stopRecovery() {
-        if (recoveryTimer) clearInterval(recoveryTimer);
-        recoveryTimer = null;
+        stopRecoveryTimer();
       }
     };
     delegationInitiator = resolveDelegationInitiator;

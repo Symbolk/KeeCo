@@ -104,6 +104,18 @@ export class PgVideoJobStore implements VideoJobStore {
     ).rows[0];
     return row ? decode(row) : null;
   }
+  async nextPollAt(_now: number, after?: number): Promise<number | null> {
+    const row = (
+      await this.pool.query(
+        `SELECT MIN(GREATEST(next_poll_at, COALESCE(lease_until, next_poll_at))) AS next_poll_at
+         FROM model_video_jobs
+         WHERE next_poll_at IS NOT NULL
+           AND ($1::bigint IS NULL OR GREATEST(next_poll_at, COALESCE(lease_until, next_poll_at)) > $1)`,
+        [after ?? null]
+      )
+    ).rows[0];
+    return row?.next_poll_at == null ? null : Number(row.next_poll_at);
+  }
   async save(job: VideoJob, now: number) {
     const result = await this.pool.query(
       `WITH updated AS (UPDATE model_video_jobs SET record=$4,version=version+1,next_poll_at=$5,lease_token=$6,lease_until=$7
@@ -219,6 +231,18 @@ export class SqliteVideoJobStore implements VideoJobStore {
       )
     ).rows[0];
     return row ? decode(row) : null;
+  }
+  async nextPollAt(_now: number, after?: number): Promise<number | null> {
+    const row = (
+      await this.db.query(
+        `SELECT MIN(MAX(next_poll_at, COALESCE(lease_until, next_poll_at))) AS next_poll_at
+         FROM model_video_jobs
+         WHERE next_poll_at IS NOT NULL
+           AND (? IS NULL OR MAX(next_poll_at, COALESCE(lease_until, next_poll_at)) > ?)`,
+        [after ?? null, after ?? null]
+      )
+    ).rows[0];
+    return row?.next_poll_at == null ? null : Number(row.next_poll_at);
   }
   async save(job: VideoJob, now: number) {
     const result = await this.db.transaction([

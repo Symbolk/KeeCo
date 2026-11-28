@@ -51,7 +51,10 @@ export class ExternalPublicationService {
   readonly source: ExternalPublicationSource;
   private readonly bytes: ExternalPublicationArtifacts;
   private disposed = false;
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private started = false;
+  private wakeRequested = false;
+  private idleDelayMs = 1000;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private active: Promise<boolean> | undefined;
   private controller: AbortController | undefined;
   private activeJob: string | undefined;
@@ -208,6 +211,7 @@ export class ExternalPublicationService {
         s.leaseUntil = null;
         s.failure = null;
       });
+      this.wake();
       await this.bytes.cleanup(job);
       return this.status(job);
     } catch (error) {
@@ -305,31 +309,95 @@ export class ExternalPublicationService {
       action === 'retry' || action === 'rescan' ? structuredClone(proof) : undefined
     );
     if (this.activeJob === id && ['cancel', 'revoke'].includes(action)) this.controller?.abort();
+    if (action === 'retry' || action === 'rescan') this.wake();
     await this.bytes.cleanup(job);
     return this.status(job);
   }
+  private sweepHasProgress = false;
+  private loopRunning = false;
   start(): void {
     this.live();
-    if (this.timer) return;
-    const tick = () => {
-      void this.runOnce().catch(() => {});
-    };
-    this.timer = setInterval(tick, 1000);
+    if (this.started) return;
+    this.started = true;
+    this.idleDelayMs = 1000;
+    this.tickLoop();
+  }
+  private wake(): void {
+    if (this.disposed || !this.started) return;
+    this.idleDelayMs = 1000;
+    if (this.active || this.loopRunning) {
+      this.wakeRequested = true;
+      return;
+    }
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.tickLoop();
+  }
+  private scheduleTick(delayMs: number): void {
+    if (this.disposed || !this.started) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.tickLoop(), delayMs);
     this.timer.unref();
-    tick();
+  }
+  private tickLoop(): void {
+    if (this.disposed || !this.started || this.loopRunning) return;
+    this.loopRunning = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    let worked = false;
+    let failed = false;
+    void this.runOnce()
+      .then((didWork) => {
+        worked = didWork;
+      })
+      .catch(() => {
+        failed = true;
+      })
+      .finally(() => {
+        this.loopRunning = false;
+        if (this.disposed || !this.started) return;
+        if (this.wakeRequested) {
+          this.wakeRequested = false;
+          this.idleDelayMs = 1000;
+          this.tickLoop();
+          return;
+        }
+        const sweepIncomplete = this.recoveryAfter !== '' || this.cleanupAfter !== '';
+        if (!failed && (worked || this.sweepHasProgress || sweepIncomplete)) {
+          if (worked || this.sweepHasProgress) this.idleDelayMs = 1000;
+          this.scheduleTick(1000);
+        } else {
+          const next = this.idleDelayMs;
+          this.idleDelayMs = Math.min(30_000, this.idleDelayMs * 2);
+          this.scheduleTick(next);
+        }
+      });
   }
   runOnce(): Promise<boolean> {
     this.live();
     if (this.active) return this.active;
     const active = this.work().finally(() => {
-      this.active = undefined;
+      if (this.active === active) this.active = undefined;
       this.controller = undefined;
       this.activeJob = undefined;
+      if (!this.loopRunning && this.wakeRequested && this.started && !this.disposed) {
+        this.wakeRequested = false;
+        this.idleDelayMs = 1000;
+        this.tickLoop();
+      }
     });
     this.active = active;
     return active;
   }
-  private async recover(): Promise<void> {
+  private async recover(): Promise<boolean> {
+    let didWork = false;
+    if (this.recoveryAfter === '' && this.cleanupAfter === '') {
+      this.sweepHasProgress = false;
+    }
     // A finite high-water sweep reaches later retained jobs despite abandoned/live
     // uploads, then wraps to revisit expired leases even while new jobs arrive.
     // These cursors schedule visits only; restart safely begins a new sweep.
@@ -352,6 +420,7 @@ export class ExternalPublicationService {
           s.failure = complete ? null : 'upload-input-required';
           s.leaseUntil = null;
         });
+        didWork = true;
       } catch (error) {
         await this.store
           .advance(claimed, (s) => {
@@ -367,8 +436,12 @@ export class ExternalPublicationService {
       this.recoveryThrough = null;
     }
     const cleanup = await this.store.cleanupCandidates(this.cleanupAfter);
-    for (const job of cleanup) await this.bytes.cleanup(job);
+    for (const job of cleanup) {
+      if (await this.bytes.cleanup(job)) didWork = true;
+    }
     this.cleanupAfter = cleanup.length === 100 ? cleanup.at(-1)!.definition.id : '';
+    if (didWork) this.sweepHasProgress = true;
+    return didWork;
   }
   private async work(): Promise<boolean> {
     await this.recover();
@@ -556,7 +629,10 @@ export class ExternalPublicationService {
     if (this.disposed) return;
     this.disposed = true;
     this.source.dispose();
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
     this.controller?.abort();
     if (this.activeJob)
       await this.store

@@ -260,8 +260,7 @@ function MemoryConnectionList({
               <ul>
                 {scan.data.peers.map(({ endpoint }) => (
                   <li key={endpoint}>
-                    <button
-                      type="button"
+                    <Button
                       disabled={register.isPending}
                       onClick={() => {
                         setAddress(endpoint);
@@ -273,7 +272,7 @@ function MemoryConnectionList({
                       <Server size={16} aria-hidden />
                       <code>{endpoint}</code>
                       <span>{copy('选用')}</span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -296,11 +295,11 @@ function MemoryConnectionList({
             <ul>
               {connections.map((row) => (
                 <li key={row.installationId}>
-                  <button type="button" disabled={register.isPending} onClick={() => onSelect(row)}>
+                  <Button disabled={register.isPending} onClick={() => onSelect(row)}>
                     <span>{row.name}</span>
                     {row.serverOrigin && <small>{row.serverOrigin}</small>}
                     <ChevronRight size={15} aria-hidden />
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>

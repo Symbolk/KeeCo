@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { BrowserActivityRow } from './BrowserActivityIndicator';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { SidebarLoading } from './SidebarLoading';
@@ -105,23 +106,25 @@ export function PinnedSessions({
         if (!session) return null;
         return (
           <SessionProjectMenu key={id} session={session}>
-            <SidebarLink
-              draggable={false}
-              className="sess-history-entry"
-              to={`/session/${encodeURIComponent(id)}`}
-              onClick={onOpen}
-              aria-current={id === activeId ? 'page' : undefined}
-            >
-              <Pin size={14} />
-              <NativeAgentBadge
-                iconOnly
-                fallback={session.scheduledTask ? 'automation' : 'keeco'}
-                source={session.externalAgent}
-              />
-              <SessionHistoryLabel session={session} />
-              <SessionActivityIndicator sessionId={session.id} />
-              {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
-            </SidebarLink>
+            <BrowserActivityRow sessionId={id}>
+              <SidebarLink
+                draggable={false}
+                className="sess-history-entry"
+                to={`/session/${encodeURIComponent(id)}`}
+                onClick={onOpen}
+                aria-current={id === activeId ? 'page' : undefined}
+              >
+                <Pin size={14} />
+                <NativeAgentBadge
+                  iconOnly
+                  fallback={session.scheduledTask ? 'automation' : 'keeco'}
+                  source={session.externalAgent}
+                />
+                <SessionHistoryLabel session={session} />
+                <SessionActivityIndicator sessionId={session.id} />
+                {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
+              </SidebarLink>
+            </BrowserActivityRow>
           </SessionProjectMenu>
         );
       })}

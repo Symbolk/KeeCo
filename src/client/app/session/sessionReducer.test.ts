@@ -535,7 +535,7 @@ describe('unified session view store', () => {
         chunkIndex,
         delta,
         contentKind: 'tool' as const,
-        toolName: 'session.office'
+        toolName: 'office.use'
       }
     });
     let state = reduce([
@@ -543,7 +543,7 @@ describe('unified session view store', () => {
       { type: 'envelope', envelope: frame(0, '{"title":"a') },
       { type: 'envelope', envelope: frame(1, '.html"}') }
     ]);
-    expect(state.previews['native-call:r1:tool:t1']?.tool).toEqual({ name: 'session.office' });
+    expect(state.previews['native-call:r1:tool:t1']?.tool).toEqual({ name: 'office.use' });
     expect(previewText(state, 'native-call:r1:tool:t1', 'tool')).toBe('{"title":"a.html"}');
     expect(previewText(state, 'native-call:r1:tool:t1')).toBe('');
     expect(toolDraftActive(state, 'native-call:r1:tool:t1')).toBe(true);

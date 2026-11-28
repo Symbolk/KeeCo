@@ -163,13 +163,13 @@ function QueuedRow({
         />
       ) : null}
       <span className="sess-queue-content" title={text}>
+        <QueueAttachments input={input} />
         <span className="sess-queue-text">{text}</span>
         {backoff ? (
           <StatusNotice as="span" tone="warning" className="sess-queue-status" role="status">
             {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
           </StatusNotice>
         ) : null}
-        <QueueAttachments input={input} />
       </span>
       {editingHere ? (
         <span className="sess-queue-editing" role="status">
@@ -241,11 +241,11 @@ function AppendedRow({
       data-kind="steer"
     >
       <span className="sess-queue-content" title={textOf(input)}>
+        <QueueAttachments input={input} />
         <span className="sess-queue-text">{textOf(input)}</span>
         <span className="sess-queue-status" role="status">
           {interfaceCopy('等待追加到当前任务…')}
         </span>
-        <QueueAttachments input={input} />
       </span>
       {canWithdraw ? (
         <span className="sess-queue-actions">

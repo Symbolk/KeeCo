@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
@@ -57,16 +58,9 @@ export function RepositoryVersions({
         </Link>
       </StatusNotice>
     );
-  if (versions.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {copy('正在读取版本…')}
-      </StatusNotice>
-    );
+  if (versions.isPending) return <ContentState busy title={copy('正在读取版本…')} />;
   if (versions.isError)
-    return (
-      <LoadFailure title={versions.error.message} onRetry={versions.refetch} />
-    );
+    return <LoadFailure title={versions.error.message} onRetry={versions.refetch} />;
   const data = versions.data;
   return (
     <section

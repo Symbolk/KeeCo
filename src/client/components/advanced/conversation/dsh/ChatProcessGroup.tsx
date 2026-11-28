@@ -84,7 +84,7 @@ export function ChatProcessGroup({
   disclosureKey,
   closed,
   title,
-  collapsedTitle,
+  collapsedDetail,
   activity,
   label,
   visible,
@@ -96,9 +96,8 @@ export function ChatProcessGroup({
   disclosureKey: string;
   closed: boolean;
   title: string;
-  /** Replaces the title while collapsed, as the file names of a change-only group.
-   * The full title stays the header once expanded and is always the spoken label. */
-  collapsedTitle?: ReactNode | undefined;
+  /** Supplemental information beside the unchanged group title while folded. */
+  collapsedDetail?: ReactNode | undefined;
   activity: string;
   label: string;
   visible: boolean;
@@ -146,11 +145,9 @@ export function ChatProcessGroup({
               {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
             </span>
           </span>
-          <TextShimmer active={!closed} className={css.label}>
-            <TextShimmer className={css.labelText}>
-              {open ? live.title : (collapsedTitle ?? live.title)}
-            </TextShimmer>
-            {!open && collapsedTitle}
+          <TextShimmer active={!closed} className={css.label} contentClassName={css.labelContent}>
+            <TextShimmer className={css.labelText}>{live.title}</TextShimmer>
+            {closed && !open && collapsedDetail}
           </TextShimmer>
           {trailing}
         </button>

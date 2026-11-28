@@ -66,6 +66,42 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   return turn;
 };
 
+it.each([2, undefined])(
+  'keeps a plugin checkpoint in the run answering the current input (%s)',
+  (answeringInputSeq) => {
+    const runId = 'r2';
+    const checkpoint = item('plugin', 'call', {
+      runId,
+      lastEventType: 'plugin.lifecycle',
+      sourceInputSeq: 1,
+      answeringInputSeq,
+      conversation: {
+        version: 1,
+        kind: 'plugin',
+        role: 'progress',
+        status: 'succeeded',
+        title: '载入插件 Klein',
+        runId,
+        inputSeq: 1
+      }
+    });
+    const tool = item('files', 'call', {
+      runId,
+      tool: 'project.files.read',
+      status: 'succeeded',
+      sourceInputSeq: 1,
+      answeringInputSeq: 2
+    });
+    const value = state([item('input:2', 'user_message', { inputSeq: 2 }), checkpoint, tool]);
+    value.liveRun = { runId };
+    const grouped = turns(presentationEntries(value));
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]?.running).toBe(true);
+    expect(grouped[0]?.inputSeq).toBe(2);
+    expect(ids(grouped[0]?.process?.entries)).toEqual(['plugin', 'files']);
+  }
+);
+
 it('waits only for a live unresolved connection belonging to the current run', () => {
   const value = state([call('current')]);
   value.liveRun = { id: 'r1' };

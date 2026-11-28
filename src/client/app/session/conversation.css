@@ -160,10 +160,6 @@
   max-width: 640px;
   margin-block: var(--keeco-space-3);
 }
-.sess-process-failure {
-  color: var(--keeco-color-text-body);
-  white-space: nowrap;
-}
 /* A single-member group is the member's own row, beside whatever marks the active group. */
 .sess-process-single {
   display: flex;

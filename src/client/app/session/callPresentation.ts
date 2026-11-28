@@ -1,4 +1,3 @@
-import { kleinCallPresenter } from '@keeco/plugins/klein/client/trialPresentation';
 import { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
 export { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
 import { z } from 'zod';
@@ -676,40 +675,6 @@ export function presentCall(value: unknown, language = i18n.language) {
       ? (activity?.outcome ??
         sessionActivitySchema.shape.outcome.safeParse(payload.toolOutcome).data)
       : undefined;
-  const graphWorkflow = identity === 'run_workflow' && tool?.startsWith('plugin.native-');
-  const graphStatus =
-    graphWorkflow && status === 'succeeded' && !verdict ? resultFields?.status : undefined;
-  const graphLabel =
-    graphStatus === 'needs_review'
-      ? interfaceCopy('结果待核对', {}, language)
-      : graphStatus === 'waiting_user'
-        ? interfaceCopy('进度见执行步骤', {}, language)
-        : undefined;
-  // This receipt is immutable. After handback the plugin's persisted task graph
-  // owns live progress; repeating the old waiting steps here would contradict it.
-  const graphSteps =
-    graphWorkflow && status === 'succeeded' && graphStatus !== 'waiting_user'
-      ? z.array(z.object({ id: z.string(), status: z.string() })).safeParse(resultFields?.steps)
-      : undefined;
-  const graphSummary = graphSteps?.success
-    ? graphSteps.data
-        .filter((step) => step.status !== 'pending')
-        .map((step) => {
-          const labels = {
-            waiting_user: '等待原网页接管',
-            completed: '已完成',
-            skipped: '已跳过'
-          } as const;
-          const state = Object.hasOwn(labels, step.status)
-            ? interfaceCopy(labels[step.status as keyof typeof labels], {}, language)
-            : step.status;
-          return step.id + ' · ' + state;
-        })
-        .join(' → ')
-    : undefined;
-  const presentResult = kleinCallPresenter(tool);
-  const resultView =
-    status === 'succeeded' && !verdict ? presentResult?.(output, language) : undefined;
   const shortResult =
     typeof output === 'string'
       ? output
@@ -726,7 +691,7 @@ export function presentCall(value: unknown, language = i18n.language) {
   const changeStat = lineChangesSchema.safeParse(record(output)?.changes);
   return {
     role: callPresentationRole(payload),
-    label: graphWorkflow && !toolDisplay ? interfaceCopy('工作流', {}, language) : label,
+    label,
     provider:
       toolDisplay && identity !== 'model.generate'
         ? toolProviderName(toolDisplay, language, identity.startsWith('app.'))
@@ -734,61 +699,50 @@ export function presentCall(value: unknown, language = i18n.language) {
     category,
     officeOperation: office ? operation : undefined,
     rowDisplay,
-    workflowProgress: graphSummary,
-    dedicatedToolRow:
-      !!verdict ||
-      !!resultView ||
-      graphWorkflow ||
-      (category === 'tool' && (office || !!toolDisplay)),
+    dedicatedToolRow: !!verdict || (category === 'tool' && (office || !!toolDisplay)),
     renderPreview,
     activity,
     activityAction: semanticAction,
-    subject: graphWorkflow
-      ? undefined
-      : fileActivity
-        ? fileSubject
-        : office
-          ? (documentFacts?.['文件名'] as string | undefined)
-          : activity
-            ? [
-                [
-                  label,
-                  toolDisplay ? localizedAsset(toolDisplay, language).name : '',
-                  toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
-                ].includes(
-                  readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
-                )
-                  ? undefined
-                  : readableToolName(localizedAssetField(activity, 'name', language), language),
-                resourceCall ||
-                identity === 'skill.read' ||
-                skillRevisionRead ||
-                (activity.result && activity.action === 'normalize')
-                  ? undefined
-                  : activity.target,
-                // Search text is an argument, never the catalog name of a tool.
-                activity.query ? `“${activity.query}”` : undefined
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            : typeof target === 'string'
-              ? summary
-              : undefined,
+    subject: fileActivity
+      ? fileSubject
+      : office
+        ? (documentFacts?.['文件名'] as string | undefined)
+        : activity
+          ? [
+              [
+                label,
+                toolDisplay ? localizedAsset(toolDisplay, language).name : '',
+                toolDisplay ? localizedAssetField(toolDisplay, 'operation', language) : ''
+              ].includes(
+                readableToolName(localizedAssetField(activity, 'name', language), language) ?? ''
+              )
+                ? undefined
+                : readableToolName(localizedAssetField(activity, 'name', language), language),
+              resourceCall ||
+              identity === 'skill.read' ||
+              skillRevisionRead ||
+              (activity.result && activity.action === 'normalize')
+                ? undefined
+                : activity.target,
+              // Search text is an argument, never the catalog name of a tool.
+              activity.query ? `“${activity.query}”` : undefined
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : typeof target === 'string'
+            ? summary
+            : undefined,
     resultSummary: verdict
       ? localizedAssetField(verdict, 'summary', language) || undefined
-      : (graphStatus === 'needs_review' &&
-          interfaceCopy('步骤已中断，请先核对页面结果。', {}, language)) ||
-        graphSummary ||
-        (resultView ? resultView.summary : fileActivity ? matchSummary : activity?.result),
-    resultTone:
-      verdict?.tone ?? (graphStatus === 'needs_review' ? ('warning' as const) : resultView?.tone),
+      : fileActivity
+        ? matchSummary
+        : activity?.result,
+    resultTone: verdict?.tone,
     summary,
     identity,
     status,
     statusLabel:
       (verdict && localizedAssetField(verdict, 'label', language)) ||
-      graphLabel ||
-      resultView?.label ||
       (exited
         ? interfaceCopy(
             '命令结束 · 退出码 {{code}}',

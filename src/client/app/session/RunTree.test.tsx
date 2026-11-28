@@ -45,43 +45,38 @@ it('shows the recorded project-relative path and actual lines in a conversation 
 });
 it.each([
   {
-    value: {
-      status: 'failed',
-      observation: { path: '/contacts' },
-      checks: [{ header: 'Contact', matched: false }]
-    },
     status: '未满足预期',
     summary: '未找到表头“Contact”',
     tone: toolRowCss.errorSummary
   },
   {
-    value: { status: 'needs_input', reason: 'resource_busy' },
     status: '需要输入或核实',
     summary: '标签页正在被控制。交还后先核对原页，再继续试跑。',
     tone: toolRowCss.stoppedSummary
   }
-])(
-  'shows $status on the collapsed trial row after transport success',
-  ({ value, status, summary, tone }) => {
-    render(
-      <RunTree
-        executionRelation
-        item={callItem({
-          tool: 'klein.trial',
-          status: 'succeeded',
-          toolDisplay: { provider: 'Klein', operation: '试跑网页产物' },
-          detail: JSON.stringify({ output: JSON.stringify({ isError: false, value, content: [] }) })
-        })}
-      />
-    );
-    const row = screen.getByRole('button', { name: new RegExp(status) });
-    expect(row.getAttribute('aria-expanded')).toBe('false');
-    expect(row.textContent).toContain(summary);
-    expect(row.textContent).not.toContain('已完成');
-    expect(screen.getByText(status).closest('.' + tone)).toBeTruthy();
-    expect(screen.getByText(summary).closest('.' + tone)).toBeTruthy();
-  }
-);
+])('shows $status on a collapsed tool row after transport success', ({ status, summary, tone }) => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'custom.check',
+        status: 'succeeded',
+        toolDisplay: { provider: '插件', operation: '核对页面结果' },
+        toolOutcome: {
+          label: status,
+          summary,
+          tone: tone === toolRowCss.errorSummary ? 'error' : 'warning'
+        }
+      })}
+    />
+  );
+  const row = screen.getByRole('button', { name: new RegExp(status) });
+  expect(row.getAttribute('aria-expanded')).toBe('false');
+  expect(row.textContent).toContain(summary);
+  expect(row.textContent).not.toContain('已完成');
+  expect(screen.getByText(status).closest('.' + tone)).toBeTruthy();
+  expect(screen.getByText(summary).closest('.' + tone)).toBeTruthy();
+});
 it('leads with the action and keeps the internal provider in expanded details', () => {
   render(
     <RunTree
@@ -115,10 +110,7 @@ it('presents the actual discovery operation without relabeling a completed call 
   expect(screen.getByLabelText('调用工具').textContent).toContain('tools.load');
 });
 it.each([
-  [
-    'application_call_declaration_required',
-    '内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。'
-  ],
+  ['application_call_declaration_required', '内部执行授权校验未通过，此操作尚未执行。'],
   ['project_session_required', '这项操作需要访问项目资源。请将会话关联到对应的项目后重试。']
 ])('explains %s on the collapsed failed action', (reason, message) => {
   render(
@@ -132,7 +124,34 @@ it.each([
     />
   );
   expect(screen.getByText(message)).toBeTruthy();
-  expect(screen.queryByText('工具调用未完成，请检查操作后重试。')).toBeNull();
+  expect(screen.queryByText('工具调用未完成。')).toBeNull();
+});
+
+it.each([
+  ['tool_result_not_found', '未找到工具执行结果。'],
+  ['unrecognized failure', undefined]
+])('uses the known reason when available for a failed readback (%s)', (message, summary) => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'agent.result',
+        status: 'failed',
+        toolDisplay: { provider: '会话与任务协作', operation: '读取任务执行结果' },
+        receipt: { output: { isError: true, error: { message } } }
+      })}
+    />
+  );
+  const row = screen.getByRole('button', { name: '读取任务执行结果 · 执行失败' });
+  if (summary) expect(row.textContent).toContain(summary);
+  else expect(row.textContent).toContain('执行失败');
+  expect(row.textContent).not.toContain('重试');
+  fireEvent.click(row);
+  const output = screen.queryByRole('region', { name: '错误' });
+  if (summary) expect(output?.textContent).toContain(summary);
+  else expect(output).toBeNull();
+  expect(screen.queryByText(message)).toBeNull();
+  expect(screen.queryByText('工具调用未完成。')).toBeNull();
 });
 
 it('shows the pinned skill snapshot with an honest activation stage', () => {
@@ -215,18 +234,27 @@ describe('RunTree approval affordance', () => {
   it('shows the Office export failure inline and keeps the version with the expanded recovery message', () => {
     const published = '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。';
     const explanation = '内容核验暂未完成，草稿已保存。请在同一文档上重试导出。';
+    const documentId = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
     render(
       <RunTree
         executionRelation
+        descendants={[
+          callItem({
+            tool: 'office.create',
+            status: 'succeeded',
+            receipt: { output: { documentId, sourceName: '汇报.pptx' } }
+          })
+        ]}
         item={callItem({
           tool: 'office.export',
           status: 'failed',
-          receipt: { parameters: { arguments: { baseVersion: 20 } }, error: published }
+          receipt: { parameters: { arguments: { documentId, baseVersion: 20 } }, error: published }
         })}
       />
     );
     const row = screen.getByRole('button', { name: /^导出文档/ });
-    expect(row.textContent).toContain(explanation);
+    expect(row.textContent).toContain('执行失败');
+    expect(row.getAttribute('aria-describedby')).toBe(screen.getByText(explanation).id);
     expect(screen.queryByText('基于版本')).toBeNull();
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(row.textContent).toContain('执行失败');
@@ -247,6 +275,13 @@ describe('RunTree approval affordance', () => {
         item={callItem({
           tool: 'office.create',
           status: 'succeeded',
+          activity: {
+            version: 1,
+            action: 'tool',
+            identity: 'office.create',
+            source: 'call',
+            result: '验收矩阵.docx 已完成'
+          },
           receipt: {
             output: {
               isError: false,
@@ -261,11 +296,15 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    fireEvent.click(screen.getByRole('link', { name: '验收矩阵.docx' }));
+    const row = screen.getByRole('button', { name: '创建文档 · 验收矩阵.docx · 已完成' });
+    expect(row.textContent).toBe('创建文档');
+    expect(screen.getAllByText('验收矩阵.docx')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '验收矩阵.docx' }));
     expect(openOfficePreview).toHaveBeenCalledExactlyOnceWith({
       documentId,
       name: '验收矩阵.docx'
     });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText(documentId)).toBeNull();
   });
   it('keeps enterprise marks on actual tools without duplicating them on the generic model step', () => {
@@ -807,7 +846,7 @@ describe('RunTree baselines', () => {
 });
 
 describe('compact execution cards and file links', () => {
-  it('opens the recorded file content without expanding the execution card', () => {
+  it('opens the complete recorded file content in the execution card', () => {
     const text = 'export const ready = true;\n'.repeat(100) + '// END';
     render(
       <RunTree
@@ -821,14 +860,14 @@ describe('compact execution cards and file links', () => {
         })}
       />
     );
-    const link = screen.getByRole('link', { name: 'main.ts' });
-    expect(link.getAttribute('title')).toBe('/workspace/project/src/main.ts');
-    expect(link.closest('button')).toBeNull();
-    fireEvent.click(link);
-    expect(screen.getByRole('dialog').textContent).toContain(text);
-    expect(screen.queryByRole('region', { name: '执行输出' })).toBeNull();
+    const path = '/workspace/project/src/main.ts';
+    const file = screen.getByRole('button', { name: 'main.ts' });
+    expect(file.getAttribute('title')).toBe(path);
+    expect(screen.queryByRole('region', { name: path })).toBeNull();
+    fireEvent.click(file);
+    expect(screen.getByRole('region', { name: path }).textContent).toContain(text);
     expect(screen.getByRole('button', { name: /已读取/ }).getAttribute('aria-expanded')).toBe(
-      'false'
+      'true'
     );
   });
 
@@ -880,4 +919,73 @@ it('shows the actual application declaration destination in the existing tool ca
   fireEvent.click(screen.getByRole('button'));
   expect(screen.getByText('已申报 · 本机个人日程')).toBeTruthy();
   expect(screen.queryByText('declaration-reference')).toBeNull();
+});
+
+describe('command permission record', () => {
+  const tool = 'project.shell.run';
+  const detail = {
+    parameters: { script: 'pwd' },
+    applicationDeclaration: {
+      id: 'declaration-reference',
+      capability: tool,
+      destination: '本机项目与代码'
+    }
+  };
+
+  it('shows the backend permission check on the step and removes the detail footer', async () => {
+    const { container } = render(
+      <RunTree
+        executionRelation
+        item={callItem({
+          tool,
+          status: 'failed',
+          detail: JSON.stringify({ ...detail, permissionReview: 'passed' })
+        })}
+      />
+    );
+    const row = screen.getByRole('button', { name: /执行|命令/ });
+    const shield = screen.getByRole('button', { name: '权限审查记录' });
+    expect(row.contains(shield)).toBe(false);
+    fireEvent.focus(shield);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      '本次命令已通过会话权限审查，申报范围为「本机项目与代码」。'
+    );
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(row);
+    expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('pwd');
+    expect(container.querySelector('.sess-tool-attribution')).toBeNull();
+  });
+
+  it.each([undefined, 'pending', 'rejected', 'cancelled'])(
+    'shows no shield for a declaration with approval %s',
+    (approvalStatus) => {
+      render(
+        <RunTree
+          item={callItem({
+            tool,
+            status: 'succeeded',
+            approval: { status: approvalStatus },
+            detail: JSON.stringify(detail)
+          })}
+        />
+      );
+      expect(screen.queryByRole('button', { name: '权限审查记录' })).toBeNull();
+    }
+  );
+
+  it('uses an existing approval record on older completed steps', async () => {
+    render(
+      <RunTree
+        item={callItem({
+          tool,
+          status: 'succeeded',
+          approval: { status: 'approved', decidedBy: 'policy:review' },
+          detail: JSON.stringify(detail)
+        })}
+      />
+    );
+    const shield = screen.getByRole('button', { name: '权限审查记录' });
+    fireEvent.mouseEnter(shield);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('本次命令的审批已通过。');
+  });
 });

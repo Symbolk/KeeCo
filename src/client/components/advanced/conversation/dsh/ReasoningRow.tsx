@@ -73,9 +73,10 @@ export const ReasoningRow = memo(function ReasoningRow({
         open={expanded}
         expandable
         expandOnRowClick
+        previewChevron={false}
         onToggle={onToggle}
         showLeading={!grouped}
-        trailingChevron={grouped}
+        trailingChevron={grouped || !expanded}
         collapsedContent={
           preview ? (
             <>

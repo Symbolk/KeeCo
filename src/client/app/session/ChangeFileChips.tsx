@@ -1,6 +1,5 @@
 /** File names listed in a change-only group header: as many as fit, then +N. */
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Pencil } from 'lucide-react';
 import { Tooltip } from '@keeco/components/basic';
 import type { ChangedFile } from './processStatistics';
 import './changeFileChips.css';
@@ -58,7 +57,7 @@ export function ChangeFileChips({ files }: { files: readonly ChangedFile[] }) {
     <span className="sess-change-files" ref={listRef}>
       {files.map((file, index) => (
         <span
-          key={file.path}
+          key={file.targetId ? `resource:${file.targetId}` : file.path}
           ref={(element) => {
             chipRefs.current[index] = element;
           }}
@@ -68,10 +67,7 @@ export function ChangeFileChips({ files }: { files: readonly ChangedFile[] }) {
           aria-hidden={index >= shown || undefined}
         >
           <Tooltip title={file.path} mouseEnterDelay={0.35}>
-            <span className="sess-change-file-name">
-              <Pencil size={14} aria-hidden />
-              {file.name}
-            </span>
+            <span className="sess-change-file-name">{file.name}</span>
           </Tooltip>
         </span>
       ))}

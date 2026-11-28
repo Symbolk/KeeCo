@@ -656,7 +656,7 @@ describe('unified session view store', () => {
     for (const [status, phase] of [
       ['external-unknown', 'uncertain'],
       ['cancelled', 'interrupted'],
-      ['succeeded', 'confirming']
+      ['succeeded', 'settled']
     ] as const) {
       const updated = sessionViewReducer(streaming, {
         type: 'itemsLoaded',

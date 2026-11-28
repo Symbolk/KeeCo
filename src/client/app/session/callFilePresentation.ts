@@ -15,11 +15,41 @@ export interface CallFile {
   name: string;
   path: string;
   projectChangePath?: string;
-  documentId?: string;
-  resourceId?: string;
-  versionRef?: string;
-  content?: string;
+  documentId?: string | undefined;
+  resourceId?: string | undefined;
+  versionRef?: string | undefined;
+  content?: string | undefined;
   reportId?: string;
+}
+
+export interface SavedProjectFile {
+  path: string;
+  version: number;
+  digest: string;
+}
+
+/** Recognize the project file owner's mutation receipt, including native envelopes. */
+export function savedProjectFile(payload: unknown): SavedProjectFile | undefined {
+  const data = record(payload);
+  if (data?.externalActivity) return;
+  const tool = data?.tool ?? data?.title;
+  if (tool !== 'project.files.write' && tool !== 'project.files.edit') return;
+  const call = presentCall(payload);
+  if (call.identity !== tool || call.status !== 'succeeded' || call.error) return;
+  const file = record(record(call.callResult)?.file);
+  if (!file || file.lifecycle !== 'alive') return;
+  const { path, version, digest } = file;
+  if (
+    typeof path !== 'string' ||
+    !projectFilePathSchema.safeParse(path).success ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    typeof digest !== 'string' ||
+    !/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)
+  )
+    return;
+  return { path, version, digest };
 }
 
 function string(value: unknown): string | undefined {

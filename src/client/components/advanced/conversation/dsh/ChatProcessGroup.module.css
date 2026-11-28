@@ -123,6 +123,10 @@
   text-overflow: ellipsis;
 }
 
+.labelContent {
+  gap: var(--keeco-space-2);
+}
+
 .fadeTop {
   mask-image: linear-gradient(
     to bottom,

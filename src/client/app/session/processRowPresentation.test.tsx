@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import { ProcessGroupContext } from '@keeco/components/advanced/conversation/dsh/groupContext';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import disclosureCss from '@keeco/components/advanced/conversation/dsh/DisclosureRow.module.css';
+import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 import RunTree from './RunTree';
 import { callClause, callVerb, presentCall } from './callPresentation';
 import type { SessionItemView } from './types';
@@ -82,7 +84,9 @@ describe('row anatomy', () => {
     render(conversation(edit));
     const row = screen.getByRole('button', { name: '已编辑 · a.tsx · 已完成' });
     expect(row.textContent).toContain('已编辑');
-    expect(screen.getByRole('link', { name: 'a.tsx' }).getAttribute('title')).toBe('src/app/a.tsx');
+    expect(screen.getByRole('button', { name: 'a.tsx' }).getAttribute('title')).toBe(
+      'src/app/a.tsx'
+    );
     const diff = screen.getByLabelText('新增 8 行，删除 5 行');
     expect(diff.textContent).toBe('+8−5');
     expect(screen.getByText('+8').className).toContain('sess-tool-diff-added');
@@ -123,7 +127,7 @@ describe('row anatomy', () => {
         }
       })
     );
-    const link = screen.getByRole('link', { name: 'src/app/a.tsx:188–190' });
+    const link = screen.getByRole('button', { name: 'src/app/a.tsx:188–190' });
     expect(link.getAttribute('title')).toBe('src/app/a.tsx:188–190');
     // The file is the row's subject: it is not repeated after a separator.
     expect(screen.getByRole('button', { name: /已读取/ }).textContent).toBe(
@@ -149,7 +153,7 @@ describe('row anatomy', () => {
     const row = screen.getByRole('button', { name: /已编辑/ });
     expect(row.querySelector('.' + disclosureCss.leading + ' svg')).toBeTruthy();
     expect(row.querySelector('[data-summary-chevron]')).toBeNull();
-    expect(screen.getByRole('link', { name: 'a.tsx' }).querySelector('svg')).toBeNull();
+    expect(screen.getByRole('button', { name: 'a.tsx' }).querySelector('svg')).toBeNull();
   });
 
   it('drops the leading glyph inside a group, moves it onto the file and adds a trailing chevron', () => {
@@ -160,7 +164,9 @@ describe('row anatomy', () => {
     // Without a leading glyph the text comes first; the chevron follows it.
     expect(row.querySelector('.' + disclosureCss.leading)).toBeNull();
     expect(row.querySelector('[data-summary-chevron]')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'a.tsx' }).querySelector('svg')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'a.tsx' }).querySelector('svg')?.getAttribute('width')
+    ).toBe('14');
   });
 
   it('opens the details in place from a group row', () => {
@@ -171,6 +177,78 @@ describe('row anatomy', () => {
     expect(row.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(row);
     expect(row.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps the same single title when disclosing a file group', () => {
+    render(
+      <ChatProcessGroup
+        groupKey="writes"
+        disclosureKey="writes"
+        grouped
+        closed
+        title="已修改 2 文件"
+        label="操作组：已修改 2 文件"
+        activity="edit"
+        visible
+        collapsedDetail={<span>a.tsx b.tsx</span>}
+      >
+        {conversation(edit)}
+      </ChatProcessGroup>
+    );
+    const group = screen.getByRole('button', { name: '操作组：已修改 2 文件' });
+    expect(group.textContent).toBe('已修改 2 文件a.tsx b.tsx');
+    expect(screen.queryByRole('button', { name: 'a.tsx' })).toBeNull();
+    fireEvent.click(group);
+    expect(group.textContent).toBe('已修改 2 文件');
+    expect(screen.getByRole('button', { name: 'a.tsx' })).toBeTruthy();
+    fireEvent.click(group);
+    expect(group.textContent).toBe('已修改 2 文件a.tsx b.tsx');
+  });
+
+  it('opens project changes and reads in the workspace without disclosing the tool row', () => {
+    const openProjectFile = vi.fn();
+    const openProjectChange = vi.fn();
+    render(
+      <FileOpenProvider
+        openFile={() => false}
+        project={{ openProjectFile, openProjectChange, openGit: vi.fn() }}
+      >
+        <RunTree executionRelation projectId="project" item={item(edit)} />
+        <RunTree
+          executionRelation
+          projectId="project"
+          item={item({
+            tool: 'project.files.read',
+            status: 'succeeded',
+            receipt: { parameters: { path: 'notes.md' } }
+          })}
+        />
+      </FileOpenProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'a.tsx' }));
+    expect(openProjectChange).toHaveBeenCalledExactlyOnceWith('project', 'src/app/a.tsx');
+    fireEvent.click(screen.getByRole('button', { name: 'notes.md' }));
+    expect(openProjectFile).toHaveBeenCalledExactlyOnceWith('project', 'notes.md', {
+      preview: true
+    });
+    expect(screen.getByRole('button', { name: /已编辑/ }).getAttribute('aria-expanded')).toBe(
+      'false'
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reveals the recorded content inline for a file without a project destination', () => {
+    render(
+      conversation({
+        tool: 'project.files.write',
+        status: 'succeeded',
+        receipt: { parameters: { path: 'notes.md', content: 'Saved text' } }
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'notes.md' }));
+    expect(screen.getByRole('region', { name: 'notes.md' }).textContent).toBe('Saved text');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

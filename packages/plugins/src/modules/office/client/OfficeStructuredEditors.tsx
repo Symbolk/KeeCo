@@ -5482,7 +5482,7 @@ export function OfficeSheetEditor({
               >
                 {interfaceCopy('取消')}
               </TextButton>
-              <TextButton type="text" disabled={locked} onClick={submitSheetRename}>
+              <TextButton type="primary" disabled={locked} onClick={submitSheetRename}>
                 {interfaceCopy('确定')}
               </TextButton>
             </>

@@ -78,8 +78,6 @@ function mount(extra: Partial<Props> = {}) {
   return { onClose };
 }
 const listed = (id: string) => screen.findByRole('switch', { name: new RegExp(`^${id}$`) });
-const advanced = (name: string) => screen.getByRole('checkbox', { name, hidden: true });
-const checked = (element: HTMLElement) => (element as HTMLInputElement).checked;
 const on = (element: HTMLElement) =>
   (element as HTMLButtonElement).getAttribute('aria-checked') === 'true';
 
@@ -124,17 +122,18 @@ it('stores the fields typed over the recommendation and leaves the rest recommen
   fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'kimi-k3' } });
   expect((screen.getByLabelText('上下文窗口') as HTMLInputElement).placeholder).toBe('');
   fireEvent.change(screen.getByLabelText('上下文窗口'), { target: { value: '999999' } });
-  expect(checked(advanced('图片理解'))).toBe(false);
-  fireEvent.click(advanced('图片理解'));
+  expect(screen.queryByRole('checkbox', { hidden: true })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '添加' }));
   await waitFor(() =>
     expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
       expect.objectContaining({
         upstreamModelId: 'kimi-k3',
-        contextLength: 999999,
-        protocolCapabilities: { 'openai.chat': { inputModalities: ['text', 'image'] } }
+        contextLength: 999999
       })
     )
+  );
+  expect(vi.mocked(selfMaasCatalogApi.create).mock.calls[0]?.[0]).not.toHaveProperty(
+    'protocolCapabilities'
   );
   expect(onClose).toHaveBeenCalledTimes(1);
 });
@@ -181,14 +180,11 @@ it('sends only the fields that changed when editing a model', async () => {
   expect((screen.getByLabelText('模型 ID') as HTMLInputElement).value).toBe('kimi-k3');
   expect((screen.getByLabelText('上下文窗口') as HTMLInputElement).value).toBe('1048576');
   fireEvent.change(screen.getByLabelText('上下文窗口'), { target: { value: '200000' } });
-  fireEvent.click(advanced('视频理解'));
+  expect(screen.queryByRole('checkbox', { hidden: true })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(selfMaasCatalogApi.update).toHaveBeenCalledWith(registered.id, {
-      contextLength: 200000,
-      protocolCapabilities: {
-        'openai.chat': { inputModalities: ['text', 'image', 'video'] }
-      }
+      contextLength: 200000
     })
   );
   expect(onClose).toHaveBeenCalledTimes(1);

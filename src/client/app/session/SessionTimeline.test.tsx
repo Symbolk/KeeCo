@@ -1,4 +1,3 @@
-import type { SessionModelRetry } from '@keeco/contracts';
 import { projectSessionFixture } from '../../shared/test/session-process';
 import { projectSessionProcess } from '@keeco/session/process-projection';
 import { createApplicationUI } from '../plugins/runtime';
@@ -18,16 +17,20 @@ import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
  * plain links/unlinks.
  */
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import SessionTimeline from './SessionTimeline';
+import { SessionStatusRow } from './SessionStatusRow';
 import { SessionAccessProvider, remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { externalAgentNames } from '@keeco/contracts';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
+import type { SessionModelRetry } from '@keeco/contracts';
 import type { SessionDetail, SessionItemView } from './types';
 import * as sessionApi from './sessionApi';
+import * as projectApi from '@keeco/plugins/projects/client/projectApi';
+import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 
 afterEach(() => {
   cleanup();
@@ -200,12 +203,77 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
-  const progressHint = '你可以直接说「继续」，也可以补充新的要求。';
-  const retryHint = '你可以稍后在这段对话里说「再试一次」，不用重新输入刚才的请求。';
-  function expectFailureCard(card: HTMLElement, title: string, description: string) {
-    expect(within(card).getByText(title)).toBeTruthy();
-    expect(within(card).getByText(description)).toBeTruthy();
-  }
+  it('explains the last failed tool in the same run after the recovery limit', () => {
+    const busy = (message: string) => ({
+      error: JSON.stringify({ code: 'resource_busy', message, recovery: 'retry' })
+    });
+    render(
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([
+          item('call:tabs', 'call', {
+            runId: 'r1',
+            tool: 'browser.tabs',
+            status: 'failed',
+            title: '管理标签页',
+            receipt: busy('no active lease on the resource')
+          }),
+          item('run:r1', 'notice', {
+            runId: 'r1',
+            status: 'failed',
+            lastEventType: 'run.settled',
+            failure: {
+              code: 'bridge_settled_failed',
+              message: 'decision_blocked:tool_recovery_exhausted'
+            }
+          }),
+          item('call:other', 'call', {
+            runId: 'r2',
+            tool: 'browser.act',
+            status: 'failed',
+            receipt: busy(
+              'a human controller holds this resource; agent input resumes after handback'
+            )
+          })
+        ])}
+      />
+    );
+    const card = screen.getByText('操作重试已停止').closest('.sess-failure') as HTMLElement;
+    expect(card.textContent).toContain('当前标签页的连接已失效。请重新连接该标签页后继续。');
+    expect(card.textContent).not.toContain('浏览器正在由人工控制');
+    expect(card.textContent).not.toContain('请查看最后一条错误');
+  });
+
+  it.each([
+    ['provider_timeout', '模型服务响应超时', true],
+    ['provider_rate_limited', '模型服务限流', true],
+    ['provider_quota_exceeded', '模型服务额度不足', false]
+  ])('shows one final model status after automatic retries for %s', (code, reason, inCapsule) => {
+    render(
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([
+          item('run:retry', 'notice', {
+            runId: 'retry',
+            status: 'failed',
+            lastEventType: 'run.settled',
+            failure: {
+              code,
+              retryCount: 10
+            }
+          })
+        ])}
+      />
+    );
+    const error = screen.getByRole('status');
+    expect(error.classList.contains('sess-model-error')).toBe(true);
+    expect(error.querySelector('svg')).not.toBeNull();
+    expect(error.textContent).toBe(reason);
+    expect(error.classList.contains('sess-model-status')).toBe(inCapsule);
+    expect(screen.queryByText(/正在重试|已自动重试/)).toBeNull();
+  });
 
   it('renders the accepted application version and selected functions without looking up current installations', () => {
     const fetch = vi.fn();
@@ -403,9 +471,13 @@ describe('SessionTimeline', () => {
     expect(screen.queryByText('伪造')).toBeNull();
   });
 
-  it.each(['task_blocked', 'bridge_settled_failed'])(
-    'distinguishes a saved blocked answer from an interrupted reply (%s)',
-    (code) => {
+  it.each([
+    { code: 'task_blocked', executionFault: false },
+    { code: 'bridge_settled_failed', executionFault: false },
+    { code: 'bridge_settled_failed', executionFault: true }
+  ])(
+    'keeps a saved task report separate from execution errors ($code, fault=$executionFault)',
+    ({ code, executionFault }) => {
       const summary = '已保留大纲，但文件生成受阻。';
       render(
         <SessionTimeline
@@ -435,21 +507,45 @@ describe('SessionTimeline', () => {
               runId: 'r1',
               lastEventType: 'run.settled',
               status: 'failed',
-              failure: { code, message: summary }
+              failure: {
+                code,
+                message: executionFault ? 'provider_authentication_failed' : summary
+              }
             })
           ])}
         />
       );
-      expectFailureCard(
-        screen.getByRole('status'),
-        '任务未完成',
-        '你可以补充相关信息，或告诉 KeeCo 换一种做法。'
-      );
+      expect(screen.queryByText('任务未完成')).toBeNull();
       expect(screen.queryByText('这次回复未完成')).toBeNull();
-      expect(screen.queryByText('本次执行未完成，请检查运行记录后重新发送。')).toBeNull();
+      if (executionFault) {
+        expect(screen.getByRole('status').textContent).toBe('模型服务认证失败');
+      } else {
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.queryByText('执行遇到问题')).toBeNull();
+      }
       expect(screen.getByText(summary)).toBeTruthy();
     }
   );
+  it('shows a recorded task blocker when the separate reply is unavailable', () => {
+    const message = '需要先选择招聘网站标签。';
+    render(
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([
+          item('run:r1', 'notice', {
+            runId: 'r1',
+            lastEventType: 'run.settled',
+            status: 'failed',
+            failure: { code: 'task_blocked', message }
+          })
+        ])}
+      />
+    );
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('执行遇到问题')).toBeNull();
+  });
   it('summarizes page narration only when a matching tool call saved the page', () => {
     const records = [
       item('narration', 'agent_message', {
@@ -870,7 +966,7 @@ describe('SessionTimeline', () => {
     const current = item('current', 'agent_message', { text: '当前内容' });
     const state = stateWith([current]);
     const props = { state, draft: false, onSurfaceApplied: vi.fn() };
-    render(<SessionTimeline {...props} tail={<p>会话状态</p>} />);
+    render(<SessionTimeline {...props} tail={() => <p>会话状态</p>} />);
     const scroll = screen.getByLabelText('会话时间线');
     const tail = scroll.querySelector(':scope > .sess-scroll-tail');
     expect(tail?.textContent).toBe('会话状态');
@@ -1295,7 +1391,7 @@ describe('SessionTimeline', () => {
     expect(receipt!.closest('.sess-process')).toBeNull();
   });
 
-  it('shows an unknown model failure once without presenting automatic termination as recovery', () => {
+  it('shows an unavailable connected model as a status without adding a reply', () => {
     const items = [
       item('input1', 'user_message', { text: '分析这份需求', inputSeq: 1 }),
       item('model1', 'call', {
@@ -1328,8 +1424,11 @@ describe('SessionTimeline', () => {
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expectFailureCard(within(turn).getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(turn.textContent).toBe('模型没能完成这次回复' + retryHint);
+    const status = within(turn).getByRole('status');
+    expect(status.textContent).toBe(
+      '所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。'
+    );
+    expect(turn.textContent).toBe(status.textContent);
     expect(turn.querySelector('button, details')).toBeNull();
   });
 
@@ -1373,13 +1472,25 @@ describe('SessionTimeline', () => {
   );
 
   it.each([
-    { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
-    { code: 'provider_authentication_failed' },
-    { code: 'model provider HTTP 401' },
-    { code: 'model_unavailable', message: 'model provider HTTP 401' },
-    { code: 'bridge_settled_failed', message: 'model provider HTTP 400' },
-    { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' }
-  ])('shows one model error card for live and historical provider failures (%j)', (failure) => {
+    [
+      { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
+      '模型服务认证失败'
+    ],
+    [{ code: 'provider_authentication_failed' }, '模型服务认证失败'],
+    [{ code: 'model provider HTTP 401' }, '模型服务认证失败'],
+    [{ code: 'model_unavailable', message: 'model provider HTTP 401' }, '模型服务认证失败'],
+    [{ code: 'bridge_settled_failed', message: '模型服务额度不足。' }, '模型服务额度不足'],
+    [{ code: 'provider_quota_exceeded' }, '模型服务额度不足'],
+    [{ code: 'provider_http_error', message: 'model provider HTTP 429' }, '模型服务限流'],
+    [
+      { code: 'bridge_settled_failed', message: 'model provider HTTP 400' },
+      '模型服务拒绝了请求（HTTP 400）'
+    ],
+    [
+      { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' },
+      '模型请求参数有误（HTTP 400，服务代码 1210）'
+    ]
+  ])('shows the specific model error for live and historical failures (%j)', (failure, reason) => {
     const items = [
       item('run1', 'notice', {
         runId: 'r1',
@@ -1390,8 +1501,8 @@ describe('SessionTimeline', () => {
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.getAllByRole('status')).toHaveLength(1);
-    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(screen.queryByText(/HTTP|1210|复制问题信息|查看详情/)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(reason);
+    expect(screen.queryByText(/复制问题信息|查看详情/)).toBeNull();
   });
 
   it('explains when a reply reached the output limit', () => {
@@ -1468,15 +1579,32 @@ describe('SessionTimeline', () => {
     );
     expect(screen.getByText('已返回的正文')).toBeTruthy();
     expect(screen.queryByText('回复中断，以上为部分内容。')).toBeNull();
-    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', progressHint);
+    const error = screen.getByRole('status');
+    expect(error.textContent).toBe('模型服务响应超时');
+    expect(
+      screen.getByText('已返回的正文').compareDocumentPosition(error) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(JSON.stringify([partial, settlement])).toBe(before);
   });
   it.each([
-    ['provider_empty_completion', 'model provider finished without an answer or tool call'],
-    [undefined, 'model provider response carried no message'],
-    ['provider_invalid_response', 'model provider response carried no message'],
-    ['provider_stream_interrupted', 'model provider stream ended before the completion finished']
-  ])('shows only the card for a reasoning-only model failure (%s)', (code, message) => {
+    [
+      'provider_empty_completion',
+      'model provider finished without an answer or tool call',
+      '模型没有返回内容'
+    ],
+    [undefined, 'model provider response carried no message', '模型服务响应格式异常'],
+    [
+      'provider_invalid_response',
+      'model provider response carried no message',
+      '模型服务响应格式异常'
+    ],
+    [
+      'provider_stream_interrupted',
+      'model provider stream ended before the completion finished',
+      '模型输出中断'
+    ]
+  ])('shows the error for a reasoning-only model failure (%s)', (code, message, reason) => {
     const state = stateWith([
       item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
       item('message:r1:c1', 'agent_message', {
@@ -1505,15 +1633,14 @@ describe('SessionTimeline', () => {
         onRestore={vi.fn()}
       />
     );
-    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(screen.getByRole('status').textContent).not.toMatch(/已自动重试|只给出了思考/);
+    expect(screen.getByRole('status').textContent).toBe(reason);
     expect(screen.queryByText(message)).toBeNull();
     expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
     expect(screen.queryByRole('button', { name: '从这里分支' })).toBeNull();
     expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
   });
   it.each(['full', 'assistant'] as const)(
-    'replaces the process with one card only after an incomplete turn settles (%s)',
+    'does not add reply text when a run settles without a public explanation (%s)',
     (presentation) => {
       const steps = [
         item('request', 'user_message', { text: '审阅发布文档', inputSeq: 1 }),
@@ -1547,8 +1674,8 @@ describe('SessionTimeline', () => {
       ]);
       view.rerender(<SessionTimeline {...props} state={state} />);
       const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-      expectFailureCard(within(turn).getByRole('status'), '这次回复未完成', retryHint);
-      expect(turn.textContent).toBe('这次回复未完成' + retryHint);
+      expect(within(turn).queryByRole('status')).toBeNull();
+      expect(turn.textContent).toBe('');
       expect(turn.querySelector('button, details')).toBeNull();
     }
   );
@@ -1570,7 +1697,7 @@ describe('SessionTimeline', () => {
     ]);
     render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByText('实际文件读取被拒绝')).toBeNull();
-    expect(screen.getByText('这次回复未完成')).toBeTruthy();
+    expect(screen.queryByText('这次回复未完成')).toBeNull();
     expect(screen.getByText('原有部分内容')).toBeTruthy();
     expect(screen.getByText('停止前正文')).toBeTruthy();
     expect(screen.getByText('已停止。')).toBeTruthy();
@@ -1637,11 +1764,7 @@ describe('SessionTimeline', () => {
       const message = within(turn).getByText('已整理目录。');
       const file = await within(turn).findByRole('button', { name: /目录\.txt/ });
       const failure = within(turn).getByRole('status');
-      expectFailureCard(
-        failure,
-        '模型没能完成这次回复',
-        '文件已经生成，可以先打开看看。需要调整的话，告诉我想改哪里就好。'
-      );
+      expect(failure.textContent).toBe('模型输出中断');
       const order = [progress, plugin, message, file, failure];
       for (const [index, element] of order.slice(1).entries()) {
         expect(
@@ -1704,6 +1827,131 @@ describe('SessionTimeline', () => {
     expect(onOpenArtifact).toHaveBeenCalledWith('document:private-doc-id', 'v1');
     expect(download).not.toHaveBeenCalled();
   });
+  it('opens confirmed project files from the answer and the files section with a checked revision', async () => {
+    const path = 'docs/拆分设计方案.md';
+    const saved = {
+      path,
+      version: 2,
+      digest: 'a'.repeat(64),
+      sizeBytes: 32,
+      updatedAt: '2026-11-27T00:00:00Z',
+      lifecycle: 'alive' as const
+    };
+    const read = vi.spyOn(projectApi, 'readProjectFile').mockResolvedValue({
+      file: saved,
+      formatClass: 'text',
+      text: '# 方案',
+      totalCharacters: 4,
+      offset: 0,
+      nextOffset: null
+    });
+    const openProjectFile = vi.fn();
+    const openProjectFiles = vi.fn();
+    const project = {
+      openProjectFile,
+      openProjectFiles,
+      openGit: vi.fn(),
+      openEnvironment: vi.fn()
+    };
+    const call = (tool: string, file: typeof saved, status = 'succeeded') => ({
+      runId: 'r1',
+      tool,
+      status,
+      receipt: { output: { isError: false, value: { file } } }
+    });
+    const state = stateWith(
+      [
+        item('request', 'user_message', { text: '写方案' }),
+        item('write', 'call', call('project.files.write', { ...saved, version: 1 })),
+        item('edit', 'call', call('project.files.edit', saved)),
+        item(
+          'failed',
+          'call',
+          call('project.files.write', { ...saved, path: '失败.md' }, 'failed')
+        ),
+        item('read', 'call', call('project.files.read', { ...saved, path: '只读.md' })),
+        item('answer', 'agent_message', {
+          runId: 'r1',
+          phase: 'final_answer',
+          text: `方案已写入 \`${path}\`。另有 \`只在正文出现.md\`。\n\n[\`${path}\`](https://example.org)\n\n\`\`\`\n${path}\n\`\`\``
+        }),
+        item('settled', 'notice', {
+          runId: 'r1',
+          status: 'succeeded',
+          lastEventType: 'run.settled'
+        })
+      ],
+      { session: { ...detail.session, projectId: 'project-1' } }
+    );
+    render(
+      <FileOpenProvider openFile={() => false} project={project}>
+        <SessionTimeline
+          state={state}
+          presentation="assistant"
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+        />
+      </FileOpenProvider>
+    );
+    const files = screen.getByRole('list', { name: '文件' });
+    const card = within(files).getByRole('button', { name: `打开文件 ${path}` });
+    expect(within(files).getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: path })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /只在正文出现|失败\.md|只读\.md/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: path }));
+    await waitFor(() =>
+      expect(openProjectFile).toHaveBeenCalledWith('project-1', path, { preview: true })
+    );
+    expect(read).toHaveBeenCalledWith('project-1', path, 0, 2, expect.any(AbortSignal));
+    read.mockResolvedValueOnce({
+      file: { ...saved, digest: 'b'.repeat(64) },
+      formatClass: 'binary',
+      contentLength: 32,
+      note: ''
+    });
+    fireEvent.click(card);
+    await within(files).findByRole('alert');
+    expect(openProjectFile).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(files).getByRole('button', { name: '浏览项目文件' }));
+    expect(openProjectFiles).toHaveBeenCalledWith('project-1');
+  });
+  it.each([5, 6])(
+    'shows %i files as full conversation results without a heading',
+    async (count) => {
+      vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
+        name: '交付.md',
+        contentLength: 20,
+        digest: 'sha256:d'
+      });
+      render(
+        <SessionTimeline
+          state={stateWith([
+            item('request', 'user_message', { text: '写方案' }),
+            item('answer', 'agent_message', {
+              runId: 'r1',
+              phase: 'final_answer',
+              text: '方案已写好。'
+            }),
+            ...Array.from({ length: count }, (_, i) =>
+              item(`file-${i}`, 'artifact_version', {
+                runId: 'r1',
+                resourceId: `resource-${i}`,
+                versionRef: 'v1'
+              })
+            )
+          ])}
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          onOpenArtifact={vi.fn()}
+        />
+      );
+      const files = screen.getByRole('list', { name: '文件' });
+      expect(screen.queryByText('本轮文件')).toBeNull();
+      expect(within(files).getAllByRole('listitem')).toHaveLength(count);
+      expect(await within(files).findAllByRole('button', { name: /交付\.md/ })).toHaveLength(count);
+      expect(files.hasAttribute('data-list')).toBe(count > 5);
+    }
+  );
   it('pins an earlier turn’s file card to its own revision', async () => {
     const onOpenArtifact = vi.fn();
     const described = vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
@@ -1866,7 +2114,11 @@ describe('SessionTimeline', () => {
         runId: 'r2',
         answeringInputSeq: 1,
         lastEventType: 'run.settled',
-        status: 'failed'
+        status: 'failed',
+        failure: {
+          code: 'recovery_unavailable',
+          message: '会话记录无法恢复（session_checkpoint_budget_exceeded），请重新发送消息。'
+        }
       })
     );
     const settled = stateWith(items);
@@ -1881,7 +2133,8 @@ describe('SessionTimeline', () => {
         .map((step) => step.textContent)
     ).toEqual(['已完成读取目录', '已完成澄清主题']);
     expect(screen.queryByText('执行测试')).toBeNull();
-    expectFailureCard(screen.getByRole('status'), '这次回复未完成', progressHint);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('你可以直接说「继续」，也可以补充新的要求。')).toBeNull();
     expect(settled.items['plan:r2']).toMatchObject({ payload: items.at(-2)!.payload });
   });
   it('gives a sent message an author while the reply has not produced any step', () => {
@@ -1983,7 +2236,7 @@ describe('SessionTimeline', () => {
       )
     ).toEqual(['c1', 'plan:r1', 'c2']);
   });
-  it('leaves the running checklist to the status row and keeps it as the record once the turn ends', async () => {
+  it('shows progress beside the composer while retaining call details and the completed checklist', async () => {
     const items = [
       item('u', 'user_message', { text: '规划行程', sourceInputSeq: 1 }),
       item('plan:r1', 'plan', {
@@ -2001,7 +2254,22 @@ describe('SessionTimeline', () => {
         status: 'running'
       })
     ];
-    const props = { draft: false, onSurfaceApplied: vi.fn(), hoistLivePlan: true };
+    const props = {
+      draft: false,
+      onSurfaceApplied: vi.fn(),
+      hoistLivePlan: true,
+      tail: (scrollHint: React.ReactNode, runningTurn?: { key: string; startedAt?: number }) => (
+        <SessionStatusRow
+          scrollHint={scrollHint}
+          runningTurn={runningTurn}
+          plan={null}
+          members={[]}
+          tasks={[]}
+          onOpenMember={vi.fn()}
+          onOpenTasks={vi.fn()}
+        />
+      )
+    };
     const view = render(
       <SessionTimeline {...props} state={stateWith(items, { liveRun: { id: 'r1' } })} />
     );
@@ -2009,6 +2277,12 @@ describe('SessionTimeline', () => {
     expect(within(turn).queryByRole('region', { name: '计划' })).toBeNull();
     expect(turn.textContent).not.toContain('排行程');
     expect(turn.querySelector('[data-process-item-id="c2"]')).toBeTruthy();
+    expect(turn.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
+    const statusRow = screen.getByRole('group', { name: '会话状态' });
+    expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
+    expect(within(statusRow).getByRole('status').textContent).toBe('运行中');
+    expect(statusRow.querySelector('.sess-live-dot')).toBeTruthy();
+    expect(statusRow.querySelector('.sess-live-elapsed')).toBeTruthy();
     items.push(
       item('run:r1', 'notice', {
         runId: 'r1',
@@ -2018,6 +2292,7 @@ describe('SessionTimeline', () => {
       })
     );
     view.rerender(<SessionTimeline {...props} state={stateWith(items)} />);
+    expect(screen.queryByRole('group', { name: '会话状态' })).toBeNull();
     const toggle = screen.getByRole('button', { name: '工作过程' });
     if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
     const plan = await screen.findByRole('region', { name: '计划' });
@@ -2093,7 +2368,7 @@ describe('SessionTimeline', () => {
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在准备写入/ })).toBeNull();
   });
-  it('keeps public thinking collapsed until expanded and preserves the reader’s choice while streaming', async () => {
+  it('preserves a public summary’s disclosure through streaming, saving and reopening', async () => {
     const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
     const state = stateWith([model], { liveRun: { id: 'r1' } });
     state.previews = {
@@ -2114,6 +2389,7 @@ describe('SessionTimeline', () => {
       view.container.querySelector('[data-variant="think"]')?.hasAttribute('data-preview')
     ).toBe(true);
     expect(screen.getByText('核对')).toBeTruthy();
+    expect(details()?.querySelector('[data-summary-chevron]')).toBeTruthy();
     fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
@@ -2150,21 +2426,148 @@ describe('SessionTimeline', () => {
     );
     expect(await screen.findByText('答复')).toBeTruthy();
     expect(details()?.getAttribute('aria-expanded')).toBe('true');
-    view.unmount();
     const finished = stateWith([
       item('message', 'agent_message', {
         runId: 'r1',
         text: '答复',
-        reasoningSummary: '核对条件。'
+        reasoningSummary: '核对条件。\n\n已确认范围。'
       })
     ]);
+    view.rerender(<SessionTimeline {...props} state={finished} />);
+    expect(details()?.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('已确认范围。')).toBeTruthy();
+    view.unmount();
     const restored = render(<SessionTimeline {...props} state={finished} />);
     const summary = restored.getByRole('button', { name: '思考' });
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(summary);
     expect(summary.getAttribute('aria-expanded')).toBe('false');
     expect(summary.textContent).toBe('思考核对条件。');
-    fireEvent.click(summary);
-    expect(summary.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('核对条件。')).toBeTruthy();
+    expect(screen.queryByText('已确认范围。')).toBeNull();
+  });
+  it('shows the current model retry and reason, then removes it when the retry clears', () => {
+    const model = { runId: 'r1', tool: 'model.generate', status: 'running' };
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    let state = stateWith([item('model', 'call', model)], { liveRun: { id: 'r1' } });
+    const view = render(<SessionTimeline {...props} state={state} />);
+    const update = (chunkIndex: number, modelRetry: SessionModelRetry | null) => {
+      state = sessionViewReducer(state, {
+        type: 'envelope',
+        envelope: {
+          kind: 'preview',
+          frame: {
+            sessionId: 's1',
+            runId: 'r1',
+            itemId: 'model-retry:r1:attempt',
+            anchorItemId: 'model',
+            streamEpoch: 'attempt',
+            attemptId: 'attempt',
+            chunkIndex,
+            modelRetry,
+            delta: ''
+          }
+        }
+      });
+      view.rerender(<SessionTimeline {...props} state={state} />);
+    };
+    const service: SessionModelRetry = {
+      attempt: 1,
+      maxRetries: 10,
+      reason: 'provider_service_unavailable'
+    };
+    update(0, service);
+    expect(screen.getByText('正在重试 1/10 · 模型服务暂时不可用').getAttribute('role')).toBe(
+      'status'
+    );
+    update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
+    const capsule = view.container.querySelector('.sess-model-retry');
+    expect(view.container.querySelectorAll('.sess-model-retry')).toHaveLength(1);
+    expect(capsule?.textContent).toBe('正在重试 3/10 · 模型服务限流');
+    expect(
+      capsule?.querySelector('.sess-live-elapsed, .sess-live-model, .sess-live-tokens')
+    ).toBeNull();
+    expect(screen.queryByText('正在思考')).toBeNull();
+
+    state = sessionViewReducer(state, { type: 'connection', value: 'offline' });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+    expect(screen.queryByText(/正在重试/)).toBeNull();
+    update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
+    expect(screen.getByText('正在重试 3/10 · 模型服务限流')).toBeTruthy();
+
+    update(3, null);
+    update(1, { ...service, attempt: 2 });
+    expect(screen.queryByText(/正在重试/)).toBeNull();
+    expect(screen.getByText('正在思考')).toBeTruthy();
+
+    update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
+    expect(screen.getByText('正在重试 4/10 · 模型服务额度不足')).toBeTruthy();
+    update(5, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
+    expect(screen.getByText('正在重试 10/10 · 模型服务暂时不可用')).toBeTruthy();
+    const statusRow = view.container.querySelector('.sess-turn-model-status');
+    state = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [item('model', 'call', { ...model, status: 'failed' })]
+    });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+    expect(screen.getByText('正在重试 10/10 · 模型服务暂时不可用')).toBeTruthy();
+    expect(screen.queryByText('正在思考')).toBeNull();
+    state = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [
+        item('run:r1', 'notice', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          modelMessageProjection: true,
+          status: 'failed',
+          failure: { code: 'connected_model_unavailable', retryCount: 10 }
+        })
+      ]
+    });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+    expect(view.container.querySelector('.sess-turn-model-status')).toBe(statusRow);
+    expect(screen.queryByText(/正在重试/)).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('所选企业模型当前不可用');
+    expect(screen.getByRole('status').textContent).toContain('已自动重试 10 次');
+  });
+
+  it('does not claim a reply is being loaded when a model call succeeds without a message', () => {
+    const model = { runId: 'r1', tool: 'model.generate', status: 'running' };
+    const frame = {
+      sessionId: 's1',
+      runId: 'r1',
+      itemId: 'message',
+      anchorItemId: 'model',
+      streamEpoch: 'epoch',
+      attemptId: 'attempt',
+      chunkIndex: 0,
+      contentKind: 'reasoning_summary' as const,
+      delta: '先核对可用工具。'
+    };
+    const active = sessionViewReducer(
+      stateWith([item('model', 'call', model)], { liveRun: { id: 'r1' } }),
+      { type: 'envelope', envelope: { kind: 'preview', frame } }
+    );
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={active} />);
+    expect(screen.getByText(frame.delta)).toBeTruthy();
+
+    const settled = sessionViewReducer(active, {
+      type: 'itemsLoaded',
+      items: [item('model', 'call', { ...model, status: 'succeeded' })]
+    });
+    view.rerender(<SessionTimeline {...props} state={settled} />);
+    expect(screen.getByText(frame.delta)).toBeTruthy();
+    expect(screen.queryByText('正在读取已保存的回复。')).toBeNull();
+
+    const retracted = sessionViewReducer(settled, {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: { ...frame, streamEpoch: 'epoch:retracted', contentKind: 'text', delta: '' }
+      }
+    });
+    view.rerender(<SessionTimeline {...props} state={retracted} />);
+    expect(screen.queryByText(frame.delta)).toBeNull();
   });
   it('shows the answer once when the published reasoning summary is the same text', async () => {
     const state = stateWith([
@@ -4123,64 +4526,4 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   expect(href2).toContain('keep=yes');
   expect(href2).not.toContain('comparison=1');
   expect(href2).toContain('highlightItem=input%3Areq');
-});
-
-it('shows the current model retry and reason, then removes it when the retry clears', () => {
-  const model = { runId: 'r1', tool: 'model.generate', status: 'running' };
-  const props = { draft: false, onSurfaceApplied: vi.fn() };
-  let state = stateWith([item('model', 'call', model)], { liveRun: { id: 'r1' } });
-  const view = render(<SessionTimeline {...props} state={state} />);
-  const update = (chunkIndex: number, modelRetry: SessionModelRetry | null) => {
-    state = sessionViewReducer(state, {
-      type: 'envelope',
-      envelope: {
-        kind: 'preview',
-        frame: {
-          sessionId: 's1',
-          runId: 'r1',
-          itemId: 'model-retry:r1:attempt',
-          anchorItemId: 'model',
-          streamEpoch: 'attempt',
-          attemptId: 'attempt',
-          chunkIndex,
-          modelRetry,
-          delta: ''
-        }
-      }
-    });
-    view.rerender(<SessionTimeline {...props} state={state} />);
-  };
-  const service: SessionModelRetry = {
-    attempt: 1,
-    maxRetries: 10,
-    reason: 'provider_service_unavailable'
-  };
-  update(0, service);
-  expect(screen.getByText('正在重试 1/10 · 模型服务暂时不可用').getAttribute('role')).toBe(
-    'status'
-  );
-  update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
-  const capsule = view.container.querySelector('.sess-model-retry');
-  expect(view.container.querySelectorAll('.sess-model-retry')).toHaveLength(1);
-  expect(capsule?.textContent).toBe('正在重试 3/10 · 模型服务限流');
-  expect(
-    capsule?.querySelector('.sess-live-elapsed, .sess-live-model, .sess-live-tokens')
-  ).toBeNull();
-  expect(screen.queryByText('正在思考')).toBeNull();
-
-  state = sessionViewReducer(state, { type: 'connection', value: 'offline' });
-  view.rerender(<SessionTimeline {...props} state={state} />);
-  expect(screen.queryByText(/正在重试/)).toBeNull();
-  update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
-  expect(screen.getByText('正在重试 3/10 · 模型服务限流')).toBeTruthy();
-
-  update(3, null);
-  update(1, { ...service, attempt: 2 });
-  expect(screen.queryByText(/正在重试/)).toBeNull();
-  expect(screen.getByText('正在思考')).toBeTruthy();
-
-  update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
-  expect(screen.getByText('正在重试 4/10 · 模型服务额度不足')).toBeTruthy();
-  update(5, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
-  expect(screen.getByText('正在重试 10/10 · 模型服务暂时不可用')).toBeTruthy();
 });

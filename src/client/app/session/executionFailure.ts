@@ -18,7 +18,7 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
   const officeFailure = officeCallFailure(message, failureCode);
   if (officeFailure) return officeFailure;
   if (message === 'Error: Native tool owner closed' || message === 'Native tool owner closed')
-    return interfaceCopy('工具服务已关闭，请先核对本次操作的结果。');
+    return interfaceCopy('工具服务已关闭，本次操作结果未确认。');
   // Native schema refinements can arrive as a serialized Zod issue list.
   if (message.startsWith('[')) {
     try {
@@ -38,12 +38,21 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
       // Other diagnostics still use the known codes below.
     }
   }
-  const code = message.split(':', 1)[0]?.trim();
+  const browserFailure = browserFailureText(message, failureCode);
+  if (browserFailure) return browserFailure;
+  const code = message
+    .replace(/^Error: /, '')
+    .split(':', 1)[0]
+    ?.trim();
   switch (code) {
+    case 'tool_result_not_found':
+      return interfaceCopy('未找到工具执行结果。');
+    case 'tool_result_ambiguous':
+      return interfaceCopy('有多条工具执行记录匹配。');
     case 'data_source_changed':
       return interfaceCopy('读取资料时发现版本不一致。请在当前会话继续，以重新核对来源。');
     case 'native_history_context_timed_out':
-      return interfaceCopy('读取会话历史超时。请稍后继续；已保存的文档和核验进度仍可使用。');
+      return interfaceCopy('读取会话历史超时。');
     case 'office_catalog_history_source_changed':
       return interfaceCopy(
         '会话引用的主题或模板版本未通过校验。可在新会话中打开已保存的文档继续。'
@@ -51,17 +60,15 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     case 'office_history_source_unavailable':
     case 'office_history_evidence_unverifiable':
     case 'office_preference_history_ledger_unavailable':
-      return interfaceCopy(
-        '历史文档操作记录未通过校验，执行已暂停。已保存的文档仍保留，请复制问题信息供排查。'
-      );
+      return interfaceCopy('历史文档操作记录未通过校验。已保存的文档仍保留。');
     case 'application_call_declaration_required':
     case 'application_dependency_declaration_required':
     case 'application_execution_subject_unavailable':
-      return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。');
+      return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。');
     case 'project_session_required':
       return interfaceCopy('这项操作需要访问项目资源。请将会话关联到对应的项目后重试。');
     case 'memory_history_envelope_unsupported':
-      return interfaceCopy('读取历史工具记录时中断。请在本会话重新发送上一条消息。');
+      return interfaceCopy('读取历史工具记录时中断。');
     case 'project_file_tools_unavailable':
     case 'data_project_files_unavailable':
       return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');
@@ -80,8 +87,50 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
   }
 }
 
+function browserFailureText(message: string, failureCode?: string): string | undefined {
+  let code = failureCode ?? message.split(':', 1)[0]?.trim();
+  // Previous browser receipts already carried a structured recovery object.
+  const json = message.replace(/^Error: /, '');
+  if (json.startsWith('{')) {
+    try {
+      const refusal = JSON.parse(json) as { code?: string; message?: string; recovery?: string };
+      if (refusal.code === 'resource_busy') {
+        if (
+          refusal.recovery === 'restore_browser_connection' ||
+          refusal.message === 'no active lease on the resource'
+        )
+          code = 'browser_lease_unavailable';
+        if (
+          refusal.recovery === 'wait_for_browser_handback' ||
+          refusal.message ===
+            'a human controller holds this resource; agent input resumes after handback' ||
+          refusal.message === 'a human controller holds this resource; close resumes after handback'
+        )
+          code = 'browser_control_held';
+      }
+    } catch {
+      // Unrecognized tool output is never displayed as a public error message.
+    }
+  }
+  switch (code) {
+    case 'browser_resource_required':
+      return interfaceCopy('当前会话还未连接浏览器标签页。请连接要使用的标签页后继续。');
+    case 'browser_lease_unavailable':
+      return interfaceCopy('当前标签页的连接已失效。请重新连接该标签页后继续。');
+    case 'browser_control_held':
+      return interfaceCopy('浏览器正在由人工控制。请在浏览器面板选择「交还给智能体」后继续。');
+    default:
+      return undefined;
+  }
+}
+
 // Native runs settle with the provider's message only, so codes alone miss them.
-const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string }[] = [
+const PROVIDER_FAILURES: readonly {
+  code: string;
+  message: RegExp;
+  label?: string;
+  text: string;
+}[] = [
   {
     code: 'model_dlp_input_denied',
     message: /^(?:model_dlp_input_denied|Model content policy denied the input)$/,
@@ -115,7 +164,9 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_authentication_failed',
-    message: /^(?:provider_authentication_failed|model provider HTTP 401)$/i,
+    label: '模型服务认证失败',
+    message:
+      /^(?:provider_authentication_failed|model provider HTTP 401|模型认证失败，请检查模型连接凭据。)$/i,
     get text() {
       return interfaceCopy(
         '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key；如果使用企业提供的模型，请联系管理员更新凭据。也可以在输入框选择其他可用模型后重新发送。'
@@ -124,7 +175,8 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_permission_denied',
-    message: /^(?:provider_permission_denied|model provider HTTP 403)$/i,
+    label: '当前账号无权调用此模型',
+    message: /^(?:provider_permission_denied|model provider HTTP 403|当前账号无权调用此模型。)$/i,
     get text() {
       return interfaceCopy(
         '模型服务拒绝了访问。请检查该服务账号是否有权使用所选模型；企业提供的模型请联系管理员处理，或选择其他可用模型后重新发送。'
@@ -132,7 +184,17 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     }
   },
   {
+    code: 'provider_quota_exceeded',
+    message:
+      /^(?:(?:provider_quota_exceeded|insufficient_quota|billing_hard_limit_reached|QUOTA|ACCOUNT_QUOTA|monthly_quota_exceeded|connected_model_inference_budget_exhausted|模型服务额度不足。)$|quota exceeded for provider:[^;]+:(?:spend|cost);)/i,
+    label: '模型服务额度不足',
+    get text() {
+      return interfaceCopy('模型服务额度不足');
+    }
+  },
+  {
     code: 'provider_rate_limited',
+    label: '模型服务限流',
     message: /^(?:provider_rate_limited$|model provider HTTP 429$|quota exceeded for )/i,
     get text() {
       return interfaceCopy(
@@ -142,6 +204,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_service_unavailable',
+    label: '模型服务暂时不可用',
     message: /^(?:provider_service_unavailable|model provider HTTP 5\d\d)$/i,
     get text() {
       return interfaceCopy(
@@ -150,7 +213,15 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     }
   },
   {
+    code: 'connected_model_unavailable',
+    message: /^(?:Error: )?connected_model_unavailable$/,
+    get text() {
+      return interfaceCopy('所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。');
+    }
+  },
+  {
     code: 'bigmodel_parameter_refusal',
+    label: '模型请求参数有误（HTTP 400，服务代码 1210）',
     message: /^model provider HTTP 400 \(1210\)$/,
     get text() {
       return interfaceCopy('模型服务拒绝了本次请求参数（HTTP 400，服务代码 1210）。可以重新发送。');
@@ -158,6 +229,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_bad_request',
+    label: '模型服务拒绝了请求（HTTP 400）',
     message: /^model provider HTTP 400$/,
     get text() {
       return interfaceCopy(
@@ -166,16 +238,8 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     }
   },
   {
-    code: 'provider_http_error',
-    message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,
-    get text() {
-      return interfaceCopy(
-        '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'
-      );
-    }
-  },
-  {
     code: 'provider_unreachable',
+    label: '无法连接模型服务',
     message: /^(?:provider_unreachable|Model provider request failed)$/i,
     get text() {
       return interfaceCopy(
@@ -185,7 +249,9 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_subscription_invalid',
-    message: /^provider_subscription_invalid$/,
+    label: '模型服务订阅不可用',
+    message:
+      /^(?:provider_subscription_invalid$|模型供应商拒绝调用：Coding Plan 订阅无效或已过期。)/,
     get text() {
       return interfaceCopy(
         '模型服务的订阅或额度不可用。请由该模型配置负责人检查订阅状态，或选择其他可用模型后重新发送。'
@@ -194,7 +260,8 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_context_exceeded',
-    message: /^provider_context_exceeded$/,
+    label: '请求超出模型的上下文容量',
+    message: /^(?:provider_context_exceeded$|会话内容超过了模型的上下文容量。)/,
     get text() {
       return interfaceCopy(
         '本次请求超出了模型的上下文容量。请减少附件或内容，或选择支持更长上下文的模型。'
@@ -219,6 +286,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'connected_model_invalid_response',
+    label: '模型服务响应格式异常',
     message: /^connected_model_invalid_response$/,
     get text() {
       return interfaceCopy(
@@ -227,16 +295,8 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     }
   },
   {
-    code: 'connected_model_unavailable',
-    message: /connected_model_unavailable/,
-    get text() {
-      return interfaceCopy(
-        '模型服务未能完成回复，未返回具体错误。请重新发送，或选择其他可用模型；若仍失败，请联系支持人员检查模型调用日志。'
-      );
-    }
-  },
-  {
     code: 'connected_model_request_too_large',
+    label: '请求超出模型服务的接收限额',
     message: /connected_model_request_too_large/,
     get text() {
       return interfaceCopy(
@@ -246,29 +306,23 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'connected_model_media_unsupported',
+    label: '当前模型连接不支持媒体附件',
     message: /connected_model_media_unsupported/,
     get text() {
       return interfaceCopy('此企业连接暂不支持媒体附件，请使用文字或选择支持附件的模型。');
     }
   },
   {
-    code: '企业模型暂时无法响应，请稍后重试。',
-    message: /^企业模型暂时无法响应/,
-    get text() {
-      return interfaceCopy(
-        '模型服务未能完成回复，未返回具体错误。请重新发送，或选择其他可用模型；若仍失败，请联系支持人员检查模型调用日志。'
-      );
-    }
-  },
-  {
     code: 'provider_timeout',
-    message: /model provider timed out after \d+ms/,
+    label: '模型服务响应超时',
+    message: /^model provider HTTP 408$|model provider timed out after \d+ms/i,
     get text() {
       return interfaceCopy('模型响应超时，请重新发送。');
     }
   },
   {
     code: 'provider_empty_completion',
+    label: '模型没有返回内容',
     message: /model provider finished without an answer or tool call/,
     get text() {
       return interfaceCopy('模型没有返回回复或工具调用。请重新发送，或换一个模型。');
@@ -276,6 +330,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_invalid_response',
+    label: '模型服务响应格式异常',
     message: /model provider response carried no message/,
     get text() {
       return interfaceCopy(
@@ -285,6 +340,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_stream_interrupted',
+    label: '模型输出中断',
     message: /model provider stream ended before the completion finished/,
     get text() {
       return interfaceCopy('模型的输出在完成前中断。请重新发送。');
@@ -299,9 +355,20 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   },
   {
     code: 'provider_refused',
+    label: '模型拒绝了这次请求。',
     message: /model provider refused the completion/,
     get text() {
       return interfaceCopy('模型拒绝了这次请求。');
+    }
+  },
+  {
+    code: 'provider_http_error',
+    label: '模型服务拒绝了请求',
+    message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,
+    get text() {
+      return interfaceCopy(
+        '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'
+      );
     }
   }
 ];
@@ -309,6 +376,10 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
 export function providerFailure(payload: FailurePayload) {
   const code = payload.failure?.code;
   const message = payload.failure?.message ?? '';
+  if (code && code !== 'provider_http_error') {
+    const typed = PROVIDER_FAILURES.find((failure) => failure.code === code);
+    if (typed) return typed;
+  }
   return PROVIDER_FAILURES.find(
     (failure) =>
       failure.code === code ||
@@ -319,16 +390,29 @@ export function providerFailure(payload: FailurePayload) {
   );
 }
 
+export function modelFailureText(payload: FailurePayload): string | undefined {
+  const failure = providerFailure(payload);
+  if (failure) return failure.label ? interfaceCopy(failure.label) : failure.text;
+  if (payload.failure?.code === 'model_not_authorized')
+    return interfaceCopy('所选模型不可用，请检查授权或选择其他模型。');
+  if (payload.failure?.code === 'model_unavailable') return interfaceCopy('当前模型不可用');
+}
+
+export function isToolRecoveryExhausted(payload: FailurePayload): boolean {
+  const reason = 'decision_blocked:tool_recovery_exhausted';
+  return (
+    payload.failure?.code === reason ||
+    payload.failure?.code === 'tool_recovery_exhausted' ||
+    payload.failure?.message?.includes(reason) === true
+  );
+}
+
 export function knownFailureText(
   payload: FailurePayload,
   enterpriseProvided?: boolean
 ): string | undefined {
-  if (payload.failure?.message?.includes('decision_blocked:tool_recovery_exhausted'))
-    return interfaceCopy(
-      '同一操作多次失败，已停止自动重试。请查看最后一条错误，检查已保存内容后继续。'
-    );
-  if (payload.failure?.code === 'task_blocked')
-    return interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。');
+  if (isToolRecoveryExhausted(payload))
+    return interfaceCopy('同一操作连续失败，已停止重试。已保存的内容仍可使用。');
   const executionFailure =
     toolFailureText(payload.failure?.message) ?? toolFailureText(payload.failure?.code);
   if (executionFailure) return executionFailure;
@@ -342,8 +426,4 @@ export function knownFailureText(
           '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key，或在输入框选择其他可用模型后重新发送。'
         );
   return known?.text;
-}
-
-export function failureText(payload: FailurePayload, enterpriseProvided?: boolean): string {
-  return knownFailureText(payload, enterpriseProvided) ?? interfaceCopy('这次回复未完成');
 }

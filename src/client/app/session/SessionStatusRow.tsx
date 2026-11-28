@@ -11,7 +11,8 @@ import { LiveElapsed, elapsedLabel } from './LiveActivity';
 import { activityStatus, taskRows, type PlanStatus } from './sessionStatusModel';
 import type { CollaborationTask } from './collaborationTasks';
 import { pluginStateLabel, pluginStatus, type SessionPluginRow } from './pluginSessionModel';
-import { PluginMarkStack, PluginStateBadge } from './PluginTags';
+import { PluginDetails, PluginMarkStack, PluginStateBadge, pluginSpokenLabel } from './PluginTags';
+import type { TurnEntry } from './timelinePresentation';
 import './SessionStatusRow.css';
 
 type CapsuleId = 'plan' | 'activity' | 'plugin';
@@ -79,7 +80,7 @@ function Capsule({ id, name, label, secondary, icon, open, setOpen, dialog }: Ca
       }}
       trigger="click"
       placement="topLeft"
-      overlaySize="standard"
+      overlaySize={id === 'plugin' ? 'compact' : 'standard'}
       destroyOnHidden
       afterOpenChange={(visible) => {
         if (visible) focusFirstRow();
@@ -87,7 +88,7 @@ function Capsule({ id, name, label, secondary, icon, open, setOpen, dialog }: Ca
       content={
         <PickerPopoverDialog
           id={dialogId}
-          className="sess-status-dialog"
+          className={id === 'plugin' ? 'sess-plugin-dialog' : 'sess-status-dialog'}
           aria-label={name}
           onDismiss={() => {
             setOpen(null);
@@ -280,17 +281,52 @@ function MemberRows({
   );
 }
 
-/** The plugins the current work assembled, each with how it stands in the session. */
-function PluginRows({ rows }: { rows: readonly SessionPluginRow[] }) {
+/** The selected plugin's recorded process stays below its current status. */
+function PluginRows({
+  rows,
+  first
+}: {
+  rows: readonly SessionPluginRow[];
+  first: (row: HTMLButtonElement | null) => void;
+}) {
+  const detailId = useId();
+  const [expanded, setExpanded] = useState<string | null | undefined>(undefined);
+  const latest = rows.findLast((row) => row.standing !== 'released')?.itemId;
+  const assemblyLabel = interfaceCopy('由 Cordis 装配');
   return (
     <ul className="sess-status-plugins">
-      {rows.map((row) => (
-        <li key={row.itemId} className="sess-status-plugin">
-          <PluginMarkStack rows={[row]} />
-          <span className="sess-status-plugin-name">{row.name}</span>
-          <PluginStateBadge row={row} />
-        </li>
-      ))}
+      {rows.toReversed().map((row, index) => {
+        const open = (expanded === undefined ? latest : expanded) === row.itemId;
+        const id = `${detailId}-${index}`;
+        return (
+          <li key={row.itemId}>
+            <ListItemButton
+              ref={index === 0 ? first : undefined}
+              className="sess-status-plugin"
+              aria-label={pluginSpokenLabel(row)}
+              aria-description={assemblyLabel}
+              aria-expanded={open}
+              aria-controls={open ? id : undefined}
+              onClick={() => setExpanded(open ? null : row.itemId)}
+            >
+              <PluginMarkStack rows={[row]} />
+              <span className="sess-status-plugin-identity">
+                <span className="sess-status-plugin-name">{row.name}</span>
+                <span className="sess-cordis-stamp" title={assemblyLabel}>
+                  Cordis
+                </span>
+              </span>
+              <PluginStateBadge row={row} />
+              <ChevronRight className="sess-status-plugin-chevron" size={14} aria-hidden />
+            </ListItemButton>
+            {open && (
+              <div id={id} className="sess-status-plugin-detail">
+                <PluginDetails row={row} showIdentity={false} />
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -300,8 +336,11 @@ function PluginRows({ rows }: { rows: readonly SessionPluginRow[] }) {
  * underneath it. */
 export function SessionStatusRow({
   plan,
+  scrollHint,
+  runningTurn,
   children,
   plugins: pluginRows,
+  liveRunId,
   members,
   tasks,
   taskCount = 0,
@@ -310,9 +349,12 @@ export function SessionStatusRow({
   onLoadOlder
 }: {
   plan: PlanStatus | null | undefined;
+  scrollHint?: ReactNode;
+  runningTurn?: Pick<TurnEntry, 'key' | 'startedAt'> | undefined;
   children?: ReactNode;
   /** The plugins the main conversation's runs assembled, each with its standing. */
   plugins?: readonly SessionPluginRow[] | null | undefined;
+  liveRunId?: string | undefined;
   /** `undefined` while member conversations cannot be opened, as in a revoked session. */
   members: readonly MemberActivityRow[] | null | undefined;
   /** Delegations that are not agent members; they count as work without a face. */
@@ -330,63 +372,79 @@ export function SessionStatusRow({
     [members, tasks]
   );
   const activity = useMemo(() => activityStatus(rows), [rows]);
-  const plugins = useMemo(() => pluginStatus(pluginRows ?? NO_PLUGINS), [pluginRows]);
-  if (!plan && !activity && !plugins && !children) return null;
+  const plugins = useMemo(
+    () => pluginStatus(pluginRows ?? NO_PLUGINS, liveRunId),
+    [pluginRows, liveRunId]
+  );
+  useEffect(() => {
+    if (!plugins && open === 'plugin') setOpen(null);
+  }, [plugins, open]);
+  if (!runningTurn && !plan && !activity && !plugins && !children) return scrollHint ?? null;
   return (
     <div className="sess-status-row" role="group" aria-label={interfaceCopy('会话状态')}>
-      {plan ? (
-        <Capsule
-          id="plan"
-          name={interfaceCopy('计划')}
-          label={interfaceCopy(PLAN_LABEL[plan.state])}
-          secondary={`${plan.done}/${plan.total}`}
-          icon={<ListChecks size={15} aria-hidden />}
-          open={open}
-          setOpen={setOpen}
-          dialog={() => <PlanSteps plan={plan} />}
-        />
+      {runningTurn ? (
+        <div className="sess-status-run">
+          <span className="sess-live-dot" aria-hidden />
+          <span role="status">{interfaceCopy('运行中')}</span>
+          <LiveElapsed key={runningTurn.key} startedAt={runningTurn.startedAt} />
+        </div>
       ) : null}
-      {plugins ? (
-        <Capsule
-          id="plugin"
-          name={interfaceCopy('插件')}
-          label={interfaceCopy(pluginStateLabel(plugins.state))}
-          secondary={String(plugins.count)}
-          icon={<PluginMarkStack rows={plugins.marks} />}
-          open={open}
-          setOpen={setOpen}
-          dialog={() => <PluginRows rows={pluginRows ?? NO_PLUGINS} />}
-        />
-      ) : null}
-      {children}
-      {activity ? (
-        <Capsule
-          id="activity"
-          name={interfaceCopy('协作活动')}
-          label={interfaceCopy(ACTIVITY_LABEL[activity.state])}
-          secondary={String(activity.count)}
-          icon={
-            activity.faces.length ? (
-              <AgentFaceStack rows={activity.faces} />
-            ) : (
-              <ListTree size={15} aria-hidden />
-            )
-          }
-          open={open}
-          setOpen={setOpen}
-          dialog={(first) => (
-            <MemberRows
-              rows={rows}
-              taskCount={taskCount}
-              first={first}
-              onOpenMember={onOpenMember}
-              onOpenTasks={onOpenTasks}
-              onLoadOlder={onLoadOlder}
-              setOpen={setOpen}
-            />
-          )}
-        />
-      ) : null}
+      <div className="sess-status-actions">
+        {scrollHint}
+        {plan ? (
+          <Capsule
+            id="plan"
+            name={interfaceCopy('计划')}
+            label={interfaceCopy(PLAN_LABEL[plan.state])}
+            secondary={`${plan.done}/${plan.total}`}
+            icon={<ListChecks size={15} aria-hidden />}
+            open={open}
+            setOpen={setOpen}
+            dialog={() => <PlanSteps plan={plan} />}
+          />
+        ) : null}
+        {plugins ? (
+          <Capsule
+            id="plugin"
+            name={interfaceCopy('插件')}
+            label={interfaceCopy(pluginStateLabel(plugins.state))}
+            secondary={String(plugins.count)}
+            icon={<PluginMarkStack rows={plugins.marks} />}
+            open={open}
+            setOpen={setOpen}
+            dialog={(first) => <PluginRows rows={plugins.rows} first={first} />}
+          />
+        ) : null}
+        {children}
+        {activity ? (
+          <Capsule
+            id="activity"
+            name={interfaceCopy('协作活动')}
+            label={interfaceCopy(ACTIVITY_LABEL[activity.state])}
+            secondary={String(activity.count)}
+            icon={
+              activity.faces.length ? (
+                <AgentFaceStack rows={activity.faces} />
+              ) : (
+                <ListTree size={15} aria-hidden />
+              )
+            }
+            open={open}
+            setOpen={setOpen}
+            dialog={(first) => (
+              <MemberRows
+                rows={rows}
+                taskCount={taskCount}
+                first={first}
+                onOpenMember={onOpenMember}
+                onOpenTasks={onOpenTasks}
+                onLoadOlder={onLoadOlder}
+                setOpen={setOpen}
+              />
+            )}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

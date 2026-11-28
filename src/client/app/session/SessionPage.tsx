@@ -531,7 +531,6 @@ function SessionPageContent() {
       });
     };
     return {
-      ...(!remoteSession && currentProjectId ? { sessionProjectId: currentProjectId } : {}),
       openProjectFile,
       openProjectChange: (projectId: string, path: string) => {
         pendingProjectChange.current?.abort();
@@ -614,13 +613,7 @@ function SessionPageContent() {
             .map((tab) => tab.key)
         )
     };
-  }, [
-    openTab,
-    currentProjectId,
-    remoteSession,
-    workspaceGuards.canReplacePreview,
-    workspaceGuards.canClose
-  ]);
+  }, [openTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]);
   const setProjectFilesOpener = layout?.setProjectFilesOpener;
   useEffect(() => {
     setProjectFilesOpener?.((id, name) =>
@@ -2149,9 +2142,11 @@ function SessionPageContent() {
                         onOpenSession={
                           remoteSession ? undefined : (id) => navigate(`/session/${id}`)
                         }
-                        tail={
+                        tail={(scrollHint, runningTurn) => (
                           <SessionStatusRow
                             plan={statusPlan}
+                            scrollHint={scrollHint}
+                            runningTurn={runningTurn}
                             children={
                               user && !remoteSession && state.connection !== 'revoked' ? (
                                 <SessionCallStatuses
@@ -2161,6 +2156,7 @@ function SessionPageContent() {
                               ) : null
                             }
                             plugins={statusPlugins}
+                            liveRunId={liveRunId}
                             members={canOpenMembers ? statusMembers : undefined}
                             tasks={statusTasks}
                             taskCount={statusDelegations}
@@ -2172,7 +2168,7 @@ function SessionPageContent() {
                                 : undefined
                             }
                           />
-                        }
+                        )}
                       >
                         {!remoteSession &&
                         user &&

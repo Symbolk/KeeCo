@@ -7,7 +7,6 @@ export interface ConversationProcessGroup {
   key: string;
   entries: TimelineEntry[];
   closed: boolean;
-  hasFailure: boolean;
   turnClosed: boolean;
   summary: DshProcessData['summary'];
 }
@@ -70,13 +69,11 @@ export class ConversationProcessGroups {
         status: settled || runStates.get(run) === true ? 'closed' : 'open'
       });
     }
-    const failedCalls = new Set<string>();
     const nodes = new Map(
       entries.map((entry, index) => {
         const key = conversationEntryKey(entry);
         const item = entry.kind === 'item' ? entry.item : undefined;
         const call = item?.kind === 'call' ? presentCall(item.payload) : undefined;
-        if (call?.status === 'failed') failedCalls.add(key);
         const message = item?.kind === 'agent_message' ? record(item.payload) : undefined;
         const discoveryNote =
           message?.accompaniesToolDiscovery === true &&
@@ -165,7 +162,6 @@ export class ConversationProcessGroups {
         entries: group.members.map((member) => byId.get(member.key)!),
         closed: group.data.closed,
         turnClosed: timelineTurns.get(group.data.turn)?.status !== 'open',
-        hasFailure: group.members.some((member) => failedCalls.has(member.key)),
         summary: group.data.summary
       };
     });

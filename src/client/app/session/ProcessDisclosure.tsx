@@ -8,7 +8,7 @@ import type { SessionItemView } from './types';
 import { callFamily, delegationGroups, hasPendingApproval } from './callPresentation';
 import ConversationProcessFlow, { type GroupActivity } from './ConversationProcessFlow';
 
-/** Only a completed turn with a known result folds automatically in the foreground. */
+/** A settled turn with a known result folds automatically in the foreground. */
 export default function ProcessDisclosure({
   process,
   inline = [],
@@ -77,7 +77,7 @@ export default function ProcessDisclosure({
   );
   const foldable =
     completed &&
-    process.outcome === 'succeeded' &&
+    ['succeeded', 'blocked'].includes(process.outcome ?? '') &&
     transcriptPolicy.foldCompletedTurns &&
     (answerHasReasoning || entries.some((entry) => !keepVisible(entry)));
   const open = !foldable || expanded;
@@ -88,7 +88,9 @@ export default function ProcessDisclosure({
         ? interfaceCopy('已停止')
         : process?.duration
           ? interfaceCopy('用时 {{v0}}', { v0: process.duration })
-          : interfaceCopy(foldable ? '工作过程' : '已完成');
+          : interfaceCopy(
+              foldable ? '工作过程' : process?.outcome === 'blocked' ? '已结束' : '已完成'
+            );
   const roots = entries.flatMap((entry) => (entry.kind === 'item' ? [entry.item] : []));
   const parallel = delegationGroups(callFamily(roots, items));
   const problem = [

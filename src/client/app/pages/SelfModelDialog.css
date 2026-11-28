@@ -70,23 +70,11 @@
 .self-model-dialog .self-model-features > span {
   padding-inline: var(--keeco-space-2);
   border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-model-soft);
-  color: var(--keeco-color-model-on-soft);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
 
 .self-model-dialog .self-model-number {
   width: 100%;
-}
-
-.self-model-dialog .self-model-modalities {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--keeco-space-2) var(--keeco-space-4);
-  padding: var(--keeco-space-2) var(--keeco-space-2) var(--keeco-space-1);
-}
-
-.self-model-dialog .self-model-modalities > span:first-child {
-  color: var(--keeco-color-text-secondary);
 }

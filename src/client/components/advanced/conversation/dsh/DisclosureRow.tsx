@@ -9,6 +9,7 @@ export interface DisclosureRowProps {
   icon: ReactNode;
   title: string;
   ariaLabel?: string;
+  ariaDescribedBy?: string | undefined;
   ariaControls?: string;
   hint?: string;
   open: boolean;
@@ -51,6 +52,7 @@ export const DisclosureRow = memo(function DisclosureRow({
   icon,
   title,
   ariaLabel,
+  ariaDescribedBy,
   ariaControls,
   hint,
   open,
@@ -109,6 +111,7 @@ export const DisclosureRow = memo(function DisclosureRow({
           data-disclosure-row
           data-expandable={rowExpands || undefined}
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
           aria-controls={ariaControls}
           title={hint}
           role={rowExpands ? 'button' : undefined}

@@ -2,14 +2,49 @@
    .sess-scroll-tail); their popovers portal to the body, so the dialog re-declares the
    session aliases the reused step styles read. */
 .sess-status-row {
+  width: 100%;
+  padding-block: var(--keeco-space-2);
+  /* Only the capsules take the pointer; the transcript under the padding stays live. */
+  pointer-events: none;
+}
+.sess-status-row:has(> .sess-status-run) {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.sess-status-run {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--sess-surface);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-label);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.sess-status-run .sess-live-elapsed {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-status-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-2);
-  /* Only the capsules take the pointer; the transcript under the padding stays live. */
-  pointer-events: none;
+}
+@container (max-width: 32rem) {
+  .sess-status-row:has(> .sess-status-run) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .sess-status-run + .sess-status-actions {
+    display: contents;
+  }
 }
 .sess-status-capsule {
   pointer-events: auto;
@@ -17,7 +52,7 @@
 /* An outlined button is clear, which passed for white while the row sat on its own strip.
    Over the transcript the capsules keep an opaque surface in every state, or the text behind
    them would read through. The selector outweighs the button's own hover and active colors. */
-.sess-scroll-tail .sess-status-row > .sess-status-capsule.keeco-button {
+.sess-scroll-tail .sess-status-actions > .sess-status-capsule.keeco-button {
   --ant-btn-bg-color: var(--sess-surface);
   --ant-btn-bg-color-hover: color-mix(in srgb, var(--sess-text) 5%, var(--sess-surface));
   --ant-btn-bg-color-active: color-mix(in srgb, var(--sess-text) 8%, var(--sess-surface));
@@ -119,6 +154,6 @@
   color: var(--keeco-color-text-secondary);
 }
 
-.sess-status-row:empty {
+.sess-status-row:has(> .sess-status-actions:only-child:empty) {
   display: none;
 }

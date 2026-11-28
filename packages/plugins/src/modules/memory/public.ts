@@ -83,8 +83,14 @@ export type MemoryServerStatus = {
   endpoint?: string;
   requiresAuthorization?: boolean;
   installationId?: string;
+  /** Where clients reach the service of this host: its MCP listener. */
   origin?: string;
-  localServer?: Pick<MemoryServerStatus, 'state' | 'origin' | 'reason' | 'libraryId' | 'activity'>;
+  /** Where the memory engine the host runs listens. It is the server of the hosted library, not an address for clients. */
+  engineOrigin?: string;
+  localServer?: Pick<
+    MemoryServerStatus,
+    'state' | 'origin' | 'engineOrigin' | 'reason' | 'libraryId' | 'activity'
+  >;
   /** The latest server-mode start this host process attempted, in progress or finished. */
   activity?: MemoryStartActivity;
 };

@@ -535,8 +535,8 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     size = 80;
     await client.generate(request);
     expect(provider.requests).toHaveLength(1);
-    // Capacity (30) and planning reserve (20) are both independent of the requested output.
-    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
+    // The negotiated output limit (30) is independent of the requested output.
+    expect(provider.requests[0]!.body).toHaveProperty('max_tokens', 30);
     expect(provider.requests[0]!.body).not.toHaveProperty('contextBudget');
     expect(records.at(-1)?.requestSummary).toHaveProperty('contextBudget.decision', 'fits');
     await store.updateModel('t1', model!.id, { contextLength: 70 });

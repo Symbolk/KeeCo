@@ -93,7 +93,7 @@
   font-weight: var(--keeco-weight-regular);
 }
 .model-settings-dialog-title > svg {
-  color: var(--ant-purple-6);
+  color: var(--keeco-color-text-secondary);
 }
 .model-settings-dialog-title > .provider-connection-mark {
   width: 40px;

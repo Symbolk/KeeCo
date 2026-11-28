@@ -1,9 +1,15 @@
-import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import type {
+  CatalogDetailContext,
+  CatalogDetailProvider
+} from '@keeco/shared/pluginUI/catalogDetail';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
 import { MemoryCoreServer } from './MemoryCoreServer';
 import { MemoryPluginOverview } from './MemoryPluginOverview';
+
+export function memoryOwnsCatalogLifecycle(pkg: Pick<CatalogDetailContext['pkg'], 'builtin'>) {
+  return pkg.builtin === 'memory';
+}
 
 export const memoryCatalogDetail: CatalogDetailProvider = ({
   pkg,
@@ -17,15 +23,10 @@ export const memoryCatalogDetail: CatalogDetailProvider = ({
   const representedServers = hasMobileNativeCarrier()
     ? []
     : serverIds.filter((id) => isLinkeeMemRegistration(pkg.packageKey, id));
-  if (pkg.builtin === 'memory')
+  if (memoryOwnsCatalogLifecycle(pkg))
     return {
       accountLayout: true,
       ownsLifecycle: true,
-      ...(!management && {
-        description: copy(
-          'KeeCo 的内置记忆引擎，为会话保存和召回记忆，也可通过 MCP 为已授权的客户端提供服务。'
-        )
-      }),
       body: <MemoryCoreServer installed={matchingIds.length > 0} busy={busy} />,
       representedServers,
       primarySections: ['skills', 'shared-mcp']

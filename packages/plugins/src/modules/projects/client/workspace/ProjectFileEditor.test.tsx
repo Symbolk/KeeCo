@@ -71,13 +71,38 @@ it('requests the saved revision again when the read-only preview is retried', as
   render(<ProjectFileReader projectId="p" path="a.ts" revision={revision} />);
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.queryByText('old')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('old')).toBeTruthy();
   expect(vi.mocked(readProjectFileContent).mock.calls).toEqual([
     ['p', 'a.ts', undefined, { ...revision, signal: expect.any(AbortSignal) }],
     ['p', 'a.ts', undefined, { ...revision, signal: expect.any(AbortSignal) }]
   ]);
 });
+
+it.each([true, false])(
+  'uses the file content area for first-read feedback (readOnly=%s)',
+  async (readOnly) => {
+    presentation.readOnly = readOnly;
+    vi.mocked(readProjectFileContent).mockRejectedValueOnce(new Error('示例读取失败'));
+    render(
+      <App>
+        <ProjectFileEditor
+          projectId="p"
+          path="a.ts"
+          tabKey="file"
+          actionsContainer={null}
+          registerGuard={vi.fn()}
+        />
+      </App>
+    );
+    expect(screen.getByText('正在读取文件…').closest('.content-state--fill')).toBeTruthy();
+    expect((await screen.findByRole('alert')).classList.contains('content-state--fill')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    if (readOnly) await screen.findByText('old');
+    else expect((await screen.findByLabelText<HTMLTextAreaElement>('项目原文')).value).toBe('old');
+    expect(screen.queryByRole('alert')).toBeNull();
+  }
+);
 
 it.each([true, false])(
   'previews binary files through the pinned owner read (readOnly=%s)',

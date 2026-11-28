@@ -27,6 +27,15 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+.sess-change-files[data-single] .sess-change-file {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.sess-change-files[data-single] .sess-change-file-name {
+  max-width: none;
+}
+
 .sess-change-more {
   flex-shrink: 0;
 }

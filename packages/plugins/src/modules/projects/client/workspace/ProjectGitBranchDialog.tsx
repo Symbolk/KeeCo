@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -132,11 +133,7 @@ export function ProjectGitBranchDialog({
             })}
         </StatusNotice>
       )}
-      {loading && (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取分支…')}
-        </StatusNotice>
-      )}
+      {loading && <ContentState busy title={interfaceCopy('正在读取分支…')} />}
       {busy && (
         <StatusNotice as="p" tone="loading" role="status">
           {interfaceCopy('正在切换分支…')}

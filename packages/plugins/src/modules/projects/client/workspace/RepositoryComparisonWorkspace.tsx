@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryIntegrateDialog } from './RepositoryIntegrateDialog';
@@ -64,9 +65,11 @@ export function RepositoryComparisonWorkspace({
     );
   if (!comparison || query.isFetching)
     return (
-      <StatusNotice as="p" tone="loading" className="repository-review-message" role="status">
-        {interfaceCopy('正在读取远端文件变更…')}
-      </StatusNotice>
+      <ContentState
+        busy
+        title={interfaceCopy('正在读取远端文件变更…')}
+        className="repository-review-message"
+      />
     );
   return (
     <section className="repository-review" aria-label={interfaceCopy('远端文件差异审阅')}>
@@ -150,14 +153,11 @@ export function RepositoryComparisonWorkspace({
                   </Button>
                 </StatusNotice>
               ) : patch.isFetching || !patch.data ? (
-                <StatusNotice
-                  as="p"
-                  tone="loading"
+                <ContentState
+                  busy
+                  title={interfaceCopy('正在读取文件差异…')}
                   className="repository-review-message"
-                  role="status"
-                >
-                  {interfaceCopy('正在读取文件差异…')}
-                </StatusNotice>
+                />
               ) : patch.data.patch ? (
                 <ProjectDiffViewer patch={patch.data.patch} />
               ) : (

@@ -2922,18 +2922,16 @@ function applySectionBreak(
   const defaultSection =
     `<${name('pgSz')} w:w="11906" w:h="16838"/>` +
     `<${name('pgMar')} w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/>`;
-  // The preceding section's properties are a copy of the trailing ones with
-  // two kinds of child removed: `w:type` (it describes the *following* section)
-  // and header/footer references (they stay on the trailing section so the two
-  // sections never contend for the same story part). When the body has no
-  // section yet, the copy is the default geometry.
+  // Preserve header/footer references: multiple sections may share one story,
+  // and the first section cannot inherit a reference from a later section.
+  // When the body has no section yet, the copy is the default geometry.
   const carried = section
     ? section.children
         .filter(
           (node): node is XmlElement =>
             node.kind === 'element' &&
             node.ns === WORD &&
-            !['type', 'headerReference', 'footerReference'].includes(node.localName)
+            node.localName !== 'type'
         )
         .map((node) => decode(documentPart.subarray(node.start, node.end)))
         .join('')

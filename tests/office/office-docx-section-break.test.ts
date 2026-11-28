@@ -75,8 +75,11 @@ describe('insertSectionBreak', () => {
     expect(documentXml(result).match(/<w:sectPr/g)?.length).toBe(2);
   });
 
-  it('keeps header and footer references only on the trailing section', () => {
-    const themed = engine.create('分节', 'plain').document;
+  it('preserves shared header and footer references on both sections', () => {
+    const themed = engine.apply(blank(), [
+      { type: 'insertPageNumber', target: 'header' },
+      { type: 'insertPageNumber', target: 'footer' }
+    ]).document;
     const countReferences = (content: Uint8Array) => {
       const xml = documentXml(content);
       return {
@@ -97,13 +100,25 @@ describe('insertSectionBreak', () => {
       }
     ]).document;
     const xml = documentXml(result);
-    // The copy carries geometry but claims no story part, so the document-wide
-    // reference counts are unchanged: the trailing section keeps its stories.
+    // Both sections retain the same stories.
     const addedSection = xml.slice(xml.indexOf('<w:sectPr>'), xml.indexOf('</w:sectPr>'));
     expect(addedSection).toContain('<w:pgSz');
-    expect(addedSection).not.toContain('footerReference');
-    expect(addedSection).not.toContain('headerReference');
-    expect(countReferences(result)).toEqual(before);
+    expect(addedSection).toContain('footerReference');
+    expect(addedSection).toContain('headerReference');
+    expect(countReferences(result)).toEqual({
+      footer: before.footer * 2,
+      header: before.header * 2
+    });
+    expect(addedSection.match(/<w:(?:header|footer)Reference[^>]*\/>/g)).toEqual(
+      trailingSection(xml).match(/<w:(?:header|footer)Reference[^>]*\/>/g)
+    );
+    const sourceArchive = new OoxmlPackage(themed);
+    const resultArchive = new OoxmlPackage(result);
+    expect(resultArchive.names()).toEqual(sourceArchive.names());
+    for (const name of sourceArchive.names()) {
+      if (name !== 'word/document.xml')
+        expect(resultArchive.part(name)).toEqual(sourceArchive.part(name));
+    }
     // The trailing section still holds the theme's stories.
     expect(trailingSection(xml)).toContain('footerReference');
   });

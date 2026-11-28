@@ -1,9 +1,11 @@
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TimelineNavigationButton } from '@keeco/components/advanced/TimelineNavigationButton';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { ChevronUp, Loader2 } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import type { SessionItemView } from './types';
+import { firstTimelineEdgeAfter } from './sessionScrollGeometry';
 import './SessionNavigation.css';
 
 export interface SessionNavigationEntry {
@@ -39,18 +41,14 @@ export default function SessionNavigation({
   const keys = JSON.stringify(markerEntries.map((entry) => entry.key));
   useEffect(() => {
     const scroll = scrollRef.current;
-    if (!scroll || !markerEntries.length) return;
-    const rounds = Array.from(
-      scroll.querySelectorAll<HTMLElement>('.sess-round[data-timeline-anchor]')
+    const rounds = contentRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > .sess-chat-projection > .sess-round[data-timeline-anchor]'
     );
+    if (!scroll || !rounds?.length || !markerEntries.length) return;
     const update = () => {
       const top = scroll.getBoundingClientRect().top + 48;
-      let current = rounds[0];
-      for (const round of rounds) {
-        if (round.getBoundingClientRect().top <= top) current = round;
-        else break;
-      }
-      setActive(current?.dataset.timelineAnchor);
+      const index = Math.max(0, firstTimelineEdgeAfter(rounds, top, 'top') - 1);
+      setActive(rounds[index]?.dataset.timelineAnchor);
     };
     let frame: number | undefined;
     const scheduleUpdate = () => {
@@ -119,11 +117,7 @@ export default function SessionNavigation({
             disabled={loadingOlder}
             onClick={() => void loadOlder()}
           >
-            {loadingOlder ? (
-              <Loader2 size={13} className="sess-spinner" />
-            ) : (
-              <ChevronUp size={13} />
-            )}
+            {loadingOlder ? <LoadingLogo size={13} /> : <ChevronUp size={13} />}
           </TimelineNavigationButton>
         ) : null}
         {markerEntries.map((entry, index) => {

@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -9,7 +10,6 @@ import {
   Popconfirm,
   Select,
   Space,
-  Spin,
   StatusNotice
 } from '@keeco/components/basic';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
@@ -187,7 +187,7 @@ function ReviewDetail({
           刷新状态
         </Button>
       </Space>
-      {detail.isPending && <Spin />}
+      {detail.isPending && <ContentState busy title={interfaceCopy('读取中')} />}
       {detail.isError && <LoadFailure title="无法读取送审版本" onRetry={detail.refetch} />}
       {row && (
         <>
@@ -319,7 +319,7 @@ function ReviewDetail({
                 style={{ width: '100%' }}
                 options={plugin.files.map((path) => ({ value: path, label: path }))}
               />
-              {fileContents.isFetching && <Spin />}
+              {fileContents.isPending && <ContentState busy title={interfaceCopy('读取中')} />}
               {fileContents.error && (
                 <StatusNotice tone="error" role="alert">
                   {fileContents.error.message}

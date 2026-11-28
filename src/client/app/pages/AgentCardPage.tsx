@@ -1,4 +1,4 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -67,9 +67,7 @@ function CardConversation({ agentId }: { agentId: string }) {
         </p>
         <h1>{card.data?.name ?? interfaceCopy('智能体名片')}</h1>
         {card.isPending ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取名片…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取名片…')} />
         ) : card.isError || card.data.origin !== window.location.origin ? (
           <>
             <Alert

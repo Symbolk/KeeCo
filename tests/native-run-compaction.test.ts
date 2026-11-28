@@ -663,6 +663,37 @@ describe('native run compaction', () => {
     expect(body.receipts[0].read).toBeNull();
     expect(body.receipts[0].retainedContent).toEqual(original);
   });
+  it('keeps a short failed receipt in the model context even when readback is available', async () => {
+    const text = 'Error: could not read the selected file';
+    const f = await fixture(undefined, {
+      failureText: text,
+      resultText: (step) =>
+        step === 2 ? '源文件正文，保持现有操作范围。'.repeat(3_000) : undefined
+    });
+    const runs = {
+      ...f.runs,
+      readNativeToolFailure: vi.fn(async () => ({
+        callId: 'tool:call-1',
+        tool: 'project.files.read',
+        arguments: null,
+        result: { content: text, encoding: 'text' as const }
+      }))
+    };
+    expect(await createNativeRunCompaction(runs, f.call, capacity)(f.input)).toBe(true);
+    const restored = Session.create(
+      SessionId('short-failure-restart'),
+      structuredClone(f.session.workingEvents())
+    );
+    const summary = JSON.parse((restored.deriveMessages()[1]!.content[0] as { text: string }).text);
+    expect(summary.receipts[0]).toMatchObject({
+      callId: 'call-1',
+      isError: true,
+      failureContent: [{ type: 'text', text }],
+      read: null
+    });
+    expect(runs.readNativeToolFailure).not.toHaveBeenCalled();
+  });
+
   it('replaces a large persisted failure with exact paged readback across restart', async () => {
     const text = 'Error: command failed\n字😀\r\n'.repeat(9000);
     const f = await fixture(() => ({ text: 'small' }), { failureText: text });

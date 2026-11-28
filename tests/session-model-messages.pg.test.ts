@@ -117,13 +117,13 @@ it.skipIf(!existsSync(configPath))(
         await pool.query(
           `INSERT INTO agent_calls (id,run_id,task_id,kind,status,capability_id,capability_version,
           input,idempotency_key,generation,side_effect,result,created_at,updated_at)
-          VALUES ($1,'reply','task','tool',$2,'session.office','1','{}',$1,1,'none',$3,now(),now())`,
+          VALUES ($1,'reply','task','tool',$2,'office.use','1','{}',$1,1,'none',$3,now(),now())`,
           [`office-${status}`, status, savedDocument]
         );
       }
       const successful = await messages.getCall('tenant', 'session', 'reply', 'office-succeeded');
       expect(successful).toMatchObject({
-        tool: 'session.office',
+        tool: 'office.use',
         outcome: 'succeeded',
         result: savedDocument
       });
@@ -149,7 +149,7 @@ it.skipIf(!existsSync(configPath))(
               callId: 'office-succeeded',
               attemptId: 'current-attempt',
               kind: 'tool',
-              providerOrTool: 'session.office',
+              providerOrTool: 'office.use',
               dispatchState: 'in-flight'
             }
           ]

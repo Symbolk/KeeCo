@@ -2883,10 +2883,9 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
 /** End the section after `command.blockId` and start a new one there.
  *
  * Word splits a section by moving the *preceding* section's `sectPr` into the
- * last paragraph of that section (as the final child of its `pPr`) and leaving
- * the *following* section's `sectPr` at the end of the body. The `w:type`
- * child describes how the following section begins, so it lives on the body's
- * trailing `sectPr`; `nextPage` is the default and is therefore never written. */
+ * last paragraph of that section (as the final child of its `pPr`). The next
+ * section retains the original section's ending location. Its `w:type` sets
+ * how it begins, while the copy preserves how the preceding section began. */
 function applySectionBreak(
   documentPart: Uint8Array,
   command: InsertSectionBreakCommand
@@ -2916,27 +2915,26 @@ function applySectionBreak(
   const prefix = body.prefix;
   const name = (local: string): string => xmlName(prefix, local);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  const section = child(body, 'sectPr');
+  // A section ends at the first subsequent body paragraph with sectPr, or at
+  // the body's trailing sectPr. Never use the last section for an earlier one.
+  const section =
+    directChildren(body, WORD, 'p')
+      .filter((candidate) => candidate.start > paragraph.start)
+      .map((candidate) => {
+        const properties = child(candidate, 'pPr');
+        return properties ? child(properties, 'sectPr') : undefined;
+      })
+      .find((candidate) => candidate !== undefined) ?? child(body, 'sectPr');
   // Default geometry mirrors packDocx so a document without a section still
   // gains a valid one before it is split.
   const defaultSection =
     `<${name('pgSz')} w:w="11906" w:h="16838"/>` +
     `<${name('pgMar')} w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/>`;
-  // Preserve header/footer references: multiple sections may share one story,
-  // and the first section cannot inherit a reference from a later section.
-  // When the body has no section yet, the copy is the default geometry.
-  const carried = section
-    ? section.children
-        .filter(
-          (node): node is XmlElement =>
-            node.kind === 'element' &&
-            node.ns === WORD &&
-            node.localName !== 'type'
-        )
-        .map((node) => decode(documentPart.subarray(node.start, node.end)))
-        .join('')
-    : defaultSection;
-  const preceding = `<${name('sectPr')}>${carried}</${name('sectPr')}>`;
+  // Copy all properties, including the original start type and story references.
+  // Updating the original sectPr below then changes only the new boundary.
+  const preceding = section
+    ? decode(documentPart.subarray(section.start, section.end))
+    : `<${name('sectPr')}>${defaultSection}</${name('sectPr')}>`;
   // A self-closing `<w:p/>` has no inner content to hold a `pPr`; expand it into
   // an open/close pair first. Its `openEnd` equals `end`, so appending there
   // would leave the `pPr` dangling outside the paragraph.
@@ -2963,7 +2961,7 @@ function applySectionBreak(
       bytes: encode(`>${preceding}</${props.rawName}>`)
     });
   else patches.push({ start: props.closeStart, end: props.closeStart, bytes: encode(preceding) });
-  // The trailing section describes how the new section begins. `nextPage` is
+  // The following section describes how the new section begins. `nextPage` is
   // the default, so it is written as the absence of a `w:type` child.
   const typeMarkup =
     command.breakType === 'nextPage' ? '' : `<${name('type')} w:val="${command.breakType}"/>`;
@@ -2976,16 +2974,26 @@ function applySectionBreak(
           : [{ start: type.start, end: type.end, bytes: encode('') }])
       );
     } else if (typeMarkup) {
-      // CT_SectPr places `type` before every reference and page setting; an
-      // empty self-closing `<w:sectPr/>` is expanded to hold it.
+      // CT_SectPr puts type after story references and note properties, before
+      // page geometry. Expand a self-closing sectPr when necessary.
       if (documentPart[section.openEnd - 2] === 47)
         patches.push({
           start: section.openEnd - 2,
           end: section.openEnd,
           bytes: encode(`>${typeMarkup}</${section.rawName}>`)
         });
-      else
-        patches.push({ start: section.openEnd, end: section.openEnd, bytes: encode(typeMarkup) });
+      else {
+        const beforeType = section.children.filter(
+          (node): node is XmlElement =>
+            node.kind === 'element' &&
+            node.ns === WORD &&
+            ['headerReference', 'footerReference', 'footnotePr', 'endnotePr'].includes(
+              node.localName
+            )
+        );
+        const offset = beforeType.at(-1)?.end ?? section.openEnd;
+        patches.push({ start: offset, end: offset, bytes: encode(typeMarkup) });
+      }
     }
   } else {
     patches.push({

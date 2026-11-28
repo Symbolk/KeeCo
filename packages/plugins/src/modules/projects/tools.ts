@@ -57,6 +57,7 @@ export function projectContextTools(
   return [
     {
       id: 'project.material.read',
+      activity: 'resourceRead',
       description:
         "Read one material explicitly added to this session's project. The pinned version is returned; a revised or deleted source is reported as such, never silently substituted. Text is paginated; binary office documents return metadata only.",
       schema: z.strictObject({
@@ -76,6 +77,7 @@ export function projectContextTools(
     },
     {
       id: 'project.sessions.search',
+      activity: 'resourceRead',
       description:
         "Search the user's other sessions linked to this session's project for a phrase, returning locatable excerpts with session and item ids. Use it when project history is relevant; current-session history is already in context.",
       schema: z.strictObject({
@@ -111,6 +113,7 @@ export function projectGitTools(
     ...projectGitWorkbenchTools(() => resolve()?.projectGit?.gitWorkbench ?? null),
     {
       id: 'project.git.status',
+      activity: 'resourceRead',
       description:
         'Show the git status of the current session project workspace: branch, dirty file count and bounded porcelain entries. The host resolves the authorized project directory; this operation does not modify files.',
       sideEffect: 'none',
@@ -126,6 +129,7 @@ export function projectGitTools(
     },
     {
       id: 'project.git.diff',
+      activity: 'resourceRead',
       description:
         'Show a unified diff of the project workspace, optionally for one path or staged-only. Output is bounded with an honest truncation flag. Local directory projects return unstaged changes by default and staged changes when staged=true.',
       sideEffect: 'none',
@@ -146,6 +150,7 @@ export function projectGitTools(
     },
     {
       id: 'project.git.log',
+      activity: 'resourceRead',
       description:
         'Read back recent commit history of the project workspace (oneline entries, newest first), optionally scoped to one path.',
       sideEffect: 'none',

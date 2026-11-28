@@ -12,7 +12,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject
 } from 'react';
-import { OfficeRibbon } from './OfficeRibbon';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/types/office';
 
@@ -93,7 +92,6 @@ export function OfficeSlideThumbnails({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const strip = useRef<HTMLElement>(null);
-  const [mode, setMode] = useState('幻灯片');
   // Dragging the strip's right edge resizes the side filmstrip.
   const resize = useRef<{ x: number; width: number } | null>(null);
   const [resizing, setResizing] = useState(false);
@@ -297,37 +295,12 @@ export function OfficeSlideThumbnails({
   };
   return (
     <nav
-      className={`office-slide-filmstrip${mode === '大纲' ? ' is-outline' : ''}`}
+      className="office-slide-filmstrip"
       aria-label={interfaceCopy('幻灯片缩略图')}
       hidden={hidden}
       ref={strip}
       onKeyDown={onStripKeyDown}
     >
-      <div className="office-slide-navigation office-context-actions office-hover-actions">
-        <OfficeRibbon
-          tabs={['幻灯片', '大纲']}
-          value={mode}
-          onChange={setMode}
-          label={interfaceCopy('幻灯片导航方式')}
-        />
-        {actions?.onReference ? (
-          <ControlButton
-            htmlType="button"
-            className="office-slide-reference-action office-reference-page-action"
-            disabled={
-              actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16
-            }
-            title={selectedIndexes.length > 16 ? interfaceCopy('一次最多引用 16 页') : undefined}
-            onClick={() => actions.onReference?.(selectedIndexes)}
-          >
-            <Link2 size={13} aria-hidden />
-            {interfaceCopy('引用')}
-            {selectedIndexes.length > 1
-              ? interfaceCopy(' {{v0}} 页', { v0: selectedIndexes.length })
-              : interfaceCopy('本页')}
-          </ControlButton>
-        ) : null}
-      </div>
       <ol className="office-slide-thumbnails">
         {slides.map((slide, index) => (
           <li key={slide.slideId}>
@@ -344,7 +317,7 @@ export function OfficeSlideThumbnails({
               <span className="office-slide-thumbnail-item">
                 <SlideThumbnail
                   slide={slide}
-                  outline={mode === '大纲'}
+
                   index={index}
                   selected={index === selected}
                   selectedForReference={selectedIds.includes(slide.slideId)}

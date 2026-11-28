@@ -196,12 +196,15 @@ it('references the selected slide range in page order while retaining stable sli
   expect(third.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(second, { ctrlKey: true });
   expect(second.getAttribute('aria-pressed')).toBe('false');
-  fireEvent.click(screen.getByRole('button', { name: '引用 2 页' }));
+  expect(view.container.querySelector('.office-slide-navigation')).toBeNull();
+  fireEvent.contextMenu(first);
+  const selectedMenu = await screen.findByRole('menu');
+  fireEvent.click(within(selectedMenu).getByText('引用选中的 2 页'));
   expect(onReference).toHaveBeenCalledWith([0, 2]);
 
   fireEvent.contextMenu(screen.getByRole('button', { name: '第 4 页：幻灯片' }));
-  const menu = await screen.findByRole('menu');
-  fireEvent.click(within(menu).getByText('引用本页到对话'));
+  const menu = await screen.findByRole('menuitem', { name: '引用本页到对话' });
+  fireEvent.click(menu);
   expect(onReference).toHaveBeenLastCalledWith([3]);
 
   view.rerender(
@@ -217,7 +220,15 @@ it('references the selected slide range in page order while retaining stable sli
   expect(screen.getByRole('button', { name: '第 4 页：幻灯片' }).getAttribute('aria-pressed')).toBe(
     'true'
   );
-  fireEvent.click(screen.getByRole('button', { name: '引用本页' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: '第 4 页：幻灯片' }));
+  const currentMenu = await waitFor(() => {
+    const menu = view.baseElement.querySelector(
+      '.ant-dropdown:not(.ant-slide-up-leave):not(.ant-dropdown-hidden)'
+    );
+    expect(menu).toBeTruthy();
+    return menu as HTMLElement;
+  });
+  fireEvent.click(within(currentMenu).getByText('引用本页到对话'));
   expect(onReference).toHaveBeenLastCalledWith([3]);
 });
 

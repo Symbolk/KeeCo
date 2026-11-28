@@ -2026,7 +2026,14 @@ function EditableOfficeDocument({
                 >
                   <PanelLeft size={15} />
                 </ControlButton>
-                {slide ? <OfficePptPageActions session={session} slide={slide} /> : null}
+                {slide ? (
+                  <OfficePptPageActions
+                    session={session}
+                    slide={slide}
+                    slides={slides}
+                    onSelectSlide={setSlideIndex}
+                  />
+                ) : null}
               </div>
             ) : null}
             {compactOffice ? (

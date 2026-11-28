@@ -193,6 +193,9 @@
   padding: 0;
   background: var(--keeco-color-bg-container);
 }
+.memory-core .plugin-personal-account {
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+}
 .memory-core .plugin-personal-account,
 .memory-setting-card {
   display: flex;
@@ -201,7 +204,6 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: 68px;
-  padding: var(--keeco-space-3) var(--keeco-space-4);
 }
 .memory-core .plugin-account-identity {
   padding-block: 0;
@@ -257,20 +259,9 @@
 .memory-setting-card {
   width: 100%;
   justify-content: space-between;
-  border: 0;
-  background: transparent;
-  color: var(--keeco-color-text-secondary);
   text-align: start;
   text-decoration: none;
-  font: inherit;
   cursor: pointer;
-}
-.memory-setting-card:hover {
-  background: var(--keeco-color-bg-fill);
-}
-.memory-setting-card:focus-visible {
-  outline: 2px solid var(--keeco-color-primary);
-  outline-offset: -2px;
 }
 .memory-setting-label {
   min-width: 0;
@@ -380,21 +371,9 @@
 .memory-dialog-section li button {
   width: 100%;
   min-height: 44px;
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  border: 0;
-  color: var(--keeco-color-text-body);
-  background: transparent;
-  font: inherit;
   text-align: start;
   overflow-wrap: anywhere;
   cursor: pointer;
-}
-.memory-dialog-section li button:hover:enabled {
-  background: var(--keeco-color-bg-fill);
-}
-.memory-dialog-section li button:focus-visible {
-  outline: 2px solid var(--keeco-color-primary);
-  outline-offset: -2px;
 }
 .memory-dialog-section li button > :last-child {
   flex: none;
@@ -413,8 +392,7 @@
   padding: var(--keeco-space-4) 0 0;
 }
 @container (max-width: 32rem) {
-  .memory-core .plugin-personal-account,
-  .memory-setting-card {
+  .memory-core .plugin-personal-account {
     padding-inline: var(--keeco-space-3);
   }
   .memory-service-meta code {

@@ -192,12 +192,12 @@ describe('memory input source guard', () => {
     ).toBe('unsupported');
     expect(replay).not.toHaveBeenCalled();
     expect(
-      await authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'session.office')
+      await authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'office.use')
     ).toBe(true);
     expect(replay).toHaveBeenCalledOnce();
     replay.mockRejectedValueOnce(new Error('source_revoked'));
     await expect(
-      authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'session.office')
+      authorizeSessionEvidenceCopy(f.run, copy!, ports, (tool) => tool === 'office.use')
     ).rejects.toThrow('source_revoked');
   });
 

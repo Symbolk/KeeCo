@@ -13,15 +13,14 @@ import clsx from 'clsx';
 import {
   Button,
   IconCheckOutlineRegular,
-  IconChevronDownOutlineRegular,
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
-  IconChevronUpOutlineRegular,
   IconCloseOutlineRegular,
   IconEditOutlineRegular,
   MarkdownText,
   Tooltip
 } from './primitives';
+import { DisclosureChevron } from './process-icons';
 import type { QuestionAnswer, QuestionCardSnapshot, QuestionComposerProps } from './contract';
 import type { PendingQuestion } from './contract';
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './contract';
@@ -595,7 +594,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                 setMinimized((current) => !current);
               }}
             >
-              {minimized ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
+              <DisclosureChevron expanded={!minimized} size={16} />
             </button>
             <button
               type="button"
@@ -641,11 +640,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                       toggleCopy('question');
                     }}
                   >
-                    {expanded.has('question') ? (
-                      <IconChevronUpOutlineRegular />
-                    ) : (
-                      <IconChevronDownOutlineRegular />
-                    )}
+                    <DisclosureChevron expanded={expanded.has('question')} size={16} />
                   </button>
                 </Tooltip>
               </div>
@@ -738,11 +733,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                               toggleCopy(optionIndex);
                             }}
                           >
-                            {descriptionExpanded ? (
-                              <IconChevronUpOutlineRegular />
-                            ) : (
-                              <IconChevronDownOutlineRegular />
-                            )}
+                            <DisclosureChevron expanded={descriptionExpanded} size={16} />
                           </button>
                         </Tooltip>
                       )}

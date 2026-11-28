@@ -52,22 +52,19 @@ const assets = import.meta.glob<string>('./navigation/*.svg', {
 export function NavigationIcon({
   name,
   active = false,
-  collapsed = false,
   size = 24
 }: {
   name: NavigationIconName;
   active?: boolean;
-  collapsed?: boolean;
   size?: number;
 }) {
   const project = name === 'projects';
-  const activeState = name === 'home' && collapsed ? 'collapsed' : 'active';
   const style = {
     '--navigation-icon-size': `${size}px`,
     '--navigation-icon-default': project ? 'none' : `url("${assets[`./navigation/${name}.svg`]}")`,
     '--navigation-icon-active': project
       ? 'none'
-      : `url("${assets[`./navigation/${name}-${activeState}.svg`]}")`
+      : `url("${assets[`./navigation/${name}-active.svg`]}")`
   } as CSSProperties;
   return (
     <span
@@ -75,7 +72,6 @@ export function NavigationIcon({
       className="keeco-navigation-icon"
       data-icon={name}
       data-active={active || undefined}
-      data-state={active && activeState === 'collapsed' ? activeState : undefined}
       style={style}
     >
       {project && <ProjectIcon size={size} />}

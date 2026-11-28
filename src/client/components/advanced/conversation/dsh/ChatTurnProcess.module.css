@@ -32,11 +32,6 @@
   height: 14px;
   margin-left: 4px;
   color: inherit;
-  transition: transform 100ms ease;
-}
-
-.root[data-open] .chevron {
-  transform: rotate(90deg);
 }
 
 .label {
@@ -61,8 +56,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .root,
-  .chevron {
+  .root {
     transition: none;
   }
 }

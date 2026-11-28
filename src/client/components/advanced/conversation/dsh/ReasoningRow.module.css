@@ -16,7 +16,6 @@
 .row [data-summary-chevron] {
   position: relative;
   z-index: 1;
-  opacity: 1;
 }
 
 /* The uncapped body scrolls with the conversation; keep its collapse toggle

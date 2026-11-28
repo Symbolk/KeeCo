@@ -14,11 +14,23 @@
 }
 
 .header[data-has-accessory] {
-  gap: 8px;
+  gap: var(--keeco-space-2);
 }
 
 .header[data-has-accessory] .row {
   flex: 0 1 auto;
+}
+
+.accessory {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-width: min-content;
+  max-width: 100%;
+}
+
+.accessory .trailing {
+  margin-inline-start: 0;
 }
 
 .row {
@@ -85,6 +97,16 @@ button.leading {
   transition: opacity 100ms ease;
 }
 
+.row:focus-visible .iconIdle,
+.leading:focus-visible .iconIdle {
+  opacity: 0;
+}
+
+.row:focus-visible .chevronHover,
+.leading:focus-visible .chevronHover {
+  opacity: 1;
+}
+
 @media (hover: hover) {
   .row:hover .iconIdle {
     opacity: 0;
@@ -106,12 +128,10 @@ button.leading {
 .trailing {
   flex: none;
   display: inline-flex;
-  margin-left: 4px;
+  margin-inline-start: var(--keeco-space-1);
   color: var(--dsw-alias-label-tertiary);
   opacity: 0;
-  transition:
-    opacity 100ms ease,
-    transform 100ms ease;
+  transition: opacity 100ms ease;
 }
 
 .trailing svg {
@@ -120,13 +140,19 @@ button.leading {
 }
 
 .row:hover .trailing,
-.row[data-expandable]:focus-visible .trailing {
+.row[data-expandable]:focus-visible .trailing,
+.header:has(.row:focus-visible) .accessory .trailing {
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .header:hover .accessory .trailing {
+    opacity: 1;
+  }
 }
 
 .trailingOpen {
   opacity: 1;
-  transform: rotate(180deg);
 }
 
 @media (prefers-reduced-motion: reduce) {

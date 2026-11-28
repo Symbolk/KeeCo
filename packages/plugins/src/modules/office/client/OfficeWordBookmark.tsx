@@ -3,7 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import type { DocxBlock, OfficeCommand } from '@keeco/shared/api/types/office';
+import type { OfficeCommand } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordDraftBlock, wordStructuralDraft } from './officeWordEditing';
 import type { WordTextRange } from './OfficeWordText';

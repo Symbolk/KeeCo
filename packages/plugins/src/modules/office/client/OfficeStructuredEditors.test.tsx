@@ -1778,16 +1778,14 @@ it('colors a worksheet tab from the context menu and ignores re-picking it', asy
   await waitFor(() =>
     expect(transacted).toEqual([[{ type: 'setSheetTabColor', sheetId: 's1', color: '#DE3C36' }]])
   );
-  // The tab paints its color with a bar rather than the shared underline.
-  await waitFor(() =>
-    expect(
-      screen.getByRole('tab', { name: '数据' }).classList.contains('office-sheet-tab-colored')
-    ).toBe(true)
-  );
   const tab = screen.getByRole('tab', { name: '数据' });
   expect(tab.closest('.office-sheet-status-tabs-slot')).not.toBeNull();
   expect(tab.closest('.office-grid-editor')).toBeNull();
-  expect(tab.style.getPropertyValue('--office-sheet-tab-color')).toBe('#DE3C36');
+  await waitFor(() =>
+    expect(
+      tab.querySelector<HTMLElement>('.office-sheet-tab-indicator')?.style.backgroundColor
+    ).toBe('rgb(222, 60, 54)')
+  );
 });
 
 it('colors a worksheet tab when structured content makes cells read-only', async () => {

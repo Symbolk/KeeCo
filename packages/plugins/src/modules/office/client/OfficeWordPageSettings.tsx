@@ -260,7 +260,7 @@ export function OfficeWordPageSettings({
             {interfaceCopy('取消')}
           </Button>
           <Button
-            type="text"
+            type="primary"
             disabled={!session || locked}
             loading={saving}
             title={

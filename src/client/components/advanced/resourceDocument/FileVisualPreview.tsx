@@ -1,9 +1,9 @@
 import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
 import { useContext, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, IconButton } from '@keeco/components/basic';
+import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
 import { ResourceDocument } from './ResourceDocument';
@@ -142,23 +142,24 @@ export function FileVisualPreview({
   };
   if (current?.error)
     return (
-      <StatusNotice as="div" tone="error" className="file-visual-state" role="alert">
-        <strong>{interfaceCopy('暂时无法预览')}</strong>
-        <p>{current.error}</p>
-        <Button onClick={() => setAttempt((value) => value + 1)}>
-          {interfaceCopy('重试文件预览')}
-        </Button>
-      </StatusNotice>
+      <ContentState
+        layout="fill"
+        tone="error"
+        title={interfaceCopy('暂时无法预览')}
+        description={current.error}
+        actions={
+          <Button onClick={() => setAttempt((value) => value + 1)}>
+            {interfaceCopy('重试文件预览')}
+          </Button>
+        }
+      />
     );
-  if (!content)
-    return (
-      <div className="file-visual-state" role="status">
-        {interfaceCopy('正在渲染文件…')}
-      </div>
-    );
+  if (!content) return <ContentState layout="fill" busy title={interfaceCopy('正在渲染文件…')} />;
   if (OfficeBytesPreview && officeFormat && content.bytes)
     return (
-      <Suspense fallback={<p role="status">{interfaceCopy('正在读取文件…')}</p>}>
+      <Suspense
+        fallback={<ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />}
+      >
         <OfficeBytesPreview bytes={content.bytes} format={officeFormat} onFailure={fail} />
       </Suspense>
     );

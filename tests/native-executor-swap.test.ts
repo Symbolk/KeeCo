@@ -426,8 +426,11 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       expect(first).toContain('first request');
       expect(first).toContain('ordinary final answer');
       expect(first).toContain('second request');
-      // The notice trace pins Run 1's ledger call — the cross-executor receipt map.
-      expect(first).toContain(`call:${run1Id}:${toolCall1.id}`);
+      // The model gets a stable history tool reference without internal call IDs.
+      const historicalId = first.match(/"id":"(history_[a-f0-9]+)","name":"office\.use"/)?.[1];
+      expect(historicalId).toBeDefined();
+      expect(first).toContain(`"toolCallId":"${historicalId}"`);
+      expect(first).not.toContain(toolCall1.id);
       // Private ordinary-loop state never crosses the executor boundary.
       expect(first).not.toContain('pendingTools');
       expect(first).not.toContain('modelRetryCount');

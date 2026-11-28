@@ -533,7 +533,7 @@ async function addCopy(w: Awaited<ReturnType<typeof world>>, part: 'result' | 'a
   const material = w.receipt[part]!;
   const value = {
     callId: w.receipt.callId,
-    tool: 'session.office',
+    tool: 'office.use',
     part,
     contentDigest: historyContentDigest(material.content),
     encoding: material.encoding,

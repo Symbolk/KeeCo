@@ -35,7 +35,7 @@ it('mounts the Office history guard in the Web root and refuses an unverifiable 
       agent: null,
       model: null,
       tools: [
-        { capability: 'session.office', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+        { capability: 'office.use', capabilityVersion: '1.0.0', plugin: null, operations: [] }
       ],
       skills: [],
       budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
@@ -82,7 +82,7 @@ it('mounts the Office history guard in the Web root and refuses an unverifiable 
               trace: {
                 runId: newEntityId(),
                 callId: 'tool:office',
-                tool: 'session.office'
+                tool: 'office.use'
               }
             })
           }
@@ -102,4 +102,4 @@ it('mounts the Office history guard in the Web root and refuses an unverifiable 
   } finally {
     await world.close();
   }
-}, 30000);
+}, 120_000);

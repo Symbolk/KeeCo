@@ -237,7 +237,11 @@ export function ExternalAgentDetail({
           <ContentState
             tone="error"
             title={copy(error)}
-            actions={<Button onClick={onRefresh}>{copy('重试')}</Button>}
+            actions={
+              <Button variant="outlined" onClick={onRefresh}>
+                {copy('重试')}
+              </Button>
+            }
           />
         )}
       </PluginDetailLayout>

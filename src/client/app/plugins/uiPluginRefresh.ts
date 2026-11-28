@@ -1,7 +1,16 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 
 const channelName = 'keeco-ui-plugins-changed';
 const listeners = new WeakMap<QueryClient, BroadcastChannel>();
+
+async function invalidatePluginState(client: QueryClient) {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: ['ui-plugin-state'] }),
+    client.invalidateQueries({ queryKey: ['plugin-installations'] }),
+    client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current })
+  ]);
+}
 
 export async function refreshUIPlugins(client: QueryClient) {
   if (typeof BroadcastChannel === 'function') {
@@ -10,7 +19,7 @@ export async function refreshUIPlugins(client: QueryClient) {
     channel.postMessage('changed');
     if (!active) channel.close();
   }
-  await client.invalidateQueries({ queryKey: ['ui-plugin-state'] });
+  await invalidatePluginState(client);
 }
 
 export function listenForUIPluginChanges(client: QueryClient) {
@@ -18,7 +27,7 @@ export function listenForUIPluginChanges(client: QueryClient) {
   const channel = new BroadcastChannel(channelName);
   listeners.set(client, channel);
   channel.onmessage = (event) => {
-    if (event.data === 'changed') void client.invalidateQueries({ queryKey: ['ui-plugin-state'] });
+    if (event.data === 'changed') void invalidatePluginState(client);
   };
   return () => {
     if (listeners.get(client) === channel) listeners.delete(client);

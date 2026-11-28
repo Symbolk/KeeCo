@@ -274,7 +274,6 @@ const catalogDisplayNames: Record<string, string> = {
   office: 'KeeCo Office',
   'knowledge-subscription': 'KeeCo 内容订阅',
   'linkee-community': '灵玑社区',
-  memory: '灵玑众忆',
   klein: '灵玑拓镜',
   appweave: '灵玑织语',
   data: '灵玑织数'
@@ -282,6 +281,7 @@ const catalogDisplayNames: Record<string, string> = {
 
 export function pluginName(pkg: PluginPackage, language: string) {
   const host = pkg.hostKey ?? pkg.builtin ?? '';
+  if (host === 'memory') return localText(pkg.name, language) || pkg.packageKey;
   const catalogName =
     catalogDisplayNames[host] ??
     (pkg.packageKey === '@keeco/plugins/authoring' || pkg.packageKey === 'keeco-creation'

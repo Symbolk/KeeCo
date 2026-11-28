@@ -1,3 +1,5 @@
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { resourceInstallationView } from './resourceInstallationView';
 import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
@@ -551,12 +553,8 @@ export function ResourceInstallActions({
           />
         )}
         {configurationOpen && configuration?.graph && (
-          <>
-            {graphState.isPending && (
-              <StatusNotice as="p" tone="loading" role="status">
-                正在读取依赖配置…
-              </StatusNotice>
-            )}
+          <ContentLoadingIsolation>
+            {graphState.isPending && <ContentState busy title={'正在读取依赖配置…'} />}
             {graphState.error && (
               <StatusNotice as="p" tone="error" role="alert">
                 {graphState.error.message}
@@ -624,7 +622,7 @@ export function ResourceInstallActions({
             >
               重新读取配置
             </Button>
-          </>
+          </ContentLoadingIsolation>
         )}
         {(configurationChanged || previewChanged) && (
           <StatusNotice as="p" tone="info" role="status">

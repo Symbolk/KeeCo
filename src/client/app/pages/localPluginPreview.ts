@@ -8,6 +8,7 @@ import {
   documentAssetLocalization,
   releasePluginDirectoryMetadata,
   pluginClientMembers,
+  pluginPublicActions,
   releasePluginDeclaration,
   UnsupportedManifestPluginDeclaration
 } from '@keeco/contracts';
@@ -22,7 +23,6 @@ type Member = {
   description?: string;
   markdown?: string;
   dependency?: { alias: string; source: string };
-  transport?: string;
   i18n?: AssetI18n;
 };
 export type PreviewGroup = { label: string; members: Member[] };
@@ -83,21 +83,18 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
     const deps = Object.entries(resource.spec.dependencies ?? {}).map(([alias, d]) => ({
       key: alias,
       name: d.package ?? alias,
-      description: [d.manifest, d.version, d.digest].filter(Boolean).join(' · '),
+      description: [d.manifest, d.version].filter(Boolean).join(' · '),
       ...(d.manifest ? { dependency: { alias, source: d.manifest } } : {})
     }));
     if (deps.length) groups.push({ label: '依赖插件', members: deps });
-    if (assembly.entries.length)
-      groups.push({
-        label: '运行模块',
-        members: assembly.entries.map((e) => ({ name: e.name, description: e.id }))
-      });
     const operations = [...assembly.parts.values()].flatMap((part) =>
       'contract' in part.asset && part.asset.contract
-        ? part.asset.contract.capabilities.map((op) => ({
-            name: String(op.title),
-            description: String(op.description)
-          }))
+        ? part.asset.contract.capabilities
+            .filter((operation) => operation.kind === 'tool')
+            .map((operation) => ({
+              name: String(operation.title),
+              description: String(operation.description)
+            }))
         : []
     );
     if (operations.length) groups.push({ label: '功能', members: operations });
@@ -133,9 +130,10 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
     const display = documentAssetLocalization(manifest);
     const translations = latest?.translations;
     if (declaration) {
+      const actions = pluginPublicActions(declaration.capabilities, latest?.publicActions);
       groups.push({
         label: '功能',
-        members: declaration.capabilities.map((c) => ({
+        members: actions.map((c) => ({
           name: c.title,
           description: c.description
         }))
@@ -171,15 +169,6 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
       });
     if (latest?.permissions?.length)
       groups.push({ label: '权限', members: latest.permissions.map((p) => ({ name: p.title })) });
-    groups.push({
-      label: '组件',
-      members: supply.components
-        .filter((c) => c.kind === 'bundle-host' || c.kind === 'client-module')
-        .map((c) => ({
-          name: c.name,
-          description: copy(c.kind === 'client-module' ? '客户端模块' : '宿主插件')
-        }))
-    });
     return {
       ...(declaration
         ? {
@@ -227,7 +216,7 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
       const display = componentAssetLocalization(manifest, 'servers', server.name, {
         name: server.name
       });
-      return { ...display, name: display.name || server.name, transport: server.config.type };
+      return { ...display, name: display.name || server.name };
     })
   });
   groups.push({

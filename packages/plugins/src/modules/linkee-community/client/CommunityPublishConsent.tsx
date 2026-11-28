@@ -1,4 +1,4 @@
-import { Checkbox } from '@keeco/components/basic';
+import { Disclosure, Checkbox } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 export function CommunityPublishConsent({
@@ -10,8 +10,8 @@ export function CommunityPublishConsent({
 }) {
   return (
     <div>
-      <details>
-        <summary>{copy('灵玑社区内容授权声明')}</summary>
+      <Disclosure>
+        <Disclosure.Summary>{copy('灵玑社区内容授权声明')}</Disclosure.Summary>
         <p>
           同时确认您授权“灵玑OS”社区对本次提交发布的内容进行公开展示、分享和分发。以单位/团队名义提交的，确认您为授权代表。授权声明包括：
         </p>
@@ -24,7 +24,7 @@ export function CommunityPublishConsent({
           </li>
           <li>保证所填写信息真实、准确，并愿意承担因内容权利瑕疵或信息不实产生的相应责任。</li>
         </ol>
-      </details>
+      </Disclosure>
       <Checkbox checked={value ?? false} onChange={(event) => onChange?.(event.target.checked)}>
         {copy('我已阅读并同意内容授权声明')}
       </Checkbox>

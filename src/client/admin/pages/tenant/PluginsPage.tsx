@@ -1,6 +1,7 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PageHeader, ListRow } from '@keeco/components/advanced/PageSkeletons';
-import { Alert, Button, Input, Select, Spin } from '@keeco/components/basic';
+import { Alert, Button, Input, Select } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
 import { pluginGovernanceApi } from '@keeco/shared/api/runtimePlugins';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -99,7 +100,11 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
           type="error"
           showIcon
           title={missing ? '此插件已不可见' : denied ? '当前授权无法查看插件' : '插件状态读取失败'}
-          action={<Button onClick={() => void refresh()}>重试读取</Button>}
+          action={
+            <Button variant="outlined" onClick={() => void refresh()}>
+              重试读取
+            </Button>
+          }
         />
       ) : null}
       <div hidden={!!key || denied}>
@@ -170,7 +175,7 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
           </Button>
         </form>
         {query.isPending ? (
-          <Spin aria-label="正在读取插件状态" />
+          <ContentState busy title="正在读取插件状态" />
         ) : query.data && !denied ? (
           <>
             {visible.length ? (
@@ -289,7 +294,7 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
               <Button type="link" onClick={back}>
                 返回插件列表
               </Button>
-              {!failure && !missing && !lost && <Spin aria-label="正在读取插件详情" />}
+              {!failure && !missing && !lost && <ContentState busy title="正在读取插件详情" />}
             </>
           )}
         </div>

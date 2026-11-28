@@ -9,6 +9,9 @@
   color: var(--keeco-color-text-body);
   background: var(--keeco-color-bg-container);
 }
+.capabilities-workspace[data-sidebar-collapsed] {
+  grid-template-columns: minmax(0, 1fr);
+}
 .capabilities-sidebar {
   min-height: 0;
   overflow-y: auto;

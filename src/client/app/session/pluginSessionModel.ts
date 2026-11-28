@@ -21,7 +21,7 @@ export type PluginStanding = SessionPluginLifecycle['state'] | 'running' | 'wait
 export interface SessionPluginRow {
   itemId: string;
   runId: string;
-  /** Named as the adoption fact names it. */
+  /** Public product name when recorded, with the adoption title for older items. */
   name: string;
   /** Absent for a row that records no lifecycle: an older adoption fact alone. */
   lifecycle?: SessionPluginLifecycle;
@@ -146,8 +146,8 @@ export function sessionPluginRows(items: readonly SessionItemView[]): SessionPlu
       runId,
       checkpoints: history.success ? history.data : fact ? [sessionPluginCheckpoint(fact)] : [],
       name:
-        (ADOPTION_TITLE.test(title) ? title.replace(ADOPTION_TITLE, '') : '') ||
         product?.name ||
+        (ADOPTION_TITLE.test(title) ? title.replace(ADOPTION_TITLE, '') : '') ||
         fact?.pluginId ||
         '插件',
       ...(fact

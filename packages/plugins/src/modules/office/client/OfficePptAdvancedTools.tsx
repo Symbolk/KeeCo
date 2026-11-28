@@ -17,6 +17,7 @@ import {
   PaintRoller,
   Eraser,
   LayoutTemplate,
+  List,
   FilePlus,
   Printer,
   WandSparkles,
@@ -426,12 +427,17 @@ export function OfficePptAdvancedTools({
 
 export function OfficePptPageActions({
   session,
-  slide
+  slide,
+  slides = [],
+  onSelectSlide
 }: {
   session: OfficeSession;
   slide: OfficeSlide;
+  slides?: OfficeSlide[];
+  onSelectSlide?: (index: number) => void;
 }) {
   useInterfaceLanguage();
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
@@ -501,6 +507,51 @@ export function OfficePptPageActions({
           </span>
         </Tooltip>
       ) : null}
+      <Popover
+        trigger="click"
+        placement="topLeft"
+        open={outlineOpen}
+        onOpenChange={setOutlineOpen}
+        title={interfaceCopy('大纲')}
+        content={
+          <nav aria-label={interfaceCopy('幻灯片大纲')} className="office-slide-outline-popover">
+            <ol>
+              {slides.map((item, index) => {
+                const title = item.elements.find((element) => element.text)?.text;
+                return (
+                  <li key={item.slideId}>
+                    <TextButton
+                      type="text"
+                      aria-current={item.slideId === slide.slideId ? 'page' : undefined}
+                      onClick={() => {
+                        onSelectSlide?.(index);
+                        setOutlineOpen(false);
+                      }}
+                    >
+                      <span className="office-slide-outline-copy">
+                        <strong>
+                          {index + 1}. {title || interfaceCopy('幻灯片')}
+                        </strong>
+                        <small>
+                          {item.elements
+                            .filter((element) => element.text && element.text !== title)
+                            .map((element) => element.text)
+                            .join(' · ')}
+                        </small>
+                      </span>
+                    </TextButton>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        }
+      >
+        <TextButton type="text" aria-expanded={outlineOpen}>
+          <List size={14} aria-hidden />
+          {interfaceCopy('大纲')}
+        </TextButton>
+      </Popover>
     </div>
   );
 }

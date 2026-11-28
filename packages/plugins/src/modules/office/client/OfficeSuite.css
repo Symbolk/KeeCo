@@ -1203,3 +1203,30 @@
   margin-left: auto;
   color: var(--keeco-color-primary);
 }
+
+.office-slide-outline-popover {
+  width: min(360px, calc(100vw - 48px));
+  max-height: min(480px, 60vh);
+  overflow: auto;
+}
+.office-slide-outline-popover ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.office-slide-outline-popover button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  padding: 8px;
+}
+.office-slide-outline-popover button[aria-current='page'] {
+  background: var(--app-canvas, #eef1f5);
+}
+.office-slide-outline-popover button.keeco-button.ant-btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--app-text, #202530) 10%, transparent);
+}
+.office-slide-outline-popover button.keeco-button.ant-btn:focus-visible {
+  outline: 2px solid var(--keeco-color-primary, #1677ff);
+  outline-offset: -2px;
+}

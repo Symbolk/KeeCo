@@ -12,7 +12,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject
 } from 'react';
-import { OfficeRibbon } from './OfficeRibbon';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/types/office';
 
@@ -93,7 +92,6 @@ export function OfficeSlideThumbnails({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const strip = useRef<HTMLElement>(null);
-  const [mode, setMode] = useState('幻灯片');
   // Dragging the strip's right edge resizes the side filmstrip.
   const resize = useRef<{ x: number; width: number } | null>(null);
   const [resizing, setResizing] = useState(false);
@@ -297,19 +295,13 @@ export function OfficeSlideThumbnails({
   };
   return (
     <nav
-      className={`office-slide-filmstrip${mode === '大纲' ? ' is-outline' : ''}`}
+      className="office-slide-filmstrip"
       aria-label={interfaceCopy('幻灯片缩略图')}
       hidden={hidden}
       ref={strip}
       onKeyDown={onStripKeyDown}
     >
       <div className="office-slide-navigation office-context-actions office-hover-actions">
-        <OfficeRibbon
-          tabs={['幻灯片', '大纲']}
-          value={mode}
-          onChange={setMode}
-          label={interfaceCopy('幻灯片导航方式')}
-        />
         {actions?.onReference ? (
           <ControlButton
             htmlType="button"
@@ -344,7 +336,7 @@ export function OfficeSlideThumbnails({
               <span className="office-slide-thumbnail-item">
                 <SlideThumbnail
                   slide={slide}
-                  outline={mode === '大纲'}
+
                   index={index}
                   selected={index === selected}
                   selectedForReference={selectedIds.includes(slide.slideId)}

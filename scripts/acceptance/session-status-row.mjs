@@ -1,4 +1,4 @@
-/* global window, document, innerWidth, getComputedStyle */
+/* global window, document, getComputedStyle, innerWidth */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -85,12 +85,18 @@ for(let index=1;index<=rounds;index++){
 transcript.push(planItem);
 const state=sessionViewReducer(initialSessionViewState,{type:'detailLoaded',detail:{session:{id:'fixture',title:'会话',lifecycle:'open',revision:1,controlRevision:0,policyRevision:1,stopEpoch:0,mainRunId:null,createdAt:minutesAgo(30),updatedAt:minutesAgo(1)},role:'owner',liveRun:null,inputs:[],eventHead:transcript.length},items:projectSessionFixture(transcript)});
 function App(){
+  const [view,setView]=React.useState(state);
+  window.__receiveMessage=()=>setView((current)=>{
+    const id='message:'+rounds;
+    const message=current.items[id];
+    return {...current,items:{...current.items,[id]:{...message,revision:message.revision+1}}};
+  });
   window.__openTasks=0;
   return (
     <main className="sess-root" style={{display:'flex',height:'100vh',maxWidth:980,margin:'auto',flexDirection:'column'}}>
       <div className="sess-conversation" style={{flex:'1 1 auto',minHeight:0}}>
-        <SessionTimeline state={state} draft={false} hoistLivePlan onSurfaceApplied={()=>{}} tail={location.search.includes('norow')?undefined:
-          <SessionStatusRow plan={plan} members={rows} tasks={tasks} taskCount={rows.length+tasks.length} onOpenMember={()=>{}} onOpenTasks={()=>{window.__openTasks+=1}} />
+        <SessionTimeline state={view} draft={false} hoistLivePlan onSurfaceApplied={()=>{}} tail={location.search.includes('norow')?undefined:(scrollHint)=>(
+          <SessionStatusRow plan={plan} scrollHint={scrollHint} members={rows} tasks={tasks} taskCount={rows.length+tasks.length} onOpenMember={()=>{}} onOpenTasks={()=>{window.__openTasks+=1}} />)
         } />
         <div className="sess-composer-wrap"><div className="sess-composer" style={{height:88}} /></div>
       </div>
@@ -133,6 +139,8 @@ root.render(<ComponentsProvider><App/></ComponentsProvider>);
   const fitsViewport = (page) =>
     page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   const near = (a, b, tolerance = 1) => Math.abs(a - b) <= tolerance;
+  const besideCapsule = ({ hint, capsule }) =>
+    hint.right < capsule.left && near(hint.top + hint.bottom, capsule.top + capsule.bottom);
   // How much a computed color lets through: 1 is opaque.
   const alphaOf = (color) => {
     const slash = /\/\s*([\d.]+)\s*\)$/.exec(color);
@@ -335,10 +343,9 @@ root.render(<ComponentsProvider><App/></ComponentsProvider>);
     assert.equal(alphaOf(hovered), 1, `${width}px: the hovered capsule is opaque (${hovered})`);
     await page.mouse.move(1, 1);
     await page.waitForTimeout(400);
-    // The scroll button ends as far above the capsules as it does above the composer.
     assert.ok(
-      scrolled.hint.bottom <= scrolled.capsule.top - 20,
-      `${width}px: the scroll button clears the capsules`
+      besideCapsule(scrolled),
+      `${width}px: the scroll button sits before the capsules on the same line`
     );
     assert.equal(await fitsViewport(page), true);
     await capture(`scrolled-${width}`);
@@ -348,6 +355,19 @@ root.render(<ComponentsProvider><App/></ComponentsProvider>);
       return scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 1;
     });
     assert.equal(await page.getByRole('button', { name: '滚动到底部' }).count(), 0);
+
+    await scrollUp();
+    await page.evaluate(() => window.__receiveMessage());
+    const newContent = group.getByRole('button', { name: '有新内容' });
+    await newContent.waitFor();
+    assert.ok(
+      besideCapsule(await geometry(page)),
+      `${width}px: the new content button sits before the capsules on the same line`
+    );
+    assert.equal(await fitsViewport(page), true);
+    await newContent.click();
+    await newContent.waitFor({ state: 'hidden' });
+    assert.equal((await geometry(page)).atEnd, true);
 
     const plan = group.getByRole('button', { name: '计划 · 进行中 · 11/13' });
     const activity = group.getByRole('button', { name: '协作活动 · 运行中 · 1' });
@@ -453,7 +473,7 @@ root.render(<ComponentsProvider><App/></ComponentsProvider>);
     assert.equal(await fitsViewport(page), true);
     await capture(`settled-${width}`, group);
     report.checks.push(
-      `${width}px: floats over the transcript end, stays in view when scrolled, scroll button clears it, short transcript, unchanged without a status, summary, checklist detail, keyboard focus, one open detail, tasks entry, finished summary`
+      `${width}px: floats over the transcript end, stays in view when scrolled, both scroll button states share the capsule row, short transcript, unchanged without a status, summary, checklist detail, keyboard focus, one open detail, tasks entry, finished summary`
     );
     await context.close();
   }

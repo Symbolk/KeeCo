@@ -80,11 +80,15 @@ export interface TurnEntry {
   live?: LiveActivity;
   /** When the user asked, else the earliest recorded time of the turn, in epoch ms. */
   startedAt?: number;
+  /** The clock of a run that spans more than one visible exchange. */
+  runStartedAt?: number;
   /** The input this turn answers, when its runs recorded one. */
   inputSeq?: number;
   /** Last admitted input in this reply, including answered-question continuations. */
   throughInputSeq?: number;
   runIds?: string[];
+  /** Runs whose total usage is displayed here. */
+  usageRunIds?: string[];
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
 
@@ -159,6 +163,20 @@ export function liveRootRunId(state: SessionViewState): string | undefined {
   const live = record(state.liveRun);
   const id = live?.runId ?? live?.id;
   return typeof id === 'string' ? id : (state.session?.mainRunId ?? undefined);
+}
+
+function recordRunStart(starts: Map<string, number>, runId: string, at: number) {
+  if (Number.isFinite(at)) starts.set(runId, Math.min(starts.get(runId) ?? at, at));
+}
+
+export function runInputStartTimes(inputs: SessionViewState['inputs']): Map<string, number> {
+  const starts = new Map<string, number>();
+  for (const input of inputs) {
+    const runId = record(input.claim)?.claimedByRun;
+    if ((input.kind === 'advance' || input.kind === 'queue') && typeof runId === 'string' && runId)
+      recordRunStart(starts, runId, Date.parse(input.createdAt));
+  }
+  return starts;
 }
 
 export function durationLabel(start: number, end: number): string | undefined {
@@ -409,11 +427,28 @@ export function presentationEntries(
       retriesByRun.set(preview.runId, preview.modelRetry.progress);
     }
   }
-  for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
-    const runIds = [
+  const latestTurnOfRun = new Map<string, TurnEntry>();
+  const startOfRun = runInputStartTimes(state.inputs);
+  for (const { turn, nodes } of groups.values()) {
+    turn.runIds = [
       ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))
     ];
-    turn.runIds = runIds;
+    for (const runId of turn.runIds) latestTurnOfRun.set(runId, turn);
+    // A question continuation can include two runs in one exchange. Only the
+    // first run can inherit the time of the exchange's original message.
+    const firstRunId = turn.runIds[0];
+    if (firstRunId && turn.startedAt !== undefined)
+      recordRunStart(startOfRun, firstRunId, turn.startedAt);
+    for (const { process } of nodes)
+      if (process.runId && process.kind !== 'run' && process.startedAt)
+        recordRunStart(startOfRun, process.runId, Date.parse(process.startedAt));
+  }
+  for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
+    const runIds = turn.runIds ?? [];
+    // A steer can cut a visible exchange while the same run is still executing.
+    const ownsRun = (runId: string) => latestTurnOfRun.get(runId) === turn;
+    const ownsActivity = (node: ConversationNode) =>
+      !node.process.runId || ownsRun(node.process.runId);
     const sequences = runIds.flatMap((id) => (inputOfRun.has(id) ? [inputOfRun.get(id)!] : []));
     if (sequences.length) {
       turn.inputSeq = Math.min(...sequences);
@@ -434,13 +469,20 @@ export function presentationEntries(
     const runNodes = runIds.length ? runIds.flatMap((id) => snapshot.byRun.get(id) ?? []) : nodes;
     const controls = runNodes.filter((node) => node.process.kind === 'run');
     const latestControl = controls.at(-1);
+    const settledRuns = new Set(
+      controls.flatMap(({ process }) =>
+        process.runId && TERMINAL.includes(process.status) ? [process.runId] : []
+      )
+    );
+    const isActive = (node: ConversationNode) =>
+      ownsActivity(node) && !settledRuns.has(node.process.runId ?? '');
     // A question continuation shares the visible turn, but its predecessor's
     // result is historical prose, not the current run's final answer.
     const currentRunId = runIds.at(-1);
-    const currentRunSettled = controls.some(
-      (node) => node.process.runId === currentRunId && TERMINAL.includes(node.process.status)
-    );
-    const retry = currentRunId && !currentRunSettled ? retriesByRun.get(currentRunId) : undefined;
+    const retry =
+      currentRunId && ownsRun(currentRunId) && !settledRuns.has(currentRunId)
+        ? retriesByRun.get(currentRunId)
+        : undefined;
     const finalIds = new Set(
       controls.flatMap((node) =>
         node.process.runId === currentRunId && node.process.resultItemId
@@ -518,12 +560,21 @@ export function presentationEntries(
         Number(a.kind === 'item' && a.item.kind === 'resource_notice') -
         Number(b.kind === 'item' && b.item.kind === 'resource_notice')
     );
-    const pendingQuestion = nodes.findLast(
+    // A blocker can still belong to this run even when its action is shown
+    // above the steer. Keep its status with the active exchange.
+    const blockerNodes = runIds.length
+      ? [...runNodes, ...nodes.filter((node) => !node.process.runId)]
+      : nodes;
+    const pendingQuestion = blockerNodes.findLast(
       (node) =>
-        node.item && questions.has(node.key) && record(node.item.payload)?.blocking === 'run'
+        ownsActivity(node) &&
+        node.item &&
+        questions.has(node.key) &&
+        record(node.item.payload)?.blocking === 'run'
     );
-    const waiting = nodes.findLast(
-      (node) => node.process.status === 'waiting' && node.process.kind !== 'question'
+    const waiting = blockerNodes.findLast(
+      (node) =>
+        isActive(node) && node.process.status === 'waiting' && node.process.kind !== 'question'
     );
     const operationSettled =
       runIds.length === 0 && nodes.every((node) => TERMINAL.includes(node.process.status));
@@ -535,18 +586,12 @@ export function presentationEntries(
           : 'succeeded'
       : undefined;
     const settled =
-      runIds.length > 0
-        ? runIds.every((id) =>
-            (snapshot.byRun.get(id) ?? []).some(
-              (node) => node.process.kind === 'run' && TERMINAL.includes(node.process.status)
-            )
-          )
-        : operationSettled;
+      runIds.length > 0 ? runIds.every((id) => settledRuns.has(id)) : operationSettled;
     // An answered blocking question can settle its first run before the next
     // run publishes a step. Keep that same reply active across the hand-off.
     const resuming = nodes
       .flatMap((node) => {
-        if (node.item?.kind !== 'question') return [];
+        if (node.item?.kind !== 'question' || !ownsActivity(node)) return [];
         const pending = pendingAnswers.get(String(record(node.item.payload)?.questionId));
         return pending &&
           pending.questionContinuation?.runId === node.process.runId &&
@@ -557,6 +602,7 @@ export function presentationEntries(
       .at(-1);
     const liveNodes = nodes.filter(
       (node) =>
+        isActive(node) &&
         node.process.observation !== 'unavailable' &&
         (node.process.status === 'running' || node.transient)
     );
@@ -567,7 +613,7 @@ export function presentationEntries(
         (!!retry ||
           !!waiting ||
           liveNodes.length > 0 ||
-          (!!liveRunId && runIds.includes(liveRunId))));
+          (!!liveRunId && ownsRun(liveRunId) && !settledRuns.has(liveRunId))));
     const failureNotice =
       !turn.running &&
       retainedFailures?.size &&
@@ -669,6 +715,10 @@ export function presentationEntries(
     }
     if (resuming && Number.isFinite(Date.parse(resuming.createdAt)))
       turn.startedAt = Date.parse(resuming.createdAt);
+    if (turn.running && runIds.length === 1 && currentRunId && !resuming) {
+      const start = startOfRun.get(currentRunId);
+      if (start !== undefined) turn.runStartedAt = start;
+    }
     const elapsed = runIds.reduce((total, id) => {
       const records = snapshot.byRun.get(id) ?? [];
       const from = records.flatMap((node) =>
@@ -720,5 +770,16 @@ export function presentationEntries(
         ...(background ? { currentRunId: runIds.at(-1) } : {})
       };
   }
-  return result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
+  const visible = result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
+  const accountedRuns = new Set<string>();
+  for (const entry of visible.toReversed()) {
+    if (entry.kind !== 'turn') continue;
+    entry.usageRunIds =
+      entry.runIds?.filter((runId) => {
+        if (accountedRuns.has(runId)) return false;
+        accountedRuns.add(runId);
+        return true;
+      }) ?? [];
+  }
+  return visible;
 }

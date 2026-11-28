@@ -47,7 +47,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-2);
-  min-width: 0;
+  min-width: min-content;
 }
 .sess-dsh {
   --dsw-radius-sm: var(--keeco-radius-sm);

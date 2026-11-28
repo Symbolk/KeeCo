@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Tooltip } from '@keeco/components/basic';
+import { Button, Tooltip } from '@keeco/components/basic';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import type { CallFile } from '../callFilePresentation';
@@ -46,8 +46,8 @@ export default function ToolFileLink({
     );
   return (
     <Tooltip title={path} mouseEnterDelay={0.35}>
-      <button
-        type="button"
+      <Button
+        inline
         className="sess-tool-file-link"
         title={path}
         onClick={(event) => {
@@ -67,7 +67,7 @@ export default function ToolFileLink({
       >
         {leading}
         <span>{text}</span>
-      </button>
+      </Button>
     </Tooltip>
   );
 }

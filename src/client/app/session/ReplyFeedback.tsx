@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -132,11 +133,7 @@ export default function ReplyFeedback({
         <p className="sess-feedback-rating">
           {rating === 'up' ? interfaceCopy('回复优秀') : interfaceCopy('回复不佳')}
         </p>
-        {loading ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取反馈…')}
-          </StatusNotice>
-        ) : null}
+        {loading ? <ContentState busy title={interfaceCopy('正在读取反馈…')} /> : null}
         <div
           className="sess-feedback-reasons"
           role="group"
@@ -185,6 +182,7 @@ export default function ReplyFeedback({
           </StatusNotice>
         ) : null}
         <Button
+          type="primary"
           aria-label={interfaceCopy('提交')}
           color="primary"
           block

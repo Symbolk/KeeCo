@@ -1987,55 +1987,89 @@ function workbookStructureSafety(
   };
 }
 
-/** The exact reason one worksheet cannot be deleted yet: the objects it owns
- * (charts, tables, comments) need their parts' lifecycle, and a chart or a
- * pivot cache on another tab that names this sheet would dangle. Unrelated
- * objects no longer lock the whole workbook (#378). */
+/** The exact reason one worksheet cannot be deleted yet. The objects the
+ * sheet owns now die with it (#378), so a refusal names what actually blocks:
+ * a pivot table whose cache lifecycle is not modelled, a query table with its
+ * workbook-level connection, an object the engine does not know how to
+ * remove, a chart or pivot cache on another tab, or an unmaintained part - a
+ * data connection, a VML control - that still addresses the sheet. */
 type SheetDeleteBlocker =
   | 'protected'
   | 'last_visible_sheet'
   | 'shared_part'
-  | 'owns_related_parts'
+  | 'owns_pivot_table'
+  | 'owns_query_table'
+  | 'unsupported_owned_part'
   | 'referenced_by_chart'
-  | 'referenced_by_pivot';
+  | 'referenced_by_pivot'
+  | 'referenced_by_unsupported_part'
+  | 'referenced_by_structured_reference';
 
-const SHEET_DELETE_BLOCKERS: Record<SheetDeleteBlocker, { reason: string; message: string }> = {
+const SHEET_DELETE_BLOCKERS: Record<
+  SheetDeleteBlocker,
+  { reason: (detail?: string) => string; message: (detail?: string) => string }
+> = {
   protected: {
-    reason: '工作簿或工作表受保护，不能删除工作表',
-    message: 'Workbook is protected and read-only.'
+    reason: () => '工作簿或工作表受保护，不能删除工作表',
+    message: () => 'Workbook is protected and read-only.'
   },
   last_visible_sheet: {
-    reason: '至少保留一张可见工作表',
-    message: 'At least one visible worksheet must remain.'
+    reason: () => '至少保留一张可见工作表',
+    message: () => 'At least one visible worksheet must remain.'
   },
   shared_part: {
-    reason: '该工作表与另一张工作表共享同一个部件，不能安全删除',
-    message: 'Worksheet package part is shared.'
+    reason: () => '该工作表与另一张工作表共享同一个部件，不能安全删除',
+    message: () => 'Worksheet package part is shared.'
   },
-  owns_related_parts: {
-    reason: '该工作表拥有图表、表格或批注等对象，暂不支持随删除清理',
-    message: 'Worksheet has related parts that cannot be safely removed.'
+  owns_pivot_table: {
+    reason: () => '该工作表拥有透视表，其缓存生命周期暂不支持随删清理',
+    message: () => 'A pivot table on this worksheet is not removable yet.'
+  },
+  owns_query_table: {
+    reason: () => '该工作表拥有查询表，暂不支持随删清理',
+    message: () => 'A query table on this worksheet is not removable yet.'
+  },
+  unsupported_owned_part: {
+    reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
+    message: (part) => `An object this worksheet owns (${part ?? ''}) is not removable yet.`
   },
   referenced_by_chart: {
-    reason: '其他工作表的图表引用了该工作表，暂不支持删除',
-    message: "Another worksheet's chart references this worksheet."
+    reason: () => '其他工作表的图表引用了该工作表，暂不支持删除',
+    message: () => "Another worksheet's chart references this worksheet."
   },
   referenced_by_pivot: {
-    reason: '透视表缓存的数据源是该工作表，暂不支持删除',
-    message: 'A pivot cache sources this worksheet.'
+    reason: () => '透视表缓存的数据源是该工作表，暂不支持删除',
+    message: () => 'A pivot cache sources this worksheet.'
+  },
+  referenced_by_unsupported_part: {
+    reason: (label) => `${label ?? ''}仍引用该工作表，暂不支持删除`,
+    message: (label) => `${label ?? ''} still references this worksheet.`
+  },
+  referenced_by_structured_reference: {
+    reason: (table) =>
+      `其他工作表的结构化引用使用了该工作表拥有的表格（${table ?? ''}），暂不支持删除`,
+    message: (table) => `Another worksheet still references table ${table ?? ''} on this worksheet.`
   }
 };
 
-/** Sheet names chart formulas reference, lower-cased. External workbook
- * references (`[1]Data!`) are consumed verbatim by the scanner, so only local
- * names reach the collector. Orphan chart parts are scanned too: their
- * formulas would dangle just the same. */
-function chartReferencedSheetNames(archive: OoxmlPackage): Set<string> {
-  const names = new Set<string>();
+/** Sheet names chart formulas reference, per chart part, lower-cased. Chart
+ * extensions carry their formulas as `cx:f` in a Microsoft namespace, so both
+ * spellings are collected. External workbook references (`[1]Data!`) are
+ * consumed verbatim by the scanner, so only local names reach the collector.
+ * Orphan chart parts are scanned too: their formulas would dangle just the
+ * same. The per-part map is what lets a delete ignore the charts that die
+ * with the sheet and name only the surviving ones as blockers. */
+function chartReferencedSheetNames(archive: OoxmlPackage): Map<string, Set<string>> {
+  const references = new Map<string, Set<string>>();
   for (const part of archive.names()) {
     if (!part.startsWith('xl/charts/') || !part.endsWith('.xml')) continue;
+    const names = new Set<string>();
     walkElements(parseXml(archive.part(part)), (element) => {
-      if (element.ns !== CHART || element.localName !== 'f' || element.end === element.openEnd)
+      if (
+        element.localName !== 'f' ||
+        (element.ns !== CHART && element.ns !== CHART_EX) ||
+        element.end === element.openEnd
+      )
         return;
       // A formula with child elements cannot be read here; it reports no
       // reference, matching the rewrite path that would reject it when asked
@@ -2048,8 +2082,9 @@ function chartReferencedSheetNames(archive: OoxmlPackage): Set<string> {
         return undefined;
       });
     });
+    references.set(part, names);
   }
-  return names;
+  return references;
 }
 
 /** Sheet names the pivot caches source from, lower-cased. A `worksheetSource`
@@ -2069,31 +2104,340 @@ function pivotCacheSourceSheetNames(archive: OoxmlPackage): Set<string> {
   return names;
 }
 
-/** Why this worksheet cannot be deleted yet, or undefined when it can. The
- * order is stable, so inspect and apply always agree on the reason. */
-function sheetDeleteBlocker(
+/** The part a `.rels` file belongs to: `xl/drawings/_rels/drawing1.xml.rels`
+ * describes the relationships of `xl/drawings/drawing1.xml`. */
+function relationshipOwnerPart(rels: string): string {
+  const marker = rels.lastIndexOf('/_rels/');
+  return rels.slice(0, marker) + '/' + rels.slice(marker + 7).replace(/\.rels$/, '');
+}
+
+/** Relationship types a worksheet can own safely: the part and its own
+ * relationships disappear with the sheet, once shared users are sorted out.
+ * A pivot table brings a cache shared across tabs, and a query table brings a
+ * workbook-level connection, so both state their own blocker instead of dying
+ * silently. */
+const SHEET_OWNED_TYPES = new Set([
+  'drawing',
+  'table',
+  'comments',
+  'vmlDrawing',
+  'threadedComment',
+  'printerSettings'
+]);
+
+/** Relationship types a drawing or a chart can own below a worksheet: the
+ * drawing's charts and images, and a chart's colors, style and fills. */
+const DRAWING_OWNED_TYPES = new Set(['chart', 'chartEx', 'image', 'chartColorStyle', 'chartStyle']);
+
+/** The parts a worksheet owns through its own relationships: the objects
+ * (drawing, table, comments) with everything they in turn own, plus every
+ * `.rels` involved. Ownership follows relationships, never directory
+ * listings, and anything the engine cannot classify names its part and blocks
+ * the delete instead of being guessed away. */
+function sheetOwnedParts(
+  archive: OoxmlPackage,
+  entry: SheetEntry
+): { blocker?: { code: SheetDeleteBlocker; detail?: string }; parts: string[] } {
+  const sheetRels = posix.join('xl/worksheets/_rels', `${posix.basename(entry.part)}.rels`);
+  const parts = new Set<string>(archive.has(sheetRels) ? [sheetRels] : []);
+  const follow = (
+    rels: string,
+    belowWorksheet: boolean
+  ): { code: SheetDeleteBlocker; detail?: string } | undefined => {
+    const owner = relationshipOwnerPart(rels);
+    const ownerDirectory = owner.slice(0, owner.lastIndexOf('/'));
+    const root = parseXml(archive.part(rels));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships')
+      return { code: 'unsupported_owned_part', detail: rels };
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const type = attr(relationship, 'Type') ?? '';
+      const target = attr(relationship, 'Target');
+      // External targets (a hyperlink's URL) are not parts at all.
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const part = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(ownerDirectory, target));
+      // A relationship pointing outside the package or at a missing part is
+      // not this sheet's to remove.
+      if (!archive.has(part)) continue;
+      const suffix = type.slice(type.lastIndexOf('/') + 1);
+      if (!belowWorksheet) {
+        if (suffix === 'pivotTable') return { code: 'owns_pivot_table' };
+        if (suffix === 'queryTable') return { code: 'owns_query_table' };
+        if (!SHEET_OWNED_TYPES.has(suffix)) return { code: 'unsupported_owned_part', detail: part };
+      } else if (!DRAWING_OWNED_TYPES.has(suffix))
+        return { code: 'unsupported_owned_part', detail: part };
+      parts.add(part);
+      const nested = posix.join(
+        part.slice(0, part.lastIndexOf('/')),
+        '_rels',
+        `${posix.basename(part)}.rels`
+      );
+      if (archive.has(nested)) {
+        parts.add(nested);
+        // Charts bring their own relationships (colors, style, fills); a
+        // legacy drawing may bring control properties, which state their
+        // blocker through the same recursion.
+        const blocker = follow(nested, true);
+        if (blocker) return blocker;
+      }
+    }
+    return undefined;
+  };
+  const blocker = archive.has(sheetRels) ? follow(sheetRels, false) : undefined;
+  return blocker ? { blocker, parts: [] } : { parts: [...parts] };
+}
+
+/** Owned parts a surviving relationship still needs. An image another drawing
+ * fills with, a chart a second tab anchors, a drawing shared with a surviving
+ * worksheet - every part a relationship that is not going away still targets
+ * stays, so the recycle never orphans the neighbours (#378). */
+function sharedOwnedParts(
+  archive: OoxmlPackage,
+  sheetPart: string,
+  owned: readonly string[]
+): Set<string> {
+  const candidates = new Set(owned);
+  const kept = new Set<string>();
+  const files: Array<{ owner: string; targets: string[] }> = [];
+  for (const name of archive.names()) {
+    if (!name.includes('/_rels/') || !name.endsWith('.rels')) continue;
+    const owner = relationshipOwnerPart(name);
+    const ownerDirectory = owner.slice(0, owner.lastIndexOf('/'));
+    const targets: string[] = [];
+    const root = parseXml(archive.part(name));
+    if (root.ns === PACKAGE_REL && root.localName === 'Relationships')
+      for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+        const target = attr(relationship, 'Target');
+        if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+        const part = target.startsWith('/')
+          ? posix.normalize(target).slice(1)
+          : posix.normalize(posix.join(ownerDirectory, target));
+        if (archive.has(part)) targets.push(part);
+      }
+    files.push({ owner, targets });
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const file of files) {
+      // The deleted worksheet's own relationships always go; a relationship
+      // file leaves with its owner, and an owner kept here still counts.
+      if (file.owner === sheetPart) continue;
+      if (candidates.has(file.owner) && !kept.has(file.owner)) continue;
+      // A retained owner still needs its relationship IDs to resolve. The
+      // relationship file is not itself a relationship target.
+      const rels = posix.join(
+        file.owner.slice(0, file.owner.lastIndexOf('/')),
+        '_rels',
+        `${posix.basename(file.owner)}.rels`
+      );
+      if (candidates.has(rels) && !kept.has(rels)) {
+        kept.add(rels);
+        changed = true;
+      }
+      for (const part of file.targets)
+        if (candidates.has(part) && !kept.has(part)) {
+          kept.add(part);
+          changed = true;
+        }
+    }
+  }
+  return kept;
+}
+
+/** A table the deleted sheet owns dies with it, but another worksheet's
+ * formula may still use `Table1[Col]`. Excel invalidates such references;
+ * until that rewrite is modelled, the table states its own blocker instead of
+ * leaving every reader with a dangling name. */
+function structuredReferenceToRemovedTable(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  dependent: RenameDependentParts,
+  removed: ReadonlySet<string>
+): string | undefined {
+  const tables: string[] = [];
+  for (const part of dependent.tables)
+    if (removed.has(part)) {
+      const root = parseXml(archive.part(part));
+      if (root.ns !== SHEET || root.localName !== 'table') continue;
+      const displayName = attr(root, 'displayName');
+      if (displayName) tables.push(displayName);
+    }
+  if (tables.length === 0) return undefined;
+  const escape = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const mentioned = new RegExp(tables.map((name) => `${escape(name)}\\[`).join('|'), 'i');
+  const carriers = new Set<string>([
+    'xl/workbook.xml',
+    ...catalog.map((sheet) => sheet.part),
+    ...dependent.charts,
+    ...dependent.chartExtensions,
+    ...dependent.tables,
+    ...dependent.pivotCaches,
+    ...dependent.controlProperties,
+    ...dependent.drawings
+  ]);
+  const formulaElements = new Set([
+    'f',
+    'formula',
+    'formula1',
+    'formula2',
+    'fx',
+    'definedName',
+    'calculatedColumnFormula',
+    'totalsRowFormula'
+  ]);
+  const referenceAttributes = new Set(['location', 'textlink', 'fmlaLink', 'fmlaRange']);
+  for (const part of carriers) {
+    if (removed.has(part) || !archive.has(part)) continue;
+    const candidates: string[] = [];
+    let sourceTable: string | undefined;
+    walkElements(parseXml(archive.part(part)), (element) => {
+      // A pivot cache can source a table by name instead of a sheet.
+      if (element.ns === SHEET && element.localName === 'worksheetSource') {
+        const name = attr(element, 'name');
+        if (name)
+          sourceTable ??= tables.find(
+            (table) => table.toLocaleLowerCase('en-US') === name.toLocaleLowerCase('en-US')
+          );
+      }
+      if (formulaElements.has(element.localName) && element.end !== element.openEnd)
+        candidates.push(text(element));
+      for (const attribute of element.attrs)
+        if (referenceAttributes.has(attribute.localName)) candidates.push(attribute.value);
+    });
+    if (sourceTable) return sourceTable;
+    for (const value of candidates)
+      if (mentioned.test(value))
+        return tables.find((table) => new RegExp(`${escape(table)}\\[`, 'i').test(value));
+  }
+  return undefined;
+}
+
+/** Per-package scans shared by every sheet's deletion plan. Computing them
+ * once - instead of once per sheet - keeps the inspection a bounded pass over
+ * the chart, pivot and unmaintained parts, however many tabs there are. */
+type SheetDeleteContext = {
+  dependent: RenameDependentParts;
+  chartReferences: Map<string, Set<string>>;
+  pivotNames: Set<string>;
+  unsupportedParts: Map<string, Set<string>>;
+};
+
+function sheetDeleteContext(archive: OoxmlPackage, catalog: SheetEntry[]): SheetDeleteContext {
+  const dependent = renameDependentParts(archive);
+  return {
+    dependent,
+    chartReferences: chartReferencedSheetNames(archive),
+    pivotNames: pivotCacheSourceSheetNames(archive),
+    unsupportedParts: unsupportedSheetReferences(archive, catalog, dependent)
+  };
+}
+
+/** What deleting one worksheet does to the package: every part that
+ * disappears with it, or the reason it cannot be deleted yet. Inspect and
+ * apply share this one plan, so they can never disagree about which sheet
+ * deletes and what it takes with it. */
+type SheetDeletionPlan = {
+  blocker?: { code: SheetDeleteBlocker; detail?: string };
+  removals: string[];
+};
+
+/** The removal list walks the ownership closure first, then the shared
+ * resources stay behind: a chart the sheet owns that another tab also anchors
+ * is not removed, and it is also not allowed to dangle - it simply keeps
+ * counting as a chart that references this sheet. The order of the blockers is
+ * stable, so inspect and apply always agree on the reason. */
+function sheetDeletionPlan(
   archive: OoxmlPackage,
   catalog: SheetEntry[],
   index: number,
-  protectedWorkbook: boolean,
-  chartNames: ReadonlySet<string>,
-  pivotNames: ReadonlySet<string>
-): SheetDeleteBlocker | undefined {
+  context: SheetDeleteContext,
+  protectedWorkbook: boolean
+): SheetDeletionPlan {
   const entry = catalog[index]!;
-  if (protectedWorkbook) return 'protected';
+  if (protectedWorkbook) return { blocker: { code: 'protected' }, removals: [] };
   if (
     catalog.filter((sheet) => sheet.visibility === 'visible').length === 1 &&
     entry.visibility === 'visible'
   )
-    return 'last_visible_sheet';
+    return { blocker: { code: 'last_visible_sheet' }, removals: [] };
   if (catalog.some((sheet) => sheet.id !== entry.id && sheet.part === entry.part))
-    return 'shared_part';
-  if (archive.has(posix.join('xl/worksheets/_rels', `${posix.basename(entry.part)}.rels`)))
-    return 'owns_related_parts';
+    return { blocker: { code: 'shared_part' }, removals: [] };
+  const owned = sheetOwnedParts(archive, entry);
+  if (owned.blocker) return { blocker: owned.blocker, removals: [] };
+  const kept = sharedOwnedParts(archive, entry.part, owned.parts);
+  const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
+  const removed = new Set(removals);
   const name = entry.name.toLocaleLowerCase('en-US');
-  if (chartNames.has(name)) return 'referenced_by_chart';
-  if (pivotNames.has(name)) return 'referenced_by_pivot';
-  return undefined;
+  for (const [part, names] of context.chartReferences)
+    if (!removed.has(part) && names.has(name))
+      return { blocker: { code: 'referenced_by_chart' }, removals: [] };
+  if (context.pivotNames.has(name))
+    return { blocker: { code: 'referenced_by_pivot' }, removals: [] };
+  for (const part of context.unsupportedParts.get(entry.name) ?? [])
+    if (!removed.has(part))
+      return {
+        blocker: { code: 'referenced_by_unsupported_part', detail: unsupportedPartLabel(part) },
+        removals: []
+      };
+  const table = structuredReferenceToRemovedTable(archive, catalog, context.dependent, removed);
+  if (table)
+    return { blocker: { code: 'referenced_by_structured_reference', detail: table }, removals: [] };
+  return { removals };
+}
+
+/** Every part replacement a worksheet delete needs beyond the workbook part
+ * itself. Charts and pivot caches never reach here naming the deleted sheet -
+ * the capability analysis refuses those deletes - so the rewrite covers the
+ * surviving worksheets (formulas and fragment hyperlink locations), tables,
+ * drawings, control properties and `#` fragment relationships: exactly the
+ * carriers a delete can maintain. */
+function deleteReferenceReplacements(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  deleted: SheetEntry,
+  dependent: RenameDependentParts,
+  resolve: SheetReferenceResolver,
+  removed: ReadonlySet<string>
+): Record<string, Uint8Array> {
+  const replacements: Record<string, Uint8Array> = {};
+  const rewrite = (
+    part: string,
+    patch: (source: Uint8Array, resolve: SheetReferenceResolver) => Uint8Array
+  ): void => {
+    const source = archive.part(part);
+    const next = patch(source, resolve);
+    if (next !== source) replacements[part] = next;
+  };
+  // Which worksheet hyperlinks address a `#` fragment relationship, and so
+  // carry their internal jump in the relationship target instead of `location`.
+  const internalLinkIds = new Map<string, Set<string>>();
+  for (const sheet of catalog) {
+    if (sheet.id === deleted.id) continue;
+    const relations = posix.join('xl/worksheets/_rels', `${posix.basename(sheet.part)}.rels`);
+    if (!archive.has(relations)) continue;
+    const ids = internalFragmentRelationshipIds(archive.part(relations));
+    if (ids.size > 0) internalLinkIds.set(sheet.part, ids);
+  }
+  for (const sheet of catalog) {
+    if (sheet.id === deleted.id) continue;
+    const source = archive.part(sheet.part);
+    const fragmentIds = internalLinkIds.get(sheet.part);
+    const next = fragmentIds
+      ? rewriteWorksheetSheetReferences(source, resolve, fragmentIds)
+      : rewriteWorksheetSheetReferences(source, resolve);
+    if (next !== source) replacements[sheet.part] = next;
+  }
+  for (const part of dependent.tables)
+    if (!removed.has(part)) rewrite(part, rewriteTableSheetReferences);
+  for (const part of dependent.drawings) rewrite(part, rewriteDrawingSheetReferences);
+  for (const part of dependent.controlProperties)
+    rewrite(part, rewriteControlPropertySheetReferences);
+  for (const name of archive.names())
+    if (name.endsWith('.rels') && !removed.has(relationshipOwnerPart(name)) && !removed.has(name))
+      rewrite(name, rewriteRelationshipFragmentSheetReferences);
+  return replacements;
 }
 
 /** Excel forbids sheet names that read like cell addresses, so those are always
@@ -2160,10 +2504,7 @@ function deletedSheetResolver(
   const deleted = order[deletedIndex] ?? '';
   return (referenced, reference) => {
     if (!sameSheetName(referenced, deleted)) return undefined;
-    if (
-      reference.names.length < 2 ||
-      reference.names.every((name) => sameSheetName(name, deleted))
-    )
+    if (reference.names.length < 2 || reference.names.every((name) => sameSheetName(name, deleted)))
       return null;
     // The hit end shrinks toward the tab that neighboured the deleted sheet;
     // when the deleted sheet sits at the edge of the workbook, fall back to
@@ -2187,10 +2528,7 @@ const SHEET_REFERENCE_TOKEN = /[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*
  * unrelated `OtherData!A1` into `OtherReport!A1`. Excel reads names by longest
  * match, and so does this scanner.
  */
-function rewriteFormulaSheetReferences(
-  formula: string,
-  resolve: SheetReferenceResolver
-): string {
+function rewriteFormulaSheetReferences(formula: string, resolve: SheetReferenceResolver): string {
   let output = '';
   let index = 0;
   // Scan one bare or quoted sheet-name token; returns the offset behind it.
@@ -2365,9 +2703,7 @@ function rewriteWorksheetSheetReferences(
         patches.push({
           start: element.start,
           end: element.openEnd,
-          bytes: encoder.encode(
-            openMarkup(element, { location: `${hash ? '#' : ''}${rewritten}` })
-          )
+          bytes: encoder.encode(openMarkup(element, { location: `${hash ? '#' : ''}${rewritten}` }))
         });
       return;
     }
@@ -2809,8 +3145,8 @@ function renameNeutralPart(name: string): boolean {
 }
 
 /** Name the object a refusal is about, so the reason says what to look at
- * instead of only that something blocked the rename. */
-function renameUnsupportedReason(part: string): string {
+ * instead of only that something blocked the operation. */
+function unsupportedPartLabel(part: string): string {
   const label = part.endsWith('.vml')
     ? '遗留 VML 控件'
     : part.startsWith('xl/queryTables/')
@@ -2826,9 +3162,11 @@ function renameUnsupportedReason(part: string): string {
               : part.startsWith('xl/dialogsheets/')
                 ? '对话框工作表'
                 : '';
-  return label === ''
-    ? `部件 ${part} 仍引用该工作表，暂不支持安全重命名`
-    : `${label}（${part}）仍引用该工作表，暂不支持安全重命名`;
+  return label === '' ? `部件 ${part}` : `${label}（${part}）`;
+}
+
+function renameUnsupportedReason(part: string): string {
+  return `${unsupportedPartLabel(part)}仍引用该工作表，暂不支持安全重命名`;
 }
 
 /** A query table or a connection names its source sheet the way SQL does
@@ -2843,13 +3181,14 @@ function sqlSourceReferencesSheet(text: string, name: string): boolean {
  * Detection reuses the formula scanner, so it reads references the way Excel
  * does: `OtherData!A1` does not block renaming `Data`, prose and cached values
  * never block anything, and the blocker stays scoped to the sheets the
- * unsupported part actually references — an unrelated legacy control leaves the
- * rest of the workbook renamable. */
-function renameUnsupportedReferences(
+ * unsupported part actually references — an unrelated legacy control leaves
+ * the rest of the workbook renamable. Every part is returned per sheet, so
+ * the rename reason and the delete's own-part filter build on one scan. */
+function unsupportedSheetReferences(
   archive: OoxmlPackage,
   catalog: SheetEntry[],
   dependent: RenameDependentParts
-): Map<string, string> {
+): Map<string, Set<string>> {
   const maintained = new Set<string>(['xl/workbook.xml', ...catalog.map((sheet) => sheet.part)]);
   for (const parts of [
     dependent.charts,
@@ -2860,7 +3199,7 @@ function renameUnsupportedReferences(
     dependent.drawings
   ])
     for (const part of parts) maintained.add(part);
-  const reasons = new Map<string, string>();
+  const reasons = new Map<string, Set<string>>();
   if (catalog.length === 0) return reasons;
   // One case-insensitive prefilter covering every sheet name keeps the scan a
   // single pass per part instead of one pass per sheet, and the scanner below
@@ -2883,8 +3222,7 @@ function renameUnsupportedReferences(
     const values: string[] = [];
     walkElements(parseXml(archive.part(name)), (element) => {
       for (const attribute of element.attrs) values.push(attribute.value);
-      for (const child of element.children)
-        if (child.kind === 'text') values.push(child.text);
+      for (const child of element.children) if (child.kind === 'text') values.push(child.text);
     });
     const addressed = new Set<string>();
     const sql = name.startsWith('xl/queryTables/') || name === 'xl/connections.xml';
@@ -2900,8 +3238,24 @@ function renameUnsupportedReferences(
         for (const sheet of catalog)
           if (sqlSourceReferencesSheet(value, sheet.name)) addressed.add(sheet.name);
     }
-    for (const sheetName of addressed)
-      if (!reasons.has(sheetName)) reasons.set(sheetName, renameUnsupportedReason(name));
+    for (const sheetName of addressed) {
+      const parts = reasons.get(sheetName) ?? new Set<string>();
+      parts.add(name);
+      reasons.set(sheetName, parts);
+    }
+  }
+  return reasons;
+}
+
+function renameUnsupportedReferences(
+  archive: OoxmlPackage,
+  catalog: SheetEntry[],
+  dependent: RenameDependentParts
+): Map<string, string> {
+  const reasons = new Map<string, string>();
+  for (const [sheet, parts] of unsupportedSheetReferences(archive, catalog, dependent)) {
+    const part = parts.values().next();
+    if (part.done !== true) reasons.set(sheet, renameUnsupportedReason(part.value));
   }
   return reasons;
 }
@@ -2942,11 +3296,7 @@ function nextCopyName(source: string, catalog: SheetEntry[]): string {
   throw new OfficeError('operationUnsupported', 'Worksheet copy names are exhausted.');
 }
 
-function workbookViewPatches(
-  root: XmlElement,
-  count: number,
-  remap: (index: number) => number
-) {
+function workbookViewPatches(root: XmlElement, count: number, remap: (index: number) => number) {
   const group = child(root, 'bookViews');
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   for (const view of group ? directChildren(group, SHEET, 'workbookView') : []) {
@@ -5554,11 +5904,15 @@ export class XlsxFormatEngine {
     // only the tabs it actually references. Both report a reason the sheet menu
     // can show instead of failing after the click.
     const renameProtected = protectedWorkbook || safety.protected;
-    const unsupportedReferences = renameUnsupportedReferences(
-      archive,
-      catalog,
-      renameDependentParts(archive)
-    );
+    // One scan serves both capabilities: the rename reasons name the part,
+    // the delete plan keeps the per-part set so the objects a sheet takes
+    // with it stop counting as unsupported references.
+    const deleteContext = sheetDeleteContext(archive, catalog);
+    const unsupportedReferences = new Map<string, string>();
+    for (const [sheet, parts] of deleteContext.unsupportedParts) {
+      const part = parts.values().next();
+      if (part.done !== true) unsupportedReferences.set(sheet, renameUnsupportedReason(part.value));
+    }
     for (const view of sheets) {
       const entry = catalog.find((sheet) => sheet.id === view['sheetId']);
       const reason = renameProtected
@@ -5572,24 +5926,15 @@ export class XlsxFormatEngine {
     }
     const renameBlocked = renameProtected || unsupportedReferences.size > 0;
     // Delete capability is per sheet as well, and independent from rename:
-    // the objects the sheet owns, and the charts or pivot caches on other
-    // tabs that name it, state their exact blocker instead of locking the
-    // whole workbook. The two scans parse only chart and pivot parts, which a
-    // plain workbook without those objects does not even have.
-    const chartNames = chartReferencedSheetNames(archive);
-    const pivotNames = pivotCacheSourceSheetNames(archive);
+    // the objects the sheet owns now leave with it once their shared users
+    // are sorted out, and what cannot be maintained - a surviving chart that
+    // names the sheet, a pivot cache source, an unmaintained part - states
+    // its exact blocker instead of locking the whole workbook.
     for (const [index, view] of sheets.entries()) {
-      const blocker = sheetDeleteBlocker(
-        archive,
-        catalog,
-        index,
-        protectedWorkbook,
-        chartNames,
-        pivotNames
-      );
-      if (blocker) {
+      const plan = sheetDeletionPlan(archive, catalog, index, deleteContext, protectedWorkbook);
+      if (plan.blocker) {
         view['deleteBlocked'] = true;
-        view['deleteReason'] = SHEET_DELETE_BLOCKERS[blocker].reason;
+        view['deleteReason'] = SHEET_DELETE_BLOCKERS[plan.blocker.code].reason(plan.blocker.detail);
       }
     }
 
@@ -5605,8 +5950,7 @@ export class XlsxFormatEngine {
         sheetRenameEditable: !renameBlocked,
         ...(!structure.structureSafe
           ? {
-              sheetStructureReason:
-                '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
+              sheetStructureReason: '当前文件受保护或含图表、透视表、外部链接，不能安全复制工作表',
               sheetStructureConstraint: protectedWorkbook
                 ? 'protected_workbook'
                 : 'external_or_structured_references'
@@ -5868,18 +6212,12 @@ export class XlsxFormatEngine {
           const index = catalog.findIndex((sheet) => sheet.id === command.sheetId);
           if (index < 0) throw new OfficeError('targetMissing', 'Worksheet not found.');
           const entry = catalog[index]!;
-          const blocker = sheetDeleteBlocker(
-            archive,
-            catalog,
-            index,
-            safety.protected,
-            chartReferencedSheetNames(archive),
-            pivotCacheSourceSheetNames(archive)
-          );
-          if (blocker)
+          const context = sheetDeleteContext(archive, catalog);
+          const plan = sheetDeletionPlan(archive, catalog, index, context, safety.protected);
+          if (plan.blocker)
             throw new OfficeError(
               'operationUnsupported',
-              SHEET_DELETE_BLOCKERS[blocker].message
+              SHEET_DELETE_BLOCKERS[plan.blocker.code].message(plan.blocker.detail)
             );
           const workbook = deleteWorkbookSheet(archive.part('xl/workbook.xml'), index, entry);
           // References to the deleted sheet become #REF! and 3D spans shrink
@@ -5890,11 +6228,18 @@ export class XlsxFormatEngine {
             catalog.map((sheet) => sheet.name),
             index
           );
+          const removals = new Set(plan.removals);
+          const dropCalcChain = archive.has('xl/calcChain.xml');
+          // The worksheet relationship is mandatory, the calc chain one is
+          // only there while the part is; every object the sheet owns leaves
+          // with its part, its own relationships and its content-type
+          // override, so the package never carries a dangling target.
+          let types = deleteWorksheetContentType(archive.part('[Content_Types].xml'), entry.part);
+          for (const part of removals)
+            if (part !== entry.part) types = removeOptionalContentTypeOverride(types, part);
+          if (dropCalcChain) types = removeOptionalContentTypeOverride(types, 'xl/calcChain.xml');
           const replacements: Record<string, Uint8Array> = {
             'xl/workbook.xml': requestWorkbookRecalculation(workbook.document),
-            // The worksheet relationship is mandatory, the calc chain one is
-            // only there while the part is; both go before the parts are
-            // dropped so the package never carries a dangling target.
             'xl/_rels/workbook.xml.rels': removeOptionalWorkbookRelationship(
               deleteWorkbookRelationship(
                 archive.part('xl/_rels/workbook.xml.rels'),
@@ -5902,21 +6247,20 @@ export class XlsxFormatEngine {
               ),
               'xl/calcChain.xml'
             ),
-            '[Content_Types].xml': removeOptionalContentTypeOverride(
-              deleteWorksheetContentType(archive.part('[Content_Types].xml'), entry.part),
-              'xl/calcChain.xml'
+            '[Content_Types].xml': types,
+            ...deleteReferenceReplacements(
+              archive,
+              catalog,
+              entry,
+              context.dependent,
+              dropDeleted,
+              removals
             )
           };
-          for (const sheet of catalog) {
-            if (sheet.id === entry.id) continue;
-            const source = archive.part(sheet.part);
-            const rewrittenSheet = rewriteWorksheetSheetReferences(source, dropDeleted);
-            if (rewrittenSheet !== source) replacements[sheet.part] = rewrittenSheet;
-          }
           const rewritten = archive.replaceParts(replacements);
           const removed = new OoxmlPackage(rewritten);
           updated = removed.removeParts(
-            removed.has('xl/calcChain.xml') ? [entry.part, 'xl/calcChain.xml'] : [entry.part]
+            dropCalcChain ? [...removals, 'xl/calcChain.xml'] : [...removals]
           );
           continue;
         }

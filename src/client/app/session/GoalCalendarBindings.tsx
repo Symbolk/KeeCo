@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { useEffect, useState } from 'react';
@@ -62,12 +63,7 @@ export function GoalCalendarBindings({
         </Button>
       </StatusNotice>
     );
-  if (!choices)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        正在读取关联日程
-      </StatusNotice>
-    );
+  if (!choices) return <ContentState busy title={'正在读取关联日程'} />;
   if (!choices.length) return <p>这次会议还没有已关联日程的待办。</p>;
   return (
     <fieldset disabled={disabled}>

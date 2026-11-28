@@ -107,7 +107,7 @@ describe('live status', () => {
           streamEpoch: 'e',
           chunks: { 0: '{"title":"行程.html","content":"<h1>' },
           chunkKinds: { 0: 'tool' },
-          tool: { name: 'session.office' }
+          tool: { name: 'office.use' }
         }
       }
     };

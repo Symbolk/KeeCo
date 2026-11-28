@@ -1,6 +1,8 @@
 import { RuntimeContextProjection } from '@keeco/harness/runtime/agent-loop';
 import { Context } from '@keeco/cordis';
 import { describe, expect, it, vi } from 'vitest';
+import { modelContextStatisticsSchema } from '@keeco/contracts';
+import { measureModelInputSize } from '@keeco/agent-protocol';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import {
   sessionContextTranscript,
@@ -232,7 +234,7 @@ describe('native shared history policy', () => {
         ...f.run.binding!,
         tools: [
           {
-            capability: 'session.office',
+            capability: 'office.use',
             capabilityVersion: '1.0.0',
             operations: [],
             plugin: null
@@ -337,6 +339,24 @@ describe('native shared history policy', () => {
       ).toBe(true);
       await selected.run.whenIdle();
       expect(client.calls).toHaveLength(3);
+      const measuredCalls = (await ledger.loadCorrelations(f.run.id)).filter(
+        (call) => call.kind === 'model'
+      );
+      expect(measuredCalls).toHaveLength(3);
+      const measuredSizes = measuredCalls.map((call) => {
+        const statistics = modelContextStatisticsSchema.parse(
+          (call.receipt?.result as { contextStatistics?: unknown })?.contextStatistics
+        );
+        // History adoption receipts must not overwrite display attribution.
+        expect(statistics.categories.systemTools).toBeGreaterThan(0);
+        expect(JSON.stringify(call.modelInput)).not.toContain('context-statistics');
+        return Object.values(statistics.categories).reduce((sum, value) => sum + value, 0);
+      });
+      expect(measuredSizes.sort((a, b) => a - b)).toEqual(
+        client.calls
+          .map((request) => measureModelInputSize(request).totalBytes)
+          .sort((a, b) => a - b)
+      );
       for (const request of client.calls) {
         const guidance = request.instructions?.join('\n');
         expect(guidance).toContain('tools.load with names');

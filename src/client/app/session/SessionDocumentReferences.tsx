@@ -2,7 +2,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useRef, useState } from 'react';
 import { useOfficeReferencePreview } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { Button, IconButton, Popover } from '@keeco/components/basic';
-import { ChevronDown, FileText, Presentation, Sheet, X } from 'lucide-react';
+import { DisclosureChevron } from '@keeco/components/advanced/conversation/dsh/process-icons';
+import { FileText, Presentation, Sheet, X } from 'lucide-react';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { sameOfficeSelection } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeSelection } from '@keeco/shared/api/types/office';
@@ -89,7 +90,7 @@ export function SessionDocumentReferences({
               {expanded
                 ? interfaceCopy('收起')
                 : interfaceCopy('展开全部 {{v0}} 项', { v0: references.length })}
-              <ChevronDown size={12} aria-hidden />
+              <DisclosureChevron expanded={expanded} size={12} />
             </Button>
           ) : null}
         </div>

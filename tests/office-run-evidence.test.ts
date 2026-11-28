@@ -26,7 +26,7 @@ async function fixture() {
   };
   const evidence: RunToolEvidence = {
     callId: 'tool:canonical',
-    tool: 'session.office',
+    tool: 'office.use',
     arguments: { content: trace.invocation.arguments, encoding: 'recorded-json' },
     result: { content: JSON.stringify(trace.result), encoding: 'stored-json' }
   };

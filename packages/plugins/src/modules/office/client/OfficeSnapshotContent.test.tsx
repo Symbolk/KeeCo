@@ -74,3 +74,27 @@ it('renders 1-based sheet snapshot column headers and cell addresses across wind
   expect(shiftedRowCells[0]).toBe('U51-值');
   expect(shiftedRowCells[19]).toBe('AN51-值');
 });
+
+it('keeps the selected snapshot slide when its position changes', async () => {
+  const snapshot = (version: number, ids: string[]): OfficeDocument => ({
+    documentId: 'slides',
+    version,
+    digest: 'digest-' + version,
+    format: 'pptx',
+    result: { inspect: { kind: 'pptx', slides: ids.map((slideId) => ({ slideId, elements: [] })) } }
+  });
+  const initial = snapshot(1, ['first', 'selected']);
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...initial,
+    result: { svg: '<svg xmlns="http://www.w3.org/2000/svg" />' }
+  }));
+  const { rerender } = render(<OfficeSnapshotContent view={initial} read={read} />);
+  await screen.findByRole('img', { name: '快照第 1 页' });
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+  await screen.findByRole('img', { name: '快照第 2 页' });
+  rerender(
+    <OfficeSnapshotContent view={snapshot(2, ['added', 'first', 'selected'])} read={read} />
+  );
+  expect(await screen.findByRole('img', { name: '快照第 3 页' })).toBeTruthy();
+  expect(read).toHaveBeenLastCalledWith('render', { slideId: 'selected' }, expect.any(AbortSignal));
+});

@@ -109,6 +109,7 @@ test('renders a persisted E11:F14 chart beside the cells with visible chart pixe
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   try {
     const page = await context.newPage();
+    page.setDefaultTimeout(5000);
     await page.goto(origin);
     const address = page.getByRole('textbox', { name: '跳转到单元格', exact: true });
     await address.fill('E11:F14');

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   memoryKindLabel,
@@ -88,13 +89,11 @@ function SourceReader({
   const MemoryIcon = scopedMemorySections.find((item) => item.value === memoryKind)?.icon;
   return (
     <>
-      {(!query.data || query.isFetching || query.isError) && (
+      {(!query.data || query.isError) && (
         <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
       )}
-      {query.isFetching ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取资料…')}
-        </StatusNotice>
+      {query.isPending ? (
+        <ContentState busy title={interfaceCopy('正在读取资料…')} />
       ) : query.isError ? (
         <StatusNotice as="p" tone="error" role="alert">
           {query.error.message}{' '}

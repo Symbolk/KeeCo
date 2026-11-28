@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -120,14 +121,8 @@ export function RepositoryPullList({
           {interfaceCopy('刷新合并请求')}
         </Button>
       </div>
-      {query.isPending && (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取合并请求…')}
-        </StatusNotice>
-      )}
-      {query.isError && (
-        <LoadFailure title={query.error.message} onRetry={query.refetch} />
-      )}
+      {query.isPending && <ContentState busy title={interfaceCopy('正在读取合并请求…')} />}
+      {query.isError && <LoadFailure title={query.error.message} onRetry={query.refetch} />}
       {!query.isError && (
         <div className="repository-browser-list">
           {query.data?.pulls.map((pull) => (

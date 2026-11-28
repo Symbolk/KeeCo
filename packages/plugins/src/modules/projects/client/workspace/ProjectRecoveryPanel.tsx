@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
@@ -313,13 +314,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                     )}
                     {file.execution.text !== null &&
                     (!file.current || file.current.text !== null) ? (
-                      <Suspense
-                        fallback={
-                          <StatusNotice as="p" tone="loading" role="status">
-                            {interfaceCopy('加载差异…')}
-                          </StatusNotice>
-                        }
-                      >
+                      <Suspense fallback={<ContentState busy title={interfaceCopy('加载差异…')} />}>
                         <Diff
                           path={selected}
                           current={file.current?.text ?? null}

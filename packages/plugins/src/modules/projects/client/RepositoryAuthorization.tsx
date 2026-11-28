@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, ShieldCheck, RefreshCw } from 'lucide-react';
@@ -239,11 +240,7 @@ export function RepositoryAuthorization({
 
   return (
     <div className="repository-authorization">
-      {!status && !error && (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取授权状态…')}
-        </StatusNotice>
-      )}
+      {!status && !error && <ContentState busy title={interfaceCopy('正在读取授权状态…')} />}
       {status && (
         <>
           <dl className="repository-authorization-permissions">

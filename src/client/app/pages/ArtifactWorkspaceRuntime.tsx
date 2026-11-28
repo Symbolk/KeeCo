@@ -85,7 +85,7 @@ export function ArtifactWorkspaceRuntime({
         title={interfaceCopy('无法打开智能体工作区')}
         description={trigger.error.message}
         actions={
-          <Button type="text" onClick={retry}>
+          <Button type="primary" onClick={retry}>
             {interfaceCopy('重试')}
           </Button>
         }
@@ -105,7 +105,7 @@ export function ArtifactWorkspaceRuntime({
         title={interfaceCopy('智能体工作区启动失败')}
         description={current.failureCode || `AgentExecution ${status}`}
         actions={
-          <Button type="text" onClick={retry}>
+          <Button type="primary" onClick={retry}>
             {interfaceCopy('重新启动')}
           </Button>
         }
@@ -121,7 +121,7 @@ export function ArtifactWorkspaceRuntime({
         title={interfaceCopy('工作区入口解析失败')}
         description={result.error.message}
         actions={
-          <Button type="text" onClick={() => void result.refetch()}>
+          <Button type="primary" onClick={() => void result.refetch()}>
             {interfaceCopy('重试')}
           </Button>
         }
@@ -142,7 +142,7 @@ export function ArtifactWorkspaceRuntime({
         title={interfaceCopy('工作区页面不可用')}
         description={workspace?.message || '暂时无法获取工作区地址，请重新加载。'}
         actions={
-          <Button type="text" onClick={() => void result.refetch()}>
+          <Button type="primary" onClick={() => void result.refetch()}>
             {interfaceCopy('重新解析')}
           </Button>
         }

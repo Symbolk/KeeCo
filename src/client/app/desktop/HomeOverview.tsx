@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -351,9 +352,11 @@ function HomeDashboard({
             </StatusNotice>
           )}
           {agenda.isPending && enabled && (
-            <StatusNotice as="p" tone="loading" role="status" className="home-section-status">
-              {interfaceCopy('正在读取日程…')}
-            </StatusNotice>
+            <ContentState
+              busy
+              title={interfaceCopy('正在读取日程…')}
+              className="home-section-status"
+            />
           )}
           {!enabled && <p className="home-section-status">{interfaceCopy('登录后查看日程')}</p>}
           {dated.map((group) => (
@@ -440,9 +443,11 @@ function HomeDashboard({
           showCompleted={false}
         />
         {pending.isPending && enabled && (
-          <StatusNotice as="p" tone="loading" className="home-section-status" role="status">
-            {interfaceCopy('正在读取待处理事项…')}
-          </StatusNotice>
+          <ContentState
+            busy
+            title={interfaceCopy('正在读取待处理事项…')}
+            className="home-section-status"
+          />
         )}
         {error(pending, '待处理事项加载失败')}
         {!accessDenied && incomplete && !pending.isError && (

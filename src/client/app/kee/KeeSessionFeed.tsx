@@ -434,9 +434,7 @@ export function KeeSessionFeed({
       {query.isError ? (
         <ReadError retry={() => void query.refetch()} />
       ) : !query.data ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          正在读取…
-        </StatusNotice>
+        <ContentState busy title={'正在读取…'} />
       ) : !query.data.events.length ? (
         <div className="kee-empty">
           <img src={inbox} alt="" />

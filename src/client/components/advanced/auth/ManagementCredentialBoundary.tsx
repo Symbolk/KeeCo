@@ -307,7 +307,7 @@ function ManagementEntry({
           tone="error"
           actions={
             <>
-              <Button type="text" onClick={() => setRetry((value) => value + 1)}>
+              <Button type="primary" onClick={() => setRetry((value) => value + 1)}>
                 {interfaceCopy('重新读取授权')}
               </Button>
               {returnLink}
@@ -339,7 +339,7 @@ function ManagementEntry({
                 <Link to="/platform">{interfaceCopy('返回平台管理')}</Link>
               )}
               {returnLink}
-              <Button type="text" onClick={() => setRetry((value) => value + 1)}>
+              <Button type="primary" onClick={() => setRetry((value) => value + 1)}>
                 {interfaceCopy('重新读取授权')}
               </Button>
             </>

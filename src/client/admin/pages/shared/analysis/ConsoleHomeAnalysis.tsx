@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -150,14 +151,7 @@ export function ConsoleHomeAnalysis({
           />
           {!usage ? (
             loading ? (
-              <StatusNotice
-                as="p"
-                tone="loading"
-                className="keeco-console-home-empty"
-                role="status"
-              >
-                正在加载用量
-              </StatusNotice>
+              <ContentState busy title={'正在加载用量'} className="keeco-console-home-empty" />
             ) : failed ? null : (
               <StatusNotice
                 as="p"
@@ -181,9 +175,7 @@ export function ConsoleHomeAnalysis({
               Token 计量不完整
             </StatusNotice>
           ) : pendingOnly ? (
-            <StatusNotice as="p" tone="loading" className="keeco-console-home-empty" role="status">
-              正在归集用量
-            </StatusNotice>
+            <ContentState busy title={'正在归集用量'} className="keeco-console-home-empty" />
           ) : usage?.trend ? (
             <HomeUsageTrend data={points} metric={metric} interval={interval} />
           ) : (

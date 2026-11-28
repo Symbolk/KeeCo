@@ -22,7 +22,7 @@ export default function StartingView({ starting = true, errorMessage, onRetry }:
       description={errorMessage || t('pages.clawStarting.startingSubtitle')}
       actions={
         onRetry && (!starting || errorMessage) ? (
-          <Button type="text" icon={<RefreshCw size={14} />} onClick={onRetry}>
+          <Button type="primary" icon={<RefreshCw size={14} />} onClick={onRetry}>
             {t('pages.clawStarting.retryButton')}
           </Button>
         ) : undefined

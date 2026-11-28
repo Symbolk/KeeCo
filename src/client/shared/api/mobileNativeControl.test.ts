@@ -138,7 +138,7 @@ describe('native permission and decision transport', () => {
   it('preserves explicit ask and batch allow as separate owner commands', async () => {
     const { owner, request } = bridge({ ok: true });
     const value = {
-      capability: 'session.meeting.update',
+      capability: 'meeting.notes.update',
       revision: 0,
       definitionDigest: digest,
       mode: 'unset'

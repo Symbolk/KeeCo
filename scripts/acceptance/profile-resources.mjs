@@ -142,8 +142,11 @@ try {
   for (const label of ['任务委托', '退出与迁移'])
     assert.equal(await page.getByRole('link', { name: label, exact: true }).count(), 0);
   assert.equal(
-    await page.getByRole('link', { name: '下载应用', exact: true }).getAttribute('href'),
-    '/profile/downloads'
+    await page
+      .getByRole('navigation', { name: '设置分类' })
+      .getByRole('link', { name: '下载应用', exact: true })
+      .count(),
+    0
   );
   assert.equal(
     await page

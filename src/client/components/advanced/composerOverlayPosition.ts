@@ -5,7 +5,7 @@ export function useComposerOverlayPosition(
   ref: RefObject<HTMLElement | null>,
   open: boolean,
   anchor?: RefObject<HTMLElement | null>,
-  placement: 'cover' | 'above' = 'cover'
+  alignment: 'start' | 'stretch' = 'stretch'
 ) {
   useLayoutEffect(() => {
     const element = ref.current;
@@ -23,18 +23,13 @@ export function useComposerOverlayPosition(
         const right = left + (viewport?.width ?? window.innerWidth) - inset * 2;
         const bottom = top + (viewport?.height ?? window.innerHeight) - inset * 2;
         const trigger = anchor.current.getBoundingClientRect();
-        // + may cover the left of the toolbar; typed @ and / suggestions must
-        // remain above the input so users can keep editing their query.
-        const edge = Math.max(
-          top,
-          Math.min(placement === 'above' ? trigger.top - inset : trigger.bottom, bottom)
-        );
+        const edge = Math.max(top, Math.min(trigger.top - inset, bottom));
         element.style.maxHeight = `${Math.max(0, edge - top)}px`;
         element.style.left =
-          placement === 'above'
-            ? `${left}px`
-            : `${Math.max(left, Math.min(trigger.left - inset, right - element.offsetWidth))}px`;
-        element.style.right = placement === 'above' ? `${window.innerWidth - right}px` : 'auto';
+          alignment === 'start'
+            ? `${Math.max(left, Math.min(trigger.left, right - element.offsetWidth))}px`
+            : `${left}px`;
+        element.style.right = alignment === 'start' ? 'auto' : `${window.innerWidth - right}px`;
         element.style.top = `${Math.max(top, edge - element.offsetHeight)}px`;
         element.style.bottom = 'auto';
         element.style.removeProperty('translate');
@@ -53,9 +48,15 @@ export function useComposerOverlayPosition(
       const bottom = top + (viewport?.height ?? window.innerHeight) - 24;
       const rect = element.getBoundingClientRect();
       const baseLeft = rect.left - x;
-      const baseTop = rect.top - y;
+      const baseBottom = rect.bottom - y;
+      const edge = Math.min(baseBottom, bottom);
+      // Keep the CSS anchor above the composer and scroll excess rows inside the palette.
+      element.style.setProperty(
+        '--composer-palette-available-height',
+        `${Math.max(0, edge - top)}px`
+      );
       x = Math.max(left, Math.min(baseLeft, right - rect.width)) - baseLeft;
-      y = Math.max(top, Math.min(baseTop, bottom - rect.height)) - baseTop;
+      y = edge - baseBottom;
       element.style.translate = `${x}px ${y}px`;
     };
     const schedule = () => {
@@ -79,9 +80,10 @@ export function useComposerOverlayPosition(
       window.visualViewport?.removeEventListener('resize', schedule);
       window.visualViewport?.removeEventListener('scroll', schedule);
       element.style.removeProperty('translate');
+      element.style.removeProperty('--composer-palette-available-height');
       if (anchor)
         for (const name of ['left', 'top', 'right', 'bottom', 'max-height'])
           element.style.removeProperty(name);
     };
-  }, [ref, open, anchor, placement]);
+  }, [ref, open, anchor, alignment]);
 }

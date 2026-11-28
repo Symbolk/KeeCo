@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectionDialogTitle,
@@ -217,11 +218,7 @@ export function TencentConnectionDialog({
             {error}
           </StatusNotice>
         )}
-        {!status && !error && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {copy('正在读取授权状态…')}
-          </StatusNotice>
-        )}
+        {!status && !error && <ContentState busy title={copy('正在读取授权状态…')} />}
         {busy && (
           <StatusNotice as="p" tone="loading" role="status">
             {copy('正在处理…')}

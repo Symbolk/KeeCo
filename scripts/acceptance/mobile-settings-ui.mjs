@@ -17,6 +17,7 @@ import { BrowserRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App, ComponentsProvider, Input } from '@keeco/components/basic';
 import { SettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { settingsGroups } from '../app/settings/settingsNavigation';
 import ProfileDeviceConnections from '../app/pages/ProfileDeviceConnections';
 import ProfileDevicesSection from '../app/pages/ProfileDevicesSection';
@@ -31,7 +32,11 @@ function Example() {
   const section = new URLSearchParams(location.search).get('section') || 'about';
   const items = settingsGroups.flatMap(group => group.items)
     .filter(item => ['general', 'account', 'devices', 'about'].includes(item.id))
-    .map(({ Icon, ...item }) => ({ ...item, href: location.pathname + '?section=' + item.id, icon: <Icon size={17} /> }));
+    .map(item => ({
+      ...item,
+      href: location.pathname + '?section=' + item.id,
+      icon: <NavigationIcon name={item.navigationIcon} active={item.id === section} size={17} />
+    }));
   return <div style={{ height: '100dvh', display: 'flex', minWidth: 0 }}>
     <SettingsLayout title="设置" navigationLabel="设置分类" searchLabel="搜索设置" emptyLabel="没有匹配的设置项"
       groups={[{ label: '设置', items }]} activeId={section} toolbarRef={() => {}}>
@@ -84,11 +89,11 @@ try {
       { width: 844, height: 390 }
     ]) {
       await page.setViewportSize(size);
-      for (const label of ['版本与帮助', '设备', '账号与企业', '常规']) {
+      for (const label of ['版本与帮助', '我的设备', '账号', '常规']) {
         await nav.getByRole('link', { name: label, exact: true }).click();
         await page.getByRole('heading', { name: label, level: 1, exact: true }).waitFor();
         // Wait for failed queries to exercise the real error and retry layouts.
-        if (label === '设备')
+        if (label === '我的设备')
           await page.getByText('设备信息暂时无法加载', { exact: true }).waitFor();
         const geometry = await page.evaluate(() => {
           const panel = document.querySelector('.settings-layout-panel');
@@ -145,9 +150,9 @@ try {
           ': four bottom destinations, contained content/errors, editable font floor'
       );
     }
-    await nav.getByRole('link', { name: '设备', exact: true }).focus();
+    await nav.getByRole('link', { name: '我的设备', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('heading', { name: '设备', level: 1, exact: true }).waitFor();
+    await page.getByRole('heading', { name: '我的设备', level: 1, exact: true }).waitFor();
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.evaluate(() => document.documentElement.classList.add('theme-dark'));
     await page.screenshot({ path: join(evidence, name + '-dark.png') });

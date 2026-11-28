@@ -110,7 +110,7 @@ export function PeerNetworkDialog({
               />
             </label>
           )}
-          <Button type="text" disabled={busy} onClick={() => setAuthorizing(true)}>
+          <Button variant="outlined" disabled={busy} onClick={() => setAuthorizing(true)}>
             {interfaceCopy('连接其他服务')}
           </Button>
           <label>
@@ -161,7 +161,7 @@ export function PeerNetworkDialog({
           >
             {interfaceCopy('允许跨网络连接')}
           </Button>
-          <Button type="text" disabled={busy} onClick={() => void save(false)}>
+          <Button variant="outlined" disabled={busy} onClick={() => void save(false)}>
             {interfaceCopy('停止跨网络连接')}
           </Button>
         </div>

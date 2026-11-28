@@ -207,7 +207,7 @@ export default function SkillsPage() {
                   onChange={(value) => setDraft({ ...draft, status: value })}
                 />
               </label>
-              <Button htmlType="submit" color="primary">
+              <Button variant="outlined" htmlType="submit" color="primary">
                 查询
               </Button>
             </form>

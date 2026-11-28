@@ -43,7 +43,7 @@ export function AuditDetailDrawer({
       footer={
         entry ? (
           <div className="identity-audit-detail-footer">
-            <Button type="link" onClick={() => onAction(entry.action)}>
+            <Button variant="outlined" onClick={() => onAction(entry.action)}>
               筛选此动作
             </Button>
             <Button

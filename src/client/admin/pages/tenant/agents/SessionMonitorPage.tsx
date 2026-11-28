@@ -1,3 +1,5 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -7,7 +9,6 @@ import {
   Button,
   Empty,
   Space,
-  Spin,
   Tag,
   Form,
   Grid,
@@ -230,7 +231,7 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
         />
       )}
       {tab !== 'events' ? null : loading && !visible.length && !error ? (
-        <Spin />
+        <ContentState busy title={interfaceCopy('读取中')} />
       ) : !visible.length && !error ? (
         <Empty description={important ? '没有等待或授权记录' : '暂无执行记录'} />
       ) : (

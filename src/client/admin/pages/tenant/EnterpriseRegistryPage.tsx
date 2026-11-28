@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -7,8 +8,7 @@ import {
   ConfirmActionButton,
   CopyableText,
   Form,
-  Modal,
-  Spin
+  Modal
 } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { AuthContext } from '../../../shared/auth/AuthContext';
@@ -264,7 +264,7 @@ function RegistryContent<Fields extends object>({
           </tbody>
         </table>
       ) : loading ? (
-        <Spin aria-label="正在加载" />
+        <ContentState busy title="正在加载" />
       ) : null}
       {devices && rows.length > 0 && (
         <p className="keeco-registry-note">

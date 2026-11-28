@@ -246,7 +246,6 @@ export function PluginSpan({
   const live = running && calls.some((call) => call.status === 'running');
   const lastStatus = calls.at(-1)?.status ?? 'pending';
   const status = live ? 'running' : lastStatus === 'running' ? 'waiting' : lastStatus;
-  const hasFailure = calls.some((call) => call.status === 'failed');
   const generationOutputs = [
     ...(generationActivities ?? officeGenerationActivities(calls)).values()
   ].filter((activity) => calls.some((call) => call.id === activity.call.id));
@@ -293,9 +292,7 @@ export function PluginSpan({
             label={
               status === 'pending' && calls.at(-1)?.executionEnded
                 ? interfaceCopy('未执行')
-                : status === 'succeeded' && hasFailure
-                  ? interfaceCopy('含异常记录')
-                  : undefined
+                : undefined
             }
           />
           <ChevronRight className="collaboration-event-chevron" size={17} aria-hidden />

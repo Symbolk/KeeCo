@@ -276,3 +276,29 @@ it('keeps the cause of a resume the host attempted on its own', async () => {
     'resume'
   );
 });
+
+it('reports the address clients are given, and the origin of the engine behind it separately', async () => {
+  const { host, state } = memoryHost({
+    listener: {
+      status: () => ({ listening: true, failed: false, origin: 'http://127.0.0.1:62616' }),
+      start: vi.fn(),
+      releaseMemoryListener: vi.fn(),
+      restoreMemoryGrants: vi.fn()
+    },
+    hosted: {
+      start: vi.fn(),
+      origin: () => 'http://127.0.0.1:51873',
+      status: async () => ({ libraryId: 'hosted', engineOrigin: 'http://127.0.0.1:51873' }),
+      stop: vi.fn()
+    }
+  });
+  state.enabled = true;
+  // The engine has an origin of its own. It is the server of the hosted library and must not
+  // take the place of the listener's address, which is the one clients are given.
+  expect(await host.status(actor)).toEqual({
+    state: 'running',
+    origin: 'http://127.0.0.1:62616',
+    libraryId: 'hosted',
+    engineOrigin: 'http://127.0.0.1:51873'
+  });
+});

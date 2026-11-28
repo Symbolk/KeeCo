@@ -41,6 +41,17 @@ export interface BrowserSession {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly backgroundWindows?: boolean;
+  readonly native?: {
+    audible(page: Page): Promise<boolean>;
+    select(page: Page): Promise<void>;
+    inhibit(): Promise<void>;
+    suspendInput(): Promise<void>;
+    resize(width: number, height: number): Promise<void>;
+    grant(
+      interactive: boolean,
+      expiresAt: number
+    ): Promise<import('@keeco/contracts').NativeBrowserGrant>;
+  };
   dispose(): Promise<{ cleanedUp: boolean; leftovers: Array<{ kind: string; ref: string }> }>;
 }
 

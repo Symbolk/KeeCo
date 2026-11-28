@@ -591,3 +591,27 @@ it('does not leak a viewer registration if ViewLaneSession disposes while fenceO
   expect(hub.viewerCount('res-race')).toBe(0);
   expect(session.watching()).toEqual([]);
 });
+
+it('native desktop watches fences without starting capture; web viewers still receive frames', async () => {
+  const world = await setup();
+  const resourceId = world.resource.id;
+  const native = world.session(ACCOUNT_A);
+  const web = world.session(ACCOUNT_A);
+  await native.session.handleInbound({
+    ...world.watchMessage(resourceId, await world.ticket(resourceId, ACCOUNT_A)),
+    frames: false
+  });
+  expect(native.session.watching()).toEqual([resourceId]);
+  expect(world.hub.viewerCount(resourceId)).toBe(0);
+  await web.session.handleInbound(
+    world.watchMessage(resourceId, await world.ticket(resourceId, ACCOUNT_A))
+  );
+  expect(world.hub.viewerCount(resourceId)).toBe(1);
+  world.hub.ingest(resourceId, frame(1));
+  expect(native.sink.lane('view')).toHaveLength(0);
+  expect(web.sink.lane('view')).toHaveLength(1);
+  world.hub.fenceMoved(resourceId);
+  expect(native.sink.closed?.code).toBe(1008);
+  expect(web.sink.closed?.code).toBe(1008);
+  expect(world.hub.viewerCount(resourceId)).toBe(0);
+});

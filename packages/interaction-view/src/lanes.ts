@@ -63,6 +63,7 @@ export interface ViewLaneDeps {
 interface WatchState {
   readonly resourceId: string;
   readonly credit: SubscriberCredit;
+  readonly frames: boolean;
   /** Last use-boundary re-check start; 0 = verify on the first frame. */
   lastVerifiedAt: number;
   verifyInFlight: boolean;
@@ -86,7 +87,13 @@ export class FrameHub {
   private readonly viewerListeners = new Set<(event: FrameViewerChange) => void>();
 
   viewerCount(resourceId: string): number {
-    return this.listeners.get(resourceId)?.size ?? 0;
+    return [...(this.listeners.get(resourceId) ?? [])].filter((session) =>
+      session.wantsFrames(resourceId)
+    ).length;
+  }
+
+  demandChanged(resourceId: string): void {
+    this.emitViewerChange(resourceId, this.viewerCount(resourceId));
   }
 
   onViewerChange(listener: (event: FrameViewerChange) => void): () => void {
@@ -139,7 +146,7 @@ export class FrameHub {
     }
     const before = set.size;
     set.add(session);
-    if (set.size !== before) this.emitViewerChange(resourceId, set.size);
+    if (set.size !== before) this.emitViewerChange(resourceId, this.viewerCount(resourceId));
   }
 
   unregister(session: ViewLaneSession, resourceId: string): void {
@@ -148,7 +155,7 @@ export class FrameHub {
     const removed = set.delete(session);
     const remaining = set.size;
     if (remaining === 0) this.listeners.delete(resourceId);
-    if (removed) this.emitViewerChange(resourceId, remaining);
+    if (removed) this.emitViewerChange(resourceId, this.viewerCount(resourceId));
   }
 }
 
@@ -187,6 +194,7 @@ export class ViewLaneSession {
     const state = this.watches.get(resourceId);
     if (!state) return;
     this.scheduleVerify(resourceId, state);
+    if (!state.frames) return;
     const ring = this.deps.hub.ring(resourceId);
     const frame = ring?.latest() ?? null;
     if (!frame) return;
@@ -210,6 +218,10 @@ export class ViewLaneSession {
   dispose(): void {
     this.disposed = true;
     for (const resourceId of [...this.watches.keys()]) this.dropWatch(resourceId);
+  }
+
+  wantsFrames(resourceId: string): boolean {
+    return this.watches.get(resourceId)?.frames ?? true;
   }
 
   watching(): readonly string[] {
@@ -239,17 +251,18 @@ export class ViewLaneSession {
     }
     // Re-watch on the same resource resets watch state and credit in place so
     // an unchanged viewer stays registered on FrameHub without a 1->0->1 flicker.
-    const alreadyWatching = this.watches.has(message.resourceId);
+    const previous = this.watches.get(message.resourceId);
+    const alreadyWatching = !!previous;
     const state: WatchState = {
       resourceId: message.resourceId,
       credit: new SubscriberCredit(),
+      frames: message.frames !== false,
       lastVerifiedAt: 0,
       verifyInFlight: false
     };
     this.watches.set(message.resourceId, state);
-    if (!alreadyWatching) {
-      this.deps.hub.register(this, message.resourceId);
-    }
+    if (!alreadyWatching) this.deps.hub.register(this, message.resourceId);
+    else if (previous?.frames !== state.frames) this.deps.hub.demandChanged(message.resourceId);
     this.deps.sink.send({
       wireVersion: VIEW_WIRE_VERSION,
       lane: 'watch_result',
@@ -258,7 +271,7 @@ export class ViewLaneSession {
     });
     // Resume (A27): newest frame plus a missed marker, never a replay backlog.
     const snapshot = this.deps.hub.ring(message.resourceId)?.resume(message.cursor ?? null);
-    if (snapshot) {
+    if (snapshot && state.frames) {
       state.credit.offer(snapshot.frame.frameId);
       this.sendFrame(message.resourceId, snapshot.frame, Math.min(snapshot.missed, MISSED_CAP));
     }
@@ -272,7 +285,7 @@ export class ViewLaneSession {
     // ack() the credit is full again and the lag is invisible.
     const wasLagging = state.credit.lagging();
     state.credit.ack(message.upToFrameId);
-    if (!wasLagging) return;
+    if (!wasLagging || !state.frames) return;
     // Freed from lag: skip straight to the newest frame, marking the gap.
     const frame = this.deps.hub.ring(message.resourceId)?.latest();
     if (!frame) return;

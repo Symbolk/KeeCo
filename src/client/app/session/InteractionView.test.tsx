@@ -168,6 +168,71 @@ afterEach(() => {
 });
 
 describe('InteractionView', () => {
+  it.each(['agent', 'human'] as const)(
+    'locates a background page only with human control (%s)',
+    async (mode) => {
+      installFetchRoutes({
+        transport: 'none',
+        mode,
+        waitingOn: mode === 'human' ? 'human_input' : 'agent_step'
+      });
+      const route = fetchMock.getMockImplementation()!;
+      const target = {
+        observationId: 'background-page',
+        targetRef: 'page:background',
+        revision: 7
+      };
+      fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+        String(input).endsWith('/navigation') && init?.method !== 'POST'
+          ? Promise.resolve(
+              jsonResponse({
+                url: 'https://example.test/',
+                title: 'Current page',
+                tabs: [
+                  {
+                    targetRef: 'page:current',
+                    title: 'Current page',
+                    url: 'https://example.test/',
+                    active: true
+                  },
+                  {
+                    target,
+                    targetRef: target.targetRef,
+                    title: 'Background video',
+                    url: 'https://example.test/video',
+                    active: false
+                  }
+                ]
+              })
+            )
+          : route(input, init)
+      );
+      render(
+        <InteractionView
+          resourceId="r1"
+          resourceKind="browser"
+          layout="workspace"
+          locatePage={{ id: 'background-page', key: 'visit-one' }}
+        />
+      );
+      await waitFor(() =>
+        expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/navigation'))).toBe(
+          true
+        )
+      );
+      await act(async () => {});
+      if (mode === 'human') {
+        await waitFor(() => expect(actionBodies()).toHaveLength(1));
+        expect(actionBodies()[0]).toMatchObject({ action: { kind: 'switch_page', target } });
+      } else {
+        expect(actionBodies()).toHaveLength(0);
+      }
+      expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/takeover'))).toBe(
+        false
+      );
+    }
+  );
+
   it('连接三 lane：watch 凭票入场，帧元数据可见且逐帧 ack', async () => {
     const calls = installFetchRoutes({
       transport: 'cdp-screencast',
@@ -2973,4 +3038,29 @@ it('checks /navigation access and transitions to closed while slow workflow hand
     resolveHandback();
     vi.useRealTimers();
   }
+});
+
+it('desktop browsers do not request or render streamed frames even if the webview is unavailable', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'nothing' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  const socket = FakeWebSocket.instances[0]!;
+  act(() => socket.serverOpen());
+  expect(JSON.parse(socket.sent[0]!)).toMatchObject({ lane: 'watch', frames: false });
+  act(() => socket.receive({ wireVersion: 1, lane: 'watch_result', admitted: true }));
+  await screen.findByText('桌面浏览器未就绪，请重启 KeeCo 开发版。');
+  act(() =>
+    socket.receive({
+      wireVersion: 1,
+      lane: 'view',
+      dataRef: 'unexpected-frame',
+      frameId: 1,
+      revision: 0,
+      mimeType: 'image/jpeg',
+      byteSize: 1,
+      capturedAt: new Date().toISOString()
+    })
+  );
+  expect(document.querySelector('.sess-ix-frame-img, .browser-motion-canvas')).toBeNull();
 });

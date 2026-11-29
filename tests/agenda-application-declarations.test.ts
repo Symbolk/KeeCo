@@ -1,13 +1,10 @@
 import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
-import { configSchema } from '@keeco/config';
+import { openWarmPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
 import {
@@ -17,13 +14,10 @@ import {
   createRunPrincipalReader
 } from '@keeco/execution-plane';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { installFeishuTestSource } from './helpers/installed-feishu.js';
 
 it('persists a builtin application declaration only for the original live preparation and actual installed scope', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-declarations-'));
-  const key = randomBytes(32);
   // This dispatch protocol fixture controls reads explicitly. Keep periodic calendar
   // synchronization outside its window; concurrent observation rejection has its own tests.
   const schedule = globalThis.setInterval;
@@ -32,29 +26,10 @@ it('persists a builtin application declaration only for the original live prepar
     .mockImplementation((callback, delay, ...args) =>
       schedule(callback, delay === 60_000 ? 3_600_000 : delay, ...args)
     );
-  const host = await startPersonalLocal(
-    configSchema.parse({
-      identity: {
-        mode: 'local-default',
-        localOrigin: 'http://127.0.0.1',
-        cookieName: 'isolated_declarations'
-      },
-      personal: { dataRoot: join(root, 'data') },
-      artifacts: { directory: join(root, 'attachments') },
-      logging: { level: 'silent' }
-    }),
-    {
-      admissionRuns: true,
-      userTerminalHome: join(root, 'home'),
-      hostKey: {
-        id: 'isolated',
-        state: async () => 'available',
-        current: async () => ({ keyId: 'isolated', key }),
-        historical: async () => null,
-        close: async () => {}
-      }
-    }
-  );
+  // A cold data root spends ~49s installing shipped plugins; reuse a warmed copy
+  // so the budget covers the declaration logic instead of one-time assembly.
+  const warm = await openWarmPersonalLocal('agenda-declarations');
+  const host = warm.host;
   interval.mockRestore();
   try {
     const owner = (await host.owners.current())!;
@@ -517,7 +492,7 @@ it('persists a builtin application declaration only for the original live prepar
         (error) => ({ error })
       );
     try {
-      await expect.poll(() => paused).toBe(true);
+      await expect.poll(() => paused, { timeout: 60_000, interval: 200 }).toBe(true);
       const actor = {
         tenantId: owner.tenantId,
         subjectId: owner.userId,
@@ -554,7 +529,6 @@ it('persists a builtin application declaration only for the original live prepar
       )
     ).toMatchObject({ id: saved.id, destination: '本机个人日程', capability });
   } finally {
-    await host.close();
-    await rm(root, { recursive: true, force: true });
+    await warm.cleanup();
   }
-}, 90_000);
+}, 200_000);

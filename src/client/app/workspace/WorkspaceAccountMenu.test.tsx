@@ -321,3 +321,21 @@ it('reports a request timeout and can retry without AbortSignal.any or timeout',
     vi.unstubAllGlobals();
   }
 });
+
+it('hides management entries in the desktop host even when the server grants management', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  state.user = { ...state.user!, managementAvailable: true, roles: ['system_admin'] };
+  vi.mocked(apiRequest).mockResolvedValue({
+    scopes: [
+      { tenantId: 'local-scope', userId: 'internal-user', roles: ['tenant_admin'] },
+      { tenantId: '', userId: 'internal-user', roles: ['system_admin'] }
+    ]
+  });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  await screen.findByRole('menu', { name: '应用菜单' });
+  expect(screen.queryByRole('menuitem', { name: '控制台' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
+  expect(screen.queryByText('读取管理权限')).toBeNull();
+  expect(apiRequest).not.toHaveBeenCalledWith('/api/v1/auth/management-session');
+});

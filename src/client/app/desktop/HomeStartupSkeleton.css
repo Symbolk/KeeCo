@@ -83,12 +83,63 @@
   block-size: var(--keeco-leading-display);
 }
 .home-startup-status {
-  display: grid;
-  place-items: center;
-  block-size: calc(var(--keeco-space-12) + var(--keeco-space-4));
+  position: absolute;
+  inset: 0;
+  display: flex;
+  inline-size: max-content;
+  block-size: max-content;
+  margin: auto;
+  pointer-events: none;
+}
+.home-startup-status::before {
+  /* Placeholder borders can cross the viewport center at shorter heights. */
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--keeco-space-8));
+  background: radial-gradient(
+    circle,
+    var(--keeco-color-bg-container) var(--keeco-space-8),
+    transparent var(--keeco-space-12)
+  );
+}
+.home-startup-lights {
+  position: absolute;
+  inset-block-start: calc(100% + var(--keeco-space-1));
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  gap: var(--keeco-space-2);
+}
+.home-startup-lights > span {
+  inline-size: var(--keeco-space-1);
+  block-size: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-primary);
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-startup-lights > span {
+    animation: home-startup-light-breathe 1.8s ease-in-out infinite;
+  }
+  .home-startup-lights > span:nth-child(2) {
+    animation-delay: -1.5s;
+  }
+  .home-startup-lights > span:nth-child(3) {
+    animation-delay: -1.2s;
+  }
+}
+@keyframes home-startup-light-breathe {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 0.95;
+  }
 }
 .home-startup-shortcuts {
   inline-size: 100%;
+  margin-block-start: calc(var(--keeco-space-12) + var(--keeco-space-4));
 }
 .home-startup-shortcuts .capability-list {
   margin-block-start: 0;

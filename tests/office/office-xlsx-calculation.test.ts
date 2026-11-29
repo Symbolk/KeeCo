@@ -48,3 +48,35 @@ describe('deleted-sheet reference calculation', () => {
     });
   });
 });
+
+describe('SUMIF reference errors', () => {
+  test.each([
+    ['>0', '#REF!', 'e'],
+    ['>1', '20', 'n']
+  ])('handles matched and excluded errors for %s', (criteria, value, type) => {
+    const result = calculate(`SUMIF(A1:A2,"${criteria}",B1:B2)`, [
+      cell('A1', 1, 1),
+      cell('A2', 2, 1, '', '2'),
+      cell('B1', 1, 2, '#REF!A1'),
+      cell('B2', 2, 2, '', '20')
+    ]);
+    expect(result.get('C1')).toEqual({ value, rawValue: value, type });
+    expect(result.deferred.size).toBe(0);
+  });
+
+  test('preserves wildcard criteria and extends a single-cell sum range', () => {
+    const source = [
+      cell('A1', 1, 1),
+      cell('A2', 2, 1),
+      cell('B1', 1, 2, '', '10'),
+      cell('B2', 2, 2, '', '20')
+    ];
+    source[0] = { ...source[0]!, type: 'str', value: 'apple', rawValue: 'apple' };
+    source[1] = { ...source[1]!, type: 'str', value: 'apricot', rawValue: 'apricot' };
+    expect(calculate('SUMIF(A1:A2,"ap*",B1)', source).get('C1')).toEqual({
+      value: '30',
+      rawValue: '30',
+      type: 'n'
+    });
+  });
+});

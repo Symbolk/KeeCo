@@ -116,6 +116,34 @@ const carrying =
   (...parameters: never[]) =>
     carriesError(...parameters) ? REFERENCE_ERROR : libraryTable[name]?.(...parameters);
 
+// SUMIF receives unresolved references and its parser context. Resolve through
+// the library to preserve range extension and criteria coercion, then inspect
+// only matching sum cells: an error in an excluded cell must not poison a sum.
+function sumIf(
+  parser: ParserContext,
+  range: unknown,
+  criteria: unknown,
+  sumRange: unknown
+): unknown {
+  const [matches, values] = FormulaParser.FormulaHelpers.retrieveRanges(parser, range, sumRange);
+  const criterion = FormulaParser.FormulaHelpers.retrieveArg(parser, criteria);
+  if (carriesReferenceError(criterion)) return REFERENCE_ERROR;
+  const countIf = libraryTable.COUNTIF as unknown as (
+    range: { value: unknown[][]; isArray: boolean },
+    criteria: unknown
+  ) => number;
+  let sum = 0;
+  for (const [rowIndex, row] of matches!.entries()) {
+    for (const [columnIndex, value] of row.entries()) {
+      if (!countIf({ value: [[value]], isArray: true }, criterion)) continue;
+      const member = values![rowIndex]?.[columnIndex];
+      if (member === REFERENCE_ERROR) return REFERENCE_ERROR;
+      if (typeof member === 'number') sum += member;
+    }
+  }
+  return sum;
+}
+
 function conditional(
   parser: ParserContext,
   test: unknown,
@@ -234,7 +262,7 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
           AVERAGE: carrying('AVERAGE'),
           COUNT: carrying('COUNT'),
           COUNTA: carrying('COUNTA'),
-          SUMIF: carrying('SUMIF'),
+          SUMIF: sumIf,
           COUNTIF: carrying('COUNTIF')
         },
         onVariable: unavailable,

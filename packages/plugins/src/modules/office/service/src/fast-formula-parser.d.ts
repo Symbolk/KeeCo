@@ -28,6 +28,8 @@ declare module 'fast-formula-parser' {
     static Types: { NUMBER: number };
     static FormulaError: { VALUE: Error; REF: Error };
     static FormulaHelpers: {
+      retrieveRanges(context: ParserContext, range: unknown, sumRange: unknown): unknown[][][];
+      retrieveArg(context: ParserContext, value: unknown): { value: unknown; isArray: boolean };
       flattenParams(
         parameters: unknown[],
         valueType: number,

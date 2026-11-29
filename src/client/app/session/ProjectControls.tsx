@@ -396,6 +396,12 @@ export function ProjectPicker({
   const [creating, setCreating] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);
   const [folderOpenError, setFolderOpenError] = useState('');
+  const folderSelectionGeneration = useRef(0);
+  useEffect(() => {
+    return () => {
+      folderSelectionGeneration.current += 1;
+    };
+  }, [projectId, disabled]);
   const [current, setCurrent] = useState<ProjectView>();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   useEffect(() => {
@@ -418,18 +424,20 @@ export function ProjectPicker({
       project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );
   function choose(project: ProjectView | null) {
+    folderSelectionGeneration.current += 1;
     setOpen(false);
     setSearch('');
     onSelect(project);
   }
   async function openFolderProject() {
     if (openingFolder) return;
+    const requestGeneration = folderSelectionGeneration.current;
     setOpeningFolder(true);
     setFolderOpenError('');
     try {
       const { selection } = await chooseProjectFolder();
       // A null selection is the user cancelling the native picker, not a failure.
-      if (!selection) return;
+      if (!selection || requestGeneration !== folderSelectionGeneration.current) return;
       const { project } = await createFolderProject({
         name: selection.name.slice(0, 120),
         description: '',
@@ -437,11 +445,12 @@ export function ProjectPicker({
         selectionToken: selection.token
       });
       announceProjectsChanged();
-      choose(project);
+      if (requestGeneration === folderSelectionGeneration.current) choose(project);
     } catch (cause) {
       // An unavailable host, an expired authorization or a failed create all
       // leave the button unchanged; surface why so the user can recover.
-      setFolderOpenError(projectMessage(cause));
+      if (requestGeneration === folderSelectionGeneration.current)
+        setFolderOpenError(projectMessage(cause));
     } finally {
       setOpeningFolder(false);
     }

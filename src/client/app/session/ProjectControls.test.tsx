@@ -115,6 +115,38 @@ it('opens a local folder project directly from the picker footer', async () => {
   );
 });
 
+it.each(['select', 'clear'] as const)(
+  'preserves a later %s action when folder creation finishes',
+  async (action) => {
+    const existing = { id: 'existing-project', name: 'Existing', lifecycle: 'active' };
+    api.get.mockResolvedValue({ project: existing });
+    api.list.mockResolvedValue({
+      available: true,
+      localFoldersAvailable: true,
+      projects: [existing]
+    });
+    let resolveCreation!: (value: { project: { id: string; name: string } }) => void;
+    api.createFolder.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCreation = resolve;
+      })
+    );
+    const onSelect = vi.fn();
+    render(
+      <ProjectPicker projectId={action === 'clear' ? existing.id : null} onSelect={onSelect} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+    fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+    await waitFor(() => expect(api.createFolder).toHaveBeenCalledOnce());
+    fireEvent.click(
+      screen.getByRole('button', { name: action === 'clear' ? '清除项目选择' : 'Existing' })
+    );
+    expect(onSelect).toHaveBeenCalledWith(action === 'clear' ? null : existing);
+    await act(async () => resolveCreation({ project: { id: 'server-project', name: 'project' } }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  }
+);
+
 it('does not create a folder project when the picker is canceled', async () => {
   api.choose.mockResolvedValue({ selection: null });
   const onSelect = vi.fn();

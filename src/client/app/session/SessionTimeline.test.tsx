@@ -3719,7 +3719,13 @@ describe('SessionTimeline rounds and branching', () => {
         tool: 'model.generate',
         status: 'running'
       });
-      const props = { draft: false, onSurfaceApplied: vi.fn(), tail: renderStatusRow };
+      const renderInteraction = vi.fn((_id: string) => null);
+      const props = {
+        draft: false,
+        onSurfaceApplied: vi.fn(),
+        tail: renderStatusRow,
+        renderInteraction
+      };
       const live = {
         liveRun: { runId: 'r1' },
         inputs: [
@@ -3735,7 +3741,18 @@ describe('SessionTimeline rounds and branching', () => {
           }
         ]
       };
-      const history = [original, first, previous];
+      const history = [
+        original,
+        first,
+        item('historical-read', 'call', {
+          runId: 'r1',
+          answeringInputSeq: 1,
+          tool: 'files.read',
+          status: 'succeeded',
+          receipt: { parameters: { path: '记录.txt' } }
+        }),
+        previous
+      ];
       const view = render(<SessionTimeline {...props} state={stateWith([original], live)} />);
       const clock = () => view.container.querySelector('.sess-status-run .sess-live-elapsed');
       const initialClock = clock();
@@ -3778,6 +3795,38 @@ describe('SessionTimeline rounds and branching', () => {
       expect(clock()).toBe(initialClock);
       act(() => vi.advanceTimersByTime(2000));
       expect(clock()?.textContent).toBe('42 秒');
+
+      const historicalRenders = () =>
+        renderInteraction.mock.calls.filter(([id]) => id === 'historical-read').length;
+      let streaming = active;
+      view.rerender(<SessionTimeline {...props} state={streaming} />);
+      const before = historicalRenders();
+      expect(before).toBeGreaterThan(0);
+      for (const [chunkIndex, delta] of ['{"name":"风险清单.docx","content":"首', '次'].entries()) {
+        streaming = sessionViewReducer(streaming, {
+          type: 'envelope',
+          envelope: {
+            kind: 'preview',
+            frame: {
+              sessionId: 's1',
+              runId: 'r1',
+              itemId: 'draft',
+              anchorItemId: current.itemId,
+              attemptId: 'a',
+              streamEpoch: 'e',
+              chunkIndex,
+              contentKind: 'tool',
+              toolName: 'office.use',
+              delta
+            }
+          }
+        });
+        view.rerender(<SessionTimeline {...props} state={streaming} />);
+      }
+      expect(historicalRenders()).toBe(before);
+      expect(
+        within(activeRound).getByRole('region', { name: /正在准备写入 风险清单.docx/ }).textContent
+      ).toContain('6 B');
 
       const settled = stateWith([
         ...history,

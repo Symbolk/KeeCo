@@ -1740,67 +1740,10 @@ function buildRoundLookupIndex(
   };
 }
 
-interface PreviewTargetFacts {
-  hasAny: boolean;
-  ids: Set<string>;
-  anchors: Set<string>;
-  runIds: Set<string>;
-  hasUnscopedTool: boolean;
-}
-
-function collectPreviewTargetFacts(previews: SessionViewState['previews']): PreviewTargetFacts {
-  const ids = new Set<string>();
-  const anchors = new Set<string>();
-  const runIds = new Set<string>();
-  let hasUnscopedTool = false;
-  for (const [id, preview] of Object.entries(previews)) {
-    if (preview.modelRetry !== undefined) continue;
-    ids.add(id);
-    if (preview.anchorItemId) anchors.add(preview.anchorItemId);
-    if (preview.runId) runIds.add(preview.runId);
-    if (preview.tool && !preview.runId && !preview.anchorItemId) hasUnscopedTool = true;
-  }
-  return { hasAny: ids.size > 0, ids, anchors, runIds, hasUnscopedTool };
-}
-
-function entryTouchesPreview(entry: PresentationEntry, facts: PreviewTargetFacts): boolean {
-  if (entry.kind === 'preview') return true;
-  if (entry.kind === 'item') {
-    if (!facts.hasAny) return false;
-    const itemId = entry.item.itemId;
-    if (facts.ids.has(itemId) || facts.anchors.has(itemId)) return true;
-    const runId = payloadOf(entry.item).runId;
-    return typeof runId === 'string' && facts.runIds.has(runId);
-  }
-  if (entry.running) return true;
-  if (!facts.hasAny) return false;
-  if (facts.hasUnscopedTool && !entry.process?.settled) return true;
-  if (entry.runIds?.some((id) => facts.runIds.has(id))) return true;
-  if (entry.answer && entryTouchesPreview(entry.answer, facts)) return true;
-  return (
-    entry.inline.some((item) => entryTouchesPreview(item, facts)) ||
-    (entry.process?.entries.some((item) => entryTouchesPreview(item, facts)) ?? false) ||
-    entry.surfaces.some((item) => entryTouchesPreview(item, facts)) ||
-    entry.files.some((item) => entryTouchesPreview(item, facts)) ||
-    entry.notices.some((item) => entryTouchesPreview(item, facts))
-  );
-}
-
 interface TimelineRoundData {
   key: string;
   head?: SessionItemView;
   entries: PresentationEntry[];
-}
-
-function roundIsLive(
-  round: TimelineRoundData,
-  awaitingTurn: TurnEntry | undefined,
-  isLastRound: boolean,
-  facts: PreviewTargetFacts
-): boolean {
-  if (isLastRound && awaitingTurn) return true;
-  if (facts.hasAny && round.head && facts.anchors.has(round.head.itemId)) return true;
-  return round.entries.some((entry) => entryTouchesPreview(entry, facts));
 }
 
 function renderBranchButton(params: {
@@ -2318,6 +2261,7 @@ function sameApprovalRequestList(
 }
 
 interface RoundSlice {
+  isLive: boolean;
   items: readonly SessionItemView[];
   state: SessionViewState;
   receivedPreviews: Record<string, string>;
@@ -2340,7 +2284,6 @@ interface RoundSlice {
 function buildRoundSlice(params: {
   round: TimelineRoundData;
   awaitingTurn: TurnEntry | undefined;
-  isLive: boolean;
   roundLookup: RoundLookupIndex;
   settledStateBase: SessionViewState;
   mainRunId: string | null | undefined;
@@ -2362,7 +2305,6 @@ function buildRoundSlice(params: {
   const {
     round,
     awaitingTurn,
-    isLive,
     roundLookup,
     settledStateBase,
     mainRunId,
@@ -2464,6 +2406,12 @@ function buildRoundSlice(params: {
     for (const step of entry.notices) visitTimelineEntry(step);
   }
 
+  // Presentation has already placed each preview in its owning turn, including steers sharing a run.
+  const isLive =
+    !!awaitingTurn ||
+    previewIds.size > 0 ||
+    round.entries.some((entry) => entry.kind === 'turn' && entry.running);
+
   for (let i = 0; i < descendantQueue.length; i++) {
     const parentId = descendantQueue[i]!;
     for (const child of roundLookup.childrenByParentId.get(parentId) ?? []) {
@@ -2532,11 +2480,13 @@ function buildRoundSlice(params: {
   let scopedPreviews: SessionViewState['previews'] = EMPTY_SETTLED_STATE_BASE.previews;
   let scopedReceivedPreviews: Record<string, string> = EMPTY_RECEIVED_PREVIEWS;
   let scopedToolPreviews: ReadonlySet<string> = EMPTY_TOOL_PREVIEWS;
-  if (isLive) {
+  if (previewIds.size) {
     const previewMap: Record<string, SessionViewState['previews'][string]> = {};
     const receivedMap: Record<string, string> = {};
     const toolIds = new Set<string>();
-    const includePreview = (id: string, preview: SessionViewState['previews'][string]) => {
+    for (const id of previewIds) {
+      const preview = statePreviews[id];
+      if (!preview) continue;
       previewMap[id] = preview;
       if (preview.anchorItemId && stateItems[preview.anchorItemId]) {
         roundControlItems[preview.anchorItemId] = stateItems[preview.anchorItemId]!;
@@ -2546,16 +2496,6 @@ function buildRoundSlice(params: {
         if (key in receivedPreviews) receivedMap[key] = receivedPreviews[key]!;
       }
       if (toolPreviews.has(id)) toolIds.add(id);
-    };
-    for (const [id, preview] of Object.entries(statePreviews)) {
-      if (
-        previewIds.has(id) ||
-        (preview.runId && runIds.has(preview.runId)) ||
-        (preview.anchorItemId &&
-          (preview.anchorItemId === round.head?.itemId || roundItemsById.has(preview.anchorItemId)))
-      ) {
-        includePreview(id, preview);
-      }
     }
     if (Object.keys(previewMap).length > 0) {
       scopedPreviews = previewMap;
@@ -2617,6 +2557,7 @@ function buildRoundSlice(params: {
       : settledStateBase.session;
 
   return {
+    isLive,
     items: slicedItems,
     state: {
       ...settledStateBase,
@@ -4151,7 +4092,6 @@ export default function SessionTimeline({
     state.session?.stopEpoch,
     Boolean(state.session?.forkOrigin)
   ]);
-  const previewTargets = useMemo(() => collectPreviewTargetFacts(state.previews), [state.previews]);
   const visibleRounds = presentation === 'assistant' ? rounds.slice(-1) : rounds;
   const lastRoundKey = rounds.at(-1)?.key;
   const openingHistory =
@@ -4365,11 +4305,9 @@ export default function SessionTimeline({
               ...visibleRounds.map((round) => {
                 const isLastRound = round.key === lastRoundKey;
                 const roundAwaitingTurn = isLastRound ? awaitingTurn : undefined;
-                const isLive = roundIsLive(round, roundAwaitingTurn, isLastRound, previewTargets);
                 const slice = buildRoundSlice({
                   round,
                   awaitingTurn: roundAwaitingTurn,
-                  isLive,
                   roundLookup,
                   settledStateBase,
                   mainRunId: state.session?.mainRunId,
@@ -4408,7 +4346,7 @@ export default function SessionTimeline({
                       sessionKey={sessionKey}
                       showPin={pinnedQuestion === round.key}
                       awaitingTurn={roundAwaitingTurn}
-                      isLive={isLive}
+                      isLive={slice.isLive}
                       state={slice.state}
                       items={slice.items}
                       receivedPreviews={slice.receivedPreviews}
@@ -4434,7 +4372,7 @@ export default function SessionTimeline({
                       renderApprovalInteraction={renderApprovalInteraction}
                       presentation={presentation}
                       hoistLivePlan={hoistLivePlan}
-                      runningTurnKey={isLive ? runningTurn?.key : undefined}
+                      runningTurnKey={slice.isLive ? runningTurn?.key : undefined}
                       agentProfile={agentProfile}
                       callExtensions={callExtensions}
                       openBrowserResource={

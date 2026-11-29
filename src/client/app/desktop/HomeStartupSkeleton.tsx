@@ -43,9 +43,6 @@ export function HomeStartupSkeleton({
         )}
         <div className="home-startup-welcome">
           <div className="home-startup-title" aria-hidden="true" />
-          <div className="home-startup-status" role="status" aria-label={label}>
-            <LoadingLogo size={24} />
-          </div>
           <div className="home-startup-shortcuts">
             <CapabilityListSkeleton
               decorative
@@ -59,6 +56,14 @@ export function HomeStartupSkeleton({
         <div className="home-startup-composer" aria-hidden="true">
           <span className="home-startup-input" />
           <span className="home-startup-send" />
+        </div>
+      </div>
+      <div className="home-startup-status" role="status" aria-label={label}>
+        <LoadingLogo size={40} />
+        <div className="home-startup-lights" aria-hidden="true">
+          <span />
+          <span />
+          <span />
         </div>
       </div>
     </div>

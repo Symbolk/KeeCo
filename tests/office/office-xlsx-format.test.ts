@@ -4016,10 +4016,8 @@ describe('XLSX worksheet structure edits', () => {
     expect(String(chartView['svg'])).toContain('数据源已删除');
   });
 
-  test.each([
-    { type: 'queryTable', part: 'xl/queryTables/queryTable1.xml', match: /query table/ },
-    { type: 'customXml', part: 'xl/customXml/item1.xml', match: /item1/ }
-  ] as const)('names the owned object a delete cannot remove yet ($type)', (owned) => {
+  test('names the owned object a delete cannot remove yet', () => {
+    const owned = { type: 'customXml', part: 'xl/customXml/item1.xml', match: /item1/ } as const;
     const engine = new XlsxFormatEngine();
     const base = new OoxmlPackage(
       engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
@@ -4044,9 +4042,7 @@ describe('XLSX worksheet structure edits', () => {
     const inspected = engine.inspect(source).metadata;
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
     expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
-    if (owned.type === 'customXml')
-      expect(String(inspectedSheets[0]!.deleteReason)).toContain(owned.part);
-    else expect(String(inspectedSheets[0]!.deleteReason)).toContain('拥有');
+    expect(String(inspectedSheets[0]!.deleteReason)).toContain(owned.part);
     expect(inspectedSheets[1]).not.toHaveProperty('deleteBlocked');
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
       owned.match
@@ -4111,7 +4107,56 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
-  test('blocks deleting a worksheet a workbook-level connection still names', () => {
+  /** A two-sheet workbook whose Data tab owns a query table on connection 1.
+   * `keeperConnectionId` gives the Keeper tab a query table of its own on that
+   * connection, so each lifecycle case states exactly who shares what. */
+  function queryTableWorkbook(connections: string, keeperConnectionId?: number): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const decode = (part: string): string => new TextDecoder().decode(base.part(part));
+    const queryTableOverride = (part: string): string =>
+      `<Override PartName="/${part}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"/>`;
+    return base.replaceParts({
+      'xl/_rels/workbook.xml.rels': bytes(
+        decode('xl/_rels/workbook.xml.rels').replace(
+          '</Relationships>',
+          `<Relationship Id="rIdConn" Type="${REL}/connections" Target="connections.xml"/></Relationships>`
+        )
+      ),
+      'xl/connections.xml': bytes(connections),
+      'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdQt" Type="${REL}/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>`
+      ),
+      'xl/queryTables/queryTable1.xml': bytes(
+        `<queryTable xmlns="${SHEET}" name="外部数据" connectionId="1"/>`
+      ),
+      ...(keeperConnectionId === undefined
+        ? {}
+        : {
+            'xl/worksheets/_rels/sheet1.xml.rels': bytes(
+              `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdQt" Type="${REL}/queryTable" Target="../queryTables/queryTable2.xml"/></Relationships>`
+            ),
+            'xl/queryTables/queryTable2.xml': bytes(
+              `<queryTable xmlns="${SHEET}" name="汇总数据" connectionId="${keeperConnectionId}"/>`
+            )
+          }),
+      '[Content_Types].xml': bytes(
+        decode('[Content_Types].xml').replace(
+          '</Types>',
+          '<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/>' +
+            queryTableOverride('xl/queryTables/queryTable1.xml') +
+            (keeperConnectionId === undefined
+              ? ''
+              : queryTableOverride('xl/queryTables/queryTable2.xml')) +
+            '</Types>'
+        )
+      )
+    });
+  }
+
+  test('keeps a workbook-level connection naming the deleted sheet as a snapshot', () => {
     const engine = new XlsxFormatEngine();
     const base = new OoxmlPackage(
       engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
@@ -4137,20 +4182,102 @@ describe('XLSX worksheet structure edits', () => {
           )
       )
     });
+    // The connection belongs to the workbook, not to the deleted sheet, and
+    // no query table dies here: it survives with its SQL command text keeping
+    // the sheet name as a historical snapshot, the way a surviving pivot
+    // cache keeps its rows (#378).
     const inspected = engine.inspect(source).metadata;
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
-    expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[0]!.deleteReason)).toContain('数据连接');
-    expect(String(inspectedSheets[0]!.deleteReason)).toContain('connections.xml');
-    // The neighbour has no connection of its own, so it stays deletable.
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
     expect(inspectedSheets[1]).not.toHaveProperty('deleteBlocked');
-    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /connections.xml. still references/
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const after = new OoxmlPackage(result.document);
+    const before = new OoxmlPackage(source);
+    expect(after.part('xl/connections.xml')).toEqual(before.part('xl/connections.xml'));
+    expect(new TextDecoder().decode(after.part('xl/connections.xml'))).toContain(
+      'SELECT * FROM [Data$A1:B3]'
     );
+    expectPackageConsistent(after);
     // Deleting the neighbour instead removes it and keeps the connection.
     const kept = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }]);
     expect(kept.metadata).toMatchObject({ sheets: [{ name: 'Data' }] });
     expect(new OoxmlPackage(kept.document).has('xl/connections.xml')).toBe(true);
+  });
+
+  test('deletes a worksheet with its query table and recycles its exclusive connection', () => {
+    const engine = new XlsxFormatEngine();
+    // Data owns query table 1 on connection 1, Keeper owns query table 2 on
+    // connection 2: deleting Data takes its query table - part, sheet
+    // relationship, override - and connection 1 with it, while Keeper's side
+    // of connections.xml stays untouched (#378).
+    const source = queryTableWorkbook(
+      `<connections xmlns="${SHEET}"><connection id="1" type="3" refreshVersion="1"><dbPr command="SELECT * FROM [Data$A1:B3]" connection="Provider=Placeholder"/></connection><connection id="2" type="3" refreshVersion="1"><dbPr command="SELECT * FROM [Keeper$A1:B2]" connection="Provider=Placeholder"/></connection></connections>`,
+      2
+    );
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const after = new OoxmlPackage(result.document);
+    const before = new OoxmlPackage(source);
+    expect(after.has('xl/queryTables/queryTable1.xml')).toBe(false);
+    expect(after.has('xl/worksheets/_rels/sheet9.xml.rels')).toBe(false);
+    const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+    expect(types).not.toContain('queryTable1');
+    const connections = new TextDecoder().decode(after.part('xl/connections.xml'));
+    expect(connections).not.toContain('id="1"');
+    expect(connections).not.toContain('[Data$A1:B3]');
+    expect(connections).toContain('SELECT * FROM [Keeper$A1:B2]');
+    expect(after.part('xl/queryTables/queryTable2.xml')).toEqual(
+      before.part('xl/queryTables/queryTable2.xml')
+    );
+    expectPackageConsistent(after);
+  });
+
+  test('recycles the whole connections part with the last query table using it', () => {
+    const engine = new XlsxFormatEngine();
+    // One connection, used only by the deleted sheet's query table: dropping
+    // its element would leave connections.xml empty, so the part itself goes,
+    // with its workbook relationship and content-type override (#378).
+    const source = queryTableWorkbook(
+      `<connections xmlns="${SHEET}"><connection id="1" type="3" refreshVersion="1"><dbPr command="SELECT * FROM [Data$A1:B3]" connection="Provider=Placeholder"/></connection></connections>`
+    );
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const after = new OoxmlPackage(result.document);
+    expect(after.has('xl/connections.xml')).toBe(false);
+    expect(after.has('xl/queryTables/queryTable1.xml')).toBe(false);
+    const rels = new TextDecoder().decode(after.part('xl/_rels/workbook.xml.rels'));
+    expect(rels).not.toContain('connections.xml');
+    const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+    expect(types).not.toContain('connections.xml');
+    expect(types).not.toContain('queryTable1');
+    expectPackageConsistent(after);
+  });
+
+  test('keeps a connection a surviving query table still uses as a snapshot', () => {
+    const engine = new XlsxFormatEngine();
+    // Both query tables read through connection 1, whose SQL names the
+    // deleted sheet: the connection survives with Keeper's query table, and
+    // its command text keeps `Data` as a historical snapshot (#378).
+    const source = queryTableWorkbook(
+      `<connections xmlns="${SHEET}"><connection id="1" type="3" refreshVersion="1"><dbPr command="SELECT * FROM [Data$A1:B3]" connection="Provider=Placeholder"/></connection></connections>`,
+      1
+    );
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const after = new OoxmlPackage(result.document);
+    const before = new OoxmlPackage(source);
+    expect(after.has('xl/queryTables/queryTable1.xml')).toBe(false);
+    expect(after.part('xl/queryTables/queryTable2.xml')).toEqual(
+      before.part('xl/queryTables/queryTable2.xml')
+    );
+    expect(after.part('xl/connections.xml')).toEqual(before.part('xl/connections.xml'));
+    expectPackageConsistent(after);
   });
 
   test('deleting a worksheet keeps the view and name indexes consistent', () => {

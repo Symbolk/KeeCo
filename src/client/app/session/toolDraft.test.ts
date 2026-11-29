@@ -85,6 +85,18 @@ describe('describeToolDraft', () => {
     expect(view.headline).toMatch(/^正在/);
     expect(view.body).toBeUndefined();
   });
+  it('keeps a confirmed workbook filename while streaming a worksheet rename', () => {
+    const raw = JSON.stringify({
+      operation: 'transact',
+      arguments: {
+        documentId: 'doc-1',
+        commands: JSON.stringify([{ type: 'renameSheet', name: '预算明细' }])
+      }
+    }).slice(0, -2);
+    expect(describeToolDraft('office.use', raw, () => '年度预算.xlsx').target).toBe(
+      '年度预算.xlsx'
+    );
+  });
   it('names a call that writes no content by what it does', () => {
     const view = describeToolDraft('web.search', '{"query":"上海 天气');
     expect(view.headline).toMatch(/^正在/);

@@ -21,7 +21,11 @@
       "types": "./dist/modules/index.d.ts",
       "import": "./dist/modules/index.js"
     },
-    "./agents": "./dist/modules/agents/index.js",
+    "./agents": {
+      "keeco-source": "./src/modules/agents/index.ts",
+      "types": "./dist/modules/agents/index.d.ts",
+      "import": "./dist/modules/agents/index.js"
+    },
     "./appweave/icon.svg": {
       "browser": "./src/modules/appweave/icon.svg",
       "import": "./src/modules/appweave/icon.svg"
@@ -109,7 +113,11 @@
       "keeco-source": "./src/modules/project-files/tools.ts",
       "import": "./dist/modules/project-files/tools.js"
     },
-    "./project-files": "./dist/modules/project-files/index.js",
+    "./project-files": {
+      "keeco-source": "./src/modules/project-files/index.ts",
+      "types": "./dist/modules/project-files/index.d.ts",
+      "import": "./dist/modules/project-files/index.js"
+    },
     "./research": "./dist/modules/research/index.js",
     "./session-commands": "./dist/modules/session-commands/index.js",
     "./session-management": "./dist/modules/session-management/index.js",

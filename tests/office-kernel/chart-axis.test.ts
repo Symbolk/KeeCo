@@ -148,6 +148,29 @@ test('renders value-axis labels for horizontal bar charts', () => {
   expect(svg).toContain('stroke="#E2E8F0"');
 });
 
+test.each([
+  "'Budget #REF!'!$A$1",
+  "'Budget''s #REF!'!$A$1",
+  '[Budget #REF!.xlsx]Data!$A$1',
+  'IF(TRUE,5,"#REF!")'
+])('keeps chart data when #REF! is literal text in %s', (formula) => {
+  const data = series([5], ['Q1']).replace('<c:numRef>', `<c:numRef><c:f>${formula}</c:f>`);
+  const chart = parseChart(chartXml(`<c:barChart>${data}</c:barChart>`))!;
+  expect(chart.series[0]).toMatchObject({ values: [5], broken: false });
+  expect(chart.deletedSources).toBeUndefined();
+  expect(renderChart(chart)).not.toContain('数据源已删除');
+});
+
+test('detects reference errors after quoted formula text', () => {
+  const data = series([5], ['Q1']).replace(
+    '<c:numRef>',
+    `<c:numRef><c:f>IF("#REF!"="#REF!",#REF!$A$1,'Budget #REF!'!$A$1)</c:f>`
+  );
+  const chart = parseChart(chartXml(`<c:barChart>${data}</c:barChart>`))!;
+  expect(chart.series[0]).toMatchObject({ values: [], broken: true });
+  expect(chart.deletedSources).toEqual(['系列 1']);
+});
+
 test('a deleted source sheet drops the series data and names the affected series', () => {
   // The broken series keeps Excel's cached values in the file, but they are a
   // historical snapshot: the renderer never draws them, and the chart says

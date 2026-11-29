@@ -287,7 +287,14 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
 function brokenReference(host: XmlElement | undefined): boolean {
   if (!host) return false;
   for (const formula of elementsByNs(host, NS.chart, 'f'))
-    if (xmlText(formula).includes('#REF!')) return true;
+    // Quoted sheet names, string literals and external workbook names can
+    // contain the same text without carrying an Excel reference error.
+    if (
+      xmlText(formula)
+        .replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\[[^\]]*\]/g, '')
+        .includes('#REF!')
+    )
+      return true;
   return false;
 }
 

@@ -11,9 +11,8 @@
  *  - No payload VALUE is ever interpolated into evaluated source. Native
  *    hands payloads over as JSON strings through __keecoTakePending(); this
  *    script reads them and dispatches to fixed engine methods only.
- *  - Every blob crosses as a {"__blob__":[bytes]} JSON marker; the marker is
- *    converted back into (and filled into) the ORIGINAL Uint8Array here, so
- *    nothing depends on implicit typed-array bridging.
+ *  - SQLite blobs cross as one Base64 string, independent of the structural
+ *    JSON node budget, and are restored to Uint8Array on read.
  *  - getRandomValues FILLS the supplied array with native SecureRandom bytes
  *    and returns that same array (the WebCrypto contract).
  */
@@ -21,25 +20,12 @@
   'use strict';
 
   function toWire(value) {
-    if (value instanceof Uint8Array) {
-      var bytes = new Array(value.length);
-      for (var i = 0; i < value.length; i++) bytes[i] = value[i];
-      return { __blob__: bytes };
-    }
-    return value;
+    return value instanceof Uint8Array ? { __blob__: value.toBase64() } : value;
   }
 
   function fromWire(value) {
-    if (
-      value !== null &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      Array.isArray(value.__blob__)
-    ) {
-      var raw = value.__blob__;
-      var bytes = new Uint8Array(raw.length);
-      for (var i = 0; i < raw.length; i++) bytes[i] = raw[i] & 0xff;
-      return bytes;
+    if (value !== null && typeof value === 'object' && typeof value.__blob__ === 'string') {
+      return Uint8Array.fromBase64(value.__blob__, { lastChunkHandling: 'strict' });
     }
     return value;
   }

@@ -130,14 +130,14 @@
   gap: var(--keeco-space-1);
   height: auto;
   min-height: var(--keeco-space-12);
-  padding: var(--keeco-space-1);
+  padding: var(--keeco-sidebar-rail-padding, var(--keeco-space-1));
   border: 0;
   /* antd Button hover/popover-open states re-declare the border shorthand with
      higher specificity than the reset above, which grew rail buttons by 2px the
      moment a hover popover opened. Zero the width those states consume instead
      of racing specificity. */
   --ant-btn-border-width: 0;
-  border-radius: var(--keeco-radius-sm);
+  border-radius: var(--keeco-sidebar-rail-radius, var(--keeco-radius-sm));
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
   font-weight: var(--keeco-weight-regular);

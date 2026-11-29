@@ -195,10 +195,8 @@ function quoteSchema(schema: string): string {
 }
 
 /**
- * Forward-only migrations, serialized per database and committed as one
- * transaction. Creates the target schema when missing; every object name in
- * the SQL files is unqualified and resolves through the pool's search_path,
- * so a shared database keeps its existing public tables untouched.
+ * Forward-only migrations, serialized per target schema and committed as one
+ * transaction. Creates the schema when missing.
  */
 export async function migrate(
   pool: pg.Pool,
@@ -275,6 +273,9 @@ export async function migrate(
         { cause: error }
       );
     }
+    // Runtime connections may also search an archive. Unqualified migration
+    // statements must never fall back to tables in that schema.
+    await client.query(`SET LOCAL search_path TO ${quoteSchema(schema)}`);
     await client.query(`CREATE TABLE IF NOT EXISTS keeco_schema_migrations (
       name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
     )`);

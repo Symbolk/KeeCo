@@ -185,8 +185,6 @@ describePg('legacy usage import rehearsal (PostgreSQL)', () => {
       schema: schemaName,
       maxConnections: 8
     };
-    // migrate() resolves unqualified SQL through the pool's search_path, so
-    // the setup pool must carry the throwaway schema.
     setup = createPool({ ...scoped, maxConnections: 2 }, () => {});
     admin = createPool({ ...fileConfig.database, maxConnections: 2 }, () => {});
     await admin.query(`CREATE SCHEMA ${sourceSchema}`);

@@ -2979,12 +2979,19 @@ describe('XLSX worksheet structure edits', () => {
     // The chart caches keep the values Excel wrote; only the formulas moved.
     expect(decode('xl/charts/chart1.xml')).toContain('<c:v>标题</c:v>');
 
-    // Delete is per sheet now: the chart on Summary no longer blocks it - its
-    // references follow the sheet - so the pivot cache that sources it is the
-    // refusal.
-    expect(() => engine.apply(result.document, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /pivot/
-    );
+    // Deleting the renamed source invalidates chart references while keeping
+    // the surviving pivot cache and its historical source name verbatim.
+    const deleted = engine.apply(result.document, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const afterDelete = new OoxmlPackage(deleted.document);
+    expectPackageConsistent(afterDelete);
+    for (const part of [
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      'xl/pivotCache/pivotCacheRecords1.xml'
+    ])
+      expect(afterDelete.part(part), `${part} stays verbatim`).toEqual(archive.part(part));
+    expect(
+      (deleted.metadata.sheets as Array<Record<string, unknown>>).map((sheet) => sheet.name)
+    ).toEqual(['Summary']);
   });
 
   test('preserves external pivot sources when a same-named local sheet is renamed', () => {
@@ -3132,10 +3139,10 @@ describe('XLSX worksheet structure edits', () => {
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
     // Data owns nothing, and the chart title and series on Summary no longer
     // block its delete: they follow it to #REF! like cell formulas (#378). The
-    // pivot cache that sources it does block, and the external `[1]Data`
+    // pivot cache keeps its historical snapshot, and the external `[1]Data`
     // reference belongs to another workbook and never blocks.
-    expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[0]!.deleteReason)).toContain('透视');
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteReason');
     // Summary owns the drawing (chart) and the table part through its own
     // worksheet relationships, so deleting it needs their lifecycle.
     expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
@@ -3144,7 +3151,8 @@ describe('XLSX worksheet structure edits', () => {
     // only — delete no longer appears in it.
     expect(inspected.sheetStructureEditable).toBe(false);
     expect(String(inspected.sheetStructureReason)).not.toContain('删除');
-    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/pivot/);
+    const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expectPackageConsistent(new OoxmlPackage(deleted.document));
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
       /not removable yet/
     );

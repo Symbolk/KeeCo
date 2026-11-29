@@ -89,3 +89,4 @@ export type { DeckTheme, SlideLayout } from './templates.js';
 export { pngDimensions, jpegDimensions } from './picture.js';
 
 export { renderStoredChart } from './render-svg.js';
+export { parseChart } from './render-chart.js';

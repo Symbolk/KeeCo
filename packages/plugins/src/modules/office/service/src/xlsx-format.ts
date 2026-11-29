@@ -13,6 +13,7 @@ import {
   zipFromParts,
   isOfficeThemeId,
   officeChartStyle,
+  parseChart,
   paintThemeXml,
   recolorStoredPart,
   recolorXlsxStyles,
@@ -2021,7 +2022,6 @@ type SheetDeleteBlocker =
   | 'shared_part'
   | 'owns_query_table'
   | 'unsupported_owned_part'
-  | 'referenced_by_chart'
   | 'referenced_by_pivot'
   | 'referenced_by_unsupported_part'
   | 'referenced_by_structured_reference';
@@ -2050,10 +2050,6 @@ const SHEET_DELETE_BLOCKERS: Record<
     reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
     message: (part) => `An object this worksheet owns (${part ?? ''}) is not removable yet.`
   },
-  referenced_by_chart: {
-    reason: () => '其他工作表的图表引用了该工作表，暂不支持删除',
-    message: () => "Another worksheet's chart references this worksheet."
-  },
   referenced_by_pivot: {
     reason: () => '透视表缓存的数据源是该工作表，暂不支持删除',
     message: () => 'A pivot cache sources this worksheet.'
@@ -2068,41 +2064,6 @@ const SHEET_DELETE_BLOCKERS: Record<
     message: (table) => `Another worksheet still references table ${table ?? ''} on this worksheet.`
   }
 };
-
-/** Sheet names chart formulas reference, per chart part, lower-cased. Chart
- * extensions carry their formulas as `cx:f` in a Microsoft namespace, so both
- * spellings are collected. External workbook references (`[1]Data!`) are
- * consumed verbatim by the scanner, so only local names reach the collector.
- * Orphan chart parts are scanned too: their formulas would dangle just the
- * same. The per-part map is what lets a delete ignore the charts that die
- * with the sheet and name only the surviving ones as blockers. */
-function chartReferencedSheetNames(archive: OoxmlPackage): Map<string, Set<string>> {
-  const references = new Map<string, Set<string>>();
-  for (const part of archive.names()) {
-    if (!part.startsWith('xl/charts/') || !part.endsWith('.xml')) continue;
-    const names = new Set<string>();
-    walkElements(parseXml(archive.part(part)), (element) => {
-      if (
-        element.localName !== 'f' ||
-        (element.ns !== CHART && element.ns !== CHART_EX) ||
-        element.end === element.openEnd
-      )
-        return;
-      // A formula with child elements cannot be read here; it reports no
-      // reference, matching the rewrite path that would reject it when asked
-      // to actually change the chart.
-      if (element.children.some((node) => node.kind === 'element' || node.kind === 'other')) return;
-      const formula = text(element);
-      if (formula.length > 8192) return;
-      rewriteFormulaSheetReferences(formula, (name) => {
-        names.add(name.toLocaleLowerCase('en-US'));
-        return undefined;
-      });
-    });
-    references.set(part, names);
-  }
-  return references;
-}
 
 /** Cache definitions that source each sheet, keyed by the lower-cased sheet
  * name. A `worksheetSource` backed by a relationship belongs to another
@@ -2499,7 +2460,6 @@ function structuredReferenceToRemovedTable(
  * the chart, pivot and unmaintained parts, however many tabs there are. */
 type SheetDeleteContext = {
   dependent: RenameDependentParts;
-  chartReferences: Map<string, Set<string>>;
   /** Sheet name (lower-cased) to the cache definitions that source it, so a
    * delete can tell a cache it recycles from one it would strand. */
   pivotSources: Map<string, Set<string>>;
@@ -2510,7 +2470,6 @@ function sheetDeleteContext(archive: OoxmlPackage, catalog: SheetEntry[]): Sheet
   const dependent = renameDependentParts(archive);
   return {
     dependent,
-    chartReferences: chartReferencedSheetNames(archive),
     pivotSources: pivotCacheSources(archive),
     unsupportedParts: unsupportedSheetReferences(archive, catalog, dependent)
   };
@@ -2575,8 +2534,10 @@ function sheetDeletionPlan(
   const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
   const removed = new Set(removals);
   const name = entry.name.toLocaleLowerCase('en-US');
-  for (const [part, names] of context.chartReferences)
-    if (!removed.has(part) && names.has(name)) return refuse('referenced_by_chart');
+  // Charts that survive the delete follow it like cell formulas: their series,
+  // category and title references to the deleted sheet become #REF! (3D spans
+  // shrink), and the rendered chart reports the deleted source instead of
+  // drawing the cached snapshot as current data (#378).
   // A cache definition that still names this sheet as its source blocks the
   // delete - but only when it outlives the sheet. The pivot tables this sheet
   // owns take their own caches with them, and a cache whose last user is one
@@ -2702,6 +2663,14 @@ function deleteReferenceReplacements(
       : rewriteWorksheetSheetReferences(source, resolve);
     if (next !== source) replacements[sheet.part] = next;
   }
+  // Surviving charts follow the deleted sheet like cell formulas: their
+  // references become #REF! and the caches behind them turn into a labelled
+  // historical snapshot (#378). Charts that die with the sheet are gone with
+  // their parts and are not rewritten.
+  for (const part of dependent.charts)
+    if (!removed.has(part)) rewrite(part, rewriteChartSheetReferences);
+  for (const part of dependent.chartExtensions)
+    if (!removed.has(part)) rewrite(part, rewriteChartExtensionSheetReferences);
   for (const part of dependent.tables)
     if (!removed.has(part)) rewrite(part, rewriteTableSheetReferences);
   for (const part of dependent.drawings) rewrite(part, rewriteDrawingSheetReferences);
@@ -5586,6 +5555,10 @@ function linkedSheetParts(
           )
         );
         const from = /<xdr:from>([\s\S]*?)<\/xdr:from>/.exec(anchor)?.[1] ?? '';
+        // A `#REF!` reference means the chart's source range is gone (usually a
+        // deleted worksheet): the affected series are named so the client can
+        // report the deleted data source instead of trusting the snapshot.
+        const deletedSources = parseChart(parseXml(archive.part(part)))?.deletedSources;
         charts.push({
           chartId: match[1]!,
           offsetX: Number(/<xdr:colOff>(\d+)<\/xdr:colOff>/.exec(from)?.[1] ?? 0) / 9525,
@@ -5597,6 +5570,7 @@ function linkedSheetParts(
           style: /<c:style val="([^"]+)"/.exec(xml)?.[1] ?? '',
           title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',
           values: /<c:numRef><c:f>([^<]+)<\/c:f>/.exec(xml)?.[1] ?? '',
+          ...(deletedSources?.length ? { dataSourceDeleted: deletedSources } : {}),
           part
         });
       }

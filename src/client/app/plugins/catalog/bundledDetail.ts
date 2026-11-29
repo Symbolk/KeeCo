@@ -29,6 +29,7 @@ const providers = [
   permissionCatalogDetail,
   recordingCatalogDetail,
   connectionCatalogDetail,
+  // Repository hosts show their own account row with a repository browser and authorization form.
   githubCatalogDetail,
   giteeCatalogDetail,
   tencentMeetingCatalogDetail,

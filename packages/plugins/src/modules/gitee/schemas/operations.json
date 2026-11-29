@@ -33,6 +33,17 @@
       "required": ["jobId"],
       "additionalProperties": false
     },
+    "gitee.review-clone-recovery": {
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "description": "Exact durable clone job ID returned by clone, clone-project or clone-jobs."
+        }
+      },
+      "required": ["jobId"],
+      "additionalProperties": false
+    },
     "gitee.recover-clone": {
       "type": "object",
       "properties": {
@@ -613,7 +624,76 @@
       },
       "additionalProperties": false
     },
+    "gitee.repository": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        }
+      },
+      "required": ["owner", "repo"],
+      "additionalProperties": false
+    },
     "gitee.branches": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page number, starting at 1."
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Entries per page (1-100)."
+        }
+      },
+      "required": ["owner", "repo"],
+      "additionalProperties": false
+    },
+    "gitee.tags": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner (user or organization name)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name, without the owner prefix."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page number, starting at 1."
+        },
+        "perPage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Entries per page (1-100)."
+        }
+      },
+      "required": ["owner", "repo"],
+      "additionalProperties": false
+    },
+    "gitee.releases": {
       "type": "object",
       "properties": {
         "owner": {

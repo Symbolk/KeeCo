@@ -129,7 +129,7 @@
 .model-settings-dialog {
   --model-settings-scroll-inset: var(--keeco-space-4);
 }
-.model-settings-dialog .ant-modal-body {
+.model-settings-dialog-body {
   margin-inline-end: calc(-1 * var(--model-settings-scroll-inset));
   padding-inline-end: var(--model-settings-scroll-inset);
 }

@@ -4,7 +4,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { decodeCallValue, officeDocumentName, presentCall, record } from './callPresentation';
+import { decodeCallValue, presentCall, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { modelFailureText } from './executionFailure';
@@ -13,31 +13,28 @@ import type { SessionItemView } from './types';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { toolIcon } from './tool-presentation/toolIcon';
 
-function draftView(
-  state: SessionViewState,
-  itemId: string,
-  items: readonly SessionItemView[]
-): ToolDraftView {
-  const sessionId = state.session?.id ?? '';
+export interface TurnRuntimeSummary {
+  readonly modelName?: string | undefined;
+  readonly inputTokens?: number | undefined;
+  readonly outputTokens?: number | undefined;
+}
+
+function draftView(state: SessionViewState, itemId: string): ToolDraftView {
   const raw = previewText(state, itemId, 'tool');
-  return describeToolDraft(state.previews[itemId]?.tool?.name, raw, (id) =>
-    officeDocumentName(id, sessionId, items)
-  );
+  return describeToolDraft(state.previews[itemId]?.tool?.name, raw);
 }
 
 /** A tool call the model is still writing, e.g. a page being authored. */
 export function ToolDraftCard({
   state,
-  itemId,
-  items
+  itemId
 }: {
   state: SessionViewState;
   itemId: string;
-  items: readonly SessionItemView[];
 }): JSX.Element {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const view = draftView(state, itemId, items);
+  const view = draftView(state, itemId);
   const Icon = toolIcon(view.category);
   return (
     <section className="sess-draft sess-dsh" aria-label={view.headline}>
@@ -182,16 +179,18 @@ export function TurnLiveStatus({
   live,
   startedAt,
   runIds,
+  runtime,
   state,
-  items
+  items = []
 }: {
   compact?: boolean;
   showProgress?: boolean;
   live: LiveActivity;
   startedAt?: number;
   runIds?: readonly string[];
+  runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
-  items: readonly SessionItemView[];
+  items?: readonly SessionItemView[];
 }): JSX.Element | null {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -221,10 +220,9 @@ export function TurnLiveStatus({
     );
   }
   const status = liveTaskStatus(live);
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
-    items,
-    runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
-  );
+  const { modelName, inputTokens, outputTokens } =
+    runtime ??
+    turnRuntimeInfo(items, runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : []));
   return (
     <div
       className="sess-live"

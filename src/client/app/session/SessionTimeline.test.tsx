@@ -28,6 +28,7 @@ import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
 import type { SessionModelRetry } from '@keeco/contracts';
 import type { SessionDetail, SessionItemView } from './types';
+import type { ApprovalRequest } from '../../shared/pluginUI/permissionControl';
 import * as sessionApi from './sessionApi';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 
@@ -311,7 +312,7 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
-  it('explains the last failed tool in the same run after the recovery limit', () => {
+  it.each([false, true])('keeps the last tool error scoped to its run (steered: %s)', (steered) => {
     const busy = (message: string) => ({
       error: JSON.stringify({ code: 'resource_busy', message, recovery: 'retry' })
     });
@@ -327,6 +328,16 @@ describe('SessionTimeline', () => {
             title: '管理标签页',
             receipt: busy('no active lease on the resource')
           }),
+          ...(steered
+            ? [
+                item('steer', 'user_message', { text: '继续处理', inputSeq: 2 }),
+                item('follow-up', 'call', {
+                  runId: 'r1',
+                  tool: 'browser.tabs',
+                  status: 'succeeded'
+                })
+              ]
+            : []),
           item('run:r1', 'notice', {
             runId: 'r1',
             status: 'failed',
@@ -2189,6 +2200,31 @@ describe('SessionTimeline', () => {
       }
     }
   );
+  it('refreshes the recorded reason when a settled failure notice is revised', () => {
+    const failure = (code: string) =>
+      item('settled', 'notice', {
+        runId: 'r1',
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { code }
+      });
+    const state = stateWith([
+      item('request', 'user_message', { inputSeq: 1, text: '处理文件' }),
+      item('step', 'call', { runId: 'r1', tool: 'project.files.read', status: 'succeeded' }),
+      failure('provider_stream_interrupted'),
+      item('next', 'user_message', { inputSeq: 2, text: '继续' })
+    ]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline state={state} {...props} />);
+    expect(screen.getByText('模型输出中断')).toBeTruthy();
+    const revised = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [{ ...failure('provider_quota_exceeded'), revision: 2 }]
+    });
+    view.rerender(<SessionTimeline state={revised} {...props} />);
+    expect(screen.getByText('模型服务额度不足')).toBeTruthy();
+    expect(screen.queryByText('模型输出中断')).toBeNull();
+  });
   it('explains a recorded supplement refusal without exposing its internal code', () => {
     render(
       <SessionTimeline
@@ -2289,16 +2325,19 @@ describe('SessionTimeline', () => {
       ],
       { session: { ...detail.session, projectId: 'project-1' } }
     );
-    render(
-      <FileOpenProvider openFile={() => false} project={project}>
+    const openFile = () => false;
+    const onSurfaceApplied = vi.fn();
+    const timeline = (current: typeof state) => (
+      <FileOpenProvider openFile={openFile} project={project}>
         <SessionTimeline
-          state={state}
+          state={current}
           presentation="assistant"
           draft={false}
-          onSurfaceApplied={vi.fn()}
+          onSurfaceApplied={onSurfaceApplied}
         />
       </FileOpenProvider>
     );
+    const view = render(timeline(state));
     const files = screen.getByRole('list', { name: '文件' });
     const card = within(files).getByRole('button', { name: `打开文件 ${path}` });
     expect(within(files).getAllByRole('button')).toHaveLength(1);
@@ -2311,6 +2350,9 @@ describe('SessionTimeline', () => {
       ['project-1', path, options],
       ['project-1', path, options]
     ]);
+    view.rerender(timeline({ ...state, session: { ...detail.session, projectId: 'project-2' } }));
+    fireEvent.click(screen.getByRole('button', { name: `打开文件 ${path}` }));
+    expect(openProjectFile).toHaveBeenLastCalledWith('project-2', path, options);
   });
   it.each([5, 6])(
     'shows %i files as full conversation results without a heading',
@@ -5086,4 +5128,589 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   expect(href2).toContain('keep=yes');
   expect(href2).not.toContain('comparison=1');
   expect(href2).toContain('highlightItem=input%3Areq');
+});
+
+it('skips re-rendering settled historical rounds when items arrive in a later round, while updating a settled round when its own dependency arrives', () => {
+  const histCallRenderCount = vi.fn();
+  const tailCallRenderCount = vi.fn();
+  const histChildRenderCount = vi.fn();
+  const renderExtension = (itemId: string) => {
+    if (itemId === 'call:hist') histCallRenderCount();
+    if (itemId === 'call:tail') tailCallRenderCount();
+    if (itemId === 'call:hist-child') histChildRenderCount();
+    return null;
+  };
+  const initial = stateWith([
+    item('input:r1', 'user_message', { inputSeq: 1, text: '第一轮问题' }),
+    item('call:hist', 'call', {
+      runId: 'run-r1',
+      tool: 'file.read',
+      status: 'succeeded',
+      input: { path: 'a.txt' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮完成'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled'
+    }),
+    item('input:r2', 'user_message', { inputSeq: 2, text: '第二轮问题' }),
+    item('call:tail', 'call', {
+      runId: 'run-r2',
+      tool: 'file.read',
+      status: 'running',
+      input: { path: 'b.txt' }
+    })
+  ]);
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(1);
+  expect(tailCallRenderCount).toHaveBeenCalledTimes(1);
+
+  // Appending a new answer item and an unrelated Office call receipt in round 2 must NOT re-render settled round 1.
+  const round2Progressed = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office', 'call', {
+        runId: 'run-r2',
+        tool: 'office.create',
+        status: 'succeeded',
+        receipt: {
+          output: { documentId: 'doc-unrelated', name: '无关文档.docx' }
+        }
+      }),
+      item('msg:r2', 'agent_message', {
+        runId: 'run-r2',
+        answeringInputSeq: 2,
+        status: 'succeeded',
+        text: '第二轮完成'
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={round2Progressed}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(1);
+  expect(tailCallRenderCount).toHaveBeenCalledTimes(2);
+
+  // Attaching a direct child call from a DIFFERENT runId to settled call:hist MUST re-render settled round 1 and surface the child.
+  const childForSettled = {
+    ...item('call:hist-child', 'call', {
+      runId: 'run-r1-child',
+      tool: 'files.read',
+      status: 'succeeded',
+      receipt: { parameters: { path: 'child.txt' } }
+    }),
+    parentItemId: 'call:hist'
+  };
+  const round1ChildArrived = sessionViewReducer(round2Progressed, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([childForSettled])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={round1ChildArrived}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(2);
+  expect(histChildRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('child.txt')).toBeTruthy();
+});
+
+it('updates settled rounds when matching Office names, automation catalogs, or plugin records arrive later and ignores empty Office names', () => {
+  const initial = stateWith([
+    item('input:r1', 'user_message', { inputSeq: 1, text: '第一轮请求' }),
+    item('call:r1-office', 'call', {
+      runId: 'run-r1',
+      tool: 'office.edit',
+      status: 'succeeded',
+      receipt: {
+        provider: 'office',
+        operation: 'edit',
+        parameters: { documentId: 'doc-shared' }
+      }
+    }),
+    item('call:r1-auto', 'call', {
+      runId: 'run-r1',
+      callId: 'call-r1-auto',
+      tool: 'automation.update',
+      status: 'succeeded',
+      receipt: {
+        parameters: {
+          taskId: 'task-shared',
+          expectedDefinitionDigest: 'dig-1',
+          changes: { name: '新名字', agentId: 'agent-shared' }
+        }
+      },
+      approval: {
+        status: 'approved',
+        decidedBy: 'user-1',
+        requestDigest: 'req-auto-1'
+      }
+    }),
+    item('call:r1-plug', 'call', {
+      runId: 'run-r1',
+      tool: 'custom.search',
+      status: 'succeeded',
+      toolDisplay: { provider: 'pkg-know', name: '检索条目' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮完成'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled'
+    }),
+    item('input:r2', 'user_message', { inputSeq: 2, text: '第二轮请求' })
+  ]);
+
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1Initial = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const expandInitial = round1Initial.querySelector('button[aria-expanded]');
+  if (expandInitial?.getAttribute('aria-expanded') === 'false') fireEvent.click(expandInitial);
+  expect(within(round1Initial).queryByText(/预算报告\.docx/)).toBeNull();
+  expect(within(round1Initial).queryByText(/每日晨报/)).toBeNull();
+  expect(
+    round1Initial.querySelector('[data-process-item-id="call:r1-plug"] .plugin-identity-icon')
+  ).toBeNull();
+
+  // Round 2 introduces a matching Office doc receipt, automation.get receipt, and plugin.applied record.
+  const enriched = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office-named', 'call', {
+        runId: 'run-r2',
+        tool: 'office.read',
+        status: 'succeeded',
+        receipt: {
+          provider: 'office',
+          operation: 'read',
+          output: { documentId: 'doc-shared', name: '预算报告.docx' }
+        }
+      }),
+      item('call:r2-auto-get', 'call', {
+        runId: 'run-r2',
+        tool: 'automation.get',
+        status: 'succeeded',
+        receipt: {
+          output: {
+            task: { id: 'task-shared', definitionDigest: 'dig-1', name: '每日晨报' }
+          }
+        }
+      }),
+      item('call:r2-plugin-load', 'call', {
+        runId: 'run-r2',
+        lastEventType: 'plugin.applied',
+        pluginLifecycle: {
+          revision: 1,
+          state: 'mounted',
+          at: '2026-11-27T01:00:00.000Z',
+          pluginId: 'plug-know',
+          installationId: 'inst-know',
+          controlVersion: 1,
+          packageVersion: '1.2.0',
+          product: {
+            sourceNamespace: 'marketplace',
+            packageKey: 'pkg-know',
+            name: '知识订阅',
+            publisher: 'KeeCo',
+            icon: 'https://example.com/know.png'
+          },
+          dependencies: [],
+          effects: { provided: ['search'], capabilities: 1 }
+        }
+      })
+    ])
+  });
+  view.rerender(<SessionTimeline state={enriched} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1Enriched = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const expandEnriched = round1Enriched.querySelector('button[aria-expanded]');
+  if (expandEnriched?.getAttribute('aria-expanded') === 'false') fireEvent.click(expandEnriched);
+  const group = within(round1Enriched).getByRole('button', { name: /^操作组/ });
+  if (group.getAttribute('aria-expanded') === 'false') fireEvent.click(group);
+  expect(within(round1Enriched).getAllByText(/预算报告\.docx/).length).toBeGreaterThan(0);
+  expect(within(round1Enriched).getAllByText(/每日晨报/).length).toBeGreaterThan(0);
+  expect(
+    round1Enriched
+      .querySelector('[data-process-item-id="call:r1-plug"] .plugin-identity-icon img')
+      ?.getAttribute('src')
+  ).toBe('https://example.com/know.png');
+
+  // A later succeeded Office receipt with an empty name must NOT shadow the earlier confirmed name.
+  const emptyNameLater = sessionViewReducer(enriched, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office-empty', 'call', {
+        runId: 'run-r2',
+        tool: 'office.read',
+        status: 'succeeded',
+        receipt: {
+          provider: 'office',
+          operation: 'read',
+          output: { documentId: 'doc-shared', name: '' }
+        }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline state={emptyNameLater} draft={false} onSurfaceApplied={vi.fn()} />
+  );
+  const round1AfterEmpty = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  expect(within(round1AfterEmpty).getAllByText(/预算报告\.docx/).length).toBeGreaterThan(0);
+});
+
+it('keeps settled rounds memoized across shared steer runs, memberArrival objects, and pending tail approvals', () => {
+  const histApprovalRenderCount = vi.fn();
+  const renderApproval = (approvals: readonly ApprovalRequest[]) => {
+    const first = approvals[0]!;
+    if (first.itemId === 'call:hist') histApprovalRenderCount();
+    return <div data-approval-item={first.itemId}>{first.action}</div>;
+  };
+
+  const requestItem = {
+    ...item('input:r1', 'user_message', {
+      inputSeq: 1,
+      text: '第一轮',
+      timelineAt: '2026-11-27T01:00:00.000Z'
+    }),
+    requestedExecution: { runId: 'run-r1', actorId: 'writer' }
+  };
+  const initial = stateWith([
+    requestItem,
+    item('call:hist', 'call', {
+      runId: 'run-r1',
+      tool: 'file.read',
+      status: 'running',
+      timelineAt: '2026-11-27T01:00:00.000Z',
+      input: { path: 'a.txt' },
+      approval: { status: 'pending', requestDigest: 'dig-hist' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      timelineAt: '2026-11-27T01:00:01.000Z',
+      text: '第一轮回答'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled',
+      timelineAt: '2026-11-27T01:00:02.000Z'
+    }),
+    item('input:r2', 'user_message', {
+      inputSeq: 2,
+      text: '第二轮追问',
+      timelineAt: '2026-11-27T02:00:00.000Z'
+    }),
+    item('call:tail', 'call', {
+      runId: 'run-r2',
+      tool: 'shell.exec',
+      status: 'running',
+      timelineAt: '2026-11-27T02:00:01.000Z',
+      approval: { status: 'pending', requestDigest: 'dig-tail' }
+    })
+  ]);
+
+  const members1 = [
+    {
+      participantKey: 'm1',
+      name: '协作者',
+      source: 'enterprise' as const,
+      task: '请协作检查',
+      state: 'joined' as const,
+      item: requestItem,
+      runId: 'run-m1',
+      parentRunId: 'run-r1',
+      startedAt: '2026-11-27T01:00:00.000Z'
+    }
+  ];
+  const histApproval: ApprovalRequest = {
+    itemId: 'call:hist',
+    runId: 'run-r1',
+    callId: 'c-hist',
+    requestDigest: 'dig-hist',
+    action: '读取历史文件',
+    category: 'read',
+    reason: '需要确认',
+    changes: ['a.txt'],
+    more: 0
+  };
+  const tailApproval: ApprovalRequest = {
+    itemId: 'call:tail',
+    runId: 'run-r2',
+    callId: 'c-tail',
+    requestDigest: 'dig-tail',
+    action: '运行命令',
+    category: 'shell',
+    reason: '需要确认',
+    changes: ['echo hi'],
+    more: 0
+  };
+  const approvalsMap1 = new Map<string, readonly ApprovalRequest[]>([
+    ['call:hist', [histApproval]],
+    ['call:tail', [tailApproval]]
+  ]);
+
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      collaboration={{ members: members1, onOpen: vi.fn() }}
+      approvalsByItemId={approvalsMap1}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('运行命令')).toBeTruthy();
+
+  // Rerender with rebuilt memberArrival, structurally identical hist approval, updated tail approval,
+  // a shared steer call, and a trajectory-only model call (no modelName/usage).
+  const steeredTrajectory = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:steer-unrelated', 'call', {
+        runId: 'run-r1',
+        tool: 'file.read',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:02.000Z',
+        input: { path: 'steer.txt' }
+      }),
+      item('call:steer-trajectory', 'call', {
+        runId: 'run-r1',
+        tool: 'model.generate',
+        kind: 'model',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:02.500Z'
+      }),
+      item('call:tail-2', 'call', {
+        runId: 'run-r2',
+        tool: 'file.read',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:03.000Z',
+        input: { path: 'tail.txt' }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={steeredTrajectory}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={
+        new Map([
+          ['call:hist', [{ ...histApproval }]],
+          ['call:tail', [{ ...tailApproval, action: '确认新命令' }]]
+        ])
+      }
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('确认新命令')).toBeTruthy();
+
+  // Removing the tail approval drops its production approval card without invalidating Round 1.
+  view.rerender(
+    <SessionTimeline
+      state={steeredTrajectory}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={new Map([['call:hist', [{ ...histApproval }]]])}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('确认新命令')).toBeNull();
+
+  // Attribute the shared run to the later turn, keeping the earlier approval memoized.
+  const steeredWithUsage = sessionViewReducer(steeredTrajectory, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:steer-usage', 'call', {
+        runId: 'run-r1',
+        tool: 'model.generate',
+        kind: 'model',
+        status: 'succeeded',
+        modelName: 'gpt-5',
+        timelineAt: '2026-11-27T02:00:04.000Z',
+        receipt: { kind: 'model', usage: { promptTokens: 120, completionTokens: 45 } }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={steeredWithUsage}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={new Map([['call:hist', [{ ...histApproval }]]])}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  const [earlier, later] = view.container.querySelectorAll<HTMLElement>('.sess-round');
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(within(earlier!).queryByText('↑ 120')).toBeNull();
+  expect(within(later!).getByText('gpt-5')).toBeTruthy();
+  expect(within(later!).getByText('↑ 120')).toBeTruthy();
+  expect(within(later!).getByText('↓ 45')).toBeTruthy();
+});
+
+it('rerenders a settled multi-run round when a backfill event closes an earlier run in process.runStates', () => {
+  const input1 = item('input:r1', 'user_message', {
+    inputSeq: 1,
+    text: '第一轮任务',
+    timelineAt: '2026-11-27T01:00:00.000Z'
+  });
+  const call2a = item('call:r2-a', 'call', {
+    runId: 'run-2',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'succeeded',
+    timelineAt: '2026-11-27T01:00:01.000Z',
+    input: { path: 'three.txt' }
+  });
+  const call1a = item('call:r1-a', 'call', {
+    runId: 'run-1',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'succeeded',
+    timelineAt: '2026-11-27T01:00:02.000Z',
+    input: { path: 'one.txt' }
+  });
+  const call1b = item('call:r1-b', 'call', {
+    runId: 'run-1',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'running',
+    timelineAt: '2026-11-27T01:00:03.000Z',
+    input: { path: 'two.txt' }
+  });
+  const run1Ctrl = item('ctrl:run-1', 'notice', {
+    runId: 'run-1',
+    inputSeq: 1,
+    status: 'succeeded',
+    lastEventType: 'run.settled',
+    endedAt: '2026-11-27T01:00:04.000Z',
+    timelineAt: '2026-11-27T01:00:04.000Z'
+  });
+  const run2Ctrl: SessionItemView = {
+    ...item('run:run-2', 'notice', {
+      runId: 'run-2',
+      inputSeq: 1,
+      status: 'unknown',
+      lastEventType: 'run.settled',
+      timelineAt: '2026-11-27T01:00:05.000Z'
+    }),
+    process: {
+      version: 1,
+      kind: 'run',
+      role: 'control',
+      status: 'unknown',
+      title: '运行状态',
+      runId: 'run-2',
+      inputSeq: 1
+    }
+  };
+  const input2 = item('input:r2', 'user_message', {
+    inputSeq: 2,
+    text: '第二轮',
+    timelineAt: '2026-11-27T02:00:00.000Z'
+  });
+
+  const allItems = projectSessionFixture([
+    input1,
+    call2a,
+    call1a,
+    call1b,
+    run1Ctrl,
+    run2Ctrl,
+    input2
+  ]).map((entry) =>
+    entry.itemId === 'run:run-2' ? { ...entry, process: run2Ctrl.process } : entry
+  );
+  const eventFor = (
+    seq: number,
+    src: SessionItemView,
+    type: string
+  ): NonNullable<typeof initial.conversationEvents>[number] => ({
+    eventId: `evt-${seq}`,
+    seq: String(seq),
+    type,
+    itemId: src.itemId,
+    occurredAt: '2026-11-27T01:00:00.000Z',
+    process: (() => {
+      const {
+        title: _t,
+        summary: _s,
+        nextStep: _n,
+        ...rest
+      } = (src.process ?? projectSessionProcess(src)!) as NonNullable<SessionItemView['process']>;
+      return rest;
+    })()
+  });
+
+  const baseEvents = [
+    eventFor(1, allItems[0]!, 'user.message'),
+    eventFor(2, allItems[1]!, 'call.settled'),
+    eventFor(3, allItems[2]!, 'call.settled'),
+    eventFor(4, allItems[3]!, 'call.settled'),
+    eventFor(6, allItems[5]!, 'run.unknown'),
+    eventFor(7, allItems[6]!, 'user.message')
+  ];
+  const initial = sessionViewReducer(initialSessionViewState, {
+    type: 'detailLoaded',
+    detail,
+    items: allItems,
+    conversationEvents: baseEvents
+  });
+
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1 = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const disclosure = round1.querySelector('button[aria-expanded]');
+  if (disclosure?.getAttribute('aria-expanded') === 'false') fireEvent.click(disclosure);
+  expect(
+    within(round1).getByRole('button', { name: '操作组：正在使用工具 file.read' })
+  ).toBeTruthy();
+
+  // Event-only backfill reveals the already-hydrated ctrl:run-1 item without changing item refs.
+  const backfilled = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: [],
+    conversationEvents: [
+      ...baseEvents.slice(0, 4),
+      eventFor(5, allItems[4]!, 'run.settled'),
+      ...baseEvents.slice(4)
+    ]
+  });
+  view.rerender(<SessionTimeline state={backfilled} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1After = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  expect(
+    within(round1After).getByRole('button', { name: '操作组：1 项进行中，调用 1 次工具' })
+  ).toBeTruthy();
 });

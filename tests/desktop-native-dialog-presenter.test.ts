@@ -44,14 +44,12 @@ describe('NativeDialogPresenter', () => {
 
   it('shows then focuses the hidden owner before opening, and hides it after', async () => {
     const { instance, owner, createOwner } = presenter();
-    const order: string[] = [];
     await instance.show(async () => {
-      order.push('dialog');
+      owner.calls.push('dialog');
       return 'ok';
     });
     expect(createOwner).toHaveBeenCalledOnce();
-    expect(owner.calls).toEqual(['show', 'focus', 'hide']);
-    expect(order).toEqual(['dialog']);
+    expect(owner.calls).toEqual(['show', 'focus', 'dialog', 'hide']);
   });
 
   it('still hides the owner when the dialog throws', async () => {

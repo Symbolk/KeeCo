@@ -148,7 +148,8 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
            AND e.source_event_id='message:' || r.id || ':' || c.call_id || ':receipt'))
        OR EXISTS (SELECT 1 FROM agent_calls c WHERE c.run_id=r.id AND c.kind='model'
          AND c.status IN ('succeeded','failed','canceled')
-         AND COALESCE(c.result->>'content','')<>''
+         AND (COALESCE(c.result->>'content','')<>'' OR
+           (jsonb_typeof(c.result->'reasoningSummary')='string' AND c.result->>'reasoningSummary'<>''))
          AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
            AND e.source_kind='run' AND e.source_id=r.id
            AND e.source_event_id='message:' || r.id || ':' || c.id || ':receipt')))
@@ -458,7 +459,7 @@ export function sessionModelDeltaToPreviewFrame(frame: SessionModelDelta): Sessi
         : sessionModelMessageItemId(frame.runId, frame.callId),
     anchorItemId: `call:${frame.callId}`,
     attemptId: frame.attemptId,
-    streamEpoch: frame.attemptId,
+    streamEpoch: frame.streamEpoch ?? frame.attemptId,
     chunkIndex: frame.chunkIndex,
     contentKind: frame.contentKind,
     ...(frame.toolCall?.name ? { toolName: frame.toolCall.name.slice(0, 200) } : {}),
@@ -475,16 +476,18 @@ export function readLegacySessionModelMessage(
 ): ReturnType<typeof readSessionModelMessage> {
   if (call.kind !== 'model' || !['succeeded', 'failed', 'canceled'].includes(call.status))
     return null;
+  const reasoningSummary =
+    typeof call.result?.reasoningSummary === 'string' ? call.result.reasoningSummary : '';
   const calls = call.result?.toolCalls;
-  if (
+  const lookupOnly =
     call.status === 'succeeded' &&
     Array.isArray(calls) &&
-    calls.length &&
-    calls.every(isRoutineLookup)
-  )
-    return null;
+    calls.length > 0 &&
+    calls.every(isRoutineLookup);
+  if (lookupOnly && !reasoningSummary) return null;
   return {
-    text: typeof call.result?.content === 'string' ? call.result.content : '',
+    text: !lookupOnly && typeof call.result?.content === 'string' ? call.result.content : '',
+    ...(reasoningSummary ? { reasoningSummary } : {}),
     status:
       call.status === 'canceled'
         ? 'cancelled'
@@ -530,7 +533,7 @@ export async function projectLegacySessionModelMessage(
   call: LegacyMessageCall
 ): Promise<void> {
   const message = readLegacySessionModelMessage(call);
-  if (!message?.text || run.runRole === 'child') return;
+  if ((!message?.text && !message?.reasoningSummary) || run.runRole === 'child') return;
   const itemId = sessionModelMessageItemId(run.runId, call.id);
   const eventId = `${itemId}:receipt`;
   await store.appendEvents(scope, sessionId, [
@@ -548,6 +551,9 @@ export async function projectLegacySessionModelMessage(
         sourceInputSeq: run.sourceInputSeq ?? null,
         answeringInputSeq: run.answeringInputSeq ?? null,
         timelineAt: call.createdAt.toISOString(),
+        ...(message.reasoningSummary
+          ? { reasoningSummaryLength: message.reasoningSummary.length }
+          : {}),
         status: message.status,
         interrupted: message.status !== 'succeeded',
         outputLength: message.text.length

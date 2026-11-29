@@ -72,6 +72,10 @@ export function registerKnowledgePlanRoutes(
     owner(request.localActor);
     return host.applyHostSettings(request.body);
   });
+  app.post('/api/v1/knowledge-subscription/host-settings/cdn', options, (request) => {
+    owner(request.localActor);
+    return host.changeCdnHost(request.body);
+  });
 }
 
 /** Authorized TTS model list for the plugin page voice picker. */

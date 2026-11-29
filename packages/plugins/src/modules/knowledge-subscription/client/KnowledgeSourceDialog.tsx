@@ -128,7 +128,7 @@ export function KnowledgeSourceDialog({
             {!!suggestedHosts.length && (
               <fieldset className="knowledge-image-host-suggestions">
                 <legend>{copy('文章配图域名')}</legend>
-                <p>{copy('添加来源后，勾选的域名将立即用于抓取该来源的配图。')}</p>
+                <p>{copy('添加来源后，勾选的域名会立即加入配图 CDN 列表，供所有订阅方案使用。')}</p>
                 {suggestedHosts.map((host) => (
                   <Checkbox
                     key={host}

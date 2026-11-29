@@ -1001,11 +1001,15 @@ it.each(['form', 'chat', 'custom source'])(
     const plans: object[] = [];
     const sources = ['量子位'];
     const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
-    let hostSettings = {
+    const hostSettings = {
       ffmpeg: '/usr/bin/ffmpeg',
       ffprobe: '/usr/bin/ffprobe',
-      networkHosts: ['old.example.org']
+      cdnHosts: [{ host: 'old.example.org', sourceName: null as string | null }]
     };
+    const hostSettingsView = () => ({
+      ...hostSettings,
+      networkHosts: hostSettings.cdnHosts.map(({ host }) => host)
+    });
     vi.mocked(pluginApiCommand).mockImplementation(async (path, body) => {
       if (path.endsWith('/enable')) {
         enabled = true;
@@ -1017,12 +1021,19 @@ it.each(['form', 'chat', 'custom source'])(
           articles: [{ title: '本期文章', url: 'https://journal.example.org/article' }],
           imageHosts: ['images.example.org', 'other-cdn.example.org']
         } as never;
-      if (path === hostSettingsPath) {
-        hostSettings = body as typeof hostSettings;
-        return hostSettings as never;
+      if (path === hostSettingsPath + '/cdn') {
+        const { action, host } = body as { action: string; host: string };
+        hostSettings.cdnHosts =
+          action === 'add'
+            ? [...hostSettings.cdnHosts, { host, sourceName: null }]
+            : hostSettings.cdnHosts.filter((entry) => entry.host !== host);
+        return hostSettingsView() as never;
       }
       if (path.endsWith('/sources')) {
         sources.push('期刊');
+        for (const host of (body as { imageHosts?: string[] }).imageHosts ?? []) {
+          hostSettings.cdnHosts.push({ host, sourceName: '期刊' });
+        }
         return { name: '期刊' } as never;
       }
       const plan = { ...(body as object), id: id(34), version: 1 };
@@ -1032,7 +1043,7 @@ it.each(['form', 'chat', 'custom source'])(
     vi.mocked(pluginApiGet).mockImplementation(async (path) => {
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources, plans, videoAvailable: true } as never;
-      if (path === hostSettingsPath) return hostSettings as never;
+      if (path === hostSettingsPath) return hostSettingsView() as never;
       if (path.endsWith('/packages')) return { packages: [pkg] } as never;
       if (path === '/api/v1/standard-plugins/installations')
         return [
@@ -1123,7 +1134,10 @@ it.each(['form', 'chat', 'custom source'])(
     );
     if (entry === 'custom source') {
       const settings = within(screen.getByRole('region', { name: '本机运行配置' }));
-      expect(settings.queryByText('images.example.org')).toBeNull();
+      expect(await settings.findByText('images.example.org')).toBeTruthy();
+      expect(settings.getByText('来自来源：期刊')).toBeTruthy();
+      expect(settings.getByText('手动添加')).toBeTruthy();
+      expect(settings.queryByText('other-cdn.example.org')).toBeNull();
       expect(
         vi.mocked(pluginApiCommand).mock.calls.some(([path]) => path === hostSettingsPath)
       ).toBe(false);
@@ -1139,17 +1153,16 @@ it.each(['form', 'chat', 'custom source'])(
       expect(settings.getByText('该域名已在列表中。')).toBeTruthy();
       fireEvent.change(input, { target: { value: 'CDN.Example.org' } });
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
-      expect(settings.getByText('cdn.example.org')).toBeTruthy();
-      fireEvent.click(settings.getByRole('button', { name: '移除域名 old.example.org' }));
-      fireEvent.click(save);
+      expect(await settings.findByText('cdn.example.org')).toBeTruthy();
+      fireEvent.click(settings.getByRole('button', { name: '移除域名 images.example.org' }));
       await waitFor(() =>
-        expect(pluginApiCommand).toHaveBeenCalledWith(hostSettingsPath, {
-          ffmpeg: '/usr/bin/ffmpeg',
-          ffprobe: '/usr/bin/ffprobe',
-          networkHosts: ['cdn.example.org']
+        expect(pluginApiCommand).toHaveBeenCalledWith(hostSettingsPath + '/cdn', {
+          action: 'remove',
+          host: 'images.example.org'
         })
       );
-      expect(await settings.findByText('配置已保存。')).toBeTruthy();
+      await waitFor(() => expect(settings.queryByText('images.example.org')).toBeNull());
+      expect((save as HTMLButtonElement).disabled).toBe(true);
     }
     fireEvent.click(await screen.findByRole('button', { name: '在会话中使用' }));
     expect(screen.getByLabelText('location').textContent).toBe('/session');

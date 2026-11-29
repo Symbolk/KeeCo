@@ -32,7 +32,7 @@ export type SubscriptionPlanDirectory = {
   sources: string[];
   plans: SubscriptionPlan[];
   videoAvailable: boolean;
-  customSources?: { id: string; name: string; listing: string; imageHosts?: string[] }[];
+  customSources?: { id: string; name: string; listing: string }[];
 };
 
 export function knowledgePlanSelection(

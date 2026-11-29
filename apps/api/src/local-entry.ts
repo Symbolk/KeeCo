@@ -4230,7 +4230,8 @@ export async function startPersonalLocal(
       knowledgeHost.settings,
       knowledgePlugin,
       (listing, actor, check, signal) =>
-        knowledgeHost.preview(listing, pluginNetwork, actor.tenantId, check, signal)
+        knowledgeHost.preview(listing, pluginNetwork, actor.tenantId, check, signal),
+      () => knowledgeHost.refreshCdnHosts()
     );
     // Voice-model saves must reference an authorized TTS route (selection,
     // not free text). Same resolver the tts-models listing route uses.

@@ -13,9 +13,12 @@ import type {
   ProducerToolContext
 } from '../packages/plugins/src/composition/producer-contracts.js';
 import { KnowledgeSubscriptionPlans } from '../packages/plugins/src/modules/knowledge-subscription/host/plans.js';
-import { knowledgeTools } from '../packages/plugins/src/modules/knowledge-subscription/host/service.js';
+import {
+  KnowledgeSubscriptionHost,
+  knowledgeTools
+} from '../packages/plugins/src/modules/knowledge-subscription/host/service.js';
 
-it('saves only previewed, selected image hosts with their source and uses them immediately', async () => {
+it('persists selected image domains globally until they are removed from settings', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'keeco-knowledge-source-hosts-'));
   const database = await SqliteDatabase.open(join(folder, 'plans.db'));
   try {
@@ -25,13 +28,50 @@ it('saves only previewed, selected image hosts with their source and uses them i
     );
     const catalog = await readFile(new URL('engine/catalog.json', root));
     const actor = { ownerId: newEntityId(), tenantId: newEntityId(), userId: newEntityId() };
+    await database.migrate('knowledge-subscription-host-settings', 1, [
+      {
+        sql: `CREATE TABLE knowledge_subscription_host_settings (
+        key TEXT PRIMARY KEY, value TEXT NOT NULL
+      )`
+      }
+    ]);
+    await database.query(
+      "INSERT INTO knowledge_subscription_host_settings VALUES('networkHosts','legacy-manual.example.org')"
+    );
+    await database.migrate('knowledge-subscription-sources', 1, [
+      {
+        sql: `CREATE TABLE knowledge_subscription_sources (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, listing TEXT NOT NULL,
+        UNIQUE(owner_id,name), UNIQUE(owner_id,listing)
+      )`
+      }
+    ]);
+    await database.migrate('knowledge-subscription-source-image-hosts', 1, [
+      {
+        sql: "ALTER TABLE knowledge_subscription_sources ADD COLUMN image_hosts TEXT NOT NULL DEFAULT '[]'"
+      }
+    ]);
+    await database.query('INSERT INTO knowledge_subscription_sources VALUES(?,?,?,?,?)', [
+      newEntityId(),
+      actor.ownerId,
+      '旧来源',
+      'https://legacy.example.org/feed',
+      '["legacy-image.example.org"]'
+    ]);
     const admission: LocalPluginAdmission = {
       resolve: async () =>
         ({}) as NonNullable<Awaited<ReturnType<LocalPluginAdmission['resolve']>>>,
       assert: async () => {},
       withCommit: async (_actor, _binding, task) => task()
     };
-    const buildDirectory = () =>
+    const buildHost = async () => {
+      const host = new KnowledgeSubscriptionHost(folder, undefined, database);
+      Object.assign(host, { preparedSettings: { configuration: {} } });
+      await host['loadOperatorEditableSettings']();
+      return host;
+    };
+    const host = await buildHost();
+    const buildDirectory = (settings: KnowledgeSubscriptionHost) =>
       new KnowledgeSubscriptionPlans(
         database,
         { configuration: { crawlerRoot: fileURLToPath(new URL('python/', root)) } },
@@ -40,10 +80,17 @@ it('saves only previewed, selected image hosts with their source and uses them i
           listing,
           articles: [{ title: 'Example', url: new URL('/story', listing).href }],
           imageHosts: ['images.example.org', 'other.example.org']
-        })
+        }),
+        () => settings.refreshCdnHosts()
       );
-    const directory = buildDirectory();
+    const directory = buildDirectory(host);
     await directory.initialize();
+    expect(host.hostSettingsView().cdnHosts).toEqual([
+      { host: 'legacy-image.example.org', sourceName: '旧来源' },
+      { host: 'legacy-manual.example.org', sourceName: null }
+    ]);
+    await host.changeCdnHost({ action: 'remove', host: 'legacy-image.example.org' });
+    await host.changeCdnHost({ action: 'remove', host: 'legacy-manual.example.org' });
     const source = { name: '文章来源', listing: 'https://news.example.org/feed' };
     const other = { name: '其他来源', listing: 'https://second.example.org/feed' };
     await directory.preview(actor, { listing: source.listing });
@@ -55,11 +102,21 @@ it('saves only previewed, selected image hosts with their source and uses them i
       directory.addSource({ ...actor, ownerId: newEntityId() }, grant)
     ).rejects.toMatchObject({ statusCode: 409 });
     const saved = await directory.addSource(actor, grant);
-    expect(saved).toMatchObject(grant);
+    expect(saved).toMatchObject(source);
+    expect(host.hostSettingsView().cdnHosts).toEqual([
+      { host: 'images.example.org', sourceName: source.name }
+    ]);
+    await host.changeCdnHost({ action: 'add', host: 'manual.example.org' });
+    await host.applyHostSettings({ ffmpeg: '', ffprobe: '' });
+    expect(host.hostSettingsView().cdnHosts).toContainEqual({
+      host: 'manual.example.org',
+      sourceName: null
+    });
     await directory.preview(actor, { listing: other.listing });
     await directory.addSource(actor, other);
 
-    const reloaded = buildDirectory();
+    const reloadedHost = await buildHost();
+    const reloaded = buildDirectory(reloadedHost);
     await reloaded.initialize();
     let tools: ProducerTool[] = [];
     knowledgeTools(
@@ -73,20 +130,32 @@ it('saves only previewed, selected image hosts with their source and uses them i
           return [];
         }
       },
-      () => ['builtin.example.org'],
+      () => ['builtin.example.org', ...reloadedHost.networkHosts],
       () => reloaded
     );
     const prepare = tools.find((tool) => tool.id === 'knowledge.brief')!.prepare!;
     const run = {} as Parameters<typeof prepare>[1];
     expect((await prepare({ sources: [source.name] }, run, actor)).networkHosts).toEqual([
       'builtin.example.org',
-      'news.example.org',
-      'images.example.org'
+      'images.example.org',
+      'manual.example.org',
+      'news.example.org'
     ]);
     expect((await prepare({ sources: [other.name] }, run, actor)).networkHosts).toEqual([
       'builtin.example.org',
+      'images.example.org',
+      'manual.example.org',
       'second.example.org'
     ]);
+    await reloaded.removeSource(actor, { sourceId: saved.id });
+    expect(reloadedHost.networkHosts).toContain('images.example.org');
+    await reloadedHost.changeCdnHost({ action: 'remove', host: 'images.example.org' });
+    expect((await prepare({ sources: [other.name] }, run, actor)).networkHosts).toEqual([
+      'builtin.example.org',
+      'manual.example.org',
+      'second.example.org'
+    ]);
+    expect((await buildHost()).networkHosts).toEqual(['manual.example.org']);
   } finally {
     await database.close();
     await rm(folder, { recursive: true, force: true });

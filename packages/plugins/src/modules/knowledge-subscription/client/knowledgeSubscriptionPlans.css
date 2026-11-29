@@ -183,6 +183,17 @@
 .knowledge-network-hosts li + li {
   border-block-start: 1px solid var(--keeco-color-split);
 }
+.knowledge-network-host-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  min-width: 0;
+  padding-block: var(--keeco-space-2);
+}
+.knowledge-network-host-entry small {
+  color: var(--keeco-color-text-secondary);
+}
 .knowledge-network-add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content;
@@ -225,10 +236,5 @@
 .knowledge-source-list span {
   color: var(--keeco-color-text-tertiary);
   font-size: var(--keeco-font-label);
-  overflow-wrap: anywhere;
-}
-.knowledge-source-image-hosts {
-  flex-basis: 100%;
-  color: var(--keeco-color-text-secondary);
   overflow-wrap: anywhere;
 }

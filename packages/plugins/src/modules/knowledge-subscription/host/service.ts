@@ -1,4 +1,3 @@
-import type { SqliteDatabase } from '@keeco/storage';
 import { pathToFileURL } from 'node:url';
 import type { SafeWebTransport } from '@keeco/websearch';
 import { pluginNetworkReader } from '../../../composition/network-reader.js';
@@ -17,6 +16,13 @@ import type { HostBundle } from '@keeco/plugins/composition';
 import { materialize, realDirectory, type SkillSnapshot } from '../../skills/host/snapshots.js';
 import type { ProducerToolContext } from '../../../composition/producer-contracts.js';
 import { hostNetworkHostLimit, isPublicHost } from '../network-hosts.js';
+import {
+  cdnSettingsLock,
+  cdnTable,
+  initializeCdnSettings,
+  insertCdn,
+  type CdnStore
+} from './cdn-settings.js';
 
 /** Host-level settings derived from config.yaml. FFmpeg/FFprobe and the extra CDN
  *  allowlist are deliberately absent: they live in SQLite and are edited on the
@@ -95,7 +101,7 @@ export class KnowledgeSubscriptionHost {
   /** Built-in listing hosts and image CDNs. Never edited at runtime. */
   private builtinNetworkHosts = new Set<string>();
   /** Hosts added on the plugin page or through chat. */
-  private extraNetworkHosts = new Set<string>();
+  private extraNetworkHosts = new Map<string, string | null>();
   /** Stable array identity: tool registrations capture it once, so live edits mutate in place. */
   private readonly admittedNetworkHosts: string[] = [];
   /** The network allowlist in effect: built-in hosts plus the user's extra hosts. */
@@ -106,7 +112,7 @@ export class KnowledgeSubscriptionHost {
   constructor(
     private readonly directory: string,
     private readonly override?: Configuration,
-    private readonly settingsStore?: Pick<SqliteDatabase, 'migrate' | 'query' | 'transaction'>
+    private readonly settingsStore?: CdnStore
   ) {}
 
   async initialize(bundle: HostBundle) {
@@ -160,27 +166,36 @@ export class KnowledgeSubscriptionHost {
       )`
       }
     ]);
+    await initializeCdnSettings(this.settingsStore);
     const { rows } = await this.settingsStore.query(
       'SELECT key,value FROM knowledge_subscription_host_settings'
     );
     for (const row of rows) {
       const key = String(row.key);
       const value = String(row.value);
-      if (key === 'networkHosts') {
-        for (const host of value.split('\n').filter(Boolean)) this.extraNetworkHosts.add(host);
-      } else if ((hostSettingKeys as readonly string[]).includes(key)) {
+      if ((hostSettingKeys as readonly string[]).includes(key)) {
         // An explicitly saved empty value means "configured off"; only an
         // absent row leaves the shipped default in place.
         this.settings.configuration[key] = value;
       }
     }
-    this.refreshNetworkHosts();
+    await this.refreshCdnHosts();
   }
 
-  private refreshNetworkHosts() {
+  async refreshCdnHosts() {
+    if (!this.settingsStore) return;
+    const { rows } = await this.settingsStore.query(
+      `SELECT host,source_name FROM ${cdnTable} ORDER BY host`
+    );
+    this.extraNetworkHosts = new Map(
+      rows.map((row) => [
+        String(row.host),
+        row.source_name == null ? null : String(row.source_name)
+      ])
+    );
     // Keep the array identity stable: tool registrations captured the
     // networkHosts reference at startup, so live edits must mutate in place.
-    const merged = new Set([...this.builtinNetworkHosts, ...this.extraNetworkHosts]);
+    const merged = new Set([...this.builtinNetworkHosts, ...this.extraNetworkHosts.keys()]);
     this.admittedNetworkHosts.splice(0, this.admittedNetworkHosts.length, ...merged);
   }
 
@@ -191,8 +206,35 @@ export class KnowledgeSubscriptionHost {
     return {
       ffmpeg: c.ffmpeg ?? '',
       ffprobe: c.ffprobe ?? '',
-      networkHosts: [...this.extraNetworkHosts].sort()
+      networkHosts: [...this.extraNetworkHosts.keys()],
+      cdnHosts: Array.from(this.extraNetworkHosts, ([host, sourceName]) => ({ host, sourceName }))
     };
+  }
+
+  async changeCdnHost(body: unknown) {
+    const store = this.settingsStore;
+    if (!store) throw new KnowledgeSubscriptionError('本机不支持在线配置。', 501);
+    const parsed = z
+      .strictObject({
+        action: z.enum(['add', 'remove']),
+        host: z.string().trim().toLowerCase().refine(isPublicHost)
+      })
+      .safeParse(body);
+    if (!parsed.success) throw new KnowledgeSubscriptionError('请填写有效的公网主机名。', 400);
+    const { action, host } = parsed.data;
+    return store.coordinate(cdnSettingsLock, async () => {
+      if (action === 'add') {
+        if (this.networkHosts.includes(host))
+          throw new KnowledgeSubscriptionError('该域名已放行。', 409);
+        if (this.extraNetworkHosts.size >= hostNetworkHostLimit)
+          throw new KnowledgeSubscriptionError('额外放行的域名最多可添加 64 个。', 409);
+        await store.transaction([insertCdn(host, null)]);
+      } else {
+        await store.query(`DELETE FROM ${cdnTable} WHERE host=?`, [host]);
+      }
+      await this.refreshCdnHosts();
+      return this.hostSettingsView();
+    });
   }
 
   /**
@@ -220,12 +262,16 @@ export class KnowledgeSubscriptionHost {
   /** Validate and apply page/chat edits. Values are validated first, then
    *  persisted, then applied in place so running registrations observe them. */
   async applyHostSettings(body: unknown) {
-    if (!this.settingsStore) throw new KnowledgeSubscriptionError('本机不支持在线配置。', 501);
+    const store = this.settingsStore;
+    if (!store) throw new KnowledgeSubscriptionError('本机不支持在线配置。', 501);
     const fields = z
       .strictObject({
         ffmpeg: z.string().trim().max(4096),
         ffprobe: z.string().trim().max(4096),
-        networkHosts: z.array(z.string().trim().max(253)).max(hostNetworkHostLimit)
+        networkHosts: z
+          .array(z.string().trim().toLowerCase().max(253))
+          .max(hostNetworkHostLimit)
+          .optional()
       })
       .safeParse(body);
     if (!fields.success)
@@ -238,7 +284,7 @@ export class KnowledgeSubscriptionHost {
       if (value && !hostPathPattern.test(value))
         throw new KnowledgeSubscriptionError(`请提供 ${label} 的绝对路径，或留空表示不启用。`, 400);
     }
-    for (const host of networkHosts)
+    for (const host of networkHosts ?? [])
       if (!isPublicHost(host))
         throw new KnowledgeSubscriptionError(
           '域名列表里包含无效项，请只填写公网主机名（不带 https:// 和路径）。',
@@ -265,14 +311,9 @@ export class KnowledgeSubscriptionHost {
           `${label} 路径指向的文件不存在，请检查：${value}`,
           400
         );
-    const deduped = [...new Set(networkHosts)];
     const statements = [
       { sql: 'DELETE FROM knowledge_subscription_host_settings WHERE key=?', params: ['ffmpeg'] },
       { sql: 'DELETE FROM knowledge_subscription_host_settings WHERE key=?', params: ['ffprobe'] },
-      {
-        sql: 'DELETE FROM knowledge_subscription_host_settings WHERE key=?',
-        params: ['networkHosts']
-      },
       ...(ffmpeg
         ? [
             {
@@ -289,23 +330,23 @@ export class KnowledgeSubscriptionHost {
             }
           ]
         : []),
-      ...(deduped.length
+      ...(networkHosts
         ? [
             {
-              sql: 'INSERT INTO knowledge_subscription_host_settings(key,value) VALUES(?,?)',
-              params: ['networkHosts', deduped.join('\n')] as (string | null)[]
-            }
+              sql: `DELETE FROM ${cdnTable} WHERE host NOT IN (SELECT value FROM json_each(?))`,
+              params: [JSON.stringify(networkHosts)]
+            },
+            ...[...new Set(networkHosts)].map((host) => insertCdn(host, null))
           ]
         : [])
     ];
-    await this.settingsStore.transaction(statements);
-    // Apply only after persistence succeeded: a failed write must not leave
-    // the live host diverging from what the next restart will load.
-    this.settings.configuration.ffmpeg = ffmpeg;
-    this.settings.configuration.ffprobe = ffprobe;
-    this.extraNetworkHosts = new Set(deduped);
-    this.refreshNetworkHosts();
-    return this.hostSettingsView();
+    return store.coordinate(cdnSettingsLock, async () => {
+      await store.transaction(statements);
+      this.settings.configuration.ffmpeg = ffmpeg;
+      this.settings.configuration.ffprobe = ffprobe;
+      await this.refreshCdnHosts();
+      return this.hostSettingsView();
+    });
   }
 
   async preview(
@@ -469,8 +510,7 @@ export function knowledgeTools(
       resources: 'host',
       readOnlyBrowser: () => true,
       // Brief and video share the merged host list: built-in listings, image
-      // CDNs, operator networkHosts, and listing and approved image hosts of
-      // the selected custom sources. Video reuses this scope for deferred images.
+      // CDNs from the shared list and listing hosts of the selected sources.
       ...(tool.name === 'knowledge.brief' || tool.name === 'knowledge.video'
         ? {
             networkHosts: networkHosts(),
@@ -483,10 +523,7 @@ export function knowledgeTools(
               const hosts = [
                 ...new Set([
                   ...networkHosts(),
-                  ...customSources.flatMap((source) => [
-                    new URL(source.listing).hostname,
-                    ...(source.imageHosts ?? [])
-                  ])
+                  ...customSources.map((source) => new URL(source.listing).hostname)
                 ])
               ];
               return {

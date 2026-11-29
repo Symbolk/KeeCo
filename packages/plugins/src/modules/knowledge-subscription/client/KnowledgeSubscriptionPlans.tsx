@@ -46,6 +46,7 @@ export interface KnowledgeHostSettings {
   ffmpeg: string;
   ffprobe: string;
   networkHosts: string[];
+  cdnHosts?: { host: string; sourceName: string | null }[];
 }
 
 export function useKnowledgePlans(enabled = true) {
@@ -347,23 +348,36 @@ function HostSettings() {
   const fieldId = useId();
   const [ffmpegDraft, setFfmpeg] = useState<string>();
   const [ffprobeDraft, setFfprobe] = useState<string>();
-  const [hostsDraft, setHostsDraft] = useState<string[]>();
   const [hostInput, setHostInput] = useState('');
   const [hostError, setHostError] = useState('');
+  const [hostBusy, setHostBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const data = settings.data;
   const ffmpeg = ffmpegDraft ?? data?.ffmpeg ?? '';
   const ffprobe = ffprobeDraft ?? data?.ffprobe ?? '';
-  const hosts = hostsDraft ?? data?.networkHosts ?? [];
-  const dirty =
-    !!data &&
-    (ffmpeg.trim() !== data.ffmpeg ||
-      ffprobe.trim() !== data.ffprobe ||
-      hosts.length !== data.networkHosts.length ||
-      hosts.some((host) => !data.networkHosts.includes(host)));
-  const controlsDisabled = saving || !data;
+  const hosts =
+    data?.cdnHosts ?? data?.networkHosts.map((host) => ({ host, sourceName: null })) ?? [];
+  const dirty = !!data && (ffmpeg.trim() !== data.ffmpeg || ffprobe.trim() !== data.ffprobe);
+  const controlsDisabled = saving || hostBusy || !data;
+  const changeHost = async (action: 'add' | 'remove', host: string) => {
+    if (controlsDisabled) return;
+    setHostBusy(true);
+    setHostError('');
+    try {
+      const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath + '/cdn', {
+        action,
+        host
+      });
+      client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
+      if (action === 'add') setHostInput('');
+    } catch (cause) {
+      setHostError(cause instanceof Error ? cause.message : copy('操作失败，请重试。'));
+    } finally {
+      setHostBusy(false);
+    }
+  };
   const addHost = () => {
     const host = hostInput.trim().toLowerCase();
     if (controlsDisabled || !host || hosts.length >= hostNetworkHostLimit) return;
@@ -371,29 +385,25 @@ function HostSettings() {
       setHostError(copy('请输入公网主机名，例如 images.example.com。'));
       return;
     }
-    if (hosts.includes(host)) {
+    if (hosts.some((entry) => entry.host === host)) {
       setHostError(copy('该域名已在列表中。'));
       return;
     }
-    setHostsDraft([...hosts, host]);
-    setHostInput('');
-    setHostError('');
+    void changeHost('add', host);
   };
   const save = async () => {
-    if (saving || !dirty || hostInput.trim()) return;
+    if (controlsDisabled || !dirty) return;
     setSaving(true);
     setError('');
     setSaved(false);
     try {
       const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath, {
         ffmpeg: ffmpeg.trim(),
-        ffprobe: ffprobe.trim(),
-        networkHosts: hosts
+        ffprobe: ffprobe.trim()
       });
       client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
       setFfmpeg(undefined);
       setFfprobe(undefined);
-      setHostsDraft(undefined);
       await client.invalidateQueries({
         queryKey: [path, authSubjectId(user), user?.tenantId]
       });
@@ -447,23 +457,51 @@ function HostSettings() {
               />
             </div>
           </div>
+          {error && <Alert type="error" title={error} />}
+          <div className="knowledge-settings-actions">
+            <SaveButton
+              variant="solid"
+              loading={saving}
+              disabled={!dirty || controlsDisabled}
+              onClick={() => void save()}
+            >
+              {copy('保存配置')}
+            </SaveButton>
+            {saved && !dirty && !error && (
+              <StatusNotice as="small" tone="success">
+                {copy('配置已保存。')}
+              </StatusNotice>
+            )}
+            {dirty && !saving && (
+              <StatusNotice as="small" tone="neutral">
+                {copy('有未保存的配置。')}
+              </StatusNotice>
+            )}
+          </div>
           <fieldset className="knowledge-network-settings">
             <legend>{copy('配图 CDN 域名')}</legend>
             <small id={fieldId + '-hosts-help'}>
-              {copy('额外放行的域名仅填写主机名。内置来源的配图域名已自动放行。')}
+              {copy('放行的域名供所有订阅方案使用。手动添加时只填主机名。')}
             </small>
             {hosts.length ? (
               <ul className="knowledge-network-hosts">
-                {hosts.map((host) => (
+                {hosts.map(({ host, sourceName }) => (
                   <li key={host}>
-                    <span>{host}</span>
+                    <div className="knowledge-network-host-entry">
+                      <span>{host}</span>
+                      <small>
+                        {sourceName
+                          ? copy('来自来源：{{v0}}', { v0: sourceName })
+                          : copy('手动添加')}
+                      </small>
+                    </div>
                     <Button
                       type="text"
                       danger
                       icon={<Trash2 size={15} />}
                       aria-label={copy('移除域名 {{v0}}', { v0: host })}
                       disabled={controlsDisabled}
-                      onClick={() => setHostsDraft(hosts.filter((item) => item !== host))}
+                      onClick={() => void changeHost('remove', host)}
                     />
                   </li>
                 ))}
@@ -479,7 +517,6 @@ function HostSettings() {
                 maxLength={253}
                 disabled={controlsDisabled || hosts.length >= hostNetworkHostLimit}
                 placeholder="images.example.com"
-                status={hostError ? 'error' : undefined}
                 onChange={(e) => {
                   setHostInput(e.target.value);
                   setHostError('');
@@ -502,27 +539,6 @@ function HostSettings() {
               <small>{copy('额外放行的域名最多可添加 64 个。')}</small>
             )}
           </fieldset>
-          {error && <Alert type="error" title={error} />}
-          <div className="knowledge-settings-actions">
-            <SaveButton
-              variant="solid"
-              loading={saving}
-              disabled={!dirty || !!hostInput.trim()}
-              onClick={() => void save()}
-            >
-              {copy('保存配置')}
-            </SaveButton>
-            {saved && !dirty && !error && (
-              <StatusNotice as="small" tone="success">
-                {copy('配置已保存。')}
-              </StatusNotice>
-            )}
-            {dirty && !saving && (
-              <StatusNotice as="small" tone="neutral">
-                {copy('有未保存的配置。')}
-              </StatusNotice>
-            )}
-          </div>
         </>
       )}
     </section>
@@ -799,6 +815,7 @@ export function KnowledgePlanManager() {
                 }
             );
             void client.invalidateQueries({ queryKey: key });
+            void client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
             setDraft(
               (current) =>
                 current && {
@@ -876,11 +893,6 @@ export function KnowledgePlanManager() {
                   >
                     {copy('删除')}
                   </Button>
-                  {!!source.imageHosts?.length && (
-                    <small className="knowledge-source-image-hosts">
-                      {copy('配图域名：{{v0}}', { v0: source.imageHosts.join(', ') })}
-                    </small>
-                  )}
                 </li>
               ))}
             </ul>

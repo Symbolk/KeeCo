@@ -283,10 +283,14 @@ it.each(['unconfigured', 'brief', 'video'])(
             imageHosts: ['media.example.org']
           });
           expect(savedSource.statusCode, savedSource.body).toBe(200);
-          expect(savedSource.json()).toMatchObject({
-            ...source,
-            imageHosts: ['media.example.org']
+          expect(savedSource.json()).toMatchObject(source);
+          const config = await host.app.inject({
+            url: '/api/v1/knowledge-subscription/host-settings',
+            headers
           });
+          expect(config.json().cdnHosts).toEqual([
+            { host: 'media.example.org', sourceName: source.name }
+          ]);
           const added = await invokeNativePeerTool(sourceHost, 'knowledge.sources.add', source);
           expect(added).toEqual(savedSource.json());
           expect((await post('sources', source)).json()).toEqual(added);

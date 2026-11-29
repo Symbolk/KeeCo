@@ -21,6 +21,8 @@ import type {
   LocalActor,
   LocalPluginAdmission
 } from '../../../composition/local-authority-contracts.js';
+import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
+import { hostNetworkHostLimit } from '../network-hosts.js';
 
 type Settings = { configuration: Record<string, string> };
 export class KnowledgeSubscriptionError extends Error {
@@ -39,15 +41,13 @@ function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
   return subscriptionPlanSchema.parse({ ...row, sources: JSON.parse(String(row.sources)) });
 }
 const columns = 'id,name,sources,focus,version';
-const sourceColumns = 'id,name,listing,image_hosts';
+const sourceColumns = 'id,name,listing';
 
 function readSource(row: Record<string, SqliteValue>) {
-  const imageHosts = knowledgeSourceImageHosts.parse(JSON.parse(String(row.image_hosts)));
   return {
     id: String(row.id),
     name: String(row.name),
-    listing: String(row.listing),
-    ...(imageHosts.length ? { imageHosts } : {})
+    listing: String(row.listing)
   };
 }
 
@@ -70,7 +70,8 @@ export class KnowledgeSubscriptionPlans {
       actor: LocalActor,
       check: () => Promise<void>,
       signal?: AbortSignal
-    ) => Promise<KnowledgeSourcePreview>
+    ) => Promise<KnowledgeSourcePreview>,
+    private refreshCdnHosts: () => Promise<void>
   ) {}
 
   async initialize() {
@@ -95,6 +96,15 @@ export class KnowledgeSubscriptionPlans {
         sql: "ALTER TABLE knowledge_subscription_sources ADD COLUMN image_hosts TEXT NOT NULL DEFAULT '[]'"
       }
     ]);
+    await this.db.migrate('knowledge-subscription-promote-source-image-hosts', 1, [
+      {
+        sql: `INSERT OR IGNORE INTO ${cdnTable}(host,source_name)
+          SELECT DISTINCT lower(images.value), source.name
+          FROM knowledge_subscription_sources AS source, json_each(source.image_hosts) AS images
+          WHERE images.type = 'text' ORDER BY source.id`
+      }
+    ]);
+    await this.refreshCdnHosts();
     const speechVersion = Number(
       (
         await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
@@ -230,29 +240,55 @@ export class KnowledgeSubscriptionPlans {
         )
       )
         throw new KnowledgeSubscriptionError('该名称或网址已属于内置来源。', 409);
-      const existing = (await this.customSources(actor.ownerId)).find(
-        (source) => source.listing === listing && source.name === name
-      );
-      if (existing && imageHosts.every((host) => existing.imageHosts?.includes(host)))
-        return existing;
-      const preview = this.previews.get(JSON.stringify([actor.ownerId, listing]));
-      if (!preview || preview.expires <= Date.now())
-        throw new KnowledgeSubscriptionError('请先预览这个网址，再添加来源。', 409);
-      if (imageHosts.some((host) => !preview.imageHosts.has(host)))
-        throw new KnowledgeSubscriptionError('配图域名与预览不一致，请重新预览后选择。', 409);
-      const { rows } = await this.db.query(
-        `INSERT INTO knowledge_subscription_sources(id,owner_id,name,listing,image_hosts)
-         VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING ${sourceColumns}`,
-        [newEntityId(), actor.ownerId, name, listing, JSON.stringify(imageHosts)]
-      );
-      const saved =
-        (rows[0] && readSource(rows[0])) ??
-        (await this.customSources(actor.ownerId)).find(
+      return this.db.coordinate(cdnSettingsLock, async () => {
+        const current = new Set(
+          (await this.db.query(`SELECT host FROM ${cdnTable}`)).rows.map((row) => String(row.host))
+        );
+        const pending = imageHosts.filter((host) => !current.has(host));
+        const existing = (await this.customSources(actor.ownerId)).find(
           (source) => source.listing === listing && source.name === name
         );
-      if (!saved || imageHosts.some((host) => !saved.imageHosts?.includes(host)))
-        throw new KnowledgeSubscriptionError('该来源名称或网址已被使用。', 409);
-      return saved;
+        if (existing && !pending.length) return existing;
+        const previewKey = JSON.stringify([actor.ownerId, listing]);
+        const preview = this.previews.get(previewKey);
+        if (!preview || preview.expires <= Date.now())
+          throw new KnowledgeSubscriptionError('请先预览这个网址，再添加来源。', 409);
+        if (pending.some((host) => !preview.imageHosts.has(host)))
+          throw new KnowledgeSubscriptionError('配图域名与预览不一致，请重新预览后选择。', 409);
+        if (pending.length && current.size + pending.length > hostNetworkHostLimit)
+          throw new KnowledgeSubscriptionError(
+            '额外放行的域名最多可添加 64 个，请减少勾选项。',
+            409
+          );
+        const id = existing?.id ?? newEntityId();
+        const statements: SqliteStatement[] = [
+          {
+            sql: `INSERT INTO knowledge_subscription_sources(id,owner_id,name,listing)
+            VALUES(?,?,?,?) ON CONFLICT DO NOTHING`,
+            params: [id, actor.ownerId, name, listing]
+          }
+        ];
+        for (const host of pending) {
+          statements.push({
+            sql: `INSERT INTO ${cdnTable}(host,source_name) SELECT ?,?
+              WHERE EXISTS (SELECT 1 FROM knowledge_subscription_sources
+                WHERE id=? AND owner_id=? AND name=? AND listing=?)
+              ON CONFLICT(host) DO NOTHING`,
+            params: [host, name, id, actor.ownerId, name, listing]
+          });
+        }
+        statements.push({
+          sql: `SELECT ${sourceColumns} FROM knowledge_subscription_sources WHERE owner_id=? AND name=? AND listing=?`,
+          params: [actor.ownerId, name, listing]
+        });
+        const result = (await this.db.transaction(statements)).at(-1)?.rows[0];
+        if (!result) throw new KnowledgeSubscriptionError('该来源名称或网址已被使用。', 409);
+        if (pending.length) {
+          this.previews.delete(previewKey);
+          await this.refreshCdnHosts();
+        }
+        return readSource(result);
+      });
     });
   }
 

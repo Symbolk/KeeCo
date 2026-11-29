@@ -7,7 +7,8 @@ import {
   PgTraceStore,
   archiveDueTraceTenants,
   archiveDueTraces,
-  decodeTraceArchive
+  decodeTraceArchive,
+  encodeTraceArchive
 } from '@keeco/traces';
 import { newEntityId } from '@keeco/ids';
 
@@ -138,6 +139,83 @@ it.each(['missing', 'corrupt'] as const)(
     for (const id of ids) {
       const detail = await traces.getTrace(store, tenantId, id);
       expect(detail).toMatchObject({ requestId: id, archived: true, totalTokens: 10 });
+    }
+  }
+);
+
+it.each(['COMMIT', 'ROLLBACK'] as const)(
+  'keeps the correct hot trace when a concurrent legacy claim ends with %s',
+  async (finish) => {
+    const tenantId = newEntityId();
+    const id = await insert(tenantId);
+    const sibling = await insert(tenantId);
+    const store = new InMemoryObjectStore();
+    // A zero-token collision cannot be detected by comparing batch token sums.
+    const hot = (
+      await pool.query('UPDATE request_traces SET total_tokens=0 WHERE request_id=$1 RETURNING *', [
+        id
+      ])
+    ).rows[0]!;
+    const legacy = encodeTraceArchive({ ...hot, status: 'failed' });
+    const key = 'legacy/' + id;
+    await store.put(key, legacy.body);
+
+    const writer = await other.connect();
+    const apply = () =>
+      archiveDueTraces({ pool, store, tenantId, hotRetentionDays: 7 }, { apply: true });
+    let running: ReturnType<typeof apply> | undefined;
+    try {
+      await writer.query('BEGIN');
+      await writer.query(
+        `INSERT INTO trace_archive_ledger(tenant_id,request_id,archive_key,sha256,bytes,source,user_id,status,total_tokens,created_at)
+       VALUES ($1,$2,$3,$4,$5,'legacy',$6,'failed',0,now())`,
+        [tenantId, id, key, legacy.sha256, legacy.bytes, hot.user_id]
+      );
+      running = apply();
+      await expect
+        .poll(
+          async () =>
+            (
+              await writer.query(
+                'SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting'
+              )
+            ).rows[0].waiting,
+          { timeout: 10_000 }
+        )
+        .toBe(true);
+      await writer.query(finish);
+      const report = await running;
+      const lookup = new PgTraceStore(pool);
+      const legacyCommitted = finish === 'COMMIT';
+      expect(await lookup.getTrace(store, tenantId, id)).toMatchObject({
+        status: 'succeeded',
+        archived: !legacyCommitted
+      });
+      expect(await lookup.getTrace(store, tenantId, sibling)).toMatchObject({
+        status: 'succeeded',
+        archived: true
+      });
+      const moved = legacyCommitted ? 1 : 2;
+      expect(report).toMatchObject({
+        scanned: 2,
+        ledgerRows: moved,
+        deleted: moved,
+        reconciled: !legacyCommitted
+      });
+      const ledger = (
+        await pool.query(
+          'SELECT source,archive_key FROM trace_archive_ledger WHERE tenant_id=$1 AND request_id=$2',
+          [tenantId, id]
+        )
+      ).rows[0];
+      expect(ledger).toMatchObject(
+        legacyCommitted ? { source: 'legacy', archive_key: key } : { source: 'hot' }
+      );
+      expect(await apply()).toMatchObject({ scanned: 0, uploaded: 0, deleted: 0 });
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+      await running;
     }
   }
 );

@@ -135,8 +135,8 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
         .map((command) => command.command)
         .sort()
     ).toEqual(['/agent-creator', '/agent-optimize', '/skill-creator', '/skill-optimize']);
-    expect((await api('/api/v1/ui-plugins')).bindings).not.toContainEqual(
-      expect.objectContaining({ pluginKey: 'keeco.creation' })
+    expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
+      expect.objectContaining({ pluginKey: 'keeco.creation', active: true })
     );
 
     const provider = await api(
@@ -193,14 +193,15 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     };
     const publish = (path: string, id: string, digest: string, status = 200) =>
       api(`${path}/candidates/${id}/publish`, { digest }, status);
-    const skillFiles = nativeCreationFiles({
-      kind: 'Skill',
+    const skillDefinition = {
+      kind: 'Skill' as const,
       id: 'example',
       key: 'reviewed',
       name: 'Reviewed',
       version: '1.0.0',
       definition: 'Return the key point.'
-    });
+    };
+    const skillFiles = nativeCreationFiles(skillDefinition);
     responses = [[{ path: 'keeco.yaml', text: 'kind: Invalid' }], skillFiles];
     let skill = await api(`${home}/candidates`, {
       kind: 'Skill',
@@ -210,7 +211,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     expect(messages).toHaveLength(2);
     expect(messages[1]).toContain('diagnostic');
     expect(messages[1]).toContain('Skill/create-skill');
-    expect(messages[1]).toContain('梳理触发条件、输入输出和完成标准');
+    expect(messages[1]).toContain('收到诊断时只修正指出的问题');
     expect((await api(`${prefix}/releases`)).releases).toEqual([]);
     expect((await api(`${home}/candidate`)).candidate).toMatchObject({
       files: skill.files,
@@ -221,17 +222,18 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     await publish(home, skill.id, 'sha256:' + '0'.repeat(64), 409);
 
     const obsolete = skill;
-    skill = await generate(home, 'Skill', skillFiles, null, obsolete.id);
+    const revisedFiles = nativeCreationFiles({
+      ...skillDefinition,
+      definition: 'Return the key point in one sentence.'
+    });
+    skill = await generate(home, 'Skill', revisedFiles, null, obsolete.id);
     await publish(home, obsolete.id, obsolete.digest, 409);
     const released = await publish(home, skill.id, skill.digest);
     expect(await publish(home, skill.id, skill.digest)).toEqual(released);
 
     const improvedFiles = nativeCreationFiles({
-      kind: 'Skill',
-      id: 'example',
-      key: 'reviewed',
-      name: 'Reviewed',
-      version: '1.0.1',
+      ...skillDefinition,
+      version: released.version,
       definition: 'Return the key point and a citation.'
     });
     const improvement = await generate(home, 'Skill', improvedFiles, skill.id);
@@ -239,8 +241,8 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     expect(improvement.changes).toContainEqual(
       expect.objectContaining({
         path: 'keeco.yaml',
-        before: expect.stringContaining('1.0.0'),
-        after: expect.stringContaining('1.0.1')
+        before: expect.stringContaining('version: 1.0.1'),
+        after: expect.stringContaining('version: 1.0.2')
       })
     );
     const improved = await publish(home, improvement.id, improvement.digest);
@@ -496,7 +498,10 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       });
     }
     const recovered = await api(`${memberSession}/candidate`);
-    expect(recovered.candidate.memberChange).toEqual(memberDraft.memberChange);
+    expect(recovered.candidate).toMatchObject({
+      version: '1.0.9',
+      memberChange: memberDraft.memberChange
+    });
     expect(
       (await api(`${prefix}/releases`)).releases.filter(
         (release: { kind: string }) => release.kind === 'Plugin'
@@ -505,7 +510,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     expect(await publish(memberSession, memberDraft.id, memberDraft.digest)).toMatchObject({
       kind: 'Plugin',
       resourceId: 'review-tools',
-      version: '1.0.1'
+      version: recovered.candidate.version
     });
     expect(responses).toEqual([]);
   } finally {

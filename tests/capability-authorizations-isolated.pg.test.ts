@@ -281,12 +281,13 @@ suite('unified capability authorization, isolated database', () => {
         decidedBy: 'policy:authorization-denied'
       });
       revision = await allow('knowledge.search', revision);
-      expect(await legacyPolicy.waiver(legacyInput)).toBeNull();
+      const waiver = await legacyPolicy.waiver(legacyInput);
+      expect(waiver).toBeNull();
       expect(
         createCallApproval(
           { ...run, input: { ...run.input, approvalMode: 'always_ask' } },
           legacyCall,
-          'persistent-grant'
+          waiver
         )
       ).toMatchObject({ status: 'pending', reason: 'operation-confirmation' });
       expect(

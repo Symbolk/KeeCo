@@ -32,7 +32,12 @@ it.runIf(process.platform === 'darwin')(
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString());
-      const candidate = JSON.stringify(body.messages).includes('KeeCo-Creation');
+      const candidate = body.messages.some(
+        (message: { role: string; content: unknown }) =>
+          message.role === 'user' &&
+          typeof message.content === 'string' &&
+          /"skill":"Skill\/(?:create|optimize)-agent"/.test(message.content)
+      );
       if (candidate) candidateRequests++;
       const tools = body.tools ?? [];
       const hasToolResult = body.messages.some(

@@ -217,6 +217,8 @@ describe('A2 runs-ledger boot (real entry)', () => {
     const runtime = await boot({ admissionRuns: true, hostKey: memoryVault() });
     expect(runtime.runs).toBeDefined();
     expect(runtime.delegationTarget).toBeDefined();
+    // Drive admission and convergence directly so the recovery timer cannot win the same order.
+    runtime.delegationTarget!.stopRecovery();
 
     // R16/R24 budget seam: this vertical runs the REAL composition, whose
     // admit verifies the sealed budgetReference BEFORE submit. The host's

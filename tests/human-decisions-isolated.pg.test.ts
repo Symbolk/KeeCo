@@ -5,7 +5,7 @@ import { PgHumanDecisions } from '@keeco/plugin-platform';
 import { AGENT_COMPLETION_DECISION } from '@keeco/harness';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
-it('shares account settings and durable decision authority across PostgreSQL hosts', async () => {
+it('shares historical preferences and durable decision authority across PostgreSQL hosts', async () => {
   const world = await cloudCredentialWorld();
   try {
     const registered = await world.app.inject({
@@ -23,23 +23,22 @@ it('shares account settings and durable decision authority across PostgreSQL hos
       )
     ).rows[0]!;
     const actor = { accountId, userId: String(owner.id), tenantId: String(owner.tenant_id) };
-    const path = '/api/v1/account/decision-preferences';
-    expect((await world.app.inject({ url: path })).statusCode).toBe(401);
-    const initial = await world.app.inject({ url: path, headers: { cookie } });
-    expect(initial.statusCode, initial.body).toBe(200);
-    const saved = await world.app.inject({
-      method: 'POST',
-      url: path,
-      headers: { cookie },
-      payload: { ...initial.json<Record<string, unknown>>(), completion: 'human' }
-    });
-    expect(saved.statusCode, saved.body).toBe(200);
     const store = new PgRunStore(world.pool);
     const first = new PgHumanDecisions(world.pool, store);
     const second = new PgHumanDecisions(world.pool, store);
+    expect(
+      (
+        await world.app.inject({
+          url: '/api/v1/account/decision-preferences',
+          headers: { cookie }
+        })
+      ).statusCode
+    ).toBe(404);
+    const initial = await first.readAccountPreferences(actor);
+    const saved = await first.setAccountPreferences(actor, { ...initial, completion: 'human' });
     const writes = await Promise.allSettled(
       [first, second].map((host) =>
-        host.setAccountPreferences(actor, { ...saved.json(), recovery: 'human' })
+        host.setAccountPreferences(actor, { ...saved, recovery: 'human' })
       )
     );
     expect(writes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
@@ -124,6 +123,11 @@ it('shares account settings and durable decision authority across PostgreSQL hos
     };
     expect(await first.provider.evaluate(input)).toMatchObject({ status: 'pending' });
     const pending = (await second.list(sessionId, actor))[0]!;
+    const path = `/api/v1/sessions/${sessionId}/human-decisions`;
+    expect((await world.app.inject({ url: path })).statusCode).toBe(401);
+    const visible = await world.app.inject({ url: path, headers: { cookie } });
+    expect(visible.statusCode, visible.body).toBe(200);
+    expect(visible.json()).toMatchObject({ items: [{ id: pending.id, status: 'pending' }] });
     await expect(
       second.answer(
         sessionId,

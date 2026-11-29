@@ -32,7 +32,11 @@ it('authors an optional workflow through authorized session calls, audit and iso
     };
     errors.push(
       ...body.messages
-        .filter((m) => m.role === 'tool' && m.content?.startsWith('Error:'))
+        .filter(
+          (m) =>
+            m.role === 'tool' &&
+            (m.content?.startsWith('[tool_error: true]') || m.content?.startsWith('Error:'))
+        )
         .map((m) => m.content!)
     );
     observed.push((body.tools ?? []).map((t) => t.function.name));
@@ -200,6 +204,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
     const execute = async (op: string, args: Record<string, unknown>, denied = false) => {
       operation = op;
       argumentsForCall = args;
+      const errorsBefore = errors.length;
       const draft = await api('POST', '/api/v1/session-drafts', {}, 201);
       const turn = await api(
         'POST',
@@ -238,16 +243,17 @@ it('authors an optional workflow through authorized session calls, audit and iso
         )
       ).rows;
       const called = calls.find((c) => c.provider_or_tool === `workflow-authoring.${op}`);
+      expect(called, JSON.stringify({ calls, observed, receipts, errors })).toBeDefined();
+      const receipt = JSON.parse(String(called!.receipt));
+      const intent = JSON.parse(String(called!.intent));
       if (denied) {
-        expect(errors.length, JSON.stringify({ calls, receipts })).toBeGreaterThan(0);
-        if (called) expect(JSON.parse(String(called.receipt)).outcome).not.toBe('succeeded');
+        expect(errors.length).toBeGreaterThan(errorsBefore);
+        expect(intent).toMatchObject({ notDispatched: true });
+        expect(receipt).toMatchObject({ outcome: 'failed', result: { isError: true } });
         return null;
       }
-      expect(called, JSON.stringify({ calls, observed, receipts, errors })).toBeDefined();
       expect(called!.dispatch_state).toBe('completed');
-      const receipt = JSON.parse(String(called!.receipt));
       expect(receipt.outcome, JSON.stringify(receipt)).toBe('succeeded');
-      const intent = JSON.parse(String(called!.intent));
       expect(intent.executionPin.capability).toBe(`workflow-authoring.${op}`);
       return receipt;
     };

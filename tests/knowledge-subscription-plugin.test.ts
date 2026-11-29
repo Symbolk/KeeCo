@@ -65,7 +65,7 @@ it.each(['unconfigured', 'brief', 'video'])(
         .json()
         .packages.find((row: { hostKey?: string }) => row.hostKey === 'knowledge-subscription');
       expect(shipped).toBeDefined();
-      expect(localizedAsset(shipped, 'zh-CN').name).toBe('知识订阅');
+      expect(localizedAsset(shipped, 'zh-CN').name).toBe('KeeCo 内容订阅');
       if (mode === 'unconfigured') {
         const installations = await host.app.inject({
           url: '/api/v1/standard-plugins/installations',

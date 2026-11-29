@@ -261,7 +261,7 @@ it('delegates a companion task through the native child ledger and revokes the i
       (await db.query('SELECT id FROM projects WHERE name=?', ['子任务真实产物'])).rows,
       JSON.stringify({ results: [...new Set(results)] })
     ).toHaveLength(1);
-    expect(results).toContain('Error: application_call_declaration_required');
+    expect(results).toContain('[tool_error: true]\nError: application_call_declaration_required');
     expect(
       (await host.runs!.store.listCalls(child!.id)).filter(
         (call) => call.capabilityId === 'project.create' && call.status === 'succeeded'

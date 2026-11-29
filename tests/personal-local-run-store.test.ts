@@ -565,18 +565,21 @@ describe('personal-local run store (SQLite owner)', () => {
       now: T0
     });
     await store.appendEvent(run.id, { type: 'note.added', payload: { note: 'x' } }, later(1));
+    const migrationHistory = async () =>
+      (
+        await database.query(
+          'SELECT version, checksum FROM keeco_domain_migrations WHERE domain=? ORDER BY version',
+          ['agent-runtime']
+        )
+      ).rows;
+    const beforeReopen = await migrationHistory();
+    expect(beforeReopen.length).toBeGreaterThan(0);
     const reopened = await SqliteRunStore.open(database);
     expect((await reopened.getCheckpoint('cp_rt'))?.state).toEqual({ marker: 'keep' });
     const page = await reopened.listEvents(run.id, 0, 50);
     expect(page.events.map((event) => event.type)).toContain('note.added');
     expect(page.events[0]!.eventId).toBe(`${run.id}:1`);
-    // Migration idempotence: reopening the same owner re-verifies, never
-    // rewrites — applied history is immutable.
-    const versions = await database.query(
-      'SELECT version FROM keeco_schema_versions WHERE domain = ?',
-      ['agent-runtime']
-    );
-    expect(Number((versions.rows[0] as { version: number }).version)).toBe(6);
+    expect(await migrationHistory()).toEqual(beforeReopen);
   });
 });
 

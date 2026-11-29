@@ -270,7 +270,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     ).toMatchObject({
       kind: 'allow'
     });
-    // Mode revision invalidates task consent; the next call must ask again.
+    // The mode change requires an operation confirmation for the next call.
     await db.query('UPDATE agent_runs SET approval_policy=? WHERE id=?', [
       JSON.stringify({
         mode: 'always_ask',
@@ -282,7 +282,7 @@ it('the real local composition exposes pre-dispatch authorization in session ite
     ]);
     expect(await policy(input)).toMatchObject({
       kind: 'ask',
-      approvalReason: 'delegation-required'
+      approvalReason: 'operation-confirmation'
     });
     // Restore a pending row to verify the real session projection below.
     await db.query(

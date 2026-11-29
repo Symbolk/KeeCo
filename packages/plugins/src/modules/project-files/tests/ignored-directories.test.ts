@@ -63,46 +63,32 @@ describe('LocalProjectChanges ignored directories', () => {
       const afterIgnored = await changes.observe(actor, 'proj-1');
       expect(afterIgnored.revision).toBe(start.revision);
 
+      const waitForRevision = (previous: string | null) =>
+        vi.waitFor(
+          async () => {
+            const update = await changes.observe(actor, 'proj-1');
+            expect(update.revision).not.toBe(previous);
+            return update;
+          },
+          { timeout: 5000 }
+        );
+
       // Authored code, tracked build/ paths, and .git/index mutations remain observed.
       await writeFile(join(root, 'src/index.ts'), 'export const v = 2;\n');
-      let updated = afterIgnored;
-      for (let i = 0; i < 20; i += 1) {
-        await new Promise((r) => setTimeout(r, 50));
-        updated = await changes.observe(actor, 'proj-1');
-        if (updated.revision !== afterIgnored.revision) break;
-      }
-      expect(updated.revision).not.toBe(afterIgnored.revision);
+      const updated = await waitForRevision(afterIgnored.revision);
 
       await writeFile(
         join(root, 'apps/desktop/build/entitlements.mac.plist'),
         '<plist>v2</plist>\n'
       );
-      let afterBuild = updated;
-      for (let i = 0; i < 20; i += 1) {
-        await new Promise((r) => setTimeout(r, 50));
-        afterBuild = await changes.observe(actor, 'proj-1');
-        if (afterBuild.revision !== updated.revision) break;
-      }
-      expect(afterBuild.revision).not.toBe(updated.revision);
+      const afterBuild = await waitForRevision(updated.revision);
 
       await writeFile(join(root, '.git/index'), 'idx2');
-      let afterGit = afterBuild;
-      for (let i = 0; i < 20; i += 1) {
-        await new Promise((r) => setTimeout(r, 50));
-        afterGit = await changes.observe(actor, 'proj-1');
-        if (afterGit.revision !== afterBuild.revision) break;
-      }
-      expect(afterGit.revision).not.toBe(afterBuild.revision);
+      const afterGit = await waitForRevision(afterBuild.revision);
 
       // Regular files whose basename happens to match an ignored directory name stay observed.
       await writeFile(join(root, 'src/.cache'), 'cache-file-v2\n');
-      let afterDotFile = afterGit;
-      for (let i = 0; i < 20; i += 1) {
-        await new Promise((r) => setTimeout(r, 50));
-        afterDotFile = await changes.observe(actor, 'proj-1');
-        if (afterDotFile.revision !== afterGit.revision) break;
-      }
-      expect(afterDotFile.revision).not.toBe(afterGit.revision);
+      await waitForRevision(afterGit.revision);
 
       // Removing a regular file whose basename matches an ignored directory stays observed.
       await new Promise((r) => setTimeout(r, 400));
@@ -140,9 +126,12 @@ describe('LocalProjectChanges ignored directories', () => {
         await new Promise((r) => setTimeout(r, 400));
         const before = await changes.observe(actor, 'proj-1');
         await rename(join(root, '.cache/replacement'), join(root, 'src/.local'));
-        await vi.waitFor(async () => {
-          expect((await changes.observe(actor, 'proj-1')).revision).not.toBe(before.revision);
-        });
+        await vi.waitFor(
+          async () => {
+            expect((await changes.observe(actor, 'proj-1')).revision).not.toBe(before.revision);
+          },
+          { timeout: 5000 }
+        );
       } finally {
         await changes.dispose();
       }

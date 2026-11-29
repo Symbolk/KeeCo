@@ -1449,6 +1449,10 @@ export interface McpFeatureSupport {
   readonly reason: string;
 }
 
+/** Protocol operations this runtime performs over the wire. */
+export type McpRuntimeOperation =
+  'tools/list' | 'tools/call' | 'resources/list' | 'resources/templates/list' | 'resources/read';
+
 /**
  * Structured runtime capability statement (R08.6). The authority for what
  * this process serves is the set of protocol operations McpClientRuntime
@@ -1459,7 +1463,7 @@ export interface McpFeatureSupport {
  */
 export interface McpRuntimeCapabilityStatement {
   /** Protocol operations this runtime performs over the wire. */
-  readonly operations: readonly ('tools/list' | 'tools/call')[];
+  readonly operations: readonly McpRuntimeOperation[];
   readonly features: readonly McpFeatureSupport[];
 }
 
@@ -1469,13 +1473,27 @@ export interface McpRuntimeCapabilityStatement {
  * view to assert the derivation stays truthful.
  */
 export function mcpRuntimeCapabilityStatement(
-  runtime: Pick<Partial<McpClientRuntime>, 'listTools' | 'call'> = McpClientRuntime.prototype
+  runtime: Pick<
+    Partial<McpClientRuntime>,
+    'listTools' | 'call' | 'listResources' | 'listResourceTemplates' | 'readResource'
+  > = McpClientRuntime.prototype
 ): McpRuntimeCapabilityStatement {
-  const operations = [
+  const operations: McpRuntimeOperation[] = [
     ...(typeof runtime.listTools === 'function' ? (['tools/list'] as const) : []),
-    ...(typeof runtime.call === 'function' ? (['tools/call'] as const) : [])
-  ] as ('tools/list' | 'tools/call')[];
+    ...(typeof runtime.call === 'function' ? (['tools/call'] as const) : []),
+    ...(typeof runtime.listResources === 'function' ? (['resources/list'] as const) : []),
+    ...(typeof runtime.listResourceTemplates === 'function'
+      ? (['resources/templates/list'] as const)
+      : []),
+    ...(typeof runtime.readResource === 'function' ? (['resources/read'] as const) : [])
+  ];
   const toolsSupported = operations.includes('tools/list') && operations.includes('tools/call');
+  // A resource family is bridged only when the runtime lists AND reads — listing
+  // alone is a catalog without content, reading alone has no discoverable URI.
+  const resourcesSupported =
+    operations.includes('resources/list') &&
+    operations.includes('resources/templates/list') &&
+    operations.includes('resources/read');
   return {
     operations,
     features: [
@@ -1488,15 +1506,16 @@ export function mcpRuntimeCapabilityStatement(
       },
       {
         feature: 'resources',
-        support: 'unsupported',
-        reason:
-          'the installed MCP runtime serves tools only; resources are not bridged and are not advertised as tools'
+        support: resourcesSupported ? 'supported' : 'unsupported',
+        reason: resourcesSupported
+          ? 'this runtime implements resources/list, resources/templates/list and resources/read as read-only operations (resource.list / resource.read)'
+          : 'the resources operation family (list, templates, read) is not implemented by this runtime surface'
       },
       {
         feature: 'prompts',
         support: 'unsupported',
         reason:
-          'the installed MCP runtime serves tools only; prompts are not bridged and are not advertised as tools'
+          'the installed MCP runtime does not implement prompts/list or prompts/get; prompts are not bridged and are not advertised as tools'
       }
     ]
   };

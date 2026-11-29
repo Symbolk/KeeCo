@@ -18,7 +18,7 @@ import { developmentAssetChange } from './dev-asset-change.js';
 import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
 import {
   assertDevelopmentPortAvailable,
-  killDevelopmentProcess as killTree,
+  stopDevelopmentProcess,
   spawnDevelopmentProcess as spawn
 } from './dev-process.js';
 
@@ -74,23 +74,16 @@ const electronBinary = desktopLocal
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
 let docsRebuild: ReturnType<typeof setTimeout> | undefined;
-let apiKillTimeout: ReturnType<typeof setTimeout> | undefined;
 let stopping = false;
 const stop = (code: number) => {
   if (stopping) return;
   stopping = true;
   console.log(`[dev] Stopping development services (exit ${code}).`);
   buildGate.dispose();
-  clearTimeout(apiKillTimeout);
   clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
-  killAll('SIGTERM');
-  // Stay alive for escalation even if npm exits before a stubborn grandchild.
-  setTimeout(() => killAll('SIGKILL'), 10000);
-};
-const killAll = (signal: NodeJS.Signals): void => {
-  for (const child of children) killTree(child, signal);
+  for (const child of children) stopDevelopmentProcess(child);
 };
 // Windows resolves `npm` to npm.cmd, which Node only spawns through a shell.
 const windowsShell = process.platform === 'win32';
@@ -121,8 +114,7 @@ const buildGate = new DevelopmentBuildGate(() => {
   console.log('[dev] Build complete; restarting API from the current workspace.');
   restartingApi = true;
   const previous = api;
-  killTree(previous, 'SIGTERM');
-  apiKillTimeout = setTimeout(() => killTree(previous, 'SIGKILL'), 10000);
+  stopDevelopmentProcess(previous);
 });
 function startApi() {
   if (stopping || !buildGate.canStart) return;
@@ -185,7 +177,6 @@ function startApi() {
     children.splice(children.indexOf(child), 1);
     api = undefined;
     if (protectStartup && !keychainUnavailable) buildGate.finishHostStartup(false);
-    clearTimeout(apiKillTimeout);
     if (stopping || keychainUnavailable) return;
     if (restartingApi) {
       restartingApi = false;

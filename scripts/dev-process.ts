@@ -24,6 +24,12 @@ export function killDevelopmentProcess(child: ChildProcess, signal: NodeJS.Signa
   }
 }
 
+// Retain the process group until escalation, even when its leader exits first.
+export function stopDevelopmentProcess(child: ChildProcess, graceMs = 10_000): void {
+  killDevelopmentProcess(child, 'SIGTERM');
+  setTimeout(() => killDevelopmentProcess(child, 'SIGKILL'), graceMs);
+}
+
 export async function assertDevelopmentPortAvailable(address: string): Promise<void> {
   const url = new URL(address);
   const port = Number(url.port || 80);

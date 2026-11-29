@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   assertDevelopmentPortAvailable,
   killDevelopmentProcess,
-  spawnDevelopmentProcess
+  spawnDevelopmentProcess,
+  stopDevelopmentProcess
 } from '../scripts/dev-process.js';
 
 describe('development process lifecycle', () => {
@@ -23,6 +24,48 @@ describe('development process lifecycle', () => {
     }
     await expect(assertDevelopmentPortAvailable(url)).resolves.toBeUndefined();
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'escalates after the wrapper exits while a grandchild ignores SIGTERM',
+    async () => {
+      const serverCode = `
+        process.on('SIGTERM', () => {});
+        require('node:net').createServer().listen(0, '127.0.0.1', function () {
+          console.log(this.address().port);
+        });
+      `;
+      const wrapper = spawnDevelopmentProcess(
+        process.execPath,
+        [
+          '-e',
+          `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(serverCode)}], { stdio: 'inherit' });`
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+      const exited = once(wrapper, 'exit');
+      const lines = createInterface({ input: wrapper.stdout! });
+      try {
+        const [line] = await once(lines, 'line');
+        const url = `http://127.0.0.1:${Number(line)}`;
+        stopDevelopmentProcess(wrapper, 500);
+        await exited;
+        await expect(assertDevelopmentPortAvailable(url)).rejects.toThrow('EADDRINUSE');
+        await expect
+          .poll(async () => {
+            try {
+              await assertDevelopmentPortAvailable(url);
+              return true;
+            } catch {
+              return false;
+            }
+          })
+          .toBe(true);
+      } finally {
+        killDevelopmentProcess(wrapper, 'SIGKILL');
+        lines.close();
+      }
+    }
+  );
 
   it.skipIf(process.platform === 'win32')(
     'kills a server grandchild even after its npm-like wrapper has exited',

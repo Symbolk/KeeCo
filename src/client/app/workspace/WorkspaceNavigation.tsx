@@ -18,16 +18,18 @@ import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { capabilitySection } from './capabilitySections';
-import { useCapabilitySidebar } from './CapabilitySidebarContext';
+import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 
 const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
 export function WorkspaceNavigation({
   surfaces,
+  surfaceId,
   homeActive,
   activateApplication
 }: {
   surfaces: { id: string; location: Location }[];
+  surfaceId: string;
   homeActive: boolean;
   activateApplication: (id: string, fallback: string) => void;
 }) {
@@ -38,13 +40,19 @@ export function WorkspaceNavigation({
   const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
-  const capabilitySidebar = useCapabilitySidebar();
+  const surfaceSidebar = useWorkspaceSidebar(
+    surfaceId === 'settings'
+      ? 'settings'
+      : surfaceId === 'files'
+        ? 'materials'
+        : status === 'authenticated' && authSubjectId(user) && capabilitySection(location.pathname)
+          ? 'capabilities'
+          : undefined
+  );
   const sidebar =
     homeActive && history
       ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
-      : status === 'authenticated' && authSubjectId(user) && capabilitySection(location.pathname)
-        ? capabilitySidebar
-        : undefined;
+      : surfaceSidebar;
   const sidebarToggleLabel = homeActive
     ? interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏')
     : interfaceCopy(sidebar?.open ? '收起侧栏' : '展开侧栏');
@@ -96,8 +104,8 @@ export function WorkspaceNavigation({
     <>
       <nav className="workspace-rail" aria-label={interfaceCopy('主导航')}>
         <div className="workspace-rail-primary">
-          <div className="workspace-rail-history-slot">
-            {sidebar && (
+          <div className="workspace-rail-sidebar-slot">
+            {sidebar ? (
               <Tooltip {...workspaceRailTooltipProps} title={sidebarToggleLabel}>
                 <SidebarRailButton
                   aria-label={sidebarToggleLabel}
@@ -105,9 +113,11 @@ export function WorkspaceNavigation({
                   aria-expanded={sidebar.open}
                   onClick={sidebar.toggle}
                 >
-                  <span className="workspace-rail-history-mark" aria-hidden="true" />
+                  <NavigationIcon name="workspace-sidebar" active={!sidebar.open} />
                 </SidebarRailButton>
               </Tooltip>
+            ) : (
+              <NavigationIcon name="workspace-sidebar" />
             )}
           </div>
           <Tooltip {...workspaceRailTooltipProps} title={workspaceHomeEntry.title}>

@@ -22,6 +22,7 @@ import { Folder, HardDrive } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import type { FileEntry } from './FileEntries';
+import type { WorkspaceSidebar } from './WorkspaceSidebarContext';
 export { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 
 export const materialSections = [
@@ -194,13 +195,24 @@ export function MaterialsMobileHead({ current }: { current: string }) {
   );
 }
 
-export function MaterialsNavigation({ current }: { current: string }) {
+export function MaterialsNavigation({
+  current,
+  sidebar
+}: {
+  current: string;
+  sidebar?: WorkspaceSidebar | undefined;
+}) {
   const navigate = useNavigate();
   const folders = useLocalFolders();
   const recent = useMaterialHistory()?.items ?? [];
   const sources = materialSections[materialSections.length - 1]!;
   return (
-    <nav className="materials-navigation" aria-label={interfaceCopy('资料分类')}>
+    <nav
+      className="materials-navigation"
+      id={sidebar?.id}
+      hidden={sidebar?.open === false}
+      aria-label={interfaceCopy('资料分类')}
+    >
       <div className="materials-places">
         {categorySections.filter(visibleSection).map(({ key, label, icon, href }) => (
           <Fragment key={key}>

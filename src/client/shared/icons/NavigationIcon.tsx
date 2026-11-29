@@ -41,7 +41,8 @@ export type NavigationIconName =
   | 'system'
   | 'templates'
   | 'token-usage'
-  | 'workflows';
+  | 'workflows'
+  | 'workspace-sidebar';
 
 const assets = import.meta.glob<string>('./navigation/*.svg', {
   eager: true,

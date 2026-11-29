@@ -44,12 +44,7 @@ export function MobileSettingsIndex() {
       rows: group.items.map((item) => ({
         label: item.label,
         href: item.href === '/settings' ? '/settings?section=general' : item.href,
-        icon:
-          'navigationIcon' in item ? (
-            <NavigationIcon name={item.navigationIcon} size={20} />
-          ) : (
-            <item.Icon size={20} aria-hidden />
-          )
+        icon: <NavigationIcon name={item.navigationIcon} size={20} />
       }))
     })
   );

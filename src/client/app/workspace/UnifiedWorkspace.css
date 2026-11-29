@@ -72,47 +72,19 @@
   scrollbar-width: thin;
 }
 .workspace-rail
-  :is(.workspace-rail-primary, .workspace-rail-history-slot, .workspace-rail-utilities)
+  :is(.workspace-rail-primary, .workspace-rail-sidebar-slot, .workspace-rail-utilities)
   > :is(.keeco-sidebar-link--rail, .keeco-sidebar-rail-button.keeco-button) {
   flex: none;
   inline-size: var(--workspace-rail-item-size);
   block-size: var(--workspace-rail-item-size);
   min-height: var(--workspace-rail-item-size);
 }
-.workspace-rail-history-slot {
+.workspace-rail-sidebar-slot {
+  display: grid;
+  place-items: center;
   flex: none;
-  min-block-size: var(--workspace-rail-item-size);
-}
-.workspace-rail-history-mark {
-  position: relative;
-  inline-size: var(--keeco-space-6);
-  block-size: var(--keeco-space-5);
-  color: var(--keeco-color-text-heading);
-}
-.workspace-rail-history-mark::before,
-.workspace-rail-history-mark::after {
-  position: absolute;
-  inset: 0;
-  background-color: currentColor;
-  mask: url('/logo-mark.svg') center / var(--keeco-space-8) no-repeat;
-}
-.workspace-rail-history-mark::after {
-  content: '';
-}
-.workspace-rail-history-slot button[aria-expanded='false'] .workspace-rail-history-mark::after {
-  clip-path: inset(0 50% 0 0);
-}
-.workspace-rail-history-slot button[aria-expanded='false'] .workspace-rail-history-mark::before {
-  content: '';
-  clip-path: inset(0 0 0 50%);
-  transform: rotateY(150deg);
-  opacity: 0.62;
-}
-@media (forced-colors: active) {
-  .workspace-rail-history-mark {
-    color: CanvasText;
-    forced-color-adjust: none;
-  }
+  inline-size: var(--workspace-rail-item-size);
+  block-size: var(--workspace-rail-item-size);
 }
 .workspace-rail-utilities {
   margin-top: auto;

@@ -20,6 +20,7 @@ import {
 import { isMarketAuthoringPath } from '../../shared/menu/marketRoutes';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { MobileSettingsIndex } from '../pages/MobileSettingsIndex';
+import { useWorkspaceSidebar } from '../workspace/WorkspaceSidebarContext';
 
 export function SettingsCenter({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -37,6 +38,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const nativeMobile = hasMobileNativeCarrier();
   const compact = useCompactViewport();
   const { user } = useAuth();
+  const sidebar = useWorkspaceSidebar('settings');
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
   const { scopes } = useManagementScopes(user);
@@ -53,12 +55,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
           compact && item.id === activeId
             ? settingsPageTitle(location.pathname, location.search, location.hash)
             : item.label,
-        icon:
-          'navigationIcon' in item ? (
-            <NavigationIcon name={item.navigationIcon} active={item.id === activeId} />
-          ) : (
-            <item.Icon size={24} aria-hidden />
-          )
+        icon: <NavigationIcon name={item.navigationIcon} active={item.id === activeId} />
       }))
     }))
     .filter((group) => group.items.length > 0);
@@ -69,6 +66,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       title={interfaceCopy('设置')}
       panelTitle={activeId === 'downloads' ? settingsPageTitle(location.pathname) : undefined}
       navigationLabel={interfaceCopy('设置分类')}
+      sidebar={sidebar}
       searchLabel={interfaceCopy('搜索设置')}
       emptyLabel={interfaceCopy('没有匹配的设置项')}
       groups={groups}

@@ -1,5 +1,6 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactEventHandler } from 'react';
 import { type BrandLogoRecord, brandFallbackInitial } from '@keeco/shared/brandLogos';
+import './BrandLogoAvatar.css';
 
 interface BrandLogoAvatarProps {
   logo?: BrandLogoRecord | null;
@@ -8,6 +9,7 @@ interface BrandLogoAvatarProps {
   imgClassName?: string;
   fallbackClassName?: string;
   title?: string;
+  onError?: ReactEventHandler<HTMLImageElement>;
 }
 
 export function BrandLogoAvatar({
@@ -16,7 +18,8 @@ export function BrandLogoAvatar({
   className = '',
   imgClassName = '',
   fallbackClassName = '',
-  title
+  title,
+  onError
 }: BrandLogoAvatarProps) {
   const displayLabel = label || logo?.name || '';
   const style = logo?.tone
@@ -32,7 +35,13 @@ export function BrandLogoAvatar({
       aria-hidden="true"
     >
       {logo ? (
-        <img className={imgClassName} src={logo.src} alt="" loading="lazy" />
+        <img
+          className={`keeco-brand-logo-img ${imgClassName}`.trim()}
+          src={logo.src}
+          alt=""
+          loading="lazy"
+          onError={onError}
+        />
       ) : (
         <span className={fallbackClassName}>{brandFallbackInitial(displayLabel)}</span>
       )}

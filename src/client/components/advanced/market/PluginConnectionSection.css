@@ -152,6 +152,19 @@ a.plugin-connect-account:hover {
   box-sizing: border-box;
   color: var(--keeco-color-text-secondary);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .plugin-connection-spinner {
+    animation: plugin-connection-spin 900ms linear infinite;
+  }
+}
+
+@keyframes plugin-connection-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .plugin-connection-icon {
   display: inline-grid;
   flex: none;

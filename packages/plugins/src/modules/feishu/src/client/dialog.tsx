@@ -10,6 +10,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { feishuAuthorizationUrl } from '../authorization-url';
 import './connection.css';
 
@@ -58,6 +59,8 @@ export function FeishuConnectionDialog({
   const pending = useRef(false);
   const generation = useRef(0);
   const authorizationRequested = useRef(!!renewAccount?.authorizeUrl);
+  const canReturnToDesktop =
+    !!renewAccount && returnAfterAuthorization && !!readHostBridge()?.focusWindow;
   const load = useCallback(async () => {
     const { assertActive, onConnected, onClose, returnAfterAuthorization } = callbacks.current;
     assertActive();
@@ -110,7 +113,12 @@ export function FeishuConnectionDialog({
     setError('');
     let loading = false;
     const poll = async (initial = false) => {
-      if (loading || pending.current || (!initial && document.visibilityState === 'hidden')) return;
+      if (
+        loading ||
+        pending.current ||
+        (!canReturnToDesktop && !initial && document.visibilityState === 'hidden')
+      )
+        return;
       loading = true;
       try {
         await load();
@@ -131,7 +139,7 @@ export function FeishuConnectionDialog({
       authorizationWindow.current?.cancel();
       authorizationWindow.current = null;
     };
-  }, [open, load]);
+  }, [open, load, canReturnToDesktop]);
   async function run(action: () => Promise<void>, reportToConfirmation = false) {
     if (pending.current) return;
     pending.current = true;

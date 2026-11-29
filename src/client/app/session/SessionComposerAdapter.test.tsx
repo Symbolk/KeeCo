@@ -54,6 +54,10 @@ const viewport = vi.hoisted(() => ({ compact: false }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => viewport.compact
 }));
+const mobileMediaPicker = vi.hoisted(() => ({ error: '', busy: false }));
+vi.mock('./useMobileMediaPicker', () => ({
+  useMobileMediaPicker: () => mobileMediaPicker
+}));
 vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
     data: externalCatalog,
@@ -607,6 +611,7 @@ afterEach(() => {
   runtimeModes.current = undefined;
   modelCatalog.current = [];
   viewport.compact = false;
+  mobileMediaPicker.error = '';
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -1172,6 +1177,7 @@ function renderWithProps(
   session: UseSessionViewResult,
   props: {
     contributions?: readonly import('../../shared/pluginUI/composer').SessionComposerContribution[];
+    workspaceCommandError?: string;
     freshStartKey?: string;
     renderSurface?: import('react').ComponentProps<typeof SessionComposerAdapter>['renderSurface'];
     attachedTop?: import('react').ReactNode;
@@ -1208,6 +1214,7 @@ function renderWithProps(
         <MemoryRouter>
           <SessionComposerAdapter
             contributions={props.contributions}
+            workspaceCommandError={props.workspaceCommandError}
             freshStartKey={props.freshStartKey}
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
@@ -1241,6 +1248,7 @@ function renderWithProps(
             <MemoryRouter>
               <SessionComposerAdapter
                 contributions={next.contributions}
+                workspaceCommandError={next.workspaceCommandError}
                 freshStartKey={next.freshStartKey}
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
@@ -3263,6 +3271,22 @@ it('binds a local folder only after explicit selection and preserves the draft o
   expect(command).toHaveBeenCalledWith(bindingPath, { selectionToken: 'picker-token' });
   expect(screen.queryByText('访问本地文件夹')).toBeNull();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it('places workspace and file picker failures above the project toolbar', () => {
+  mobileMediaPicker.error = '文件选择失败。';
+  const workspaceCommandError = '白板创建失败，请重试。';
+  renderWithProps(hookWith(okSubmit()), {
+    workspaceCommandError,
+    projectContext: { projectId: null, onChange: vi.fn(), onRestore: vi.fn() }
+  });
+
+  const toolbar = screen.getByRole('button', { name: '选择项目' });
+  for (const message of [workspaceCommandError, mobileMediaPicker.error]) {
+    const notice = screen.getByText(message);
+    expect(notice.closest('[role="alert"]')).toBeTruthy();
+    expect(notice.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
 });
 
 it('preserves an existing session project and draft when a waiting panel opens and closes', async () => {

@@ -210,7 +210,7 @@ it('shows selected plugin operations as one removable chip while retaining the o
   expect(onToggle).toHaveBeenCalledWith(items[1], false);
 });
 
-it('places the error bar above the input and keeps the draft after dismiss or retry', () => {
+it('places the error bar above the project toolbar and keeps the draft after dismiss or retry', () => {
   const onAction = vi.fn();
   const onDismiss = vi.fn();
   const onSubmit = vi.fn();
@@ -218,6 +218,7 @@ it('places the error bar above the input and keeps the draft after dismiss or re
     composer({
       value: '未发出的草稿',
       onSubmit,
+      contextControls: <button type="button">选择项目</button>,
       alert: {
         message: '发送失败，草稿已保留',
         actionLabel: '重试',
@@ -227,10 +228,12 @@ it('places the error bar above the input and keeps the draft after dismiss or re
     })
   );
   const bar = screen.getByRole('alert');
+  const toolbar = screen.getByRole('group', { name: '会话上下文' });
   const panel = container.querySelector('.agent-home-composer');
   expect(panel).toBeTruthy();
   expect(panel!.contains(bar)).toBe(false);
-  expect(bar.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(bar.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(toolbar.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(bar.textContent).toContain('发送失败，草稿已保留');
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(onAction).toHaveBeenCalledTimes(1);
@@ -296,7 +299,9 @@ it('shows an attachment reference and blocks send when that upload failed', () =
     })
   );
   expect(screen.getByText('说明.pdf')).toBeTruthy();
-  expect(screen.getByRole('alert').textContent).toContain('说明.pdf 上传失败');
+  const alert = screen.getByRole('alert');
+  expect(alert.textContent).toContain('说明.pdf 上传失败');
+  expect(alert.closest('[data-agent-composer]')).toBeNull();
   const send = screen.getByRole('button', { name: '发送消息' });
   expect(send.hasAttribute('disabled')).toBe(true);
   fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });

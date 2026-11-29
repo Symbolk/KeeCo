@@ -52,9 +52,10 @@ import { HomePanels } from './HomePanels';
 import './HomeWelcome.css';
 
 const recommendedPlugins = [
-  { packageKey: '@keeco/plugins/linkee-community', name: '灵玑社区', icon: communityIcon },
-  { packageKey: '@keeco/plugins/data', name: 'DataMind', icon: dataIcon },
-  { packageKey: '@keeco/plugins/appweave', name: '织语', icon: appweaveIcon }
+  { packageKey: '@keeco/plugins/linkee-community', icon: communityIcon },
+  { packageKey: '@keeco/plugins/data', icon: dataIcon },
+  { packageKey: '@keeco/plugins/appweave', icon: appweaveIcon },
+  { packageKey: linkeeMemConnection.serverName, icon: memoryIcon }
 ] as const;
 
 function isMemoryWorkspace(entry: HomeRecentEntry) {
@@ -214,14 +215,36 @@ export function HomeWelcome({
   }
   const shortcuts = loadingRecent ? [] : recent.map(recentShortcut).filter((card) => card !== null);
   const recommended = !loadingRecent && shortcuts.length === 0;
-  const memoryPlugin = packages.get(linkeeMemConnection.serverName);
+  const cards = recommended
+    ? recommendedPlugins.flatMap(({ packageKey, icon }) => {
+        const pkg = packages.get(packageKey);
+        if (!pkg) return [];
+        return [
+          <HomeCapabilityCard
+            key={packageKey}
+            name={pluginName(pkg, language)}
+            href={capabilityHref(
+              new URLSearchParams(),
+              { plugin: pkg.packageKey },
+              '/market/plugins'
+            )}
+            icon={pkg.icon ?? icon}
+            {...pluginCardCopy(pkg, language)}
+            mentions={packageKey === linkeeMemConnection.serverName ? [] : mentionsFor(packageKey)}
+            loading={pluginMentions?.loading}
+          />
+        ];
+      })
+    : shortcuts;
+  const loadingCards =
+    (loadingRecent && !reportStartupPending) || (active && recommended && directory.isLoading);
   return (
     <div className="home-welcome" data-inline-composer={composer ? true : undefined}>
       <div className="home-welcome-content">
         <div className="home-welcome-compose">
           <div className="home-welcome-title">
             <h1>{interfaceCopy('今天，想做点什么？')}</h1>
-            {loadingRecent && !reportStartupPending && (
+            {loadingCards && (
               <span
                 className="home-welcome-loading"
                 role="status"
@@ -233,54 +256,22 @@ export function HomeWelcome({
           </div>
           {composer}
         </div>
-        {!loadingRecent && (
+        {active && recommended && directory.isError && (
+          <LoadFailure title={interfaceCopy('插件目录加载失败')} onRetry={directory.refetch} />
+        )}
+        {active && !loadingRecent && hasRecentSessionPlugins && executionCatalog.isError && (
+          <LoadFailure
+            title={interfaceCopy('插件状态读取失败')}
+            onRetry={executionCatalog.refetch}
+          />
+        )}
+        {cards.length > 0 && (
           <section className="home-apps" aria-labelledby={heading}>
             <h2 id={heading}>{interfaceCopy(recommended ? '推荐应用' : '最近常用')}</h2>
-            {active && hasRecentSessionPlugins && executionCatalog.isError && (
-              <LoadFailure
-                title={interfaceCopy('插件状态读取失败')}
-                onRetry={executionCatalog.refetch}
-              />
-            )}
             <nav aria-label={interfaceCopy('首页快捷入口')}>
               <div className="capability-list-section">
                 <ul className="capability-list" data-layout={mode === 'list' ? 'list' : 'grid'}>
-                  {recommended ? (
-                    <>
-                      {recommendedPlugins.map(({ packageKey, name, icon }) => {
-                        const pkg = packages.get(packageKey);
-                        return (
-                          <HomeCapabilityCard
-                            key={packageKey}
-                            name={pkg ? pluginName(pkg, language) : interfaceCopy(name)}
-                            href={capabilityHref(
-                              new URLSearchParams(),
-                              { plugin: packageKey },
-                              '/market/plugins'
-                            )}
-                            icon={pkg?.icon ?? icon}
-                            {...pluginCardCopy(pkg, language)}
-                            mentions={mentionsFor(packageKey)}
-                            loading={pluginMentions?.loading}
-                          />
-                        );
-                      })}
-                      {memoryPlugin && (
-                        <HomeCapabilityCard
-                          name={pluginName(memoryPlugin, language)}
-                          href={capabilityHref(
-                            new URLSearchParams(),
-                            { plugin: memoryPlugin.packageKey },
-                            '/market/plugins'
-                          )}
-                          icon={memoryPlugin.icon ?? memoryIcon}
-                          {...pluginCardCopy(memoryPlugin, language)}
-                        />
-                      )}
-                    </>
-                  ) : (
-                    shortcuts
-                  )}
+                  {cards}
                 </ul>
               </div>
             </nav>

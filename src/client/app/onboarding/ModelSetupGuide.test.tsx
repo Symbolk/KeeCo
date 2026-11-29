@@ -82,7 +82,7 @@ it('keeps a preset key draft after going back to personal choices', () => {
   expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('draft-not-submitted');
 });
 
-it('accepts the enterprise HTTPS address typed into first use and starts the host authorization', async () => {
+it('accepts a complete enterprise invitation and rejects a bare service address', async () => {
   const origin = 'https://enterprise.example.test';
   const request = vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (path) => {
     if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
@@ -97,11 +97,23 @@ it('accepts the enterprise HTTPS address typed into first use and starts the hos
   });
   mount();
   fireEvent.click(screen.getByRole('button', { name: '连接企业资源' }));
-  fireEvent.change(screen.getByLabelText('企业地址或邀请链接'), {
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '使用已有邀请' }));
+  const input = screen.getByLabelText('连接码或企业邀请');
+  fireEvent.change(input, {
     target: { value: origin + '/' }
   });
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
-  expect(await screen.findByRole('link', { name: '登录并确认' })).toBeTruthy();
+  expect(screen.getByText('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。')).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+
+  fireEvent.change(input, {
+    target: { value: origin + '/device/authorize#enterprise=ABCD-EFGH-JKMN' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  expect((await screen.findByRole('link', { name: '登录并确认' })).getAttribute('href')).toBe(
+    origin + '/device/authorize#code=ABCD-1234-EFGH-5678&enterprise=ABCD-EFGH-JKMN'
+  );
   expect(request).toHaveBeenCalledWith('/api/v1/account/connection/authorization/start', {
     method: 'POST',
     body: { origin }

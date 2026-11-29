@@ -1698,6 +1698,8 @@ export async function startPersonalLocal(
   config: AppConfig,
   options: PersonalLocalOptions = {}
 ): Promise<PersonalLocalRuntime> {
+  const repositoryOAuthConfigs = loadRepositoryOAuthFile(config.repositoryOAuthFile);
+  const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
   // Background work rechecks the authority of durable runs. It must not
   // inherit the SQLite commit guards of the request that wakes it.
   const runInHostContext = AsyncLocalStorage.snapshot();
@@ -2918,12 +2920,12 @@ export async function startPersonalLocal(
           list: (input) => runtime.context.localRepositoryPushes.list(input)
         }
       : undefined;
-    const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
     await runtime.composition.mount({
       name: '@keeco/plugins/github',
       plugin: createGithubProviderPlugin({
         ...repositoryDns,
         ...options.repositoryHosting?.github,
+        ...(repositoryOAuthConfigs.github && { oauth: repositoryOAuthConfigs.github }),
         submissions,
         ...(clone && cloneJobs ? { clone, cloneJobs } : {}),
         ...(push ? { push } : {})
@@ -2934,6 +2936,7 @@ export async function startPersonalLocal(
       plugin: createGiteeProviderPlugin({
         ...repositoryDns,
         ...options.repositoryHosting?.gitee,
+        ...(repositoryOAuthConfigs.gitee && { oauth: repositoryOAuthConfigs.gitee }),
         submissions,
         ...(clone && cloneJobs ? { clone, cloneJobs } : {}),
         ...(push ? { push } : {})
@@ -10276,6 +10279,7 @@ export async function startPersonalLocal(
       db: database,
       store: sessions.store,
       admission: sessions.admission,
+      sessionContext,
       delegations: sessions.delegations,
       resourceStore: sessionResources,
       sessions: sessionService,
@@ -10879,7 +10883,13 @@ export async function startPersonalLocal(
     });
   }
   registerConnectorRoutes(app, {
-    repositoryOAuth: { configs: loadRepositoryOAuthFile(config.repositoryOAuthFile) },
+    repositoryOAuth: {
+      configs: repositoryOAuthConfigs,
+      hosting: {
+        github: { ...repositoryDns, ...options.repositoryHosting?.github },
+        gitee: { ...repositoryDns, ...options.repositoryHosting?.gitee }
+      }
+    },
     connections,
     projects,
     resolveActor: (request) => request.localActor,

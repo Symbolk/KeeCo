@@ -7,6 +7,8 @@ import {
 } from '@keeco/connections';
 import {
   createRepositoryHostingConnector,
+  injectUnmanagedRepositoryCredential,
+  repositoryOAuthMode,
   type RepositoryHostingOptions
 } from '@keeco/repository-hosting';
 import { createGithubRepositoryPlugin } from './repository.js';
@@ -43,6 +45,7 @@ export function githubProviderDefinition(
       ? { productApp: { clientId: options.productClientId, clientType: 'public' as const } }
       : {}),
     hooks: {
+      injectCredential: injectUnmanagedRepositoryCredential,
       async refresh({ credential, app, grantedScopes, fetch }) {
         if (!credential || typeof credential !== 'object' || !app) return { kind: 'unavailable' };
         const old = credential as Record<string, unknown>;
@@ -163,7 +166,10 @@ export function createGithubProviderPlugin(
       // 新模型清单面：provider 声明 + 过渡桥连接器。
       ctx.connections.provider(githubProviderDefinition(options));
       ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'github' }));
-      await ctx.plugin(createGithubRepositoryPlugin());
+      // Managed authorization stays on the adapter that checks the installation
+      // on each repository request, including legacy agent operation bindings.
+      if (!repositoryOAuthMode('github', options.oauth))
+        await ctx.plugin(createGithubRepositoryPlugin());
     }
   };
 }

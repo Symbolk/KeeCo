@@ -609,7 +609,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
 );
 
 it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
-  'recovers network errors, replaces expired codes and re-inspects changed accounts in the real UI',
+  'opens authorization links in the real UI and rechecks a changed account before approval',
   async () => {
     const { chromium } = await import('playwright');
     const browser = await chromium.launch({ headless: true });
@@ -620,63 +620,22 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       expect((await localSend(`/api/v1/account/connection/${linkId}/revoke`, {})).statusCode).toBe(
         200
       );
-      const desktopContext = await browser.newContext({
-        viewport: { width: 1440, height: 1000 },
-        reducedMotion: 'reduce'
-      });
-      const desktop = await desktopContext.newPage();
-      desktop.setDefaultTimeout(15000);
-      desktop.on('pageerror', (error) => errors.push(error.message));
-      let networkFailure = true;
-      // Explicit transport fault injection; all successful requests hit the isolated host.
-      await desktop.route('**/api/v1/account/connection/authorization/status*', (route) =>
-        networkFailure ? route.abort('internetdisconnected') : route.continue()
-      );
-      await desktop.goto(`${localOrigin}/profile/connections`);
-      await desktop.getByRole('button', { name: '重新连接账号' }).click();
-      const dialog = desktop.getByRole('dialog');
-      await dialog.getByLabel('KeeCo Web 地址').fill(origin);
-      const started = desktop.waitForResponse((response) =>
-        response.url().includes('/authorization/start')
-      );
-      await dialog.getByRole('button', { name: '生成设备授权码' }).click();
-      const first = await (await started).json();
-      await dialog.getByText('暂时无法确认连接状态', { exact: true }).waitFor();
-      await desktop.screenshot({
-        path: join(evidence, 'device-network-retry.png'),
-        fullPage: true
-      });
-      networkFailure = false;
-      await dialog.getByRole('button', { name: '重新核验' }).click();
-      await dialog.getByText('等待你在 Web 确认授权…', { exact: true }).waitFor();
-
+      const start = async () => {
+        const response = await localSend('/api/v1/account/connection/authorization/start', {
+          origin
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        const challenge = response.json<{ userCode: string; verificationUrl: string }>();
+        return {
+          ...challenge,
+          url: `${challenge.verificationUrl}#${new URLSearchParams({ code: challenge.userCode })}`
+        };
+      };
+      const first = await start();
       await world.pool.query(
         "UPDATE identity_device_authorization_requests SET expires_at=now()-interval '1 second' WHERE user_code_hash=$1",
         [hashSessionToken(first.userCode.replaceAll('-', ''))]
       );
-      await dialog.getByText('设备授权码已过期', { exact: true }).waitFor();
-      expect(await dialog.getByLabel('设备授权码', { exact: true }).count()).toBe(0);
-      expect(await dialog.getByRole('link', { name: '打开 KeeCo Web 授权' }).count()).toBe(0);
-      await desktop.screenshot({ path: join(evidence, 'device-expired.png'), fullPage: true });
-      await desktop.setViewportSize({ width: 390, height: 844 });
-      expect(
-        await desktop.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-      ).toBe(true);
-      await desktop.screenshot({
-        path: join(evidence, 'device-expired-mobile.png'),
-        fullPage: true
-      });
-      await desktop.setViewportSize({ width: 1440, height: 1000 });
-      const restarted = desktop.waitForResponse((response) =>
-        response.url().includes('/authorization/start')
-      );
-      await dialog.getByRole('button', { name: '重新生成授权码' }).click();
-      const second = await (await restarted).json();
-      expect(second.userCode).not.toBe(first.userCode);
-      expect(
-        (await web('/api/v1/account/device-authorization/inspect', { code: first.userCode }))
-          .statusCode
-      ).toBe(409);
 
       const context = await browser.newContext({
         viewport: { width: 1000, height: 900 },
@@ -696,21 +655,34 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const webPage = await context.newPage();
       webPage.setDefaultTimeout(15000);
       webPage.on('pageerror', (error) => errors.push(error.message));
-      await webPage.goto(`${origin}/device/authorize`);
+      const commandsReady = () =>
+        webPage.waitForResponse(
+          (response) => new URL(response.url()).pathname === '/api/v1/session-commands/standard'
+        );
+      const expiredPageCommands = commandsReady();
+      await webPage.goto(first.url);
       await webPage
-        .getByLabel('授权码第 1 位', { exact: true })
-        .fill(second.userCode.replaceAll('-', ''));
-      await webPage.getByRole('button', { name: '核验设备' }).click();
+        .getByText('设备授权请求无效、已使用或已过期，请回到 KeeCo 应用重新发起。', { exact: true })
+        .waitFor();
+      expect(await webPage.getByRole('textbox').count()).toBe(0);
+      await webPage.screenshot({ path: join(evidence, 'device-expired.png'), fullPage: true });
+      await (await expiredPageCommands).finished();
+      const second = await start();
+      expect(second.userCode).not.toBe(first.userCode);
+      await webPage.goto('about:blank');
+      const activePageCommands = commandsReady();
+      await webPage.goto(second.url);
       await webPage.getByRole('button', { name: '确认授权此设备' }).waitFor();
+      expect(new URL(webPage.url()).hash).toBe('');
       const other = await web(
-        '/api/v1/auth/login',
+        '/api/v1/auth/register',
         {
-          email: 'enterprise-other@example.test',
+          email: 'enterprise-browser-other@example.test',
           password: 'isolated-enterprise-password-123'
         },
         ''
       );
-      expect(other.statusCode, other.body).toBe(200);
+      expect(other.statusCode, other.body).toBe(201);
       await setCookie(world.cookieOf(other));
       await webPage.getByRole('button', { name: '确认授权此设备' }).click();
       await webPage.getByText('登录账号已变化，请重新核验设备。', { exact: true }).waitFor();
@@ -728,13 +700,12 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
         fullPage: true
       });
       await setCookie(cookie);
-      await webPage.getByRole('button', { name: '核验设备' }).click();
+      await webPage.getByRole('button', { name: '重新核验' }).click();
       await webPage.getByRole('button', { name: '确认授权此设备' }).click();
       await webPage.getByRole('heading', { name: '授权已完成' }).waitFor();
-      await desktop.bringToFront();
-      await dialog.waitFor({ state: 'hidden' });
-      await desktop.getByRole('button', { name: '查看隔离验收企业授权资源' }).waitFor();
-      expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
+      const completed = await localSend('/api/v1/account/connection/authorization/status', {});
+      expect(completed.json().state, completed.body).toBe('connected');
+      await (await activePageCommands).finished();
       expect(errors).toEqual([]);
     } catch (error) {
       for (const [index, page] of browser

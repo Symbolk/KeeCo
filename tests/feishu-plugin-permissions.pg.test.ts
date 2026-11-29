@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { channelCredentialKey } from '@keeco/channels';
+import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'))(
@@ -127,12 +128,32 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         expect((await call(page + '?identity=' + newEntityId())).statusCode).toBe(404);
         const encrypted = new SecretsBox({ masterKey: world.config.secrets!.masterKey! }).encrypt(
           'directory-key',
-          new TextEncoder().encode('enterprise-auth-secret')
+          new TextEncoder().encode('platform-oauth-secret')
+        );
+        const loginHost = await world.pool.query<{ id: string }>(
+          "UPDATE platform_login_hosts SET feishu_enabled=true WHERE hostname='localhost' RETURNING id"
         );
         await world.pool.query(
-          "INSERT INTO enterprise_auth_settings(tenant_id,provider,enabled,corp_id,client_id,client_secret_sealed) VALUES ($1,'feishu',true,'directory-tenant','cli_directory',$2)",
-          [tenantId, encrypted]
+          `INSERT INTO platform_oauth_settings(host_id,provider,enabled,client_id,client_secret_sealed,redirect_uri)
+           VALUES ($1,'feishu',true,'cli_directory',$2,'https://localhost/auth/callback/feishu')`,
+          [loginHost.rows[0]!.id, encrypted]
         );
+        await world.pool.query(
+          "INSERT INTO enterprise_auth_settings(tenant_id,provider,enabled,corp_id) VALUES ($1,'feishu',true,'directory-tenant')",
+          [tenantId]
+        );
+        expect((await call('/api/center/v1/auth/feishu/config')).json()).toEqual({ enabled: true });
+        const account = await call(page + '?view=account');
+        expect(account.statusCode, account.body).toBe(200);
+        expect(account.json()).toMatchObject({
+          identities: [],
+          selectedId: null,
+          account: null,
+          features: [],
+          platform: { status: 'unconnected' }
+        });
+        expect((await call(page + '?view=account&identity=directory')).statusCode).toBe(404);
+        expect(send).toHaveBeenCalledTimes(2);
         send.mockImplementation(async (request) => {
           const endpoint = new URL(request.url).pathname;
           if (endpoint.endsWith('/internal')) {
@@ -168,6 +189,82 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         expect(send).toHaveBeenCalledTimes(7);
       } finally {
         prepared.mockRestore();
+      }
+    } finally {
+      await world.close();
+    }
+  }
+);
+
+it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'))(
+  'reads a personal Feishu plugin status using a Feishu sign-in session and logs failed reads',
+  { timeout: 120000 },
+  async () => {
+    const world = await cloudCredentialWorld();
+    try {
+      const accounts = new AccountIdentityService(world.pool, {
+        sessionTtlMs: 60000,
+        rememberMeTtlMs: 120000,
+        throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 1000 })
+      });
+      const { login } = await accounts.authenticateFeishu(
+        {
+          clientId: 'cli_login',
+          openId: 'test-feishu-user',
+          externalOrg: 'test-enterprise',
+          email: 'feishu-plugin-user@example.test',
+          displayName: 'Feishu Sign-in'
+        },
+        { ip: null, userAgent: null },
+        { kind: 'register' }
+      );
+      const call = (url: string, payload?: object) =>
+        world.app.inject({
+          url,
+          headers: {
+            cookie: world.cookieName + '=' + login.token,
+            'x-keeco-credential-audience': 'use',
+            host: 'localhost',
+            origin: 'http://localhost'
+          },
+          ...(payload ? { method: 'POST' as const, payload } : {})
+        });
+      const root = '/api/v1/standard-plugins';
+      const added = await call(root + '/builtins/feishu/install', {});
+      expect(added.statusCode, added.body).toBe(200);
+      const { installation, revision } = (await call(root + '/installations'))
+        .json()
+        .find(
+          (row: { revision: { packageKey: string } }) =>
+            row.revision.packageKey === '@keeco/plugins/feishu'
+        );
+      const path = root + '/installations/' + installation.id;
+      const enabled = await call(path + '/enable', {
+        expectedControlVersion: installation.controlVersion,
+        approvedDigest: revision.digest
+      });
+      expect(enabled.statusCode, enabled.body).toBe(200);
+      const status = path + '/feishu-permissions?view=account';
+      const response = await call(status);
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toMatchObject({ identities: [], account: null });
+
+      await call(path + '/disable', { expectedControlVersion: enabled.json().controlVersion });
+      const warn = vi.spyOn(world.app.log, 'warn');
+      try {
+        const failed = await call(status);
+        expect(failed.statusCode).toBe(503);
+        expect(warn).toHaveBeenCalledWith(
+          {
+            event: 'feishu.account_status.read',
+            requestId: failed.headers['x-request-id'],
+            statusCode: 503,
+            durationMs: expect.any(Number)
+          },
+          'Feishu account status read failed or was slow'
+        );
+      } finally {
+        warn.mockRestore();
       }
     } finally {
       await world.close();

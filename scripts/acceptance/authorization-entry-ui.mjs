@@ -283,22 +283,19 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       `${width}: shared service form retries catalog in place and clears credentials only after successful explicit submission`
     );
     await page.goto(`${origin}/__auth?view=local`);
-    await page.getByRole('button', { name: '生成设备授权码' }).click();
     await page.getByRole('button', { name: '重新核验' }).waitFor();
     await screenshot('local-device-error');
     await page.getByRole('button', { name: '重新核验' }).click();
     await page.waitForFunction(() => window.__completed === 1);
     assert.equal(starts, 1);
     report.checks.push(`${width}: device status retry retains the same challenge`);
-    await page.goto(`${origin}/__auth?view=device`);
-    await page.getByLabel('授权码第 1 位', { exact: true }).fill('ABCD1234EFGH5678');
-    await page.getByRole('button', { name: '核验设备' }).focus();
-    await page.keyboard.press('Enter');
+    await page.goto(`${origin}/__auth?view=device#code=ABCD-1234-EFGH-5678`);
     await page.getByRole('button', { name: '确认授权此设备' }).waitFor();
     assert.equal(inspections, 1);
     assert.equal(approvals, 0);
     await screenshot('device-confirm');
-    await page.getByRole('button', { name: '确认授权此设备' }).click();
+    await page.getByRole('button', { name: '确认授权此设备' }).focus();
+    await page.keyboard.press('Enter');
     await page.getByRole('heading', { name: '授权已完成' }).waitFor();
     assert.equal(approvals, 1);
     report.checks.push(

@@ -17,6 +17,9 @@ appId: com.keeco.desktop
 productName: KeeCo
 icon: ../../public/keeco.png
 copyright: Copyright © KeeCo
+protocols:
+  - name: KeeCo device connection
+    schemes: [keeco-device]
 
 directories:
   output: release

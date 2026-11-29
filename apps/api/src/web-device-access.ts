@@ -3,6 +3,7 @@ import { accountConnectionCard } from '@keeco/contracts';
 import { z } from 'zod';
 import { isEntityId } from '@keeco/ids';
 import type { AccountIdentityStorePort, DeviceTrustPort, PgDeviceAccess } from '@keeco/identity';
+import { sameOrigin } from './management-credentials.js';
 
 export function registerWebDeviceAccess(
   app: FastifyInstance,
@@ -40,8 +41,7 @@ export function registerWebDeviceAccess(
     };
   });
   app.post('/api/v1/account/device-access/:id/revoke', async (request, reply) => {
-    if (request.headers.origin !== `${request.protocol}://${request.host}`)
-      return reply.code(403).send();
+    if (!sameOrigin(request)) return reply.code(403).send();
     const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
     if (!principal) return reply.code(401).send();
     const { id } = request.params as { id: string };
@@ -61,11 +61,14 @@ export function registerWebDeviceAccess(
   });
   app.post('/api/v1/account/device-access', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
-    const origin = `${request.protocol}://${request.host}`;
-    if (request.headers.origin !== origin)
-      return reply
-        .code(403)
-        .send({ error: { code: 'origin_mismatch', message: '请在当前 Web 页面授权设备。' } });
+    if (!sameOrigin(request))
+      return reply.code(403).send({
+        error: {
+          code: 'origin_mismatch',
+          message: '无法核对当前网页地址，请使用 KeeCo 的 HTTPS 访问地址后重试。'
+        }
+      });
+    const origin = new URL(`${request.protocol}://${request.host}`).origin;
     const token = deps.readCookie(request);
     const principal = token ? await deps.accounts.resolve(token) : null;
     if (!token || !principal)

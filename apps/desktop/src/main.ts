@@ -1,4 +1,9 @@
-import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
+import {
+  desktopCompanionPreferencesSchema,
+  desktopConnectionLink,
+  desktopConnectionProtocol,
+  readDesktopConnectionLink
+} from '@keeco/contracts';
 import { CompanionSystemNotifications } from './companion-notifications.js';
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
 import { createSystemCalendar } from './system-calendar.js';
@@ -247,6 +252,7 @@ class DesktopHost {
   private navigationReady = false;
   private pendingCompanionRoute: string | null = null;
   private pendingAgendaEvent: string | null = null;
+  private pendingConnectionLink: string | null = null;
 
   constructor(args: DesktopArgs) {
     this.args = args;
@@ -1075,6 +1081,7 @@ class DesktopHost {
     this.navigationReady = ready;
     this.flushAgendaNavigation();
     this.flushCompanionNavigation();
+    this.flushConnectionLink();
     for (const item of Menu.getApplicationMenu()?.items ?? []) {
       for (const child of item.submenu?.items ?? []) {
         if (child.id?.startsWith('navigate:')) child.enabled = ready;
@@ -1413,6 +1420,12 @@ class DesktopHost {
       this.assertSender(guard(event));
       return this.windowActivity(this.window!);
     });
+    ipcMain.handle(HOST_IPC.focusWindow, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      if (this.quitting) return;
+      this.focus();
+      if (process.platform === 'darwin' && !app.isActive()) app.focus({ steal: true });
+    });
     ipcMain.handle(HOST_IPC.getPerformance, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));
       if (!performanceSample || Date.now() - measuredAt >= 5000) {
@@ -1657,6 +1670,24 @@ class DesktopHost {
   /* Lifecycle                                                               */
   /* ---------------------------------------------------------------------- */
 
+  receiveConnectionLink(args: readonly string[]): void {
+    for (const arg of args) {
+      const service = readDesktopConnectionLink(arg);
+      if (!service) continue;
+      this.pendingConnectionLink = desktopConnectionLink(service);
+      this.flushConnectionLink();
+      break;
+    }
+  }
+
+  private flushConnectionLink(): void {
+    const window = this.window;
+    const link = this.pendingConnectionLink;
+    if (!this.navigationReady || !link || !window || window.isDestroyed() || this.quitting) return;
+    this.pendingConnectionLink = null;
+    window.webContents.send(HOST_IPC.navigate, link);
+  }
+
   focus(): void {
     const window = this.window;
     if (window === null || window.isDestroyed()) return;
@@ -1874,7 +1905,19 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   const host = new DesktopHost(launchArgs);
-  app.on('second-instance', () => host.focus());
+  host.receiveConnectionLink(process.argv.slice(1));
+  app.on('second-instance', (_event, argv) => {
+    host.receiveConnectionLink(argv);
+    host.focus();
+  });
+  app.on('open-url', (event, url) => {
+    if (!readDesktopConnectionLink(url)) return;
+    event.preventDefault();
+    host.receiveConnectionLink([url]);
+    host.focus();
+  });
+  if (app.isPackaged && !launchArgs.acceptance && process.platform === 'win32')
+    app.setAsDefaultProtocolClient(desktopConnectionProtocol);
   app.on('activate', () => host.show());
   app.on('window-all-closed', () => host.onAllWindowsClosed());
   app.on('before-quit', (event) => host.onBeforeQuit(event));

@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TodoHomeSection } from './TodoHomeSection';
 import { IconButton } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -145,14 +144,8 @@ function HomeSession(props: DesktopHomeProps) {
         locked={Boolean(props.openingText)}
         freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
         workspaceCommands={whiteboard.commands}
+        workspaceCommandError={drawingError}
         prefill={drawingPrefill}
-        attachedTop={
-          drawingError ? (
-            <StatusNotice as="p" tone="error" role="alert">
-              {drawingError}
-            </StatusNotice>
-          ) : undefined
-        }
         session={session}
         agentId={agent?.id}
         agentInstallationId={agent?.installationId}

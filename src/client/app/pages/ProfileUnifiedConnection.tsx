@@ -1,20 +1,21 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
-  ConnectAccountRow,
+  PluginAccountRow,
   PluginConnectionIdentity,
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { desktopConnectionLink } from '@keeco/contracts';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Modal } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { Building2, Cloud, ExternalLink, LineChart, ReceiptText } from 'lucide-react';
+import { Building2, Cloud, ExternalLink, LineChart, Monitor, ReceiptText } from 'lucide-react';
 import './ProfileConnectionsSection.css';
-import { LocalDeviceAuthorization } from '@keeco/plugins/connections/client/LocalDeviceAuthorization';
+import { AccountConnectionDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
 import { DeviceSessionGrants } from './DeviceSessionGrants';
 import { AccountConnectionCode } from './AccountConnectionCode';
@@ -80,7 +81,9 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           error={query.isError}
           action={
             query.isError && (
-              <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
+              <Button variant="outlined" onClick={() => void query.refetch()}>
+                {interfaceCopy('重试')}
+              </Button>
             )
           }
         >
@@ -95,7 +98,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         type="warning"
         title={interfaceCopy('连接暂时无法加载')}
         action={
-          <Button type="text" onClick={() => void query.refetch()}>
+          <Button variant="outlined" onClick={() => void query.refetch()}>
             {interfaceCopy('重试')}
           </Button>
         }
@@ -343,24 +346,42 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
   return (
     <section
       className={summary ? 'account-connection' : undefined}
-      aria-label={summary ? interfaceCopy(cloud ? '授权本地设备' : '企业连接') : undefined}
+      aria-label={summary ? interfaceCopy(cloud ? '设备授权' : '企业连接') : undefined}
     >
       {!summary && (
-        <PluginConnectionSection title={interfaceCopy(cloud ? '授权本地设备' : '企业连接')}>
-          {current.map(renderConnection)}
-          {cloud ? (
-            <ConnectAccountRow
-              centered={!current.length}
-              href="/device/authorize"
-              label={interfaceCopy('授权一台本地设备')}
-            />
-          ) : (
-            <ConnectAccountRow
-              centered={!current.length}
-              label={interfaceCopy('连接企业')}
-              onConnect={beginConnection}
-            />
+        <PluginConnectionSection title={interfaceCopy(cloud ? '设备授权' : '企业连接')}>
+          {cloud && (
+            <PluginAccountRow
+              name={interfaceCopy('当前浏览器')}
+              status={interfaceCopy('已登录')}
+              icon={<Monitor size={20} />}
+            >
+              <Button variant="outlined" href="/profile/devices">
+                {interfaceCopy('管理登录设备')}
+              </Button>
+            </PluginAccountRow>
           )}
+          {current.map(renderConnection)}
+          <div className="account-connection-actions">
+            {cloud ? (
+              <>
+                {window.location.protocol === 'https:' && (
+                  <Button variant="outlined" href={desktopConnectionLink(window.location.origin)}>
+                    {interfaceCopy('连接本机桌面应用')}
+                  </Button>
+                )}
+                <AccountConnectionCode />
+              </>
+            ) : (
+              <Button
+                color={current.length ? 'default' : 'primary'}
+                variant={current.length ? 'outlined' : 'solid'}
+                onClick={beginConnection}
+              >
+                {interfaceCopy('连接企业')}
+              </Button>
+            )}
+          </div>
         </PluginConnectionSection>
       )}
       {summary && current.length === 0 && (
@@ -368,7 +389,6 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           {interfaceCopy('尚未连接企业')}
         </StatusNotice>
       )}
-      {cloud && <AccountConnectionCode />}
       {error && !revokeId && <Alert type="error" title={interfaceCopy(error)} />}
       {notice && <Alert type="success" title={notice} />}
       {summary && current.map(renderConnection)}
@@ -378,7 +398,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         overlaySize="standard"
         footer={
           <>
-            <Button disabled={busy} onClick={() => setRevokeId(null)}>
+            <Button variant="outlined" disabled={busy} onClick={() => setRevokeId(null)}>
               {interfaceCopy('取消')}
             </Button>
             <Button
@@ -412,16 +432,16 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           )}
         </p>
       </Modal>
-      <LocalDeviceAuthorization
-        open={open}
-        initialOrigin={current[0]?.baseUrl ?? ''}
-        onClose={() => setOpen(false)}
-        onConnected={() => {
-          setOpen(false);
-          setNotice('账号已连接');
-          void refresh();
-        }}
-      />
+      {open && (
+        <AccountConnectionDialog
+          open
+          onClose={() => setOpen(false)}
+          onAccountConnected={() => {
+            setOpen(false);
+            setNotice('账号已连接');
+          }}
+        />
+      )}
       {cloud && (
         <DeviceSessionGrants device={sessionDevice} onClose={() => setSessionDevice(null)} />
       )}

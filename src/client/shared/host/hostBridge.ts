@@ -64,6 +64,7 @@ export interface HostBridge {
   onUpdate?(listener: (state: DesktopUpdateState) => void): () => void;
   readonly version: 1;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
+  focusWindow?(): Promise<void>;
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void
   ): () => void;

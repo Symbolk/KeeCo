@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
 import { configSchema } from '@keeco/config';
-import { connectionsListSchema } from '@keeco/contracts';
+import { connectionsListSchema, readConnectionCode } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SecretsError } from '@keeco/secrets';
 import { readResourceIdentity, readResourceAuthenticatedAccount } from '@keeco/identity';
@@ -739,6 +739,28 @@ it('refuses Web authorization without a cookie or from another origin', async ()
   expect(
     (await world.app.inject({ method: 'POST', url: '/api/v1/account/device-access' })).statusCode
   ).toBe(401);
+});
+
+it('issues Web invitations at the canonical origin of a trusted HTTPS proxy', async () => {
+  const request = {
+    method: 'POST' as const,
+    url: '/api/v1/account/device-access',
+    headers: {
+      cookie,
+      host: 'keeco.internal:4310',
+      origin: 'https://keeco.example.test',
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'keeco.example.test:443'
+    }
+  };
+  const issued = await world.app.inject({ ...request, remoteAddress: '127.0.0.1' });
+  expect(issued.statusCode, issued.body).toBe(200);
+  expect(readConnectionCode(issued.json().qrCode)).toMatchObject({
+    kind: 'account',
+    origin: 'https://keeco.example.test'
+  });
+  const refused = await world.app.inject({ ...request, remoteAddress: '192.0.2.10' });
+  expect(refused.statusCode).toBe(403);
 });
 
 it('passes the authenticated Web session to the device connector for current and historical accounts', async () => {

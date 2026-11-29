@@ -36,7 +36,10 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { apiCommand, apiGet, apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
+import {
+  reserveAuthorizationWindow,
+  returnToDesktopAfterAuthorization
+} from '@keeco/shared/authorizationWindow';
 import { feishuAuthorizationUrl } from '@keeco/plugins/feishu/authorization-url';
 
 type Props = {
@@ -121,6 +124,8 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
         query: { view: 'account', identity: id }
       }),
     enabled: !!installationId,
+    // Let the bounded API read surface a transport error instead of pausing indefinitely.
+    networkMode: 'always' as const,
     retry: false as const
   });
   const list = useQuery(reportOptions());
@@ -287,19 +292,23 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
       <PluginConnectionSection title={copy('账号认证')} label={copy('飞书账号')}>
         {!installationId ? (
           <PluginConnectionMessage>{copy('启用插件后可连接账号。')}</PluginConnectionMessage>
-        ) : list.isError ? (
+        ) : list.isPending && list.isFetching ? (
+          <PluginConnectionMessage loading>{copy('正在读取账号状态')}</PluginConnectionMessage>
+        ) : list.isError || list.isPending ? (
           <PluginConnectionMessage
             error
             action={
-              <Button variant="outlined" onClick={() => void list.refetch()}>
+              <Button
+                variant="outlined"
+                loading={list.isFetching}
+                onClick={() => void list.refetch()}
+              >
                 {copy('重试')}
               </Button>
             }
           >
             {copy('无法读取账号状态')}
           </PluginConnectionMessage>
-        ) : list.isPending ? (
-          <PluginConnectionMessage>{copy('正在读取账号状态')}</PluginConnectionMessage>
         ) : (
           <>
             {accounts.map((row) => {
@@ -421,6 +430,7 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
                     onConnected={(row) => {
                       if (!live.current) return;
                       browser.current?.cancel();
+                      returnToDesktopAfterAuthorization();
                       setSelectedId(row.connectionId);
                       void afterConsent(
                         row.connectionId,
@@ -625,9 +635,10 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
           assertActive={() => {
             if (!live.current) throw Error(copy('当前身份已变化，请重新打开插件。'));
           }}
-          onConnected={(id) =>
-            afterConsent(renew.id, id === renew.id ? renew.enableModule : undefined)
-          }
+          onConnected={(id) => {
+            if (id === renew.id) returnToDesktopAfterAuthorization();
+            return afterConsent(renew.id, id === renew.id ? renew.enableModule : undefined);
+          }}
           onClose={() => setRenew(undefined)}
           onSelectCalendar={async () => {}}
         />

@@ -10,7 +10,7 @@ import {
   PrimaryActionButton,
   theme
 } from '@keeco/components/basic';
-import { readConnectionCode, serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
+import { readConnectionCode, type ConnectionCode } from '@keeco/contracts';
 import { ArrowLeft, ScanLine, Check, type LucideIcon } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -63,6 +63,7 @@ export function PersonalWelcomeFlow({
   const [checking, setChecking] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState('');
   const [connectionValue, setConnectionValue] = useState('');
+  const [showInvitationForm, setShowInvitationForm] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [connection, setConnection] = useState<ConnectionCode | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -100,6 +101,7 @@ export function PersonalWelcomeFlow({
     onInteract?.();
     if (next === 'enterprise' || next === 'device') {
       setConnectionValue('');
+      setShowInvitationForm(false);
       setConnectionError('');
       setConnectionStatus('');
     }
@@ -300,82 +302,93 @@ export function PersonalWelcomeFlow({
                   <li>{interfaceCopy('扫描二维码，或粘贴设备名片内容')}</li>
                 </ol>
               )}
-              <form
-                className="personal-welcome-connect-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setConnectionError('');
-                  if (!connectionValue.trim() && nativeCodeScanner()) {
-                    setScanning(true);
-                    return;
-                  }
-                  try {
-                    const value = connectionValue.trim();
-                    const code =
-                      step === 'enterprise' && /^https:\/\/[^/?#]+\/?$/iu.test(value)
-                        ? serviceConnectionCard(value)
-                        : value;
-                    setConnection(readConnectionCode(code));
-                  } catch {
-                    setConnectionError('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。');
-                  }
-                }}
-              >
-                <label htmlFor="welcome-connection">
-                  {interfaceCopy(step === 'enterprise' ? '企业地址或邀请链接' : '连接码')}
-                </label>
-                <Input
-                  id="welcome-connection"
-                  size="large"
-                  autoComplete="off"
-                  value={connectionValue}
-                  onChange={(event) => setConnectionValue(event.target.value)}
-                  placeholder={interfaceCopy(
-                    step === 'enterprise' ? '粘贴管理员提供的链接' : '粘贴设备名片内容'
+              {step === 'enterprise' && (
+                <p className="personal-welcome-connection-note">
+                  {interfaceCopy('在 KeeCo 网页发起连接，或使用企业邀请。')}
+                </p>
+              )}
+              {step === 'enterprise' && !showInvitationForm ? (
+                <div className="personal-welcome-actions">
+                  {nativeCodeScanner() && (
+                    <Button type="primary" onClick={() => setScanning(true)}>
+                      {interfaceCopy('扫一扫')}
+                    </Button>
                   )}
-                  suffix={
-                    nativeCodeScanner() ? (
-                      <Button
-                        type="text"
-                        aria-label={interfaceCopy('扫一扫')}
-                        icon={<ScanLine size={18} />}
-                        onClick={() => setScanning(true)}
-                      />
-                    ) : undefined
-                  }
-                />
-                {connectionError && (
-                  <StatusNotice
-                    as="p"
-                    tone="error"
-                    role="alert"
-                    className="personal-welcome-connection-error"
-                  >
-                    {interfaceCopy(connectionError)}
-                  </StatusNotice>
-                )}
-                <PrimaryActionButton
-                  size="large"
-                  block
-                  htmlType="submit"
-                  disabled={checking || (!connectionValue.trim() && !nativeCodeScanner())}
+                  <Button variant="outlined" onClick={() => setShowInvitationForm(true)}>
+                    {interfaceCopy('使用已有邀请')}
+                  </Button>
+                </div>
+              ) : (
+                <form
+                  className="personal-welcome-connect-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setConnectionError('');
+                    if (!connectionValue.trim() && nativeCodeScanner()) {
+                      setScanning(true);
+                      return;
+                    }
+                    try {
+                      setConnection(readConnectionCode(connectionValue));
+                    } catch {
+                      setConnectionError('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。');
+                    }
+                  }}
                 >
-                  {interfaceCopy(
-                    !connectionValue.trim() && nativeCodeScanner()
-                      ? '扫一扫'
-                      : step === 'enterprise'
-                        ? '继续'
-                        : '连接设备'
+                  <label htmlFor="welcome-connection">
+                    {interfaceCopy(step === 'enterprise' ? '连接码或企业邀请' : '连接码')}
+                  </label>
+                  <Input
+                    id="welcome-connection"
+                    size="large"
+                    autoComplete="off"
+                    value={connectionValue}
+                    onChange={(event) => setConnectionValue(event.target.value)}
+                    placeholder={interfaceCopy(
+                      step === 'enterprise' ? '粘贴连接码或企业邀请链接' : '粘贴设备名片内容'
+                    )}
+                    suffix={
+                      nativeCodeScanner() ? (
+                        <Button
+                          type="text"
+                          aria-label={interfaceCopy('扫一扫')}
+                          icon={<ScanLine size={18} />}
+                          onClick={() => setScanning(true)}
+                        />
+                      ) : undefined
+                    }
+                  />
+                  {connectionError && (
+                    <StatusNotice
+                      as="p"
+                      tone="error"
+                      role="alert"
+                      className="personal-welcome-connection-error"
+                    >
+                      {interfaceCopy(connectionError)}
+                    </StatusNotice>
                   )}
-                </PrimaryActionButton>
-              </form>
-              <p className="personal-welcome-connection-note">
-                {interfaceCopy(
-                  step === 'enterprise'
-                    ? '继续后，按企业要求完成身份验证'
-                    : '连接成功后，检查设备资源授权与默认模型'
-                )}
-              </p>
+                  <PrimaryActionButton
+                    size="large"
+                    block
+                    htmlType="submit"
+                    disabled={checking || (!connectionValue.trim() && !nativeCodeScanner())}
+                  >
+                    {interfaceCopy(
+                      !connectionValue.trim() && nativeCodeScanner()
+                        ? '扫一扫'
+                        : step === 'enterprise'
+                          ? '继续'
+                          : '连接设备'
+                    )}
+                  </PrimaryActionButton>
+                </form>
+              )}
+              {step === 'device' && (
+                <p className="personal-welcome-connection-note">
+                  {interfaceCopy('连接成功后，检查设备资源授权与默认模型')}
+                </p>
+              )}
               {connectionStatus && <Alert type="warning" title={interfaceCopy(connectionStatus)} />}
               {connectionStatus && (
                 <div className="personal-welcome-actions">

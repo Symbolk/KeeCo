@@ -381,7 +381,9 @@ describe('AgentInputComposer', () => {
         />
       </AntdApp>
     );
-    expect(screen.getByRole('alert').textContent).toContain('同名智能体');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('同名智能体');
+    expect(alert.closest('[data-agent-composer]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
     expect(submitted).not.toHaveBeenCalled();
@@ -1150,6 +1152,49 @@ describe('AgentInputComposer', () => {
       screen.getByRole('menuitemradio', { name: '自定义模型，供应商：测试服务' }).textContent
     ).not.toContain('文本输入');
   });
+
+  it.each(['full', 'single'] as const)(
+    'places a retired model notice above the %s project toolbar and keeps the draft when changing models',
+    async (actionLayout) => {
+      const onModelChange = vi.fn();
+      const onSubmit = vi.fn();
+      const props: AgentInputComposerProps = {
+        actionLayout,
+        value: '继续整理发布说明',
+        contextControls: <button type="button">选择项目</button>,
+        onValueChange: vi.fn(),
+        onSubmit,
+        onModelChange,
+        models: [{ modelId: 'replacement', displayName: '可用模型', providerName: '供应商' }]
+      };
+      const { rerender } = render(
+        <AgentInputComposer {...props} modelId="retired" modelExpired submitDisabled />
+      );
+      const notice = screen.getByText('模型已失效', { exact: true });
+      const toolbar = screen.getByRole('group', { name: '会话上下文' });
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '消息输入' });
+      const send = screen.getByRole<HTMLButtonElement>('button', { name: '发送消息' });
+      expect(notice.closest('[data-agent-composer]')).toBeNull();
+      expect(
+        notice.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        toolbar.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(send.disabled).toBe(true);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: '更换模型' }));
+      fireEvent.click(await screen.findByRole('menuitemradio', { name: /^可用模型/ }));
+      expect(onModelChange).toHaveBeenCalledWith('replacement');
+
+      rerender(<AgentInputComposer {...props} modelId="replacement" />);
+      expect(screen.queryByText('模型已失效', { exact: true })).toBeNull();
+      expect(input.value).toBe(props.value);
+      expect(send.disabled).toBe(false);
+    }
+  );
 
   it('preserves a draft and send guard while keeping model recovery in the model menu', async () => {
     const onSubmit = vi.fn();
@@ -1927,8 +1972,12 @@ describe('AgentInputComposer', () => {
     );
 
     const attachments = screen.getByLabelText('本轮附件');
-    expect(within(attachments).getByRole('alert')).toBeTruthy();
-    expect(within(attachments).getByLabelText('论文升级版.doc：暂不支持这种文件格式')).toBeTruthy();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('暂不支持这种文件格式');
+    expect(alert.closest('[data-agent-composer]')).toBeNull();
+    expect(
+      within(attachments).getByRole('button', { name: '移除附件 论文升级版.doc' })
+    ).toBeTruthy();
     const send = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     fireEvent.click(send);

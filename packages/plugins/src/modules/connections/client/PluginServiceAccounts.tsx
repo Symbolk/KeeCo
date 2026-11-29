@@ -315,7 +315,9 @@ export function PluginServiceAccounts({
                               setOpen(true);
                             }}
                           >
-                            {interfaceCopy('重新授权')}
+                            {interfaceCopy(
+                              connection.status === 'active' ? '管理仓库访问' : '重新授权'
+                            )}
                           </Button>
                         )}
                         {remove}
@@ -575,7 +577,17 @@ export function PluginServiceAccounts({
         <Modal
           title={
             <ConnectionDialogTitle mark={ui.icon}>
-              {interfaceCopy(target ? '重新授权' : '连接账号')} · {ui.title}
+              {interfaceCopy(
+                target
+                  ? connections.some(
+                      (item) =>
+                        item.connectionId === target.connectionId && item.status === 'active'
+                    )
+                    ? '管理仓库访问'
+                    : '重新授权'
+                  : '连接账号'
+              )}{' '}
+              · {ui.title}
             </ConnectionDialogTitle>
           }
           open={open}

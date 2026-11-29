@@ -5344,9 +5344,13 @@ async function buildAppCore(
       )
     }
   ]);
+  const repositoryOAuthConfigs = credentialStore
+    ? loadRepositoryOAuthFile(config.repositoryOAuthFile)
+    : {};
+  const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
   if (credentialStore) {
     const repositoryOptions: import('@keeco/repository-hosting').RepositoryHostingOptions = {
-      ...repositoryDnsOptions(config.repositoryDnsServers),
+      ...repositoryDns,
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
       ...(projectRepositories ? { push: projectRepositories } : {}),
       ...(projectRepositoryClones
@@ -5361,14 +5365,16 @@ async function buildAppCore(
       name: '@keeco/plugins/github',
       plugin: createGithubProviderPlugin({
         ...options.repositoryHosting?.github,
-        ...repositoryOptions
+        ...repositoryOptions,
+        ...(repositoryOAuthConfigs.github && { oauth: repositoryOAuthConfigs.github })
       })
     });
     await composition.mount({
       name: '@keeco/plugins/gitee',
       plugin: createGiteeProviderPlugin({
         ...options.repositoryHosting?.gitee,
-        ...repositoryOptions
+        ...repositoryOptions,
+        ...(repositoryOAuthConfigs.gitee && { oauth: repositoryOAuthConfigs.gitee })
       })
     });
   }
@@ -8467,7 +8473,13 @@ async function buildAppCore(
       // sealed in the credential seam.
       if (connectionService) {
         registerConnectorRoutes(app, {
-          repositoryOAuth: { configs: loadRepositoryOAuthFile(config.repositoryOAuthFile) },
+          repositoryOAuth: {
+            configs: repositoryOAuthConfigs,
+            hosting: {
+              github: { ...repositoryDns, ...options.repositoryHosting?.github },
+              gitee: { ...repositoryDns, ...options.repositoryHosting?.gitee }
+            }
+          },
           connections: connectionService,
           projects: new PgProjects(pool),
           readToken: readConnectionToken,

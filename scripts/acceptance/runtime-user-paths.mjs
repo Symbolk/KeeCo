@@ -408,14 +408,17 @@ async function runAcceptance() {
       { key: draftKey, id: small.id }
     );
     await page.goto(origin + '/session/' + fallbackSession);
-    await page.getByText('模型已失效', { exact: true }).first().waitFor();
+    const composer = page.getByRole('region', { name: '消息输入区', exact: true });
+    const composerNotice = page.locator('.keeco-composer-alert');
+    await composerNotice.getByText('模型已失效', { exact: true }).waitFor();
+    assert.equal(await composer.getByText('模型已失效', { exact: true }).count(), 0);
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert.equal(
       await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key)).modelId, draftKey),
       small.id
     );
     report.checks.push(
-      '供应商停用后原位提示失效，自动跳过并完成调用，智能体和工作流原固定版本保留'
+      '路由设置标记失效候选，会话提示位于输入框外，自动跳过失效模型并保留智能体和工作流的固定版本'
     );
   }
   if (routingOnly) {

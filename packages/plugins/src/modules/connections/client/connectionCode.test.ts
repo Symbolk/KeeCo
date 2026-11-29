@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import {
   readConnectionCode,
   enterpriseInvitationUrl,
+  desktopConnectionLink,
+  readDesktopConnectionLink,
   deviceConnectionCard,
   serviceConnectionCard
 } from '@keeco/contracts';
@@ -40,6 +42,19 @@ it('round trips an enterprise invitation in a fragment, not the server query', (
     origin: 'https://company.example',
     code: 'ABCD-EFGH-JKMN'
   });
+});
+it('accepts only an HTTPS service origin in desktop launch links', () => {
+  const origin = 'https://company.example';
+  const link = desktopConnectionLink(origin);
+  expect(readDesktopConnectionLink(link)).toBe(origin);
+  expect([...new URL(link).searchParams.keys()]).toEqual(['origin']);
+  expect(readDesktopConnectionLink(link + '&code=unrelated')).toBeUndefined();
+  expect(readDesktopConnectionLink(link + '&origin=https://different.example')).toBeUndefined();
+  expect(readDesktopConnectionLink(link + '#fragment')).toBeUndefined();
+  expect(readDesktopConnectionLink(link.replace('://connect?', '://other?'))).toBeUndefined();
+  expect(
+    readDesktopConnectionLink('keeco-device://connect?origin=http://company.example')
+  ).toBeUndefined();
 });
 it.each([
   'http://company.example',

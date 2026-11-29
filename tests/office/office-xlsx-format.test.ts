@@ -3387,6 +3387,29 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageConsistent(archive);
   });
 
+  test.each([false, true])(
+    'maintains cache records relationships with surviving user: %s',
+    (shared) => {
+      const engine = new XlsxFormatEngine();
+      const base = pivotWorkbook({
+        owners: shared ? ['Pivot', 'Data'] : ['Pivot'],
+        caches: shared ? [0, 0] : [0],
+        sources: ['Data']
+      });
+      const rels = 'xl/pivotCache/_rels/pivotCacheRecords1.xml.rels';
+      const relationships = bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+      const source = new OoxmlPackage(base).replaceParts({ [rels]: relationships });
+      const result = engine.apply(source, [
+        { type: 'deleteSheet', sheetId: sheetIdOf(source, 'Pivot') }
+      ]);
+      const archive = new OoxmlPackage(result.document);
+      expect(archive.has(rels)).toBe(shared);
+      expect(archive.has('xl/pivotCache/pivotCacheRecords1.xml')).toBe(shared);
+      if (shared) expect(archive.part(rels)).toEqual(relationships);
+      expectPackageConsistent(archive);
+    }
+  );
+
   test("deletes a worksheet whose pivot table is the cache's last user", () => {
     const engine = new XlsxFormatEngine();
     // Pivot (sheet1) owns the only pivot table, sourced from Data (sheet9).

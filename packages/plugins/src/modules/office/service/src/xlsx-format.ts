@@ -2312,7 +2312,11 @@ function pivotCacheClosure(archive: OoxmlPackage, definition: string): string[] 
     const part = target.startsWith('/')
       ? posix.normalize(target).slice(1)
       : posix.normalize(posix.join(directory, target));
-    if (archive.has(part)) closure.add(part);
+    if (archive.has(part)) {
+      closure.add(part);
+      const partRels = relsFor(part);
+      if (archive.has(partRels)) closure.add(partRels);
+    }
   }
   return [...closure];
 }

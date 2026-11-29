@@ -3559,9 +3559,10 @@ describe('XLSX worksheet structure edits', () => {
     const before = new OoxmlPackage(source);
     expectPackageConsistent(before);
     const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    // Data is the cache's source, so it stays while the cache does; Pivot owns
-    // the only pivot table and is a plain sheet otherwise.
-    expect(inspected[0]!.deleteBlocked).toBe(true);
+    // Data is the cache's source; deleting it keeps the cache as a historical
+    // snapshot, so it no longer blocks. Pivot owns the only pivot table and
+    // is a plain sheet otherwise.
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
     expect(inspected[1]).not.toHaveProperty('deleteBlocked');
 
     const result = engine.apply(source, [
@@ -3600,10 +3601,10 @@ describe('XLSX worksheet structure edits', () => {
     });
     const before = new OoxmlPackage(source);
     expectPackageConsistent(before);
-    // Data owns a pivot table over the same cache it sources, so Data stays
-    // while that pivot table does; Pivot is a plain sheet.
+    // Data owns a pivot table over the same cache it sources; the source
+    // delete keeps the cache as a snapshot, so neither sheet is blocked.
     const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    expect(inspected[0]!.deleteBlocked).toBe(true);
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
     expect(inspected[1]).not.toHaveProperty('deleteBlocked');
 
     const result = engine.apply(source, [
@@ -3627,19 +3628,67 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
-  test('refuses to delete a worksheet a surviving pivot cache still sources', () => {
+  test('deletes a worksheet a surviving pivot cache still sources', () => {
     const engine = new XlsxFormatEngine();
-    // Pivot owns a pivot table whose cache sources Data. Deleting Data would
-    // strand the cache's source, and the cache outlives Data (Pivot keeps it),
-    // so the delete is refused with the pivot reason instead of leaving a
-    // cache pointing at a sheet that is gone.
+    // Pivot owns a pivot table whose cache sources Data. Deleting Data keeps
+    // the cache - definition, records, both `.rels` and the workbook
+    // registration - exactly as it was (#378): the source text becomes a
+    // historical snapshot, the way Excel leaves a pivot table showing its last
+    // data after its source worksheet is deleted, with refresh reporting the
+    // broken source instead of succeeding silently.
     const source = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+    const before = new OoxmlPackage(source);
+    expectPackageConsistent(before);
     const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    expect(inspected[0]!.deleteBlocked).toBe(true);
-    expect(String(inspected[0]!.deleteReason)).toContain('透视');
-    expect(() =>
-      engine.apply(source, [{ type: 'deleteSheet', sheetId: sheetIdOf(source, 'Data') }])
-    ).toThrow(/pivot cache/i);
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [
+      { type: 'deleteSheet', sheetId: sheetIdOf(source, 'Data') }
+    ]);
+    const archive = new OoxmlPackage(result.document);
+    expectPackageConsistent(archive);
+    // Everything the surviving pivot table needs stays byte-identical,
+    // including the source text that now names a deleted sheet.
+    for (const part of [
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/pivotTables/_rels/pivotTable1.xml.rels',
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels',
+      'xl/pivotCache/pivotCacheRecords1.xml'
+    ])
+      expect(archive.part(part), `${part} stays verbatim`).toEqual(before.part(part));
+    expect(
+      new TextDecoder().decode(archive.part('xl/pivotCache/pivotCacheDefinition1.xml'))
+    ).toContain('sheet="Data"');
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain(
+      '<pivotCache cacheId="1" r:id="rIdCache1"/>'
+    );
+    // The stale source text never resurfaces as a phantom blocker: another
+    // rename follows the live sheets, and deleting the last pivot table user
+    // afterwards recycles the whole cache.
+    const renamed = engine.apply(result.document, [
+      { type: 'renameSheet', sheetId: sheetIdOf(result.document, 'Pivot'), name: 'Report' }
+    ]);
+    expect(
+      (renamed.metadata.sheets as Array<Record<string, unknown>>).some(
+        (sheet) => sheet['name'] === 'Report'
+      )
+    ).toBe(true);
+    expect(
+      new TextDecoder().decode(
+        new OoxmlPackage(renamed.document).part('xl/pivotCache/pivotCacheDefinition1.xml')
+      )
+    ).toContain('sheet="Data"');
+    const recycled = engine.apply(renamed.document, [
+      { type: 'deleteSheet', sheetId: sheetIdOf(renamed.document, 'Report') }
+    ]);
+    const finalArchive = new OoxmlPackage(recycled.document);
+    expect(finalArchive.names()).not.toContain('xl/pivotCache/pivotCacheDefinition1.xml');
+    expect(finalArchive.names()).not.toContain('xl/pivotCache/pivotCacheRecords1.xml');
+    expect(new TextDecoder().decode(finalArchive.part('xl/workbook.xml'))).not.toContain(
+      'pivotCaches'
+    );
+    expectPackageConsistent(finalArchive);
   });
 
   /** Data (s5, sheet9.xml) owns a drawing with a chart that names Data and

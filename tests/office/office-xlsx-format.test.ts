@@ -3947,6 +3947,10 @@ describe('XLSX worksheet structure edits', () => {
           '<c r="A1"><f>SUM(Data!A1:A2)</f><v>30</v></c>' +
           '<c r="B1"><f>Data!A1*2</f><v>20</v></c>' +
           '<c r="C1" t="str"><f>"x #REF! y"</f><v>x #REF! y</v></c>' +
+          // An external workbook reference keeps the deleted sheet's name by
+          // design: the state must come from the calculation, never from the
+          // formula text mentioning the deleted name.
+          '<c r="D1"><f>[1]Data!A1</f><v>99</v></c>' +
           '</row>' +
           '<row r="2">' +
           '<c r="A2"><f>A1+1</f><v>31</v></c>' +
@@ -4000,6 +4004,15 @@ describe('XLSX worksheet structure edits', () => {
           calculation: 'calculated',
           calculationMismatch: true,
           formula: 'SUM(A1:A1)'
+        }),
+        // The external reference keeps mentioning the deleted sheet's name
+        // yet stays deferred with its reason: the state is not inferred from
+        // the formula text, and the stale cache is flagged, not trusted.
+        expect.objectContaining({
+          cell: 'D1',
+          calculation: 'deferred',
+          calculationReason: expect.any(String),
+          formula: '[1]Data!A1'
         })
       ])
     );
@@ -4014,6 +4027,47 @@ describe('XLSX worksheet structure edits', () => {
     expect(xml).toContain('<c r="A1" t="e"><f>SUM(#REF!A1:A2)</f><v>#REF!</v></c>');
     expect(xml).toContain('<c r="A2" t="e"><f>A1+1</f><v>#REF!</v></c>');
     expect(xml).toContain('<c r="B2" t="e"><f>SUM(A1:A1)</f><v>#REF!</v></c>');
+    // A save must not persist the deferred formula's stale cache as a trusted
+    // value; the recalculation request takes over from there.
+    expect(xml).toContain('<c r="D1"><f>[1]Data!A1</f><v/></c>');
+    // Reopened, the file presents the same states through the inspect view:
+    // the written #REF! caches stay definite errors, and the external
+    // reference stays deferred instead of resurrecting its stale cache.
+    const reopened = engine.inspect(saved.document).metadata.sheets![0]! as {
+      cells: Array<Record<string, unknown>>;
+    };
+    expect(reopened.cells).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          cell: 'A1',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          formula: 'SUM(#REF!A1:A2)'
+        }),
+        expect.objectContaining({
+          cell: 'A2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          formula: 'A1+1'
+        }),
+        expect.objectContaining({
+          cell: 'B2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          formula: 'SUM(A1:A1)'
+        }),
+        expect.objectContaining({
+          cell: 'D1',
+          calculation: 'deferred',
+          calculationReason: expect.any(String),
+          formula: '[1]Data!A1'
+        }),
+        expect.objectContaining({ cell: 'E1', value: '7' })
+      ])
+    );
   });
 
   test('rejects a rename atomically when a chart formula cannot be rewritten', () => {

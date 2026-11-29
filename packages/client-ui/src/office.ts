@@ -182,6 +182,9 @@ export interface XlsxSheet {
     rawValue?: string;
     formula?: string;
     calculation?: '' | 'calculated' | 'deferred';
+    /** Present when `calculation` is `deferred`: why the engine could not yet
+     * produce a trustworthy result, shown instead of the stale cached value. */
+    calculationReason?: string;
     format?: XlsxCellFormat;
     truncated?: boolean;
   }[];

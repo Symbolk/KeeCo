@@ -179,6 +179,20 @@ function sumIf(
   return sum;
 }
 
+// IFS selects the first true condition. Later errors and values paired with
+// false conditions do not affect that selection.
+function conditionals(...parameters: unknown[]): unknown {
+  if (parameters.length === 0 || parameters.length % 2 !== 0) return FormulaParser.FormulaError.NA;
+  for (let index = 0; index < parameters.length; index += 2) {
+    const condition = FormulaParser.FormulaHelpers.accept(
+      parameters[index],
+      FormulaParser.Types.BOOLEAN
+    );
+    if (condition) return FormulaParser.FormulaHelpers.accept(parameters[index + 1]);
+  }
+  return FormulaParser.FormulaError.NA;
+}
+
 function conditional(
   parser: ParserContext,
   test: unknown,
@@ -292,7 +306,7 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
           IF: conditional,
           AND: carrying('AND'),
           OR: carrying('OR'),
-          IFS: carrying('IFS'),
+          IFS: conditionals,
           SUM: carrying('SUM'),
           AVERAGE: carrying('AVERAGE'),
           COUNTA: (context: ParserContext, ...parameters: unknown[]) =>

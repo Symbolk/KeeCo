@@ -103,3 +103,29 @@ describe('COUNT and COUNTA reference errors', () => {
     expectNumber('COUNTA("")', '1');
   });
 });
+
+describe('IFS branch selection', () => {
+  test.each([
+    ['IFS(TRUE,7,FALSE,A1)', '7'],
+    ['IFS(FALSE,A1,TRUE,7)', '7'],
+    ['IFS(TRUE,7,A1,8)', '7'],
+    ['IFS(FALSE,#REF!A1,TRUE,7)', '7']
+  ])('ignores errors outside the selected branch in %s', (formula, value) => {
+    expectNumber(formula, value);
+  });
+
+  test.each(['IFS(A1,7,TRUE,8)', 'IFS(TRUE,A1,FALSE,7)'])(
+    'propagates an evaluated error in %s',
+    (formula) => {
+      const result = calculate(formula);
+      expect(result.get('C1')).toEqual({ value: '#REF!', rawValue: '#REF!', type: 'e' });
+      expect(result.deferred.size).toBe(0);
+    }
+  );
+
+  test.each(['IFS(FALSE,7)', 'IFS(TRUE)'])('does not fabricate a result for %s', (formula) => {
+    const result = calculate(formula);
+    expect(result.has('C1')).toBe(false);
+    expect(result.deferred.has('C1')).toBe(true);
+  });
+});

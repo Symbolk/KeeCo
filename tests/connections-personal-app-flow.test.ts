@@ -1,4 +1,5 @@
 import {
+  AuthMethodError,
   ConnectorRegistry,
   EgressService,
   SqliteConnectionCoreStore,
@@ -604,6 +605,101 @@ describe('personal provider app flow over real sqlite (§5/§6)', () => {
       payload: { providerId: 'github', requestedScopes: ['repo'], appId }
     });
     expect(begun.statusCode).toBe(200);
+  });
+
+  // #702：认证方式内部失败（如 GitHub Device Flow 令牌端点返回 404）曾落到通用 500，
+  // 真实原因丢失。路由必须按 AuthMethodError 语义映射状态，并保留 code/message。
+  it('surfaces an auth-method failure as an actionable status instead of a generic 500', async () => {
+    const failing = (error: AuthMethodError) => {
+      const registry = new ConnectorRegistry();
+      registry.provider({
+        id: 'github',
+        title: 'GitHub',
+        appTypes: ['product', 'enterprise', 'personal'],
+        clientTypes: ['public'],
+        authMethods: ['device-code'],
+        scopes: { repo: { title: '仓库', dataClasses: [] } },
+        endpoints: { origins: ['https://github.com'] },
+        hooks: {}
+      });
+      registry.authMethod({
+        id: 'device-code',
+        available: () => true,
+        begin: async () => {
+          throw error;
+        },
+        continue: async () => {
+          throw new Error('must not continue after a failed begin');
+        }
+      });
+      return registry;
+    };
+    const terminal = await assemble(
+      join(dir, 'auth-method-terminal.db'),
+      failing(new AuthMethodError('token_exchange_http_404', '令牌端点返回 404'))
+    );
+    const terminalHttp = routesFor(terminal.host, accountPrincipal);
+    try {
+      // 先登记个人应用：device-code 需要应用才能走到 method.begin（失败点）。
+      const registered = await terminalHttp.inject({
+        method: 'POST',
+        url: '/api/v1/connections/apps',
+        payload: {
+          providerId: 'github',
+          appType: 'personal',
+          clientType: 'public',
+          clientId: 'pub-404'
+        }
+      });
+      expect(registered.statusCode, registered.body).toBe(200);
+      const begun = await terminalHttp.inject({
+        method: 'POST',
+        url: '/api/v1/connections/attempts',
+        payload: { providerId: 'github', requestedScopes: ['repo'] }
+      });
+      // 不是 500：提供方协议失败映射为 502，并保留真实 code 与消息。
+      expect(begun.statusCode).toBe(502);
+      expect((begun.json() as { error: { code: string; message: string } }).error).toEqual({
+        code: 'token_exchange_http_404',
+        message: '令牌端点返回 404'
+      });
+    } finally {
+      await terminalHttp.close();
+      await dispose(terminal);
+    }
+    const transient = await assemble(
+      join(dir, 'auth-method-transient.db'),
+      failing(
+        new AuthMethodError('token_exchange_unavailable', '令牌端点暂不可用，请稍后重试', true)
+      )
+    );
+    const transientHttp = routesFor(transient.host, accountPrincipal);
+    try {
+      const registered = await transientHttp.inject({
+        method: 'POST',
+        url: '/api/v1/connections/apps',
+        payload: {
+          providerId: 'github',
+          appType: 'personal',
+          clientType: 'public',
+          clientId: 'pub-503'
+        }
+      });
+      expect(registered.statusCode, registered.body).toBe(200);
+      const begun = await transientHttp.inject({
+        method: 'POST',
+        url: '/api/v1/connections/attempts',
+        payload: { providerId: 'github', requestedScopes: ['repo'] }
+      });
+      // 可重试失败映射为 503，前端提示稍后重试。
+      expect(begun.statusCode).toBe(503);
+      expect((begun.json() as { error: { code: string } }).error.code).toBe(
+        'token_exchange_unavailable'
+      );
+    } finally {
+      await transientHttp.close();
+      await dispose(transient);
+    }
   });
 });
 

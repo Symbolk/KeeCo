@@ -2775,6 +2775,103 @@ describe('XLSX worksheet structure edits', () => {
     });
   });
 
+  /** `docProps/app.xml` the way Excel writes it: the worksheet titles come
+   * first in `TitlesOfParts`, bounded by the first `HeadingPairs` count, then
+   * the defined-name titles — one of which reads exactly like a worksheet, to
+   * prove the region boundary holds. */
+  function appPropertiesWorkbook(headingCount = 2): Uint8Array {
+    const EXT = 'http://schemas.openxmlformats.org/officeDocument/2006/extended-properties';
+    const VT = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
+    const archive = new OoxmlPackage(referencedWorkbook());
+    return archive.replaceParts({
+      '[Content_Types].xml': bytes(
+        new TextDecoder()
+          .decode(archive.part('[Content_Types].xml'))
+          .replace(
+            '</Types>',
+            '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>'
+          )
+      ),
+      'docProps/app.xml': bytes(
+        `<Properties xmlns="${EXT}" xmlns:vt="${VT}"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><HeadingPairs><vt:vector size="4" baseType="variant"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>${headingCount}</vt:i4></vt:variant><vt:variant><vt:lpstr>Named Ranges</vt:lpstr></vt:variant><vt:variant><vt:i4>3</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size="5" baseType="lpstr"><vt:lpstr>Data</vt:lpstr><vt:lpstr>Summary</vt:lpstr><vt:lpstr>Total</vt:lpstr><vt:lpstr>Data</vt:lpstr><vt:lpstr>Scoped</vt:lpstr></vt:vector></TitlesOfParts></Properties>`
+      )
+    });
+  }
+
+  test('worksheet titles in docProps/app.xml follow the rename past same-named defined titles', () => {
+    const engine = new XlsxFormatEngine();
+    const source = appPropertiesWorkbook();
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    const archive = new OoxmlPackage(result.document);
+    const app = new TextDecoder().decode(archive.part('docProps/app.xml'));
+    const titles = app.slice(app.indexOf('<TitlesOfParts>'));
+    // The worksheet region follows the rename; the defined-name title that
+    // reads exactly like the old sheet name stays put, and so do the counts.
+    expect(titles).toContain('<vt:lpstr>Report</vt:lpstr>');
+    expect(titles).toContain('<vt:lpstr>Summary</vt:lpstr>');
+    expect(titles.match(/<vt:lpstr>Data<\/vt:lpstr>/g)).toHaveLength(1);
+    expect(app).toContain('<vt:i4>2</vt:i4>');
+    expect(app).toContain('<vt:vector size="5" baseType="lpstr">');
+    expectPackageIntact(new OoxmlPackage(source), archive);
+  });
+
+  test.each(['D<!-- split -->ata', 'Da<?split title?>ta', 'Data<!-- split -->'])(
+    'renames the complete app.xml title %s while preserving XML markup',
+    (title) => {
+      const archive = new OoxmlPackage(appPropertiesWorkbook());
+      const xml = new TextDecoder().decode(archive.part('docProps/app.xml'));
+      const source = archive.replaceParts({
+        'docProps/app.xml': bytes(
+          xml.replace('<vt:lpstr>Data</vt:lpstr>', `<vt:lpstr>${title}</vt:lpstr>`)
+        )
+      });
+      const result = new XlsxFormatEngine().apply(source, [
+        { type: 'renameSheet', sheetId: 's5', name: 'R&D' }
+      ]);
+      const updated = new OoxmlPackage(result.document);
+      const expected = xml.replace(
+        '<vt:lpstr>Data</vt:lpstr>',
+        `<vt:lpstr>R&amp;D${title.includes('<?') ? '<?split title?>' : '<!-- split -->'}</vt:lpstr>`
+      );
+      expect(new TextDecoder().decode(updated.part('docProps/app.xml'))).toBe(expected);
+      expectPackageIntact(new OoxmlPackage(source), updated);
+    }
+  );
+
+  test('app.xml title with only a matching text prefix stays byte-identical', () => {
+    const archive = new OoxmlPackage(appPropertiesWorkbook());
+    const xml = new TextDecoder().decode(archive.part('docProps/app.xml'));
+    const original = bytes(
+      xml.replace('<vt:lpstr>Data</vt:lpstr>', '<vt:lpstr>Data<!-- split -->Other</vt:lpstr>')
+    );
+    const source = archive.replaceParts({ 'docProps/app.xml': original });
+    const result = new XlsxFormatEngine().apply(source, [
+      { type: 'renameSheet', sheetId: 's5', name: 'Report' }
+    ]);
+    expect(new OoxmlPackage(result.document).part('docProps/app.xml')).toEqual(original);
+  });
+
+  test('a renamed worksheet title is escaped in docProps/app.xml', () => {
+    const engine = new XlsxFormatEngine();
+    const source = appPropertiesWorkbook();
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'R&D' }]);
+    const app = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('docProps/app.xml')
+    );
+    expect(app).toContain('<vt:lpstr>R&amp;D</vt:lpstr>');
+  });
+
+  test('app.xml whose heading count does not match the workbook stays byte-identical', () => {
+    const engine = new XlsxFormatEngine();
+    const source = appPropertiesWorkbook(3);
+    const result = engine.apply(source, [{ type: 'renameSheet', sheetId: 's5', name: 'Report' }]);
+    // The rename itself succeeds — stale metadata never blocks it — but a
+    // region this engine cannot reconcile is left exactly as it was.
+    expect(new OoxmlPackage(result.document).part('docProps/app.xml')).toEqual(
+      new OoxmlPackage(source).part('docProps/app.xml')
+    );
+  });
+
   test('renames a worksheet in a workbook with charts, tables, pivot caches and external links', () => {
     const engine = new XlsxFormatEngine();
     const source = structuredWorkbook();

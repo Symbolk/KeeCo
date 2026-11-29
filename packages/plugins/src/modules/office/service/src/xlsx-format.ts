@@ -36,6 +36,11 @@ const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
+/** `docProps/app.xml` lists the worksheet titles of the workbook; its `vt:`
+ * vectors come from the document-properties variant-types namespace. */
+const EXTENDED_PROPERTIES =
+  'http://schemas.openxmlformats.org/officeDocument/2006/extended-properties';
+const DOC_PROPS_VT = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
 const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 /** Chart extension parts (treemap, sunburst, histogram, waterfall, funnel and
  * box-and-whisker charts) carry their references in `cx:f`, in a namespace of
@@ -3160,6 +3165,69 @@ function internalFragmentRelationshipIds(source: Uint8Array): Set<string> {
   return ids;
 }
 
+/** Worksheet titles inside `docProps/app.xml`. Producers that follow Excel
+ * list every worksheet name under `TitlesOfParts`, bounded by the first
+ * `HeadingPairs` count, with the defined-name titles behind that region. The
+ * titles are plain names, not addressable references, so they never block a
+ * rename — but leaving them stale would export document metadata announcing a
+ * sheet name that no longer exists. A title is rewritten only when the whole
+ * worksheet region lines up with the workbook position by position and name by
+ * name, so a defined title that reads exactly like the renamed sheet is never
+ * touched, and an `app.xml` this engine cannot reconcile stays byte-identical
+ * instead of being half-patched. */
+function rewriteAppPropertiesSheetTitles(
+  source: Uint8Array,
+  catalog: SheetEntry[],
+  resolve: SheetReferenceResolver
+): Uint8Array {
+  let root: XmlElement;
+  try {
+    root = parseXml(source);
+  } catch {
+    // Unparsable extended properties stay exactly as they are: the part is
+    // metadata, and a rename must not fail or half-write because of it.
+    return source;
+  }
+  if (root.ns !== EXTENDED_PROPERTIES || root.localName !== 'Properties') return source;
+  const heading = directChildren(root, EXTENDED_PROPERTIES, 'HeadingPairs')[0];
+  const titles = directChildren(root, EXTENDED_PROPERTIES, 'TitlesOfParts')[0];
+  if (!heading || !titles) return source;
+  const headingVector = directChildren(heading, DOC_PROPS_VT, 'vector')[0];
+  const titlesVector = directChildren(titles, DOC_PROPS_VT, 'vector')[0];
+  if (!headingVector || !titlesVector) return source;
+  // The first heading pair is always the worksheet group; its count bounds the
+  // region of worksheet titles in front of the defined-name titles.
+  const firstCount = directChildren(headingVector, DOC_PROPS_VT, 'variant')
+    .flatMap((variant) => directChildren(variant, DOC_PROPS_VT, 'i4'))
+    .map((element) => Number.parseInt(text(element).trim(), 10))
+    .find((value) => Number.isInteger(value) && value >= 0);
+  const entries = directChildren(titlesVector, DOC_PROPS_VT, 'lpstr');
+  if (firstCount === undefined || firstCount !== catalog.length) return source;
+  const encoder = new TextEncoder();
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [index, sheet] of catalog.entries()) {
+    const entry = entries[index];
+    if (!entry) return source;
+    // Comments and processing instructions can split a simple XML string into
+    // several text nodes. Compare the complete title and retain those nodes'
+    // surrounding markup; nested elements are not valid lpstr content.
+    if (entry.children.some((node) => node.kind === 'element')) return source;
+    const nodes = entry.children.filter((node) => node.kind === 'text');
+    const title = nodes.map((node) => node.text).join('');
+    if (!sameSheetName(title, sheet.name)) return source;
+    const replacement = resolve(title, { names: [title], index: 0 });
+    if (typeof replacement !== 'string' || replacement === title) continue;
+    for (const [nodeIndex, node] of nodes.entries()) {
+      patches.push({
+        start: node.start,
+        end: node.end,
+        bytes: encoder.encode(nodeIndex === 0 ? escapeXmlText(replacement) : '')
+      });
+    }
+  }
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
 /** Build every part replacement a worksheet rename needs apart from the
  * workbook part itself, which also carries the new sheet name. One plan shared
  * by the capability analysis and the apply path is what keeps them from
@@ -3207,13 +3275,20 @@ function renameReferenceReplacements(
   for (const part of dependent.drawings) rewrite(part, rewriteDrawingSheetReferences);
   for (const name of archive.names())
     if (name.endsWith('.rels')) rewrite(name, rewriteRelationshipFragmentSheetReferences);
+  if (archive.has('docProps/app.xml'))
+    rewrite('docProps/app.xml', (part, resolver) =>
+      rewriteAppPropertiesSheetTitles(part, catalog, resolver)
+    );
   return replacements;
 }
 
-/** Parts a rename neither maintains nor reads: binary payloads, another
- * workbook's own sheets (external links), prose (comments, shared strings) and
- * cached values. None of them can carry an addressable sheet reference, so the
- * dependency scan skips them instead of inflating them on every inspect. */
+/** Parts the dependency scan neither blocks on nor reads: binary payloads,
+ * another workbook's own sheets (external links), prose (comments, shared
+ * strings) and cached values. None of them can carry an addressable sheet
+ * reference, so the scan skips them instead of inflating them on every
+ * inspect. `docProps/` belongs here as well — the worksheet titles in
+ * `app.xml` do follow the rename through the replacement plan, but a title is
+ * a plain name, never an addressable reference, and can never block one. */
 function renameNeutralPart(name: string): boolean {
   if (name === '[Content_Types].xml' || name.startsWith('docProps/')) return true;
   // Binary payloads (VBA, ActiveX properties, printer settings) are out of

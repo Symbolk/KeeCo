@@ -2730,6 +2730,58 @@ describe('SessionTimeline', () => {
     expect(plan.textContent).toContain('1/2');
     expect(plan.hasAttribute('data-live')).toBe(false);
   });
+  it.each(['office.use', 'plugin.keeco-office', 'office.edit', 'session.office'])(
+    'shows the confirmed filename from an earlier round while streaming an existing Office edit with %s',
+    (toolName) => {
+      const receipt = (key: string, name: string) =>
+        item(key, 'call', {
+          runId: 'r1',
+          sourceInputSeq: 1,
+          tool: 'office.use',
+          status: 'succeeded',
+          receipt: { provider: 'office', operation: 'read', output: { documentId: 'doc-1', name } }
+        });
+      let state = stateWith([
+        item('q1', 'user_message', { text: '打开文档', inputSeq: 1 }),
+        receipt('prior', '会议纪要.docx'),
+        { ...receipt('foreign', '另一会话.docx'), sessionId: 's2' },
+        item('q2', 'user_message', { text: '修改文档', inputSeq: 2 }),
+        item('model', 'call', {
+          runId: 'r2',
+          sourceInputSeq: 2,
+          tool: 'model.generate',
+          callId: 'm2',
+          status: 'running'
+        })
+      ]);
+      state = sessionViewReducer(state, {
+        type: 'envelope',
+        envelope: {
+          kind: 'preview',
+          frame: {
+            sessionId: 's1',
+            runId: 'r2',
+            itemId: 'draft',
+            anchorItemId: 'model',
+            attemptId: 'a',
+            streamEpoch: 'e',
+            chunkIndex: 0,
+            contentKind: 'tool',
+            toolName,
+            delta: '{"operation":"transact","arguments":{"documentId":"doc-1","replacement":"正文'
+          }
+        }
+      });
+      render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+      for (const toggle of document.querySelectorAll<HTMLButtonElement>(
+        '[data-turn-process][aria-expanded="false"]'
+      ))
+        fireEvent.click(toggle);
+      const card = screen.getByRole('region', { name: /正在准备/ });
+      expect(card.textContent).toContain('会议纪要.docx');
+      expect(card.textContent).not.toContain('另一会话.docx');
+    }
+  );
   it('shows a file as it is being written, then hands over to the recorded call', () => {
     const args = JSON.stringify({
       operation: 'transact',

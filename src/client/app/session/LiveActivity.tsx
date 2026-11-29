@@ -4,11 +4,11 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { decodeCallValue, presentCall, record } from './callPresentation';
+import { decodeCallValue, officeCallReceipt, presentCall, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { modelFailureText } from './executionFailure';
-import { describeToolDraft, type ToolDraftView } from './toolDraft';
+import { describeToolDraft } from './toolDraft';
 import type { SessionItemView } from './types';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { toolIcon } from './tool-presentation/toolIcon';
@@ -19,28 +19,28 @@ export interface TurnRuntimeSummary {
   readonly outputTokens?: number | undefined;
 }
 
-function draftView(state: SessionViewState, itemId: string): ToolDraftView {
-  const raw = previewText(state, itemId, 'tool');
-  return describeToolDraft(state.previews[itemId]?.tool?.name, raw);
-}
-
 /** A tool call the model is still writing, e.g. a page being authored. */
 export function ToolDraftCard({
   state,
-  itemId
+  itemId,
+  nameOf
 }: {
   state: SessionViewState;
   itemId: string;
+  nameOf: (documentId: string) => string | undefined;
 }): JSX.Element {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const view = draftView(state, itemId);
+  const tool = state.previews[itemId]?.tool?.name;
+  const view = describeToolDraft(tool, previewText(state, itemId, 'tool'), nameOf);
+  const title =
+    view.target && officeCallReceipt({ tool }) ? `${view.headline} ${view.target}` : view.headline;
   const Icon = toolIcon(view.category);
   return (
-    <section className="sess-draft sess-dsh" aria-label={view.headline}>
+    <section className="sess-draft sess-dsh" aria-label={title}>
       <DisclosureRow
         icon={<Icon size={16} aria-hidden />}
-        title={view.headline}
+        title={title}
         running
         open={false}
         expandable={false}

@@ -1391,6 +1391,7 @@ interface RunRuntimeRecord {
 }
 
 interface RoundLookupIndex {
+  officeName(sessionId: string, documentId: string): string | undefined;
   readonly indexByItemId: ReadonlyMap<string, number>;
   readonly profileItemByRunId: ReadonlyMap<string, SessionItemView>;
   readonly runtimeByRunId: ReadonlyMap<string, RunRuntimeRecord>;
@@ -1479,7 +1480,7 @@ function buildRoundLookupIndex(
   const childrenByParentId = new Map<string, SessionItemView[]>();
   const runControlByRunId = new Map<string, SessionItemView>();
   const firstPluginByProvider = new Map<string, SessionItemView>();
-  const latestOfficeDocByKey = new Map<string, SessionItemView>();
+  const latestOfficeDocByKey = new Map<string, { item: SessionItemView; name: string }>();
   const latestAutomationTaskByKey = new Map<string, SessionItemView>();
   const latestAutomationAgentByKey = new Map<string, SessionItemView>();
   const latestAutomationResourcesBySession = new Map<string, SessionItemView>();
@@ -1596,8 +1597,9 @@ function buildRoundLookupIndex(
     const officeReceipt = officeCallReceipt(payload);
     if (officeReceipt) {
       const output = record(officeReceipt.output);
-      if (typeof output?.documentId === 'string' && officeFileName(output)) {
-        latestOfficeDocByKey.set(`${item.sessionId}\0${output.documentId}`, item);
+      const name = officeFileName(output);
+      if (typeof output?.documentId === 'string' && name) {
+        latestOfficeDocByKey.set(`${item.sessionId}\0${output.documentId}`, { item, name });
       }
     }
 
@@ -1667,7 +1669,7 @@ function buildRoundLookupIndex(
         const params = record(decodeCallValue(office.parameters.arguments)) ?? office.parameters;
         const documentId = params.documentId;
         if (typeof documentId === 'string') {
-          pushRef(latestOfficeDocByKey.get(`${item.sessionId}\0${documentId}`));
+          pushRef(latestOfficeDocByKey.get(`${item.sessionId}\0${documentId}`)?.item);
         }
       }
 
@@ -1724,6 +1726,9 @@ function buildRoundLookupIndex(
   }
 
   return {
+    officeName(sessionId, documentId) {
+      return latestOfficeDocByKey.get(`${sessionId}\0${documentId}`)?.name;
+    },
     indexByItemId,
     profileItemByRunId,
     runtimeByRunId,
@@ -1966,6 +1971,7 @@ function renderTurnActions(params: {
 }
 
 interface SessionRoundRowProps {
+  officeName: RoundLookupIndex['officeName'] | undefined;
   round: TimelineRoundData;
   sessionKey: string;
   showPin: boolean;
@@ -2650,6 +2656,7 @@ function areSessionRoundPropsEqual(
   if (prev.isLive || next.isLive) return false;
   return (
     sameTimelineRound(prev.round, next.round) &&
+    prev.officeName === next.officeName &&
     prev.sessionKey === next.sessionKey &&
     prev.showPin === next.showPin &&
     prev.awaitingTurn === next.awaitingTurn &&
@@ -2823,7 +2830,14 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       );
     }
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
-      return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} />;
+      return (
+        <ToolDraftCard
+          key={entry.itemId}
+          state={state}
+          itemId={entry.itemId}
+          nameOf={(id) => props.officeName?.(state.session?.id ?? '', id)}
+        />
+      );
     if (entry.kind === 'preview') {
       const preview = state.previews[entry.itemId];
       return preview ? (
@@ -4398,6 +4412,7 @@ export default function SessionTimeline({
                       state={slice.state}
                       items={slice.items}
                       receivedPreviews={slice.receivedPreviews}
+                      officeName={slice.toolPreviews.size ? roundLookup.officeName : undefined}
                       toolPreviews={slice.toolPreviews}
                       conversationById={slice.conversationById}
                       pluginsByItemId={slice.pluginsByItemId}

@@ -16,7 +16,8 @@ createRoot(document.getElementById('root')!).render(
   <ComponentsProvider
     theme={{
       algorithm: mode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
-      cssVar: true
+      cssVar: true,
+      token: { motion: false }
     }}
   >
     <div className="office-word-chrome" style={{ padding: 24 }}>

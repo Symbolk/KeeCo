@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.Button;
 
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewFeature;
@@ -72,6 +73,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        SplashScreen.installSplashScreen(this);
         webViewCapable = hasRequiredWebViewFeatures();
         registerPlugin(KeecoBridgePlugin.class);
         super.onCreate(savedInstanceState);

@@ -1,18 +1,19 @@
+// Install pure language and URL standards before shared modules validate plugin manifests.
+import './shared-utf8.js';
+import './realm-url.js';
+import 'core-js/modules/es.uint8-array.from-base64.js';
+import 'core-js/modules/es.uint8-array.to-base64.js';
+import '@formatjs/intl-getcanonicallocales/polyfill.js';
 import { meetingTools } from '@keeco/plugins/meeting/portable';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
 import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-device-bundles.js';
-// Standards must initialize before domain modules evaluate schemas.
-import './shared-utf8.js';
-import './realm-url.js';
 import { mobileAccountTodoSchema } from '@keeco/contracts';
 import { requestAccountTodos } from '@keeco/plugins/todos/remote';
 import { openTrustedTodoReminders } from './trusted-todo-reminders.js';
 import { openTrustedPersonalApplications } from './trusted-personal-entries.js';
 import { openTrustedPluginRegistry } from './trusted-plugin-registry.js';
 import { openTrustedTodos } from './trusted-todo-entries.js';
-// Pure standards must precede shared dependencies that parse schemas at load.
-// They provide no networking or host authority.
 import { openTrustedOffice } from './trusted-office-entries.js';
 import { installMobileOfficeFacilities } from './office-platform.js';
 import { cloneRealmValue } from './realm-clone.js';

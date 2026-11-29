@@ -2,7 +2,8 @@ import { useLoginDevicePresence } from './useLoginDevicePresence';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../api/endpoints';
-import { ApiError } from '../api/errors';
+import { ApiError, apiProblemCode } from '../api/errors';
+import { hasMobileNativeCarrier } from '../api/mobileNativeTransport';
 import {
   clearSessionHint,
   announceSessionActivation,
@@ -117,6 +118,7 @@ export function useAuthSession() {
 
   // Bootstrap /me when a session might be present. tolerate401 so an expired
   // cookie during bootstrap surfaces as unauthenticated rather than thrashing.
+  const native = hasMobileNativeCarrier();
   const meQuery = useQuery({
     queryKey: queryKeys.auth.me,
     queryFn: async () => {
@@ -128,10 +130,19 @@ export function useAuthSession() {
       return authApi.me({ tolerate401: true });
     },
     enabled: sessionFlag,
-    retry: false,
+    // Native identity lives on the device, including when the WebView is offline.
+    networkMode: native ? 'always' : 'online',
+    // Allow the host's 30-second initialization window before offering a manual retry.
+    retry: (failures, error) =>
+      native &&
+      failures < 10 &&
+      error instanceof ApiError &&
+      apiProblemCode(error) === 'mobile_native_runtime_not_ready',
+    retryDelay: 3000,
     // A development restart or upstream outage says nothing about the cookie.
     // Keep checking identity without replaying password login or activation.
-    refetchInterval: (query) => (isTemporaryAuthFailure(query.state.error) ? 3000 : false),
+    refetchInterval: (query) =>
+      (!native || query.state.data) && isTemporaryAuthFailure(query.state.error) ? 3000 : false,
     staleTime: 60_000
   });
 
@@ -267,5 +278,9 @@ export function useAuthSession() {
     [user, status, login, activateLogin, completeExternalLogin, refreshUser, logout]
   );
 
-  return { value };
+  const retryStartup =
+    native && sessionFlag && !meUser && isTemporaryAuthFailure(meQuery.error)
+      ? meQuery.refetch
+      : undefined;
+  return { value, retryStartup };
 }

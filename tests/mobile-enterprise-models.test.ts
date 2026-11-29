@@ -349,6 +349,8 @@ async function freshHost(
   expect(missing).toEqual({ te: 'undefined', td: 'undefined', buf: 'undefined' });
   runInContext('try { delete globalThis.TextEncoder } catch {};', context);
   runInContext('try { delete globalThis.TextDecoder } catch {};', context);
+  // Android QuickJS starts without Intl. Bootstrap validates the device-link manifest here.
+  runInContext('delete globalThis.Intl', context);
   runInContext(source, context);
   const bundle = runInContext('keecoTrusted', context) as TrustedBundleGlobal;
   const binding = new NodeSqliteBinding(path, new DatabaseSync(path));

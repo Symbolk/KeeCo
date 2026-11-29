@@ -36,6 +36,15 @@ function run(command, args, cwd = repo, env = process.env) {
   if (result.error || result.status !== 0)
     throw new Error(`${command} failed (${result.status}): ${result.error ?? ''}`);
 }
+function runNpm(args, cwd = repo) {
+  // Windows ships npm only as a `npm.cmd` shell shim, which spawn() cannot start
+  // without a shell. Run the npm beside the current Node through its JS entry,
+  // the same one the scoped install selects.
+  const cli =
+    process.platform === 'win32' &&
+    join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+  run(cli ? process.execPath : 'npm', cli ? [cli, ...args] : args, cwd);
+}
 async function json(path, data) {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
@@ -332,8 +341,8 @@ async function main() {
     throw new Error(`Build directory already exists; choose a new --work: ${work}`);
   await mkdir(work, { recursive: true });
   if (!args.includes('--skip-build')) {
-    run('npm', ['run', 'build:server']);
-    run('npm', ['run', 'build:client']);
+    runNpm(['run', 'build:server']);
+    runNpm(['run', 'build:client']);
   }
   await copyFile(
     join(repo, 'apps/desktop/src/preload.cjs'),

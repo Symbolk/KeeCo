@@ -156,6 +156,18 @@ function convertGeminiContent(content: any, toolCallIds: any) {
 
     if (part.functionResponse) {
       const resp = part.functionResponse.response;
+      // Gemini marks a failed function call under `response.error`; carry that
+      // as the canonical `[tool_error: true]` marker so the failure survives the
+      // translation instead of degrading to a plain success string.
+      if (resp && typeof resp === 'object' && 'error' in resp) {
+        const text =
+          typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error ?? null);
+        return {
+          role: 'tool',
+          tool_call_id: toolCallIds.responseId(part.functionResponse),
+          content: `[tool_error: true]\n${text}`
+        };
+      }
       const resultPayload =
         resp && typeof resp === 'object' && 'result' in resp ? resp.result : (resp ?? {});
       return {

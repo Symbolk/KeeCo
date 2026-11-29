@@ -232,7 +232,7 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
         if (view === 'peer')
           await page.getByRole('button', { name: '生成连接码', exact: true }).click();
         if (view === 'account')
-          await page.getByRole('button', { name: '连接手机或电脑', exact: true }).click();
+          await page.getByRole('button', { name: '扫码连接其他设备', exact: true }).click();
         await page.locator('.keeco-qr').first().waitFor();
         const expected =
           view === 'peer'

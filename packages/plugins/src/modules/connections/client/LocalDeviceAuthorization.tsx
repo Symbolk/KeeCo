@@ -4,14 +4,14 @@ import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Input, Modal, copyTextToClipboard } from '@keeco/components/basic';
-import { Copy, ExternalLink } from 'lucide-react';
+import { Alert, Button, Modal } from '@keeco/components/basic';
+import { ExternalLink } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 import './DeviceAuthorization.css';
 
-type Pending = { userCode: string; expiresAt: string; verificationUrl: string };
+type Pending = { userCode: string; verificationUrl: string };
 
 const TERMINAL_STATES = ['connected', 'expired', 'canceled', 'idle'];
 const TRANSIENT_NATIVE_HOST_CODES = new Set([
@@ -57,26 +57,22 @@ export function LocalDeviceAuthorization({
   open,
   initialOrigin,
   enterpriseCode,
-  guided = false,
-  autoStart = false,
+  autoStart = true,
   onClose,
   onConnected
 }: {
   open: boolean;
   initialOrigin: string;
   enterpriseCode?: string;
-  guided?: boolean;
   autoStart?: boolean;
   onClose(): void;
   onConnected(): void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [origin, setOrigin] = useState(initialOrigin);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
   const started = useRef(false);
   const working = useRef(false);
   const request = <T,>(action: string, body?: unknown) =>
@@ -136,22 +132,24 @@ export function LocalDeviceAuthorization({
       setError('');
       onClose();
     });
-  const verificationUrl = pending
-    ? `${pending.verificationUrl}#${new URLSearchParams({ code: pending.userCode, ...(enterpriseCode ? { enterprise: enterpriseCode } : {}) })}`
-    : '';
+  const verificationUrl = (challenge: Pending) =>
+    `${challenge.verificationUrl}#${new URLSearchParams({ code: challenge.userCode, ...(enterpriseCode ? { enterprise: enterpriseCode } : {}) })}`;
   const start = () =>
     void run(async () => {
       // The existing host start action cancels any previous challenge before
       // issuing a new one. Keep the old state visible if the request fails.
-      setPending(await request<Pending>('start', { origin: origin.trim() }));
-      setCopied(false);
+      const challenge = await request<Pending>('start', { origin: initialOrigin });
+      setPending(challenge);
+      // For a desktop launch link, the user has just confirmed the site.
+      // The desktop host opens HTTPS links in the system browser.
+      if (!autoStart) window.open(verificationUrl(challenge), '_blank', 'noopener,noreferrer');
     });
   useEffect(() => {
-    if (open && autoStart && initialOrigin && !started.current) {
+    if (open && autoStart && !started.current) {
       started.current = true;
       start();
     }
-  }, [open, autoStart, initialOrigin]);
+  }, [open, autoStart]);
   const expired = ['expired', 'canceled', 'idle'].includes(status.data?.state ?? '');
   return (
     <Modal
@@ -167,24 +165,18 @@ export function LocalDeviceAuthorization({
       footer={
         pending ? (
           <Button
-            type={expired ? 'primary' : 'text'}
+            color={expired ? 'primary' : 'default'}
+            variant={expired ? 'solid' : 'outlined'}
             loading={busy}
-            onClick={() =>
-              expired
-                ? start()
-                : void run(async () => {
-                    await request('cancel');
-                    setPending(null);
-                  })
-            }
+            onClick={expired ? start : close}
           >
-            {expired ? interfaceCopy('重新生成授权码') : interfaceCopy('取消本次授权')}
+            {expired ? interfaceCopy('重新发起授权') : interfaceCopy('取消本次授权')}
           </Button>
-        ) : (
-          <Button type="primary" loading={busy} disabled={!origin.trim()} onClick={start}>
-            {interfaceCopy(enterpriseCode ? '登录并加入企业' : guided ? '继续' : '生成设备授权码')}
+        ) : !autoStart || error ? (
+          <Button type="primary" loading={busy} onClick={start}>
+            {interfaceCopy(error ? '重试' : '连接此站点')}
           </Button>
-        )
+        ) : null
       }
       onCancel={() => {
         if (!busy) close();
@@ -192,77 +184,32 @@ export function LocalDeviceAuthorization({
       destroyOnHidden
     >
       <div className="local-device-authorization">
+        <p>{initialOrigin}</p>
         {error && <Alert type="error" title={error} />}
         {!pending ? (
-          <>
-            {enterpriseCode || (guided && initialOrigin) ? (
-              <p>{origin}</p>
-            ) : (
-              <>
-                <label htmlFor="device-authorization-origin">
-                  {interfaceCopy(guided ? '企业地址' : 'KeeCo Web 地址')}
-                </label>
-                <Input
-                  id="device-authorization-origin"
-                  aria-label={interfaceCopy(guided ? '企业地址' : 'KeeCo Web 地址')}
-                  placeholder={interfaceCopy('https://企业提供的 KeeCo 地址')}
-                  value={origin}
-                  disabled={busy}
-                  onChange={(event) => setOrigin(event.target.value)}
-                />
-              </>
-            )}
-          </>
+          busy && (
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在准备设备授权…')}
+            </StatusNotice>
+          )
         ) : (
           <>
-            {guided && <p>{origin}</p>}
             {!expired && (
-              <>
-                {!enterpriseCode && !guided && (
-                  <div className="local-device-code" aria-label={interfaceCopy('设备授权码')}>
-                    {pending.userCode.split('-').map((group, index) => (
-                      <span key={index}>{group}</span>
-                    ))}
-                  </div>
-                )}
-                {!enterpriseCode && !guided && (
-                  <p>
-                    {interfaceCopy('有效至')}{' '}
-                    {new Date(pending.expiresAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })}{' '}
-                    {interfaceCopy('· 仅限本次连接')}
-                  </p>
-                )}
-                <div className="local-device-actions">
-                  {!enterpriseCode && !guided && (
-                    <Button
-                      type="text"
-                      icon={<Copy size={16} />}
-                      onClick={() =>
-                        void run(async () => {
-                          if (!(await copyTextToClipboard(pending.userCode)))
-                            throw Error('复制失败，请手动选择授权码。');
-                          setCopied(true);
-                        })
-                      }
-                    >
-                      {copied ? interfaceCopy('已复制') : interfaceCopy('复制授权码')}
-                    </Button>
-                  )}
-                  <ConnectionBrowserButton url={verificationUrl} icon={<ExternalLink size={16} />}>
-                    {interfaceCopy(enterpriseCode || guided ? '登录并确认' : '打开 KeeCo Web 授权')}
-                  </ConnectionBrowserButton>
-                </div>
-              </>
+              <div className="local-device-actions">
+                <ConnectionBrowserButton
+                  url={verificationUrl(pending)}
+                  icon={<ExternalLink size={16} />}
+                >
+                  {interfaceCopy('登录并确认')}
+                </ConnectionBrowserButton>
+              </div>
             )}
             {expired ? (
               <Alert
                 type="warning"
                 title={
                   status.data?.state === 'expired'
-                    ? interfaceCopy('设备授权码已过期')
+                    ? interfaceCopy('设备授权请求已过期')
                     : interfaceCopy('本次设备连接已结束')
                 }
               />
@@ -273,7 +220,7 @@ export function LocalDeviceAuthorization({
                 description={status.error.message}
                 action={
                   <Button
-                    type="text"
+                    variant="outlined"
                     loading={status.isFetching}
                     onClick={() => void status.refetch()}
                   >

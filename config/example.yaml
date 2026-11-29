@@ -88,14 +88,15 @@ database: null # Web requires PostgreSQL. Desktop storage is managed by the trus
 # Do not store master keys in ordinary YAML, exported configuration or source.
 # Retain retired decryption keys through a recoverable rotation procedure.
 secrets: null
-# GitHub/Gitee web (OAuth) authorization for repository connections. When
-# unset, the UI still lets users connect by pasting a personal access token;
-# setting this enables the one-click "Connect GitHub/Gitee" browser consent.
+# Operator-managed repository authorization. GitHub App installations set
+# repository access in GitHub. Gitee users choose repositories after OAuth.
 # Point at an OS-managed JSON file (absolute path, permissions 0600) shaped as:
-#   { "github": { "clientId": "...", "clientSecret": "...",
-#                 "redirectUri": "https://<host>/integrations/connections/github/callback" } }
+#   { "github": { "githubAppSlug": "...", "clientId": "...", "clientSecret": "...",
+#                 "redirectUri": "https://<host>/integrations/connections/github/callback" },
+#     "gitee": { "clientId": "...", "clientSecret": "...",
+#                "redirectUri": "https://<host>/integrations/connections/gitee/callback" } }
 # The redirect path must be exactly /integrations/connections/<provider>/callback,
-# and the same URL must be registered on the provider's OAuth app. Values are
+# and the same URL must be registered on the platform application. Values are
 # never logged or bundled into clients.
 # repositoryOAuthFile: /absolute/runtime/repository-oauth.json
 # Artifact plane (P13): the shared content-addressed byte store behind

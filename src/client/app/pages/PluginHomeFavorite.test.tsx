@@ -24,6 +24,11 @@ const owner = {
   roles: []
 };
 const recentScope = homeRecentScope(owner);
+const communityPackage = {
+  packageKey: '@keeco/plugins/linkee-community',
+  name: '灵玑社区',
+  components: []
+};
 vi.mock('@keeco/shared/api/client', async (original) => ({
   ...(await original<object>()),
   apiGet
@@ -38,7 +43,7 @@ beforeEach(() => {
   apiGet
     .mockReset()
     .mockImplementation(async (path) =>
-      path === '/api/v1/session-plugins' ? { items: [] } : { packages: [] }
+      path === '/api/v1/session-plugins' ? { items: [] } : { packages: [communityPackage] }
     );
 });
 afterEach(async () => {
@@ -82,9 +87,9 @@ function setup(registry?: UISurfaceRegistry) {
   );
 }
 
-it('keeps plugin favorites independent of recent use', () => {
+it('keeps plugin favorites independent of recent use', async () => {
   setup();
-  expect(screen.getByRole('region', { name: '推荐应用' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: '推荐应用' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
   expect(readHomeFavorites('owner')).toEqual([
     {
@@ -107,12 +112,27 @@ it('keeps plugin favorites independent of recent use', () => {
   expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
 });
 
-it('shows recommendations when the saved history contains only host applications', () => {
+it('shows recommendations when the saved history contains only host applications', async () => {
   localStorage.setItem(recentScope!, JSON.stringify([{ kind: 'application', id: 'whiteboard' }]));
   setup();
-  const recommended = screen.getByRole('region', { name: '推荐应用' });
+  const recommended = await screen.findByRole('region', { name: '推荐应用' });
   expect(within(recommended).queryByRole('link', { name: '白板' })).toBeNull();
   expect(screen.queryByRole('region', { name: '最近常用' })).toBeNull();
+});
+
+it('waits for catalog entries and lets the user retry a failed recommendation read', async () => {
+  apiGet.mockRejectedValueOnce(new Error('unavailable'));
+  renderHome(<HomeWelcome />);
+  expect(screen.queryByRole('navigation', { name: '首页快捷入口' })).toBeNull();
+  const failure = await screen.findByRole('alert');
+  expect(within(failure).getByText('插件目录加载失败')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '推荐应用' })).toBeNull();
+  fireEvent.click(within(failure).getByRole('button', { name: '重试' }));
+  const shortcuts = await screen.findByRole('navigation', { name: '首页快捷入口' });
+  expect(within(shortcuts).getAllByRole('link')).toEqual([
+    within(shortcuts).getByRole('link', { name: '灵玑社区' })
+  ]);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('remembers opening LinkeeMem even when it is absent from the session plugin catalog', async () => {
@@ -308,7 +328,7 @@ it('keeps favorited plugin panels outside the shortcut list', async () => {
     fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
     expect(screen.queryByRole('link', { name: '示例插件' })).toBeNull();
     const panel = await screen.findByRole('region', { name: '示例任务' });
-    expect(screen.getByRole('region', { name: '推荐应用' }).contains(panel)).toBe(false);
+    expect((await screen.findByRole('region', { name: '推荐应用' })).contains(panel)).toBe(false);
     expect(panel.querySelector('h2')?.textContent).toBe('示例任务');
     expect(await within(panel).findByText('示例任务内容')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '取消收藏示例插件' }));

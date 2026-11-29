@@ -2,39 +2,46 @@ import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { Button } from '@keeco/components/basic';
+import { useId } from 'react';
 import { useHref, useLinkClickHandler, useLocation } from 'react-router-dom';
+import './OfficeCatalogTemplates.css';
 
 function TemplateLibrary({ href, active }: { href: string; active: boolean }) {
+  const headingId = useId();
   const location = useLocation();
   const to = useHref(href);
   const openLibrary = useLinkClickHandler(href, {
     state: { officePluginReturn: location.pathname + location.search }
   });
-  return active ? (
-    <>
-      <Button href={to} onClick={openLibrary} variant="outlined">
-        {copy('打开模板库')}
-      </Button>
-      <PluginSurface slot="plugin.detail" id="office-template-preview" />
-    </>
-  ) : (
-    <p>{copy('启用 KeeCo-Office 后可打开模板库。')}</p>
+  return (
+    <section className="office-catalog-templates" aria-labelledby={headingId}>
+      <header className="office-catalog-templates-header">
+        <h2 id={headingId}>{copy('模板库')}</h2>
+        {active && (
+          <Button href={to} onClick={openLibrary} variant="outlined">
+            {copy('打开模板库')}
+          </Button>
+        )}
+      </header>
+      {active ? (
+        <PluginSurface slot="plugin.detail" id="office-template-preview" />
+      ) : (
+        <p className="office-catalog-template-message">
+          {copy('启用 KeeCo-Office 后可打开模板库。')}
+        </p>
+      )}
+    </section>
   );
 }
 export const officeCatalogDetail: CatalogDetailProvider = ({ pkg, active }) => {
-  if ((pkg.hostKey ?? pkg.builtin) !== 'documents' || !pkg.contents) return;
-  const { templateLibrary } = pkg.contents;
+  const templateLibrary = pkg.contents?.templateLibrary;
+  if ((pkg.hostKey ?? pkg.builtin) !== 'documents' || !templateLibrary) return;
   return {
     leadingSections: [
-      ...(templateLibrary
-        ? [
-            {
-              key: 'templates',
-              label: copy('模板库'),
-              children: <TemplateLibrary href={templateLibrary} active={active} />
-            }
-          ]
-        : [])
+      {
+        key: 'templates',
+        children: <TemplateLibrary href={templateLibrary} active={active} />
+      }
     ]
   };
 };

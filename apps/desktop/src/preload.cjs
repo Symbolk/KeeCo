@@ -35,6 +35,7 @@ const CHANNELS = Object.freeze({
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
   getWindowActivity: 'keeco-host:get-window-activity',
+  focusWindow: 'keeco-host:focus-window',
   windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
@@ -129,6 +130,7 @@ const api = {
     };
   },
   getWindowActivity: () => ipcRenderer.invoke(CHANNELS.getWindowActivity),
+  focusWindow: () => ipcRenderer.invoke(CHANNELS.focusWindow),
   onWindowActivity: (listener) => {
     if (typeof listener !== 'function') return () => {};
     const wrapped = (_event, state) => listener(state);

@@ -1923,6 +1923,7 @@ export function AgentInputComposer({
 
   function openModelMenu() {
     keepModelMenuFocus.current = false;
+    setModelMenuOpen(true);
     const selectedOption = modelOptions.find((option) => option.value === effectiveModelId);
     const providerKey = selectedOption?.providerKey ?? personalProviderId ?? modelProviders[0]?.key;
     setModelProviderKey(providerKey);
@@ -2418,12 +2419,8 @@ export function AgentInputComposer({
               onModelsConfigure();
               return;
             }
-            if (open) {
-              setModelMenuOpen(true);
-              openModelMenu();
-            } else {
-              closeModelMenu();
-            }
+            if (open) openModelMenu();
+            else closeModelMenu();
           }}
           trigger="click"
           placement="topRight"
@@ -3056,68 +3053,71 @@ export function AgentInputComposer({
       </>
     ) : null;
 
-  const failedAttachment = attachments.find((item) => item.state === 'error');
-  const surfaceAlert =
-    actionLayout === 'single'
-      ? alert
-        ? { key: `parent:${alert.message}`, ...alert }
-        : failedAttachment
-          ? {
-              key: `attachment:${failedAttachment.localId}:${failedAttachment.error ?? ''}`,
-              message:
-                failedAttachment.error ||
-                interfaceCopy('{{v0}} 上传失败', { v0: failedAttachment.name })
-            }
-          : modelUnavailableReason
-            ? {
-                key: `unavailable:${modelUnavailableReason}`,
-                message: modelUnavailableReason,
-                actionLabel: onModelsConfigure ? interfaceCopy('更换模型') : undefined,
-                onAction: onModelsConfigure
-              }
-            : modelsError
-              ? {
-                  key: `models:${modelsError}`,
-                  message: modelsError,
-                  actionLabel: onModelsReload
-                    ? interfaceCopy('重试')
-                    : onModelsConfigure
-                      ? interfaceCopy('更换模型')
-                      : undefined,
-                  onAction: onModelsReload ?? onModelsConfigure
-                }
-              : unavailableCommand
-                ? {
-                    key: 'command-unavailable',
-                    message: interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')
-                  }
-                : unresolvedAgentMention
-                  ? {
-                      key: 'agent-unresolved',
-                      message:
-                        leadingMentionAgents.length > 1
-                          ? interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。')
-                          : interfaceCopy('请确认这次请求的执行智能体。'),
-                      actionLabel:
-                        leadingMentionAgents.length === 1
-                          ? leadingMentionAgents[0]!.disabled
-                            ? (leadingMentionAgents[0]!.actionLabel ??
-                              interfaceCopy('查看启用条件'))
-                            : interfaceCopy('使用 {{v0}}', { v0: leadingMentionAgents[0]!.name })
-                          : undefined,
-                      onAction:
-                        leadingMentionAgents.length === 1
-                          ? () => {
-                              const agent = leadingMentionAgents[0]!;
-                              if (agent.disabled) agent.onUnavailable?.();
-                              else onSelectedParticipantsChange?.([agentParticipant(agent)]);
-                            }
-                          : undefined
-                    }
-                  : undefined
-      : undefined;
-  const visibleAlert =
-    surfaceAlert && surfaceAlert.key !== dismissedAlertKey ? surfaceAlert : undefined;
+  function getComposerAlert() {
+    if (alert) return { key: `parent:${alert.message}`, ...alert };
+
+    const failedAttachment = attachments.find((item) => item.state === 'error');
+    if (failedAttachment) {
+      return {
+        key: `attachment:${failedAttachment.localId}:${failedAttachment.error ?? ''}`,
+        message:
+          failedAttachment.error || interfaceCopy('{{v0}} 上传失败', { v0: failedAttachment.name })
+      };
+    }
+
+    if (enabled.model && modelExpired) {
+      return {
+        key: `model-expired:${modelId}`,
+        message: interfaceCopy('模型已失效'),
+        actionLabel: interfaceCopy('更换模型'),
+        onAction: modelReadOnly ? undefined : openModelMenu
+      };
+    }
+
+    if (actionLayout === 'single' && modelUnavailableReason) {
+      return {
+        key: `unavailable:${modelUnavailableReason}`,
+        message: modelUnavailableReason,
+        actionLabel: interfaceCopy('更换模型'),
+        onAction: onModelsConfigure
+      };
+    }
+
+    if (actionLayout === 'single' && modelsError) {
+      return {
+        key: `models:${modelsError}`,
+        message: modelsError,
+        actionLabel: interfaceCopy(onModelsReload ? '重试' : '更换模型'),
+        onAction: onModelsReload ?? onModelsConfigure
+      };
+    }
+
+    if (unavailableCommand) {
+      return {
+        key: 'command-unavailable',
+        message: interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')
+      };
+    }
+
+    if (unresolvedAgentMention && !loadingAgentMention) {
+      const agent = leadingMentionAgents.length === 1 ? leadingMentionAgents[0] : undefined;
+      return {
+        key: 'agent-unresolved',
+        message: agent
+          ? interfaceCopy('请确认这次请求的执行智能体。')
+          : interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。'),
+        actionLabel: agent?.disabled
+          ? (agent.actionLabel ?? interfaceCopy('查看启用条件'))
+          : agent && interfaceCopy('使用 {{v0}}', { v0: agent.name }),
+        onAction: agent?.disabled
+          ? agent.onUnavailable
+          : agent && (() => onSelectedParticipantsChange?.([agentParticipant(agent)]))
+      };
+    }
+  }
+
+  const composerAlert = getComposerAlert();
+  const visibleAlert = composerAlert?.key !== dismissedAlertKey ? composerAlert : undefined;
 
   const mobileExpanded =
     mobile &&
@@ -3323,16 +3323,6 @@ export function AgentInputComposer({
           </ul>
         </section>
       ) : null}
-      {contextControls ? (
-        <div
-          className="agent-input-composer-context-bar"
-          role="group"
-          aria-label={interfaceCopy('会话上下文')}
-        >
-          {contextControls}
-        </div>
-      ) : null}
-      {attachedTop ? <div className="agent-input-composer-attached">{attachedTop}</div> : null}
       {visibleAlert ? (
         <ComposerAlertBar
           message={visibleAlert.message}
@@ -3344,6 +3334,16 @@ export function AgentInputComposer({
           }}
         />
       ) : null}
+      {contextControls ? (
+        <div
+          className="agent-input-composer-context-bar"
+          role="group"
+          aria-label={interfaceCopy('会话上下文')}
+        >
+          {contextControls}
+        </div>
+      ) : null}
+      {attachedTop ? <div className="agent-input-composer-attached">{attachedTop}</div> : null}
       <AgentComposer
         ariaLabel={ariaLabel}
         className={`agent-home-composer-host${attachedTop ? ' is-attached' : ''}`}
@@ -3942,55 +3942,13 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
-            {enabled.model && modelExpired && (
-              <StatusNotice
-                as="div"
-                tone="warning"
-                className="agent-home-model-error"
-                role="status"
-              >
-                {interfaceCopy('模型已失效')}
-              </StatusNotice>
-            )}
-            {actionLayout !== 'single' && unavailableCommand && (
-              <StatusNotice
-                as="div"
-                tone="warning"
-                className="agent-home-model-error"
-                role="status"
-              >
-                {interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')}
-              </StatusNotice>
-            )}
-            {loadingAgentMention ? (
+            {loadingAgentMention && (
               <ContentState
                 busy
                 title={interfaceCopy('正在加载智能体，请稍候…')}
-                className="agent-home-model-error"
+                className="agent-home-mention-loading"
               />
-            ) : actionLayout !== 'single' && unresolvedAgentMention ? (
-              <StatusNotice as="div" tone="warning" className="agent-home-model-error" role="alert">
-                {leadingMentionAgents.length > 1
-                  ? interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。')
-                  : interfaceCopy('请确认这次请求的执行智能体。')}
-                {leadingMentionAgents.length === 1 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      leadingMentionAgents[0]!.disabled
-                        ? leadingMentionAgents[0]!.onUnavailable?.()
-                        : onSelectedParticipantsChange?.([
-                            agentParticipant(leadingMentionAgents[0]!)
-                          ])
-                    }
-                  >
-                    {leadingMentionAgents[0]!.disabled
-                      ? (leadingMentionAgents[0]!.actionLabel ?? interfaceCopy('查看启用条件'))
-                      : interfaceCopy('使用 {{v0}}', { v0: leadingMentionAgents[0]!.name })}
-                  </button>
-                ) : null}
-              </StatusNotice>
-            ) : null}
+            )}
             {mobileExpanded && hasMobileOptions ? (
               <div
                 className="agent-home-mobile-options"
@@ -4479,11 +4437,7 @@ function ComposerAttachmentList({
             item.state === 'uploading'
               ? interfaceCopy('{{v0}} · 正在上传', { v0: item.name })
               : item.name;
-          const referenceTitle = item.error
-            ? item.error
-            : displayName !== item.name
-              ? item.name
-              : undefined;
+          const referenceTitle = displayName !== item.name ? item.name : undefined;
           if (variant === 'reference') {
             return (
               <div
@@ -4525,9 +4479,8 @@ function ComposerAttachmentList({
             <div
               key={item.localId}
               className={`agent-home-attachment is-${item.state}${imagePreview ? ' is-image' : ''}`}
-              role={item.state === 'error' ? 'alert' : undefined}
-              title={item.error || item.name}
-              aria-label={item.error ? `${item.name}：${item.error}` : item.name}
+              title={item.name}
+              aria-label={item.name}
             >
               <div className="agent-home-attachment-surface" aria-hidden>
                 {imagePreview ? (

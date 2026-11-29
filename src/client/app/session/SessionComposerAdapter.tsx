@@ -204,6 +204,7 @@ export interface SessionComposerSurface {
 interface SessionComposerAdapterProps {
   loadPluginMentions?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
+  workspaceCommandError?: string;
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
@@ -271,6 +272,7 @@ interface SessionComposerAdapterProps {
 
 export default function SessionComposerAdapter({
   workspaceCommands = [],
+  workspaceCommandError,
   scope,
   contributions = [],
   session,
@@ -2777,6 +2779,8 @@ export default function SessionComposerAdapter({
             />
           )}
           {notice ||
+          workspaceCommandError ||
+          mobileMedia.error ||
           skillLaunchBlocked ||
           skillCompositionChanged ||
           (skillDrift && selectedSkills.length) ||
@@ -2786,6 +2790,16 @@ export default function SessionComposerAdapter({
               {notice ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {notice}
+                </StatusNotice>
+              ) : null}
+              {workspaceCommandError ? (
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
+                  {workspaceCommandError}
+                </StatusNotice>
+              ) : null}
+              {mobileMedia.error ? (
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
+                  {mobileMedia.error}
                 </StatusNotice>
               ) : null}
               {skillLaunchBlocked ? (
@@ -3358,11 +3372,6 @@ export default function SessionComposerAdapter({
               }
             }}
           />
-          {mobileMedia.error ? (
-            <StatusNotice as="p" tone="error" role="alert">
-              {mobileMedia.error}
-            </StatusNotice>
-          ) : null}
           {previewAttachment ? (
             <SessionAttachmentPreview
               purpose="input"

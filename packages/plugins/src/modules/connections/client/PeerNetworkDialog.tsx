@@ -5,7 +5,7 @@ import type { PeerConnectionView, PeerNetworkService } from '@keeco/contracts';
 import { Alert, Button, Modal, Select } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+import { AccountConnectionDialog } from './ConnectionScanDialog';
 
 const command = <T,>(action: string, body: unknown = {}) =>
   apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
@@ -167,11 +167,11 @@ export function PeerNetworkDialog({
         </div>
       </Modal>
       {authorizing && (
-        <LocalDeviceAuthorization
+        <AccountConnectionDialog
           open
-          initialOrigin=""
+          title={interfaceCopy('连接其他服务')}
           onClose={() => setAuthorizing(false)}
-          onConnected={() => {
+          onAccountConnected={() => {
             setAuthorizing(false);
             void services.refetch();
           }}

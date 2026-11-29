@@ -1,4 +1,6 @@
 import { useTodoNotificationNavigation } from '@keeco/plugins/todos/client/useTodoNotificationNavigation';
+import { readDesktopConnectionLink } from '@keeco/contracts';
+import { useAuth } from '@keeco/shared/auth';
 import {
   readStoredCustomThemeColor,
   customThemePreferenceChanged,
@@ -41,7 +43,7 @@ import {
   Empty,
   theme as antdTheme
 } from '@keeco/components/basic';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { readHostBridge } from '../shared/host/hostBridge';
@@ -59,6 +61,11 @@ const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
 const LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY = 'tlaic.app.themePaletteVersion';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
+const ConnectionConfirmation = lazy(() =>
+  import('@keeco/plugins/connections/client/ConnectionConfirmation').then((module) => ({
+    default: module.ConnectionConfirmation
+  }))
+);
 const antdLocaleMap = {
   'zh-CN': zhCN,
   'en-US': enUS
@@ -141,11 +148,15 @@ function useSystemPrefersDark() {
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
   useTodoNotificationNavigation();
   useEffect(
     () =>
       readHostBridge()?.onNavigate?.((path) => {
-        void navigate(path);
+        const origin = readDesktopConnectionLink(path);
+        if (origin) setDesktopConnectionOrigin((current) => current ?? origin);
+        else if (path.startsWith('/') && !path.startsWith('//')) void navigate(path);
       }),
     [navigate]
   );
@@ -320,6 +331,14 @@ export default function AppRoot() {
                 <NativeBrowserPool />
                 <Suspense fallback={null}>
                   <ModelSetupGuide />
+                  {desktopConnectionOrigin && user?.kind === 'local-owner' && (
+                    <ConnectionConfirmation
+                      open
+                      confirmService
+                      connection={{ kind: 'service', origin: desktopConnectionOrigin }}
+                      onClose={() => setDesktopConnectionOrigin(undefined)}
+                    />
+                  )}
                 </Suspense>
               </AuthChallengeProvider>
             </div>

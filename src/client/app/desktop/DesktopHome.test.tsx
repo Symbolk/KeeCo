@@ -253,7 +253,6 @@ it.each([false, true])(
     const { container } = setup();
     expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
     const recommended = screen.getByRole('region', { name: '推荐应用' });
-    expect(within(recommended).getAllByRole('link')).toHaveLength(4);
     expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
     expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
     expect(mocks.overview).not.toHaveBeenCalled();
@@ -261,6 +260,7 @@ it.each([false, true])(
     expect(container.querySelector('.os-topbar')).toBeNull();
     expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
     const memory = within(recommended).getByRole('link', { name: /^新版灵玑众忆/ });
+    expect(within(recommended).getAllByRole('link')).toEqual([memory]);
     expect(within(memory).getByText(summary)).toBeTruthy();
     expect(memory.querySelector('img')?.getAttribute('src')).toBe('/plugin-memory.svg');
     fireEvent.click(memory);
@@ -324,6 +324,16 @@ it('uses the shared mention action from a matching app card without changing the
   const select = vi.fn();
   const unrelated = vi.fn();
   mocks.value = '原有草稿';
+  mocks.catalogOffers = [
+    {
+      key: 'data',
+      packageKey: '@keeco/plugins/data',
+      digest: 'data-supply',
+      version: '1.0.0',
+      summary: { 'zh-CN': '引用资料回答问题', en: 'Answer questions with source citations' },
+      localizedTags: { 'zh-CN': ['数据分析'], en: ['Data analysis'] }
+    }
+  ];
   mocks.pluginMentions = [
     {
       id: 'real',
@@ -335,7 +345,10 @@ it('uses the shared mention action from a matching app card without changing the
     { id: 'other', packageKey: 'different', name: 'DataMind', description: '', onSelect: unrelated }
   ];
   setup();
-  fireEvent.click(screen.getByRole('button', { name: 'DataMind' }));
+  const card = screen.getByRole('button', { name: /^灵玑织数/ });
+  expect(within(card).getByText('引用资料回答问题')).toBeTruthy();
+  expect(within(card).getByText('数据分析')).toBeTruthy();
+  fireEvent.click(card);
   expect(select).toHaveBeenCalledOnce();
   expect(unrelated).not.toHaveBeenCalled();
   expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();

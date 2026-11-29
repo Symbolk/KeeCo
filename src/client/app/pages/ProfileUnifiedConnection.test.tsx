@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
+import { accountConnectionCard } from '@keeco/contracts';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
 const accountId = '019f5aa0-1234-7000-8000-123456789abc';
@@ -17,43 +18,57 @@ beforeEach(() => {
   request.mockReset();
 });
 
-it('opens a host-generated authorization flow and directs the person to KeeCo Web', async () => {
+it('previews the Web-issued invitation and connects only after confirmation in the app', async () => {
+  const origin = 'https://enterprise.example.test';
+  const code = accountConnectionCard(origin, 'one-time-key');
   request.mockImplementation(async (path: string) => {
     if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
-    if (path.endsWith('/authorization/start'))
+    if (path.endsWith('/preview'))
       return {
-        userCode: 'ABCD-1234-EFGH-5678',
-        expiresAt: '2030-10-18T23:00:00Z',
-        verificationUrl: 'https://enterprise.example.test/device/authorize'
+        accountId,
+        displayName: '来自网页的账号',
+        baseUrl: origin,
+        expiresAt: '2030-10-18T23:00:00Z'
       };
-    if (path.endsWith('/authorization/status')) return { state: 'pending' };
+    if (path.endsWith('/connect')) return { connected: true };
     throw Error(path);
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '连接企业' }));
-  fireEvent.change(screen.getByLabelText('KeeCo Web 地址'), {
-    target: { value: 'https://enterprise.example.test' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '生成设备授权码' }));
-  expect(await screen.findByLabelText('设备授权码')).toBeTruthy();
-  expect(screen.getByRole('link', { name: '打开 KeeCo Web 授权' }).getAttribute('href')).toBe(
-    'https://enterprise.example.test/device/authorize#code=ABCD-1234-EFGH-5678'
-  );
-  expect(screen.getByText('等待授权确认…')).toBeTruthy();
-  expect(request).toHaveBeenCalledWith('/api/v1/account/connection/authorization/start', {
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '使用已有邀请' }));
+  const input = screen.getByRole('textbox', { name: '连接码或企业邀请' });
+  fireEvent.change(input, { target: { value: origin } });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  await screen.findByText('请使用 KeeCo 网页发出的连接码或企业邀请。');
+  expect(request).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(input, { target: { value: code } });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  await screen.findByText('来自网页的账号');
+  expect(request).toHaveBeenCalledWith('/api/v1/account/connection/preview', {
     method: 'POST',
-    body: { origin: 'https://enterprise.example.test' }
+    body: { authorizationCode: code }
   });
-  expect(screen.queryByText('管理台')).toBeNull();
+  expect(request.mock.calls.some(([path]) => path.endsWith('/connect'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '确认连接' }));
+  await screen.findByText('账号已连接');
+  expect(request).toHaveBeenCalledWith('/api/v1/account/connection/connect', {
+    method: 'POST',
+    body: { authorizationCode: code, confirmAccountId: accountId }
+  });
 });
 
-it('routes Web users to the branded authorization page', async () => {
+it('shows the current browser and offers cross-device scanning without issuing a code on load', async () => {
   request.mockResolvedValue({ mode: 'cloud', connections: [] });
   mount();
-  expect((await screen.findByRole('link', { name: '授权一台本地设备' })).getAttribute('href')).toBe(
-    '/device/authorize'
+  expect(await screen.findByText('当前浏览器')).toBeTruthy();
+  expect(screen.getByText('已登录')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '管理登录设备' }).getAttribute('href')).toBe(
+    '/profile/devices'
   );
-  expect(screen.queryByText('生成一次性授权码')).toBeNull();
+  expect(screen.getAllByRole('button', { name: '扫码连接其他设备' })).toHaveLength(1);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/v1/account/connection']);
 });
 
 it('leaves a revoked enterprise out of the connection list', async () => {

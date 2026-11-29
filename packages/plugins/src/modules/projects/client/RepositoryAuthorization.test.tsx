@@ -169,3 +169,74 @@ it('cancels abandoned browser consent when the entry unmounts', async () => {
     })
   );
 });
+
+it('opens GitHub repository selection and completes the installed app without token input', async () => {
+  const installationUrl = 'https://github.com/apps/keeco-test/installations/new';
+  const connection = { connectionId: 'github-managed', connectorId: 'github' };
+  let phase = 'installation';
+  state.get.mockImplementation(async () => ({
+    available: true,
+    mode: 'github-app',
+    attemptId: 'managed-attempt',
+    installationUrl,
+    phase
+  }));
+  state.command.mockImplementation(async (_path, body) => {
+    if (body.action === 'check-installation') {
+      phase = 'ready';
+      return { installed: true };
+    }
+    phase = 'connected';
+    return { connection };
+  });
+  const onConnected = vi.fn();
+  render(<RepositoryAuthorization provider="github" onConnected={onConnected} />);
+  const installation = await screen.findByRole('link', { name: '在 GitHub 选择仓库' });
+  expect(installation.getAttribute('href')).toBe(installationUrl);
+  expect(screen.queryByLabelText('GitHub 个人访问令牌')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '检查仓库访问权限' }));
+  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
+});
+
+it('saves only checked Gitee repositories across pagination', async () => {
+  const connection = { connectionId: 'gitee-managed', connectorId: 'gitee' };
+  let phase = 'selection';
+  state.get.mockImplementation(async () => ({
+    available: true,
+    mode: 'gitee-selection',
+    attemptId: 'managed-attempt',
+    phase
+  }));
+  state.command.mockImplementation(async (_path, body) => {
+    if (body.action === 'repository-page')
+      return {
+        page: body.page,
+        hasMore: body.page === 1,
+        repositories: [
+          body.page === 1
+            ? { externalId: '11', fullName: 'owner/selected' }
+            : { externalId: '22', fullName: 'owner/other' }
+        ]
+      };
+    phase = 'connected';
+    return { connection };
+  });
+  const onConnected = vi.fn();
+  render(<RepositoryAuthorization provider="gitee" onConnected={onConnected} />);
+  const selected = await screen.findByRole('checkbox', { name: 'owner/selected' });
+  expect(
+    (screen.getByRole('button', { name: '保存仓库访问权限' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(screen.queryByLabelText('Gitee 个人访问令牌')).toBeNull();
+  fireEvent.click(selected);
+  fireEvent.click(screen.getByRole('button', { name: '加载更多仓库' }));
+  await screen.findByRole('checkbox', { name: 'owner/other' });
+  expect((selected as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '保存仓库访问权限' }));
+  await waitFor(() => expect(onConnected).toHaveBeenCalledWith(connection));
+  expect(state.command).toHaveBeenCalledWith('/api/v1/connectors/gitee/authorization', {
+    action: 'complete',
+    attemptId: 'managed-attempt',
+    repositoryIds: ['11']
+  });
+});

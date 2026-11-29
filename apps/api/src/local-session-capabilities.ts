@@ -20,6 +20,7 @@ import {
   SessionGoalContinuation,
   type SessionStore,
   type SessionAdmissionStore,
+  type SessionContextService,
   type SessionDelegationStore,
   type SessionService,
   type SessionExecutionPort,
@@ -58,6 +59,7 @@ export async function openLocalSessionCapabilities(options: {
   db: SqliteDatabase;
   store: SessionStore & SessionGoalStore;
   admission: SessionAdmissionStore;
+  sessionContext: Pick<SessionContextService, 'forkContext'>;
   delegations: SessionDelegationStore;
   resourceStore: SessionResourceStore & SessionDeliveryStore;
   sessions: SessionService;
@@ -137,7 +139,11 @@ export async function openLocalSessionCapabilities(options: {
     execution: options.execution,
     ...(options.remote ? { remote: options.remote } : {})
   });
-  const fork = new SessionFork({ store });
+  const fork = new SessionFork({
+    store,
+    turnContext: (scope, sessionId, position, at) =>
+      options.sessionContext.forkContext(scope, sessionId, position, at)
+  });
   const goals = new SessionGoalContinuation({
     store,
     goals: store,

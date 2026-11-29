@@ -1,13 +1,29 @@
-import {
-  repositoryProtocols,
-  repositoryProtocol
-} from '@keeco/plugins/composition/repository-protocols';
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { DNSAddressResolver } from '@keeco/websearch';
-import type { ConnectionsService, ConnectionView } from '@keeco/connections';
+import { newEntityId } from '@keeco/ids';
+import {
+  ConnectorInvokeError,
+  type ConnectionsService,
+  type ConnectionView
+} from '@keeco/connections';
+import type { RemoteRepositoryPage } from '@keeco/contracts';
+import {
+  createRepositoryHostingApi,
+  exchangeRepositoryOAuth,
+  githubInstalledRepositories,
+  invokeRepositoryRead,
+  repositoryOAuthAccount,
+  repositoryOAuthMode,
+  type AuthorizedRepository,
+  type RepositoryAccess,
+  type RepositoryHostingOptions,
+  type RepositoryOAuthApp,
+  type RepositoryOAuthTokens
+} from '@keeco/repository-hosting';
 
 export function repositoryDnsOptions(servers: readonly string[] | undefined) {
   if (!servers?.length) return {};
@@ -20,18 +36,21 @@ export function repositoryDnsOptions(servers: readonly string[] | undefined) {
   };
 }
 
-const providers = repositoryProtocols.map((entry) => entry.id);
+const providers = ['github', 'gitee'] as const;
 type Provider = (typeof providers)[number];
 type Actor = { tenantId: string; userId: string };
-export type RepositoryOAuthConfig = { clientId: string; clientSecret: string; redirectUri: string };
+export type RepositoryOAuthConfig = RepositoryOAuthApp;
 export type RepositoryOAuthOptions = {
   configs?: Partial<Record<Provider, RepositoryOAuthConfig>>;
+  hosting?: Partial<
+    Record<Provider, Pick<RepositoryHostingOptions, 'transport' | 'resolveAddresses'>>
+  >;
   exchange?: (
     provider: Provider,
     config: RepositoryOAuthConfig,
     code: string,
     verifier: string
-  ) => Promise<string>;
+  ) => Promise<RepositoryOAuthTokens | string>;
   now?: () => number;
 };
 type Attempt = {
@@ -41,10 +60,20 @@ type Attempt = {
   state: string;
   verifier: string;
   expiresAt: number;
-  phase: 'pending' | 'exchanging' | 'ready' | 'saving' | 'connected' | 'failed';
+  phase:
+    | 'pending'
+    | 'exchanging'
+    | 'installation'
+    | 'selection'
+    | 'ready'
+    | 'saving'
+    | 'connected'
+    | 'failed';
   url: string;
   connectionId?: string;
-  token?: string;
+  reservedConnectionId: string;
+  tokens?: RepositoryOAuthTokens;
+  candidates?: Map<string, AuthorizedRepository>;
   connection?: ConnectionView;
   error?: string;
 };
@@ -65,15 +94,24 @@ export function loadRepositoryOAuthFile(
       redirectUri: z.string().url()
     });
     const result = z
-      .strictObject(Object.fromEntries(providers.map((id) => [id, provider.optional()])))
+      .strictObject({
+        github: provider
+          .extend({
+            githubAppSlug: z
+              .string()
+              .regex(/^[a-z0-9][a-z0-9-]{0,99}$/)
+              .optional()
+          })
+          .optional(),
+        gitee: provider.optional()
+      })
       .parse(JSON.parse(readFileSync(filename, 'utf8')));
     for (const key of providers)
       if (result[key] && !validConfig(result[key], key)) throw new Error('configuration');
-    return Object.fromEntries(
-      Object.entries(result).filter(
-        (entry): entry is [string, RepositoryOAuthConfig] => entry[1] !== undefined
-      )
-    );
+    return {
+      ...(result.github && { github: result.github }),
+      ...(result.gitee && { gitee: result.gitee })
+    };
   } catch {
     throw new Error(
       'Repository authorization credentials unavailable or invalid; values are not logged.'
@@ -100,56 +138,6 @@ function validConfig(
     return false;
   }
 }
-async function exchange(
-  provider: Provider,
-  config: RepositoryOAuthConfig,
-  code: string,
-  verifier: string
-): Promise<string> {
-  const body = new URLSearchParams({
-    client_id: config.clientId,
-    client_secret: config.clientSecret,
-    redirect_uri: config.redirectUri,
-    code,
-    grant_type: 'authorization_code'
-  });
-  if (repositoryProtocol(provider).authorization.pkce) body.set('code_verifier', verifier);
-  const response = await fetch(repositoryProtocol(provider).authorization.token, {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
-    body,
-    redirect: 'error',
-    signal: AbortSignal.timeout(20_000)
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw failure(502, '平台授权未完成，请重新授权。');
-  }
-  const reader = response.body?.getReader();
-  if (!reader) throw failure(502, '平台未返回授权结果。');
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.length;
-      if (size > 65536) throw failure(502, '平台授权结果无效。');
-      parts.push(next.value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  const result = JSON.parse(Buffer.concat(parts).toString('utf8')) as Record<string, unknown>;
-  if (
-    typeof result.access_token !== 'string' ||
-    result.access_token.length < 8 ||
-    result.access_token.length > 4096 ||
-    /\s/.test(result.access_token)
-  )
-    throw failure(502, '平台未授予访问权限，请重新授权。');
-  return result.access_token;
-}
 
 /** Callback exchanges only. The original authenticated app must finish before a credential is saved. */
 export function registerRepositoryAuthorization(
@@ -175,7 +163,8 @@ export function registerRepositoryAuthorization(
   };
   const remove = (attempt: Attempt) => {
     states.delete(attempt.state);
-    delete attempt.token;
+    delete attempt.tokens;
+    attempt.candidates?.clear();
     attempts.delete(key(attempt.actor, attempt.provider));
   };
   const expire = () => {
@@ -205,6 +194,14 @@ export function registerRepositoryAuthorization(
   };
   for (const provider of providers) {
     const path = `/api/v1/connectors/${provider}/authorization`;
+    const protocol = repositoryProtocol(provider);
+    const config = configs[provider];
+    const mode = repositoryOAuthMode(provider, config);
+    const providerApi = createRepositoryHostingApi(protocol, options.hosting?.[provider]);
+    const installationUrl =
+      mode === 'github-app'
+        ? `https://github.com/apps/${config?.githubAppSlug}/installations/new`
+        : undefined;
     app.get(path, async (request, reply) => {
       reply.header('cache-control', 'no-store');
       const actor = actorFor(request);
@@ -216,11 +213,16 @@ export function registerRepositoryAuthorization(
           : undefined;
       return {
         available:
-          validConfig(configs[provider], provider) &&
+          validConfig(config, provider) &&
           connections.catalog().some((item) => item.connectorId === provider),
-        title: repositoryProtocol(provider).title,
-        authorizationEndpoint: repositoryProtocol(provider).authorization.authorize,
-        permissionSummary: repositoryProtocol(provider).authorization.summary,
+        title: protocol.title,
+        authorizationEndpoint: protocol.authorization.authorize,
+        permissionSummary:
+          mode === 'github-app'
+            ? '访问你在 GitHub 安装时授予此应用的仓库。'
+            : protocol.authorization.summary,
+        mode,
+        installationUrl,
         phase: attempt?.phase ?? 'idle',
         attemptId: attempt?.state,
         connectionId: attempt?.connectionId,
@@ -241,7 +243,20 @@ export function registerRepositoryAuthorization(
             connectionId: z.string().uuidv7().optional()
           }),
           z.strictObject({ action: z.literal('cancel'), attemptId: z.string().optional() }),
-          z.strictObject({ action: z.literal('complete'), attemptId: z.string().optional() })
+          z.strictObject({ action: z.literal('check-installation'), attemptId: z.string() }),
+          z.strictObject({
+            action: z.literal('repository-page'),
+            attemptId: z.string(),
+            page: z.number().int().min(1).max(10_000)
+          }),
+          z.strictObject({
+            action: z.literal('complete'),
+            attemptId: z.string().optional(),
+            repositoryIds: z
+              .array(z.string().regex(/^[0-9]{1,32}$/))
+              .max(1000)
+              .optional()
+          })
         ])
         .safeParse(request.body);
       if (!input.success) throw failure(400, '授权请求无效。');
@@ -254,23 +269,75 @@ export function registerRepositoryAuthorization(
         if (previous) remove(previous);
         return { cancelled: true };
       }
-      if (input.data.action === 'complete') {
+      if (input.data.action !== 'start') {
         if (previous && !(await stillOwned(previous))) {
           if (attempts.get(id) === previous) remove(previous);
           throw failure(409, '授权账号已变化，请重新授权。');
         }
         if (attempts.get(id) !== previous) throw failure(409, '授权请求已变化，请重新授权。');
+        if (input.data.action === 'check-installation') {
+          if (mode !== 'github-app' || previous?.phase !== 'installation' || !previous.tokens)
+            throw failure(409, '授权已失效，请重新授权。');
+          const token = previous.tokens.accessToken;
+          const installed = await findGithubRepository(token);
+          await checkLive(previous, 'installation');
+          if (installed) previous.phase = 'ready';
+          return { installed };
+        }
+        if (input.data.action === 'repository-page') {
+          if (mode !== 'gitee-selection' || previous?.phase !== 'selection' || !previous.tokens)
+            throw failure(409, '授权已失效，请重新授权。');
+          const token = previous.tokens.accessToken;
+          const page = input.data.page;
+          const result = (await readPlatform(() =>
+            invokeRepositoryRead(protocol, 'repositories', { page }, (url) =>
+              providerApi.get(token, url, AbortSignal.timeout(20_000))
+            )
+          )) as unknown as RemoteRepositoryPage;
+          await checkLive(previous, 'selection');
+          for (const { externalId, owner, name } of result.repositories) {
+            if (!previous.candidates?.has(externalId) && (previous.candidates?.size ?? 0) >= 30_000)
+              throw failure(400, '仓库数量超过本次授权可选择的范围。');
+            (previous.candidates ??= new Map()).set(externalId, { externalId, owner, name });
+          }
+          return result;
+        }
         if (previous?.phase === 'connected') return { connection: previous.connection };
-        if (!previous || previous.phase !== 'ready' || !previous.token)
+        if (
+          !previous ||
+          previous.phase !== (mode === 'gitee-selection' ? 'selection' : 'ready') ||
+          !previous.tokens ||
+          !config
+        )
           throw failure(409, '授权已失效，请重新授权。');
+        let access: RepositoryAccess | undefined;
+        if (mode === 'gitee-selection') {
+          const ids = input.data.repositoryIds;
+          if (!ids || (!ids.length && !previous.connectionId))
+            throw failure(400, '请至少选择一个仓库。');
+          const selected = [...new Set(ids)].map((id) => previous.candidates?.get(id));
+          if (!selected.every((repo): repo is AuthorizedRepository => repo !== undefined))
+            throw failure(400, '仓库选择已变化，请刷新列表后重试。');
+          access = { kind: mode, repositories: selected };
+        } else if (mode === 'github-app') {
+          access = { kind: mode };
+        }
         previous.phase = 'saving';
         try {
+          if (mode === 'github-app' && !(await findGithubRepository(previous.tokens.accessToken))) {
+            previous.phase = 'installation';
+            throw failure(409, '请先在 GitHub 为此应用选择仓库。');
+          }
+          const account = repositoryOAuthAccount(
+            { clientId: config.clientId, tokens: previous.tokens, ...(access && { access }) },
+            ['repositories', 'repository', 'branches']
+          );
           const connection = previous.connectionId
             ? await connections.updateCredential(
                 actor.tenantId,
                 actor.userId,
                 previous.connectionId,
-                { accessToken: previous.token },
+                account,
                 'oauth',
                 previous.owner
               )
@@ -282,18 +349,27 @@ export function registerRepositoryAuthorization(
                   : { expectedAccountId: previous.owner.accountId }),
                 authorizationMethod: 'oauth',
                 visibility: 'personal',
-                account: {
-                  accessToken: previous.token,
-                  operations: ['repositories', 'repository', 'branches']
-                }
+                reservedConnectionId: previous.reservedConnectionId,
+                account
               });
           previous.connection = connection;
           previous.phase = 'connected';
-          delete previous.token;
+          delete previous.tokens;
+          previous.candidates?.clear();
           return { connection };
         } catch (error) {
+          if (previous.phase === 'installation') throw error;
+          if (
+            mode === 'gitee-selection' &&
+            error instanceof ConnectorInvokeError &&
+            ['repository_rate_limited', 'repository_unavailable'].includes(error.code)
+          ) {
+            previous.phase = 'selection';
+            throw failure(502, error.message);
+          }
           previous.phase = 'failed';
-          delete previous.token;
+          delete previous.tokens;
+          previous.candidates?.clear();
           previous.error =
             (error as { code?: string }).code === 'repository_account_mismatch'
               ? '网页授权的账号与原连接不一致，请使用原账号重新授权。'
@@ -301,7 +377,6 @@ export function registerRepositoryAuthorization(
           throw failure(400, previous.error);
         }
       }
-      const config = configs[provider];
       if (
         !validConfig(config, provider) ||
         !connections.catalog().some((item) => item.connectorId === provider)
@@ -323,16 +398,16 @@ export function registerRepositoryAuthorization(
       if (attempts.size >= 1000 && !previous) throw failure(503, '授权请求繁忙，请稍后重试。');
       const state = randomBytes(32).toString('base64url'),
         verifier = randomBytes(32).toString('base64url');
-      const url = new URL(repositoryProtocol(provider).authorization.authorize);
+      const url = new URL(protocol.authorization.authorize);
       for (const [name, value] of Object.entries({
         client_id: config.clientId,
         redirect_uri: config.redirectUri,
         response_type: 'code',
-        scope: repositoryProtocol(provider).authorization.scope,
+        ...(mode !== 'github-app' && { scope: protocol.authorization.scope }),
         state
       }))
         url.searchParams.set(name, value);
-      if (repositoryProtocol(provider).authorization.pkce) {
+      if (protocol.authorization.pkce) {
         url.searchParams.set(
           'code_challenge',
           createHash('sha256').update(verifier).digest('base64url')
@@ -347,6 +422,7 @@ export function registerRepositoryAuthorization(
         provider,
         state,
         verifier,
+        reservedConnectionId: newEntityId(),
         expiresAt: now() + 10 * 60_000,
         phase: 'pending',
         url: url.href,
@@ -379,19 +455,28 @@ export function registerRepositoryAuthorization(
           try {
             if (!input.success || input.data.error || !input.data.code)
               throw failure(400, '授权已取消，请重新授权。');
-            const token = await (options.exchange ?? exchange)(
-              provider,
-              configs[provider]!,
-              input.data.code,
-              attempt.verifier
-            );
+            const result = options.exchange
+              ? await options.exchange(provider, config!, input.data.code, attempt.verifier)
+              : await exchangeRepositoryOAuth(protocol, config!, input.data.code, attempt.verifier);
+            const tokens = typeof result === 'string' ? { accessToken: result } : result;
             if (
               attempts.get(key(attempt.actor, provider)) !== attempt ||
               attempt.expiresAt <= now()
             )
               throw failure(400, '授权已失效。');
-            attempt.token = token;
-            attempt.phase = 'ready';
+            attempt.tokens = tokens;
+            attempt.phase = mode === 'gitee-selection' ? 'selection' : 'ready';
+            if (mode === 'github-app') {
+              attempt.phase = 'installation';
+              try {
+                if (await findGithubRepository(tokens.accessToken)) {
+                  await checkLive(attempt, 'installation');
+                  attempt.phase = 'ready';
+                }
+              } catch {
+                await checkLive(attempt, 'installation');
+              }
+            }
             success = true;
           } catch {
             if (attempts.get(key(attempt.actor, provider)) === attempt) {
@@ -414,5 +499,36 @@ export function registerRepositoryAuthorization(
           );
       }
     );
+
+    async function checkLive(attempt: Attempt, phase: Attempt['phase']) {
+      if (
+        !(await stillOwned(attempt)) ||
+        attempts.get(key(attempt.actor, provider)) !== attempt ||
+        attempt.expiresAt <= now() ||
+        attempt.phase !== phase
+      )
+        throw failure(409, '授权请求已变化，请重新授权。');
+    }
+
+    async function readPlatform<T>(fn: () => Promise<T>): Promise<T> {
+      try {
+        return await fn();
+      } catch (error) {
+        if (error instanceof ConnectorInvokeError)
+          throw failure(error.tokenExpired ? 409 : 502, error.message);
+        throw failure(502, '无法读取平台仓库，请稍后重试。');
+      }
+    }
+
+    async function findGithubRepository(token: string): Promise<boolean> {
+      return readPlatform(async () => {
+        const signal = AbortSignal.timeout(20_000);
+        for await (const _repo of githubInstalledRepositories(protocol, (url) =>
+          providerApi.get(token, url, signal)
+        ))
+          return true;
+        return false;
+      });
+    }
   }
 }

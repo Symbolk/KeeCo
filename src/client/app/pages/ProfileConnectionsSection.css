@@ -167,6 +167,12 @@
   margin-block: 20px 28px;
   color: var(--app-text, #243244);
 }
+.account-connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  padding-block: var(--keeco-space-3);
+}
 .account-connection-footer {
   display: flex;
   align-items: center;

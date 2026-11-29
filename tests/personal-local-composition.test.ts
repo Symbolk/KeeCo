@@ -7,7 +7,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { MaterialTransfer } from '@keeco/artifacts';
-import type { RemoteDelegationExecutionPort } from '@keeco/session';
+import {
+  SessionItemProjection,
+  SessionRunProjection,
+  type RemoteDelegationExecutionPort
+} from '@keeco/session';
 import {
   cordisHost,
   personalLocalBundle,
@@ -27,6 +31,8 @@ import {
 describe('personal-local composition', () => {
   it('declares the local applications, identity authorities and service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
+      'keeco-permission-control',
+      'keeco-creation',
       'keeco-creator-registry',
       'keeco-skill-creator',
       'keeco-agent-creator',
@@ -330,6 +336,133 @@ describe('personal-local boot composition (real entry)', () => {
     const deniedBody = deviceDenied.json();
     expect(deniedBody.error.code).toBe('delegation_principal_denied');
     expect(deniedBody.error.reason).toBe('unknown_credential');
+  });
+
+  it('forks a recorded task reply through the personal-local Session routes', async () => {
+    const { runtime, tenantId, cookie } = await boot({ admissionRuns: true });
+    const { userId } = (await runtime.owners.current())!;
+    const { store, admission } = runtime.runtime.context.personalLocalSessions;
+    const runs = runtime.runs!.store;
+    const scope = { tenantId };
+    const workspaceId = 'default';
+    const sessionId = newEntityId();
+    const now = new Date();
+    const prompt = '汇总本期工程进展';
+    const output = '本期工程进展已汇总。';
+    await store.createSession({
+      ...scope,
+      workspaceId,
+      sessionId,
+      ownerType: 'human',
+      ownerId: userId,
+      title: '工程周报',
+      now
+    });
+    const runId = newEntityId();
+    const { run } = await runs.submitRun({
+      ...scope,
+      workspaceId,
+      runId,
+      taskId: newEntityId(),
+      authority: 'local',
+      idempotencyKey: runId,
+      idempotencyDigest: runId,
+      prompt,
+      tools: [],
+      budget: { maxCalls: 1, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
+      binding: null,
+      principal: null,
+      history: null,
+      now
+    });
+    const running = await runs.advanceDriver(run.id, run.driverVersion, { status: 'running' }, now);
+    if (!running) throw new Error('Fixture run was not started');
+    expect(
+      await runs.advanceDriver(run.id, running.driverVersion, { status: 'succeeded', output }, now)
+    ).toMatchObject({ status: 'succeeded' });
+
+    const input = await admission.accept({
+      ...scope,
+      workspaceId,
+      sessionId,
+      actor: {
+        type: 'service',
+        id: 'execution-entry',
+        authorityCeiling: { onBehalfOf: { userId, source: 'automation' } }
+      },
+      submissionToken: 'isolated-scheduled-input',
+      payloadDigest: 'isolated-scheduled-input',
+      kind: 'advance',
+      content: { text: prompt },
+      now
+    });
+    if (input.outcome !== 'accepted') throw new Error(input.outcome);
+    const { inputId, inputSeq } = input;
+    expect(
+      await admission.markInputEvidence(
+        scope,
+        sessionId,
+        inputId,
+        'runtime_received',
+        { claim: { claimedByRun: runId } },
+        now
+      )
+    ).toBe(true);
+    await new SessionRunProjection({ store, admission }).projectRunSettlement(
+      scope,
+      sessionId,
+      {
+        runId,
+        runRole: 'root',
+        status: 'succeeded',
+        output,
+        sourceInputSeq: inputSeq,
+        answeringInputSeq: inputSeq
+      },
+      now
+    );
+    await new SessionItemProjection({ store }).advance(scope, sessionId);
+    const throughSeq = await store.eventHead(scope, sessionId);
+
+    const headers = { ...cookie(), origin: 'http://127.0.0.1' };
+    const draft = await runtime.app.inject({
+      method: 'POST',
+      url: '/api/v1/session-drafts',
+      headers
+    });
+    expect(draft.statusCode, draft.body).toBe(201);
+    const fork = () =>
+      runtime.app.inject({
+        method: 'POST',
+        url: `/api/v1/sessions/${sessionId}/fork`,
+        headers,
+        payload: {
+          creationToken: draft.json().submissionToken,
+          fromTurn: { inputSeq, placement: 'after' }
+        }
+      });
+    const created = await fork();
+    expect(created.statusCode, created.body).toBe(201);
+    const { forkSessionId } = created.json();
+    expect(forkSessionId).toBe(draft.json().draftId);
+    expect(created.json().throughSeq).toBe(throughSeq);
+
+    const origin = await runtime.app.inject({
+      url: `/api/v1/sessions/${forkSessionId}/fork-origin`,
+      headers
+    });
+    expect(origin.statusCode, origin.body).toBe(200);
+    expect(origin.json()).toMatchObject({
+      sourceSessionId: sessionId,
+      throughSeq,
+      messages: [
+        { role: 'input', text: prompt },
+        { role: 'agent', text: output }
+      ]
+    });
+    const replay = await fork();
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect(replay.json()).toMatchObject({ outcome: 'replay', forkSessionId });
   });
 });
 

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-28T16:40:12.577Z",
+  "updatedAt": "2026-11-29T01:53:23.905Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -429,7 +429,12 @@
         "locator": "apps/api/src/feishu-oauth.ts:175",
         "route": "GET /api/center/v1/auth/feishu/config"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/feishu-plugin-permissions.pg.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -2944,7 +2949,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/DeviceAuthorizationPage.tsx",
-          "line": 39,
+          "line": 44,
           "group": "organization",
           "anchor": "/api/public/v1/enterprise-codes/resolve"
         }
@@ -10178,7 +10183,7 @@
         },
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 83,
+          "line": 88,
           "group": "accounts",
           "anchor": "/api/v1/account/connection"
         },
@@ -10235,7 +10240,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 390,
+          "line": 410,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -10274,7 +10279,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/LocalDeviceAuthorization.tsx",
-          "line": 83,
+          "line": 79,
           "group": "request",
           "anchor": "/api/v1/account/connection/authorization/"
         }
@@ -10313,7 +10318,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 394,
+          "line": 443,
           "group": "ConnectionConfirmation",
           "anchor": "/api/v1/account/connection/connect"
         }
@@ -10368,7 +10373,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 108,
+          "line": 113,
           "group": "value",
           "anchor": "/api/v1/account/connection/preview"
         }
@@ -10559,7 +10564,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/AccountConnectionCode.tsx",
-          "line": 89,
+          "line": 90,
           "group": "generate",
           "anchor": "/api/v1/account/device-access"
         }
@@ -10614,13 +10619,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 390,
+          "line": 410,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/web-device-access.ts:42",
+        "locator": "apps/api/src/web-device-access.ts:43",
         "route": "POST /api/v1/account/device-access/:id/revoke"
       },
       "evidence": [
@@ -10653,7 +10658,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/AccountConnectionCode.tsx",
-          "line": 39,
+          "line": 40,
           "group": "result",
           "anchor": "/api/v1/account/device-access/invitations/"
         }
@@ -10804,13 +10809,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/DeviceAuthorizationPage.tsx",
-          "line": 60,
-          "group": "result",
-          "anchor": "/api/v1/account/device-authorization/"
+          "line": 90,
+          "group": "confirmDevice",
+          "anchor": "/api/v1/account/device-authorization/approve"
         }
       ],
       "node": {
-        "locator": "apps/api/src/web-device-authorization.ts:91",
+        "locator": "apps/api/src/web-device-authorization.ts:92",
         "route": "POST /api/v1/account/device-authorization/{action}"
       },
       "evidence": [
@@ -10843,13 +10848,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/DeviceAuthorizationPage.tsx",
-          "line": 60,
-          "group": "result",
-          "anchor": "/api/v1/account/device-authorization/"
+          "line": 55,
+          "group": "device",
+          "anchor": "/api/v1/account/device-authorization/inspect"
         }
       ],
       "node": {
-        "locator": "apps/api/src/web-device-authorization.ts:91",
+        "locator": "apps/api/src/web-device-authorization.ts:92",
         "route": "POST /api/v1/account/device-authorization/{action}"
       },
       "evidence": [
@@ -10983,7 +10988,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12530",
+        "locator": "apps/api/src/app.ts:12542",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -14827,7 +14832,7 @@
         },
         {
           "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/ConnectorConfigRow.tsx",
-          "line": 62,
+          "line": 64,
           "group": "accounts",
           "anchor": "/api/v1/connections"
         },
@@ -14900,7 +14905,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 160,
+          "line": 182,
           "group": "result",
           "anchor": "/api/v1/connections"
         }
@@ -15012,7 +15017,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 156,
+          "line": 178,
           "group": "result",
           "anchor": "/api/v1/connections/"
         }
@@ -15725,7 +15730,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/ConnectorConfigRow.tsx",
-          "line": 68,
+          "line": 70,
           "group": "catalog",
           "anchor": "/api/v1/connectors"
         },
@@ -15808,13 +15813,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 88,
+          "line": 108,
           "group": "next",
           "anchor": "/api/v1/connectors/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/repository-authorization.ts:208",
+        "locator": "apps/api/src/repository-authorization.ts:205",
         "route": "GET /api/v1/connectors/{provider}/authorization"
       },
       "evidence": [
@@ -15847,37 +15852,49 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 126,
+          "line": 148,
           "group": "RepositoryAuthorization",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 191,
+          "line": 204,
+          "group": "complete",
+          "anchor": "/api/v1/connectors/"
+        },
+        {
+          "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
+          "line": 221,
+          "group": "next",
+          "anchor": "/api/v1/connectors/"
+        },
+        {
+          "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
+          "line": 244,
           "group": "result",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 277,
-          "group": "RepositoryAuthorization",
+          "line": 253,
+          "group": "cancel",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 325,
+          "line": 499,
           "group": "result",
           "anchor": "/api/v1/connectors/"
         },
         {
           "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-          "line": 335,
+          "line": 509,
           "group": "RepositoryAuthorization",
           "anchor": "/api/v1/connectors/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/repository-authorization.ts:232",
+        "locator": "apps/api/src/repository-authorization.ts:234",
         "route": "POST /api/v1/connectors/{provider}/authorization"
       },
       "evidence": [
@@ -16189,7 +16206,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/PeerConnectDialog.tsx",
-          "line": 36,
+          "line": 37,
           "group": "command",
           "anchor": "/api/v1/connectors/devices/lan/"
         },
@@ -16407,7 +16424,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/SystemScanDialog.tsx",
-          "line": 38,
+          "line": 20,
           "group": "host",
           "anchor": "/api/v1/connectors/devices/lan/status"
         }
@@ -16510,7 +16527,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/AccountConnectionCode.tsx",
-          "line": 74,
+          "line": 75,
           "group": "revoke",
           "anchor": "/api/v1/connectors/devices/pairing/invitations/revoke"
         },
@@ -16551,7 +16568,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 65,
+          "line": 68,
           "group": "next",
           "anchor": "/api/v1/connectors/feishu"
         }
@@ -16598,43 +16615,43 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 238,
+          "line": 243,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 273,
+          "line": 278,
           "group": "disconnect",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 154,
+          "line": 162,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 186,
+          "line": 194,
           "group": "close",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 219,
+          "line": 227,
           "group": "FeishuConnectionDialog",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 316,
+          "line": 324,
           "group": "FeishuConnectionDialog",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 374,
+          "line": 382,
           "group": "FeishuConnectionDialog",
           "anchor": "/api/v1/connectors/feishu"
         }
@@ -16681,13 +16698,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 81,
+          "line": 84,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         },
         {
           "file": "packages/plugins/src/modules/feishu/src/client/dialog.tsx",
-          "line": 347,
+          "line": 355,
           "group": "result",
           "anchor": "/api/v1/connectors/feishu"
         }
@@ -17224,7 +17241,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/DeviceAuthorizationPage.tsx",
-          "line": 139,
+          "line": 165,
           "group": "DeviceAuthorizationPage",
           "anchor": "/api/v1/enterprise-codes/redeem"
         }
@@ -17508,7 +17525,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionComposerAdapter.tsx",
-          "line": 1895,
+          "line": 1897,
           "group": "handleSubmit",
           "anchor": "/api/v1/external-agents/"
         }
@@ -30135,7 +30152,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/WorkspaceSearch.tsx",
-          "line": 204,
+          "line": 205,
           "group": "timer",
           "anchor": "/api/v1/search/query"
         },
@@ -30597,6 +30614,10 @@
         "route": "GET /api/v1/session-commands/standard"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/enterprise-access-isolated.pg.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-api.test.ts"
@@ -32226,6 +32247,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/personal-local-composition.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/unified-session-member-routes.test.ts"
         }
       ],
@@ -32266,6 +32291,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/personal-local-composition.test.ts"
         },
         {
           "kind": "test-locator",
@@ -35320,6 +35349,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/feishu-plugin-permissions.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/manifest-installer.sqlite.test.ts"
         },
         {
@@ -36334,13 +36367,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 119,
+          "line": 122,
           "group": "reportOptions",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/feishu-plugin-permissions.ts:327",
+        "locator": "apps/api/src/feishu-plugin-permissions.ts:346",
         "route": "GET /api/v1/standard-plugins/installations/:id/feishu-permissions"
       },
       "evidence": [
@@ -36389,13 +36422,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/feishu/src/client/FeishuPluginPermissions.tsx",
-          "line": 148,
+          "line": 153,
           "group": "saveAccess",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/feishu-plugin-permissions.ts:296",
+        "locator": "apps/api/src/feishu-plugin-permissions.ts:302",
         "route": "PATCH /api/v1/standard-plugins/installations/:id/feishu-permissions"
       },
       "evidence": [
@@ -36990,7 +37023,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3249",
+        "locator": "apps/api/src/local-entry.ts:3252",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -47127,19 +47160,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7335"
+      "locator": "apps/api/src/app.ts:7341"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7346"
+      "locator": "apps/api/src/app.ts:7352"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12919"
+      "locator": "apps/api/src/app.ts:12931"
     },
     {
       "method": "POST",
@@ -49011,31 +49044,31 @@
       "method": "GET",
       "path": "/api/v1/connection-instance",
       "matchPath": "/api/v1/connection-instance",
-      "locator": "apps/api/src/web-device-access.ts:18"
+      "locator": "apps/api/src/web-device-access.ts:19"
     },
     {
       "method": "POST",
       "path": "/api/v1/device-access/preview",
       "matchPath": "/api/v1/device-access/preview",
-      "locator": "apps/api/src/web-device-access.ts:92"
+      "locator": "apps/api/src/web-device-access.ts:95"
     },
     {
       "method": "POST",
       "path": "/api/v1/device-access/identity",
       "matchPath": "/api/v1/device-access/identity",
-      "locator": "apps/api/src/web-device-access.ts:110"
+      "locator": "apps/api/src/web-device-access.ts:113"
     },
     {
       "method": "POST",
       "path": "/api/v1/device-access/revoke",
       "matchPath": "/api/v1/device-access/revoke",
-      "locator": "apps/api/src/web-device-access.ts:118"
+      "locator": "apps/api/src/web-device-access.ts:121"
     },
     {
       "method": "POST",
       "path": "/api/v1/device-access/authorization/start",
       "matchPath": "/api/v1/device-access/authorization/start",
-      "locator": "apps/api/src/web-device-authorization.ts:56"
+      "locator": "apps/api/src/web-device-authorization.ts:57"
     },
     {
       "method": "POST",

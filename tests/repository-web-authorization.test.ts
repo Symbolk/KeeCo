@@ -2,7 +2,10 @@ import { repositoryProtocol } from '@keeco/plugins/composition/repository-protoc
 import { afterEach, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { ConnectionsService } from '@keeco/connections';
-import { createRepositoryHostingConnector } from '@keeco/repository-hosting';
+import {
+  createRepositoryHostingConnector,
+  type RepositoryOAuthTokens
+} from '@keeco/repository-hosting';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -42,7 +45,12 @@ afterEach(async () => {
   for (const close of cleanup.splice(0)) await close();
   vi.unstubAllGlobals();
 });
-async function fixture(configured = true, realExchange = false, localOwner = false) {
+async function fixture(
+  configured = true,
+  realExchange = false,
+  localOwner = false,
+  managedAdapters = false
+) {
   const tenantId = newEntityId(),
     other = newEntityId();
   let owner = newEntityId();
@@ -51,22 +59,66 @@ async function fixture(configured = true, realExchange = false, localOwner = fal
     [localOwner ? 'resolveOwnerId' : 'resolveAccountId']: async (_tenant: string, user: string) =>
       user === 'owner' ? owner : other
   });
-  for (const provider of ['github', 'gitee'] as const)
+  let installed = false;
+  const repo = (id: number, name: string) => ({
+    id,
+    name,
+    private: true,
+    owner: { login: 'owner' },
+    default_branch: 'main'
+  });
+  const rows = [repo(11, 'selected'), repo(22, 'other')];
+  const get = vi.fn(async ({ token, url }: { token: string; url: string }) => {
+    const path = new URL(url).pathname.replace(/^\/api\/v5/, '');
+    if (path === '/user/repos') return { status: 200, json: rows };
+    if (path === '/user/installations')
+      return {
+        status: 200,
+        json: { installations: installed ? [{ id: 9, account: { login: 'owner' } }] : [] }
+      };
+    if (path === '/user/installations/9/repositories')
+      return { status: 200, json: { repositories: [rows[0]] } };
+    if (path.startsWith('/repos/owner/')) {
+      const row = rows.find((repo) => path.endsWith('/' + repo.name));
+      return row ? { status: 200, json: row } : { status: 404 };
+    }
+    return {
+      status: 200,
+      json: {
+        id: token === 'other-account-token' ? 2 : 1,
+        login: token === 'other-account-token' ? 'other' : 'owner'
+      }
+    };
+  });
+  const transport = { get };
+  const configs = configured
+    ? {
+        github: {
+          clientId: 'keeco-github',
+          clientSecret: 'server-only-secret',
+          redirectUri: 'https://app.example.test/integrations/connections/github/callback',
+          ...(managedAdapters && { githubAppSlug: 'keeco-test-app' })
+        },
+        gitee: {
+          clientId: 'keeco-gitee',
+          clientSecret: 'server-only-secret',
+          redirectUri: 'https://app.example.test/integrations/connections/gitee/callback'
+        }
+      }
+    : {};
+  for (const provider of ['github', 'gitee'] as const) {
+    const oauth = configs[provider];
     connections.registerAdapter(
       createRepositoryHostingConnector(repositoryProtocol(provider), {
-        transport: {
-          get: async ({ token }) => ({
-            status: 200,
-            json: {
-              id: token === 'other-account-token' ? 2 : 1,
-              login: token === 'other-account-token' ? 'other' : 'owner'
-            }
-          })
-        }
+        transport,
+        ...(managedAdapters && oauth && { oauth })
       })
     );
+  }
   let clock = Date.now();
-  const exchange = vi.fn(async () => 'isolated-provider-token');
+  const exchange = vi.fn(
+    async (): Promise<string | RepositoryOAuthTokens> => 'isolated-provider-token'
+  );
   const app = Fastify();
   registerRepositoryAuthorization(
     app,
@@ -74,18 +126,8 @@ async function fixture(configured = true, realExchange = false, localOwner = fal
     (request) =>
       request.headers['x-actor'] ? { tenantId, userId: String(request.headers['x-actor']) } : null,
     {
-      configs: configured
-        ? Object.fromEntries(
-            ['github', 'gitee'].map((provider) => [
-              provider,
-              {
-                clientId: `keeco-${provider}`,
-                clientSecret: 'server-only-secret',
-                redirectUri: `https://app.example.test/integrations/connections/${provider}/callback`
-              }
-            ])
-          )
-        : {},
+      configs,
+      hosting: { github: { transport }, gitee: { transport } },
       ...(realExchange ? {} : { exchange }),
       now: () => clock
     }
@@ -95,7 +137,13 @@ async function fixture(configured = true, realExchange = false, localOwner = fal
   const ids = new Map<string, string>();
   const command = async (
     provider: string,
-    body: { action: string; attemptId?: string; connectionId?: string },
+    body: {
+      action: string;
+      attemptId?: string;
+      connectionId?: string;
+      page?: number;
+      repositoryIds?: string[];
+    },
     actor = 'owner',
     origin = 'http://localhost'
   ) => {
@@ -133,6 +181,11 @@ async function fixture(configured = true, realExchange = false, localOwner = fal
     status,
     callback,
     exchange,
+    get,
+    install: () => {
+      installed = true;
+    },
+    repositories: rows,
     changeOwner: () => {
       owner = newEntityId();
     },
@@ -155,10 +208,17 @@ it.each(['github', 'gitee'] as const)(
     if (provider === 'github')
       expect(new URL(url).searchParams.get('code_challenge_method')).toBe('S256');
     expect((await f.callback(provider, url)).statusCode).toBe(200);
-    expect((await f.status(provider)).phase).toBe('ready');
+    expect((await f.status(provider)).phase).toBe(provider === 'gitee' ? 'selection' : 'ready');
     expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(0);
     expect((await f.command(provider, { action: 'complete' }, 'other')).statusCode).toBe(409);
-    const completed = await f.command(provider, { action: 'complete' });
+    if (provider === 'gitee')
+      expect((await f.command(provider, { action: 'repository-page', page: 1 })).statusCode).toBe(
+        200
+      );
+    const completed = await f.command(provider, {
+      action: 'complete',
+      ...(provider === 'gitee' && { repositoryIds: ['11'] })
+    });
     expect(completed.statusCode).toBe(200);
     expect(completed.json().connection).toMatchObject({
       connectorId: provider,
@@ -244,13 +304,19 @@ it.each(['github', 'gitee'] as const)(
     ).json().authorizeUrl;
     f.exchange.mockResolvedValueOnce('other-account-token');
     await f.callback(provider, url);
-    expect((await f.command(provider, { action: 'complete' })).statusCode).toBe(400);
+    if (provider === 'gitee') await f.command(provider, { action: 'repository-page', page: 1 });
+    const complete = {
+      action: 'complete',
+      ...(provider === 'gitee' && { repositoryIds: ['11'] })
+    };
+    expect((await f.command(provider, complete)).statusCode).toBe(400);
     expect((await f.connections.listServices(f.tenantId, 'owner'))[0]).toEqual(existing);
     url = (
       await f.command(provider, { action: 'start', connectionId: existing.connectionId })
     ).json().authorizeUrl;
     await f.callback(provider, url);
-    const completed = (await f.command(provider, { action: 'complete' })).json().connection;
+    if (provider === 'gitee') await f.command(provider, { action: 'repository-page', page: 1 });
+    const completed = (await f.command(provider, complete)).json().connection;
     expect(completed.connectionId).toBe(existing.connectionId);
     expect(completed.grantedOperations).toEqual(['repositories']);
   }
@@ -278,6 +344,140 @@ it('rejects a consent result if the unified account binding changed while outsid
   expect((await f.command('github', { action: 'complete' })).statusCode).toBe(409);
   expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(0);
 });
+it('finishes GitHub App OAuth only after the user has an accessible installation', async () => {
+  const f = await fixture(true, false, false, true);
+  const started = await f.command('github', { action: 'start' });
+  const url = new URL(started.json().authorizeUrl);
+  expect(url.searchParams.has('scope')).toBe(false);
+  expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+  expect((await f.callback('github', url.href)).statusCode).toBe(200);
+  expect(await f.status('github')).toMatchObject({
+    phase: 'installation',
+    installationUrl: 'https://github.com/apps/keeco-test-app/installations/new'
+  });
+  expect((await f.command('github', { action: 'complete' })).statusCode).toBe(409);
+  expect((await f.command('github', { action: 'check-installation' })).json()).toEqual({
+    installed: false
+  });
+  f.install();
+  expect((await f.command('github', { action: 'check-installation' })).json()).toEqual({
+    installed: true
+  });
+  const { connection } = (await f.command('github', { action: 'complete' })).json();
+  const use = {
+    connectorId: 'github',
+    connectionId: connection.connectionId,
+    operations: ['repositories', 'repository']
+  };
+  expect(await f.connections.invoke(f.tenantId, 'owner', use, 'repositories', {})).toMatchObject({
+    repositories: [{ fullName: 'owner/selected' }]
+  });
+  await expect(
+    f.connections.invoke(f.tenantId, 'owner', use, 'repository', {
+      owner: 'owner',
+      repo: 'other'
+    })
+  ).rejects.toMatchObject({ code: 'repository_access_denied' });
+});
+
+it('keeps Gitee selection in the server credential and checks paths and stable IDs on use', async () => {
+  const f = await fixture(true, false, false, true);
+  const started = await f.command('gitee', { action: 'start' });
+  await f.callback('gitee', started.json().authorizeUrl);
+  expect((await f.command('gitee', { action: 'complete', repositoryIds: ['11'] })).statusCode).toBe(
+    400
+  );
+  expect(
+    (await f.command('gitee', { action: 'repository-page', page: 1 })).json().repositories
+  ).toHaveLength(2);
+  expect((await f.command('gitee', { action: 'complete', repositoryIds: ['33'] })).statusCode).toBe(
+    400
+  );
+  const { connection } = (
+    await f.command('gitee', { action: 'complete', repositoryIds: ['11'] })
+  ).json();
+  const use = {
+    connectorId: 'gitee',
+    connectionId: connection.connectionId,
+    operations: ['repositories', 'repository', 'branches']
+  };
+  expect(await f.connections.invoke(f.tenantId, 'owner', use, 'repositories', {})).toMatchObject({
+    repositories: [{ fullName: 'owner/selected' }]
+  });
+  const requests = f.get.mock.calls.length;
+  await expect(
+    f.connections.invoke(f.tenantId, 'owner', use, 'branches', {
+      owner: 'owner',
+      repo: 'other'
+    })
+  ).rejects.toMatchObject({ code: 'repository_access_denied' });
+  expect(f.get.mock.calls).toHaveLength(requests);
+  expect(
+    await f.connections.invoke(f.tenantId, 'owner', use, 'repository', {
+      owner: 'owner',
+      repo: 'selected'
+    })
+  ).toMatchObject({ repository: { externalId: '11' } });
+  f.repositories[0]!.id = 33;
+  await expect(
+    f.connections.invoke(f.tenantId, 'owner', use, 'repository', {
+      owner: 'owner',
+      repo: 'selected'
+    })
+  ).rejects.toMatchObject({ code: 'repository_access_denied' });
+  await expect(
+    f.connections.updateCredential(f.tenantId, 'owner', connection.connectionId, {
+      accessToken: 'isolated-provider-token'
+    })
+  ).rejects.toMatchObject({ code: 'repository_access_denied' });
+});
+
+it('refreshes an expiring Gitee token without widening the saved repository scope', async () => {
+  const f = await fixture(true, false, false, true);
+  f.exchange.mockResolvedValueOnce({
+    accessToken: 'isolated-provider-token',
+    refreshToken: 'isolated-refresh-token',
+    expiresAt: Date.now() - 1000
+  });
+  const started = await f.command('gitee', { action: 'start' });
+  await f.callback('gitee', started.json().authorizeUrl);
+  await f.command('gitee', { action: 'repository-page', page: 1 });
+  const { connection } = (
+    await f.command('gitee', { action: 'complete', repositoryIds: ['11'] })
+  ).json();
+  const use = {
+    connectorId: 'gitee',
+    connectionId: connection.connectionId,
+    operations: ['repository']
+  };
+  const refresh = vi.fn(async () =>
+    Response.json({
+      access_token: 'rotated-provider-token',
+      refresh_token: 'rotated-refresh-token',
+      expires_in: 86_400
+    })
+  );
+  vi.stubGlobal('fetch', refresh);
+  expect(
+    await f.connections.invoke(f.tenantId, 'owner', use, 'repository', {
+      owner: 'owner',
+      repo: 'selected'
+    })
+  ).toMatchObject({ repository: { externalId: '11' } });
+  const [url, options] = refresh.mock.calls[0] as unknown as [string, RequestInit];
+  expect(url).toBe('https://gitee.com/oauth/token');
+  expect((options.body as URLSearchParams).get('grant_type')).toBe('refresh_token');
+  expect((options.body as URLSearchParams).get('refresh_token')).toBe('isolated-refresh-token');
+  expect(f.get.mock.calls.some(([input]) => input.token === 'rotated-provider-token')).toBe(true);
+  await expect(
+    f.connections.invoke(f.tenantId, 'owner', use, 'repository', {
+      owner: 'owner',
+      repo: 'other'
+    })
+  ).rejects.toMatchObject({ code: 'repository_access_denied' });
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
 it.each(['github', 'gitee'] as const)(
   '%s uses the fixed provider token endpoint and keeps its secret in the server exchange',
   async (provider) => {

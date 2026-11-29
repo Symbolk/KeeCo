@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import Fastify from 'fastify';
 import { ConnectionsService } from '@keeco/connections';
 import { createRepositoryHostingConnector } from '@keeco/repository-hosting';
+import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import { registerConnectorRoutes } from '../../apps/api/dist/connectors.js';
@@ -39,49 +40,62 @@ try {
   });
   const exchange = async (_provider, _config, code) =>
     code === 'other-account' ? 'other-platform-token' : 'fixture-platform-token';
-  for (const provider of ['github', 'gitee'])
-    connections.registerAdapter(
-      createRepositoryHostingConnector(provider, {
-        transport: {
-          get: async ({ url, token }) => {
-            const path = new URL(url).pathname.replace('/api/v5', '');
-            if (path === '/user')
-              return {
-                status: 200,
-                json: { id: token === 'other-platform-token' ? 2 : 1, login: provider + '-user' }
-              };
-            if (path === '/user/repos')
-              return {
-                status: 200,
-                json: [
-                  {
-                    id: 12,
-                    name: 'demo',
-                    path: 'demo',
-                    owner: { login: provider + '-user' },
-                    private: true,
-                    default_branch: 'main'
-                  }
-                ]
-              };
-            if (path.endsWith('/branches'))
-              return { status: 200, json: [{ name: 'main', commit: { sha: 'a'.repeat(40) } }] };
-            return { status: 404 };
-          }
-        }
-      })
-    );
+  let installed = false;
   const configs = Object.fromEntries(
     ['github', 'gitee'].map((provider) => [
       provider,
-      { clientId: 'fixture-app', clientSecret: 'fixture-secret', redirectUri: '' }
+      {
+        clientId: 'fixture-app',
+        clientSecret: 'fixture-secret',
+        redirectUri: '',
+        ...(provider === 'github' ? { githubAppSlug: 'keeco-fixture-app' } : {})
+      }
     ])
+  );
+  const hosting = Object.fromEntries(
+    ['github', 'gitee'].map((provider) => {
+      const login = provider + '-user';
+      const rows = ['demo', 'unselected'].map((name, index) => ({
+        id: 12 + index,
+        name,
+        path: name,
+        owner: { login },
+        private: true,
+        default_branch: 'main'
+      }));
+      const transport = {
+        async get({ url, token }) {
+          const path = new URL(url).pathname.replace('/api/v5', '');
+          if (path === '/user')
+            return { status: 200, json: { id: token === 'other-platform-token' ? 2 : 1, login } };
+          if (path === '/user/installations')
+            return {
+              status: 200,
+              json: { installations: installed ? [{ id: 1, account: { login } }] : [] }
+            };
+          if (path === '/user/installations/1/repositories')
+            return { status: 200, json: { repositories: [rows[0]] } };
+          if (path === '/user/repos') return { status: 200, json: rows };
+          if (path === `/repos/${login}/demo`) return { status: 200, json: rows[0] };
+          if (path.endsWith('/branches'))
+            return { status: 200, json: [{ name: 'main', commit: { sha: 'a'.repeat(40) } }] };
+          return { status: 404 };
+        }
+      };
+      connections.registerAdapter(
+        createRepositoryHostingConnector(repositoryProtocol(provider), {
+          oauth: configs[provider],
+          transport
+        })
+      );
+      return [provider, { transport }];
+    })
   );
   api = Fastify();
   registerConnectorRoutes(api, {
     connections,
     resolveActor: () => actor,
-    repositoryOAuth: { configs, exchange }
+    repositoryOAuth: { configs, exchange, hosting }
   });
   api.get('/api/v1/repository-clones', async () => ({ clones: [] }));
   const apiOrigin = await api.listen({ host: '127.0.0.1', port: 0 });
@@ -93,9 +107,9 @@ try {
     `
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import {setupI18n} from '${client}/shared/i18n.ts';
-import {ConnectServiceForm} from '@keeco/plugins/connections/client/ConnectServiceForm';import {RepositoryBrowserDialog} from '@keeco/plugins/projects/client/RepositoryBrowserDialog';
+import {ConnectServiceForm} from '@keeco/plugins/connections/client/ConnectServiceForm';import {RepositoryBrowserDialog} from '@keeco/plugins/projects/client/RepositoryBrowserDialog';import {RepositoryAuthorization} from '@keeco/plugins/projects/client/RepositoryAuthorization';
 await setupI18n('zh-CN');
-function App(){const [connected,setConnected]=useState(false);return connected?<RepositoryBrowserDialog open onClose={()=>setConnected(false)}/>:<main style={{maxWidth:560,margin:'24px auto',padding:16}}><ConnectServiceForm initialProvider={new URLSearchParams(location.search).get('provider')} onConnected={connection=>{window.__connection=connection;setConnected(true)}}/></main>}
+function App(){const [connected,setConnected]=useState(false);return connected?<RepositoryBrowserDialog open onClose={()=>setConnected(false)}/>:<main style={{maxWidth:560,margin:'24px auto',padding:16}}><ConnectServiceForm authorization={RepositoryAuthorization} fixedProvider={new URLSearchParams(location.search).get('provider')} onConnected={connection=>{window.__connection=connection;setConnected(true)}}/></main>}
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><App/></MemoryRouter></QueryClientProvider>);`
   );
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
@@ -176,6 +190,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
   browser = await chromium.launch({ headless: true });
   for (const width of [1280, 390])
     for (const provider of ['github', 'gitee']) {
+      installed = false;
       // Isolated account records are reset between scenarios without affecting a real account.
       for (const row of await connections.listServices(actor.tenantId, actor.userId))
         if (row.status !== 'revoked')
@@ -188,6 +203,14 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
           return;
         }
         if (['github.com', 'gitee.com'].includes(url.hostname)) {
+          if (url.pathname === '/apps/keeco-fixture-app/installations/new') {
+            installed = true;
+            await route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: '<h1>已选择 demo 仓库</h1>'
+            });
+            return;
+          }
           const callback = new URL(url.searchParams.get('redirect_uri'));
           callback.searchParams.set('state', url.searchParams.get('state'));
           callback.searchParams.set('code', 'approved');
@@ -216,12 +239,14 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
         fullPage: true
       });
       async function open(button) {
-        const popupPromise = context.waitForEvent('page');
-        await button.focus();
-        await page.keyboard.press('Enter');
-        const popup = await popupPromise;
+        const [popup] = await Promise.all([context.waitForEvent('page'), button.press('Enter')]);
         await popup.getByRole('link', { name: '同意授权', exact: true }).waitFor();
         return popup;
+      }
+      async function chooseGiteeRepository() {
+        if (provider !== 'gitee') return;
+        await page.getByRole('checkbox', { name: 'gitee-user/demo', exact: true }).check();
+        await page.getByRole('button', { name: '保存仓库访问权限' }).click();
       }
       const cancelled = await open(connect);
       await page.getByRole('button', { name: '取消授权' }).click();
@@ -238,11 +263,23 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       const popup = await open(connect);
       await popup.getByRole('link', { name: '同意授权', exact: true }).click();
       await popup.getByRole('heading', { name: '平台授权已确认' }).waitFor();
+      if (provider === 'github') {
+        const installationPopup = context.waitForEvent('page');
+        await page.getByRole('link', { name: '在 GitHub 选择仓库' }).click();
+        const installation = await installationPopup;
+        await installation.getByRole('heading', { name: '已选择 demo 仓库' }).waitFor();
+        const check = page.getByRole('button', { name: '检查仓库访问权限' });
+        if (await check.isVisible()) await check.click();
+        await installation.close();
+      }
+      await chooseGiteeRepository();
+      await page.waitForFunction(() => !!window.__connection);
       await page.getByText(`${provider}-user/demo`, { exact: true }).waitFor();
       const initial = await page.evaluate(() => window.__connection);
       assert.equal(initial.connectorId, provider);
       assert.deepEqual(initial.grantedOperations, ['repositories', 'repository', 'branches']);
       assert.equal(JSON.stringify(initial).includes('platform-token'), false);
+      assert.equal(await page.getByText(`${provider}-user/unselected`, { exact: true }).count(), 0);
       await page.waitForFunction(() =>
         [...document.querySelectorAll('.ant-modal')].every(
           (el) => Number(getComputedStyle(el).opacity) === 1
@@ -262,6 +299,7 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       await renew.waitFor();
       const wrong = await open(renew);
       await wrong.getByRole('link', { name: '使用其他账号' }).click();
+      await chooseGiteeRepository();
       await page.getByRole('alert').filter({ hasText: '账号与原连接不一致' }).waitFor();
       const retained = (await connections.listServices(actor.tenantId, actor.userId)).find(
         (row) => row.connectionId === initial.connectionId
@@ -270,6 +308,11 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       await wrong.close();
       const right = await open(renew);
       await right.getByRole('link', { name: '同意授权', exact: true }).click();
+      await chooseGiteeRepository();
+      if (provider === 'gitee')
+        await page
+          .getByRole('checkbox', { name: 'gitee-user/demo', exact: true })
+          .waitFor({ state: 'hidden' });
       await page.getByText(`${provider}-user/demo`, { exact: true }).waitFor();
       const active = (await connections.listServices(actor.tenantId, actor.userId)).filter(
         (row) => row.status === 'active'

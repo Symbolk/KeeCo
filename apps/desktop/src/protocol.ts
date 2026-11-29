@@ -27,6 +27,7 @@ export const HOST_IPC = {
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
   getWindowActivity: 'keeco-host:get-window-activity',
+  focusWindow: 'keeco-host:focus-window',
   windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
@@ -150,6 +151,7 @@ export interface DesktopHostBridge {
   readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserDisplay;
   readonly localFiles?: DesktopLocalFiles;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
+  focusWindow?(): Promise<void>;
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void
   ): () => void;

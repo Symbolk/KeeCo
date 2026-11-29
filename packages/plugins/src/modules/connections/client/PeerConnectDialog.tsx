@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { needsPairSync, syncPeerPair, refreshPeerDirectories } from './peerConnectionFlow';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+import { AccountConnectionDialog } from './ConnectionScanDialog';
 import {
   readPeerConnectionReference,
   type PeerConnectionsStatus,
@@ -77,6 +78,7 @@ export function PeerConnectDialog({
   }
   const remoteReference = reference?.relay ? reference : undefined;
   const [preview, setPreview] = useState<InvitationPreview>();
+  const serviceOrigin = preview?.service?.baseUrl ?? remoteReference?.endpoint;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -294,6 +296,11 @@ export function PeerConnectDialog({
       </label>
     </>
   );
+  const finishServiceConnection = () => {
+    setAuthorizing(false);
+    void services.refetch();
+    onChanged();
+  };
   return (
     <>
       <Modal
@@ -700,18 +707,22 @@ export function PeerConnectDialog({
           )}
         </div>
       </Modal>
-      {authorizing && (
-        <LocalDeviceAuthorization
-          open
-          initialOrigin={preview?.service?.baseUrl ?? remoteReference?.endpoint ?? ''}
-          onClose={() => setAuthorizing(false)}
-          onConnected={() => {
-            setAuthorizing(false);
-            void services.refetch();
-            onChanged();
-          }}
-        />
-      )}
+      {authorizing &&
+        (serviceOrigin ? (
+          <LocalDeviceAuthorization
+            open
+            initialOrigin={serviceOrigin}
+            onClose={() => setAuthorizing(false)}
+            onConnected={finishServiceConnection}
+          />
+        ) : (
+          <AccountConnectionDialog
+            open
+            title={interfaceCopy('连接服务')}
+            onClose={() => setAuthorizing(false)}
+            onAccountConnected={finishServiceConnection}
+          />
+        ))}
     </>
   );
 }

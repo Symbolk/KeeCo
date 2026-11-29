@@ -7,6 +7,8 @@ import {
 } from '@keeco/connections';
 import {
   createRepositoryHostingConnector,
+  injectUnmanagedRepositoryCredential,
+  repositoryOAuthMode,
   type RepositoryHostingOptions
 } from '@keeco/repository-hosting';
 import { createGiteeRepositoryPlugin } from './repository.js';
@@ -33,6 +35,7 @@ export function giteeProviderDefinition(
       origins: ['https://gitee.com', 'https://api.gitee.com']
     },
     hooks: {
+      injectCredential: injectUnmanagedRepositoryCredential,
       async accountInfo(fetch) {
         const response = await fetch('https://gitee.com/api/v5/user');
         if (!response.ok) throw new Error(`gitee user endpoint returned ${response.status}`);
@@ -73,7 +76,9 @@ export function createGiteeProviderPlugin(options: RepositoryHostingOptions = {}
       ctx.connections.register(adapter);
       ctx.connections.provider(giteeProviderDefinition(options));
       ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'gitee' }));
-      await ctx.plugin(createGiteeRepositoryPlugin());
+      // The adapter carries the saved account scope through its Git and HTTP paths.
+      if (!repositoryOAuthMode('gitee', options.oauth))
+        await ctx.plugin(createGiteeRepositoryPlugin());
     }
   };
 }

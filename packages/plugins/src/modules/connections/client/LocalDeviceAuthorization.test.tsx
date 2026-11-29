@@ -20,7 +20,7 @@ const challenge = {
 };
 const connected = vi.fn();
 const closed = vi.fn();
-function mount(onConnectedFn: () => void = connected, { open = true } = {}) {
+function mount(onConnectedFn: () => void = connected, { open = true, autoStart = true } = {}) {
   // Mirror the app-wide client (main.tsx): focus refetching is OFF by
   // default, so every focus recovery below must come from THIS page's own
   // opt-in, never from the client baseline.
@@ -31,6 +31,7 @@ function mount(onConnectedFn: () => void = connected, { open = true } = {}) {
     <QueryClientProvider client={client}>
       <LocalDeviceAuthorization
         open={open}
+        autoStart={autoStart}
         initialOrigin={origin}
         onConnected={fn}
         onClose={closed}
@@ -80,14 +81,35 @@ it('keeps the enterprise address after a start failure and retries only on reque
     .mockResolvedValueOnce(challenge)
     .mockResolvedValue({ state: 'pending' });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
   await screen.findByText('企业地址暂时不可达');
-  expect((screen.getByLabelText('KeeCo Web 地址') as HTMLInputElement).value).toBe(origin);
+  expect(screen.getByText(origin)).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
   expect(connected).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
-  await screen.findByLabelText('设备授权码');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('link', { name: '登录并确认' });
   expect(request.mock.calls.filter(([path]) => path.endsWith('/start'))).toHaveLength(2);
+});
+
+it('requires a deliberate action before contacting the service from a desktop launch link', async () => {
+  const browser = vi.spyOn(window, 'open').mockImplementation(() => null);
+  request.mockResolvedValueOnce(challenge).mockResolvedValue({ state: 'pending' });
+  try {
+    mount(connected, { autoStart: false });
+    expect(screen.getByText(origin)).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '连接此站点' }));
+    await screen.findByRole('link', { name: '登录并确认' });
+    expect(callsTo('/start')).toBe(1);
+    expect(browser).toHaveBeenCalledWith(
+      `${challenge.verificationUrl}#code=${challenge.userCode}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  } finally {
+    browser.mockRestore();
+  }
 });
 
 it('recovers a failed status check without creating another device challenge', async () => {
@@ -98,11 +120,10 @@ it('recovers a failed status check without creating another device challenge', a
     return { state: 'connected' };
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
   await screen.findByText('暂时无法确认连接状态');
   expect(screen.getByText('企业网络暂时不可用')).toBeTruthy();
-  expect(screen.getByLabelText('设备授权码').textContent).toContain(
-    challenge.userCode.replaceAll('-', '')
+  expect(screen.getByRole('link', { name: '登录并确认' }).getAttribute('href')).toContain(
+    challenge.userCode
   );
   expect(connected).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '重新核验' }));
@@ -121,13 +142,14 @@ it('hides an expired code and replaces it with one click using the original star
     return { state: starts === 1 ? 'expired' : 'pending' };
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
-  await screen.findByText('设备授权码已过期');
+  await screen.findByText('设备授权请求已过期');
   expect(screen.queryByLabelText('设备授权码')).toBeNull();
-  expect(screen.queryByRole('link', { name: '打开 KeeCo Web 授权' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '登录并确认' })).toBeNull();
   expect(screen.queryByRole('button', { name: '复制授权码' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '重新生成授权码' }));
-  await screen.findByText('WXYZ');
+  fireEvent.click(screen.getByRole('button', { name: '重新发起授权' }));
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: '登录并确认' }).getAttribute('href')).toContain('WXYZ')
+  );
   expect(request).toHaveBeenCalledWith('/api/v1/account/connection/authorization/start', {
     method: 'POST',
     body: { origin }
@@ -147,14 +169,13 @@ it('keeps cancellation failures visible and allows retry without claiming comple
     return { state: 'pending' };
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
-  fireEvent.click(await screen.findByRole('button', { name: /取消本次授权/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '取消本次授权' }));
   await screen.findByText('取消尚未确认，请重试。');
-  expect(screen.getByLabelText('设备授权码')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '登录并确认' })).toBeTruthy();
   expect(closed).not.toHaveBeenCalled();
   expect(connected).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole('button', { name: /取消本次授权/ }));
-  await screen.findByRole('button', { name: /生成设备授权码/ });
+  fireEvent.click(screen.getByRole('button', { name: '取消本次授权' }));
+  await waitFor(() => expect(closed).toHaveBeenCalledOnce());
   expect(cancellations).toBe(2);
 });
 
@@ -173,7 +194,6 @@ it(
       return { state: 'pending' };
     });
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
     // The interval's first tick is 3s away and no focus event is dispatched,
     // so a completion observed inside 2.5s can only come from the typed retry.
     await waitFor(() => expect(connected).toHaveBeenCalledTimes(1), { timeout: 2500 });
@@ -198,7 +218,6 @@ it(
       return { state: 'pending' };
     });
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
     // All three attempts (initial + 2 typed retries) fail while the host is
     // "paused for the browser"; interval polling stops on the error state.
     await screen.findByText('暂时无法确认连接状态', {}, { timeout: 8000 });
@@ -227,7 +246,6 @@ it(
       return { state: 'pending' };
     });
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
     await screen.findByText('暂时无法确认连接状态');
     // Non-transient: no typed retry (exactly one status call) and neither the
     // browser-return focus event nor a network reconnect — the app client has
@@ -260,8 +278,7 @@ it(
       return { state: 'pending' };
     });
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
-    await screen.findByText('设备授权码已过期');
+    await screen.findByText('设备授权请求已过期');
     expect(checks).toBe(1);
     // Cover a full polling beat: the interval's first tick would land at 3s,
     // so a 3.5s window with no second call substantiates "no polling" — and
@@ -283,9 +300,8 @@ it(
       path.endsWith('/start') ? challenge : { state: 'connected' }
     );
     const view = mount();
-    fireEvent.click(await screen.findByRole('button', { name: /生成设备授权码/ }));
     await waitFor(() => expect(connected).toHaveBeenCalledTimes(1), { timeout: 4000 });
-    // ProfileUnifiedConnection passes an inline arrow: every parent re-render
+    // The caller can pass an inline arrow: every parent re-render
     // is a new onConnected identity and re-fires this effect. The completed
     // challenge must not be re-notified (nor anything re-consumed).
     view.rerenderConnected(laterConnected);
@@ -327,8 +343,7 @@ it('opens the existing challenge in the mobile system browser and can retry a fa
     path.endsWith('/start') ? challenge : { state: 'pending' }
   );
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: '生成设备授权码' }));
-  const open = await screen.findByRole('button', { name: '打开 KeeCo Web 授权' });
+  const open = await screen.findByRole('button', { name: '登录并确认' });
   fireEvent.click(open);
   await screen.findByText('无法打开系统浏览器，请重试。');
   fireEvent.click(open);

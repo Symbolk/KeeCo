@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { ReactNode, Ref } from 'react';
-import { Ellipsis, Plus } from 'lucide-react';
+import { Ellipsis, Plus, RefreshCw } from 'lucide-react';
 import { Button, IconButton, NameAvatar } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './PluginConnectionSection.css';
@@ -25,15 +25,30 @@ export function PluginConnectionSection({
 export function PluginConnectionMessage({
   children,
   action,
-  error
+  error,
+  loading
 }: {
   children: ReactNode;
   action?: ReactNode;
   error?: boolean;
+  loading?: boolean;
 }) {
   return (
     <div className="plugin-connection-message">
-      <StatusNotice as="span" tone={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}>
+      <StatusNotice
+        as="span"
+        tone={loading ? 'loading' : error ? 'error' : 'info'}
+        role={error ? 'alert' : 'status'}
+        icon={
+          loading ? (
+            <RefreshCw
+              className="state-icon state-icon--loading plugin-connection-spinner"
+              size={18}
+              aria-hidden
+            />
+          ) : undefined
+        }
+      >
         {children}
       </StatusNotice>
       {action}

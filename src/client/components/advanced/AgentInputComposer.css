@@ -1708,7 +1708,7 @@
   opacity: 0.55;
 }
 
-.agent-home-model-error {
+.agent-home-mention-loading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1717,19 +1717,6 @@
   padding: 8px 12px;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
-}
-
-.agent-home-model-error button {
-  border: 0;
-  padding: 4px 0;
-  color: var(--keeco-color-primary);
-  background: transparent;
-  cursor: pointer;
-}
-
-.agent-home-model-error button:disabled {
-  cursor: wait;
-  opacity: 0.6;
 }
 
 .agent-home-model-option-logo {

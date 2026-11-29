@@ -246,7 +246,8 @@ it('compacts through the SQLite model authority and retains original source on r
     const accepted = await post('/api/v1/session-inputs', {
       submissionToken: draft.submissionToken,
       kind: 'advance',
-      text: '项目测试失败，禁止发布。'.repeat(1000)
+      // Leave room for the first inference and cross the history threshold once a newer turn exists.
+      text: '项目测试失败，禁止发布。'.repeat(1250)
     });
     const sessionId = accepted.sessionId;
     const settled = async (seq: number) =>

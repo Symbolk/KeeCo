@@ -30,7 +30,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     }
     const reply = meetingModelReply(body);
     const operation = reply.tool_calls?.[0]?.function;
-    if (operation?.name?.includes('meeting_update')) {
+    if (operation?.name === 'meeting_notes_update') {
       sentInvalidDigest = invalid;
       const args = JSON.parse(operation.arguments);
       args.digest = invalid
@@ -62,6 +62,9 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     expect(result.results).toHaveLength(4);
     expect(result.results.map((item) => item.transcript.map((source) => source.text))).toEqual(
       meetingQualityCases.map((item) => item.transcript)
+    );
+    expect(result.results.map((item) => item.digest?.notes)).toEqual(
+      meetingQualityCases.map(() => [])
     );
     expect(result).not.toHaveProperty('passed');
     expect(authenticated).toBe(true);

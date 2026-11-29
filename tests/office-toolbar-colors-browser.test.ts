@@ -142,6 +142,7 @@ test('color panel actions highlight and open the custom palette beside their row
   try {
     for (const mode of ['dark', 'light']) {
       await page.goto(`${origin}/?${mode}`);
+      await page.evaluate(() => document.fonts.ready);
       for (const [label, resetLabel] of [
         ['底纹颜色', '无底纹颜色'],
         ['文字颜色', '默认文字颜色']
@@ -156,31 +157,29 @@ test('color panel actions highlight and open the custom palette beside their row
           .not.toBe(before);
         const more = page.getByRole('button', { name: `${label}更多颜色`, exact: true });
         const panel = page.getByRole('group', { name: `${label}色板`, exact: true });
-        const row = await more.boundingBox();
         const wheel = await more.locator('.office-word-color-wheel').boundingBox();
         const bounds = await panel.boundingBox();
         expect(Math.abs(wheel!.x - bounds!.x)).toBeLessThanOrEqual(2);
         await more.click();
         const custom = page.getByRole('region', { name: `${label}更多颜色调色板` });
         await custom.waitFor();
-        await expect
-          .poll(async () => {
-            const box = await custom
-              .locator(
-                'xpath=ancestor::*[contains(@class,"ant-color-picker") and contains(@class,"ant-popover")][1]'
-              )
-              .boundingBox();
-            return Math.abs(box!.y - row!.y);
-          })
-          .toBeLessThanOrEqual(2);
-        const popup = await custom
-          .locator(
-            'xpath=ancestor::*[contains(@class,"ant-color-picker") and contains(@class,"ant-popover")][1]'
-          )
-          .boundingBox();
-        expect(popup!.x).toBeGreaterThanOrEqual(row!.x + row!.width);
-        expect(popup!.x - row!.x - row!.width).toBeLessThanOrEqual(20);
-        expect(Math.abs(popup!.y - row!.y)).toBeLessThanOrEqual(2);
+        const picker = custom.locator(
+          'xpath=ancestor::*[contains(@class,"ant-color-picker") and contains(@class,"ant-popover")][1]'
+        );
+        // The parent panel can still be animating when the row is first located.
+        const position = async () => {
+          const [popup, row] = await Promise.all([picker.boundingBox(), more.boundingBox()]);
+          if (!popup || !row) throw new Error('Color picker and its trigger must be visible');
+          return {
+            horizontalGap: popup.x - row.x - row.width,
+            verticalOffset: Math.abs(popup.y - row.y)
+          };
+        };
+        await expect.poll(async () => (await position()).verticalOffset).toBeLessThanOrEqual(2);
+        const { horizontalGap, verticalOffset } = await position();
+        expect(horizontalGap).toBeGreaterThanOrEqual(0);
+        expect(horizontalGap).toBeLessThanOrEqual(20);
+        expect(verticalOffset).toBeLessThanOrEqual(2);
         await custom.getByRole('textbox').focus();
         await page.keyboard.press('Escape');
         expect(await more.evaluate((el) => document.activeElement === el)).toBe(true);

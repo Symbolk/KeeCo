@@ -10,9 +10,7 @@ import { PgAccountIdentityStore, LoginThrottle } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
 import {
   PgModelCatalogStore,
-  ModelCatalogService,
   ProviderCredentialResolver,
-  ProviderProbe,
   resolveDefaultModelIdentifier,
   TenantScopeModelAccessPolicy
 } from '@keeco/model-gateway';
@@ -45,9 +43,7 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema, { throughVersion: '0253' });
-      // Seed the pre-0254 world through the account/catalog ports. Starting the
-      // latest application on an intentionally historical schema needs unrelated
-      // future tables and prevents this migration test from reaching its assertions.
+      // The pre-0254 catalog lacks columns written by the current catalog service.
       const accounts = new PgAccountIdentityStore(pool, {
         sessionTtlMs: 3600000,
         rememberMeTtlMs: 3600000,
@@ -80,36 +76,33 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
         admin: false,
         accountAuthentication: login.principal.authentication
       };
-      const catalogStore = new PgModelCatalogStore(pool);
       const credentials = new ProviderCredentialResolver(
         new SecretsBox({ masterKey: config.secrets!.masterKey! })
       );
-      const catalog = new ModelCatalogService(
-        catalogStore,
-        credentials,
-        new ProviderProbe({ store: catalogStore, credentials }),
-        new TenantScopeModelAccessPolicy(catalogStore)
-      );
-      const provider = await catalog.createProvider(actor, {
-        providerKey: 'defaults-test',
-        name: 'Isolated',
-        baseUrl: 'http://127.0.0.1:1/v1',
-        apiKey: 'isolated-secret',
-        rpmLimit: null,
-        tpmLimit: null
+      const providerId = newEntityId();
+      const baseUrl = 'http://127.0.0.1:1/v1';
+      const credentialRef = credentials.seal('isolated-secret', {
+        id: providerId,
+        tenantId: actor.tenantId,
+        baseUrl
       });
+      await pool.query(
+        `INSERT INTO model_providers(id,tenant_id,owner_user_id,provider_key,name,base_url,credential_ref,status,created_at,updated_at)
+         VALUES($1,$2,$3,'defaults-test','Isolated',$4,$5,'active',now(),now())`,
+        [providerId, actor.tenantId, actor.userId, baseUrl, credentialRef]
+      );
       // This schema predates model name localization and immutable source revisions.
       const createModel = async (name: string) => {
         const id = newEntityId();
         await pool.query(
           `INSERT INTO models(id,tenant_id,owner_user_id,provider_id,model_id,upstream_model_id,display_name,status,created_at,updated_at)
            VALUES($1,$2,$3,$4,$5,$5,$5,'enabled',now(),now())`,
-          [id, actor.tenantId, actor.userId, provider.id, name]
+          [id, actor.tenantId, actor.userId, providerId, name]
         );
         await pool.query(
           `INSERT INTO model_routes(id,tenant_id,model_catalog_id,provider_id,upstream_model_id,route_kind,created_at,updated_at)
            VALUES($1,$2,$3,$4,$5,'catalog_default',now(),now())`,
-          [newEntityId(), actor.tenantId, id, provider.id, name]
+          [newEntityId(), actor.tenantId, id, providerId, name]
         );
         return { id };
       };

@@ -79,8 +79,7 @@ it(
       const body = JSON.parse(String(init?.body));
       expect(body.resourceId).toBe(resourceId);
       expect(body.tools).toEqual([]);
-      expect(body.responseFormat).toBe('json_object');
-      expect(body.instructions.join(' ')).toContain('KeeCo-Creation');
+      expect(body.instructions.join(' ')).toContain('JSON 对象');
       const prompt = JSON.parse(body.transcript[0].content);
       if (prompt.kind === 'Plugin') {
         expect(prompt.example.agent).toBeUndefined();

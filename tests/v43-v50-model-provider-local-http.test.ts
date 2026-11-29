@@ -303,14 +303,7 @@ describe('V47 — 模型流式中断与重试纪律', () => {
       const failure = await failureOf(adapter.generate(generateRequest({ stream: true })));
       expect(failure).toBeInstanceOf(ProviderHttpError);
       const error = failure as ProviderHttpError;
-      // Terminal transport-family refusal — which member depends on how the
-      // socket death surfaces, but it is never a success and never a resend.
-      expect([
-        'provider_timeout',
-        'provider_unreachable',
-        'provider_cancelled',
-        'provider_http_error'
-      ]).toContain(error.code);
+      expect(error.code).toBe('provider_stream_interrupted');
       // 不重复收费: the tokens burned before the cut are reported, once.
       expect(error.usage).toMatchObject({ totalTokens: 10 });
       // 不盲重发: one transport attempt on the wire — no automatic retry and

@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
+import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import { createPool, migrate, PgFairScheduler } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { PgBudgetReservations } from '@keeco/quota';
@@ -160,7 +161,11 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         payload: { model: 'vision', input }
       });
       expect(response.statusCode, response.body).toBe(200);
-      expect(received[0]).toEqual({ model: 'vision-upstream', input });
+      expect(received[0]).toEqual({
+        model: 'vision-upstream',
+        input,
+        max_output_tokens: DEFAULT_MAX_TOKENS
+      });
       const embedded = await api.app.inject({
         method: 'POST',
         url: '/api/self/v1/gateway/embeddings',

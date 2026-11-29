@@ -69,8 +69,10 @@ describePg('production API and worker execution composition', () => {
       const requests: string[] = [];
       const countedInputs: string[] = [];
       let exceedCapacity = false;
+      const modelOutputCapacity = 128;
+      const plannedOutputReserve = 20;
       const contextBudget: ContextBudgetPolicy = {
-        reservedOutputTokens: 20,
+        reservedOutputTokens: plannedOutputReserve,
         countingTimeoutMs: 1000,
         counter: {
           execution: 'local',
@@ -186,7 +188,7 @@ describePg('production API and worker execution composition', () => {
                 modelGateway: {
                   contextBudget: {
                     providerCountingBaseUrls: [`http://127.0.0.1:${address.port}/v1`],
-                    reservedOutputTokens: 20,
+                    reservedOutputTokens: plannedOutputReserve,
                     countingTimeoutMs: 1000
                   }
                 }
@@ -268,7 +270,7 @@ describePg('production API and worker execution composition', () => {
             protocol: providerCounting ? 'openai.responses' : 'openai.chat',
             name: 'Fixture',
             contextLength: 4096,
-            maxOutputTokens: 128
+            maxOutputTokens: modelOutputCapacity
           }
         });
         expect(model.statusCode, model.body).toBe(201);
@@ -773,7 +775,12 @@ describePg('production API and worker execution composition', () => {
               operation?: string;
               inputSize?: { version: string; totalBytes: number };
               contextPack?: { version: string; inputDigest: string };
-              contextBudget?: { decision: string; count: unknown; inputDigest: string };
+              contextBudget?: {
+                decision: string;
+                count: unknown;
+                inputDigest: string;
+                reservedOutputTokens: number | null;
+              };
             };
           }>(
             'SELECT request_id,status,request_snapshot FROM request_traces WHERE tenant_id=$1 ORDER BY request_id',
@@ -812,13 +819,16 @@ describePg('production API and worker execution composition', () => {
           expect(trace.request_snapshot.contextBudget?.decision).toBe(
             countingEnabled ? 'fits' : 'unknown'
           );
-          if (countingEnabled)
+          if (countingEnabled) {
+            expect(trace.request_snapshot.contextBudget?.reservedOutputTokens).toBe(
+              plannedOutputReserve
+            );
             expect(trace.request_snapshot.contextBudget?.count).toMatchObject({
               method: providerCounting ? 'openai.responses/input-tokens' : 'fixture-only',
               lowerBound: 10,
               upperBound: 10
             });
-          else expect(trace.request_snapshot.contextBudget?.count).toBeNull();
+          } else expect(trace.request_snapshot.contextBudget?.count).toBeNull();
           expect(trace.request_snapshot.contextBudget?.inputDigest).toBe(
             trace.request_snapshot.contextPack?.inputDigest
           );
@@ -833,10 +843,10 @@ describePg('production API and worker execution composition', () => {
                 input.includes('Use worker history') && input.includes('PINNED_SKILL_WIRING_CANARY')
             )
           ).toBe(true);
-          // A planning reservation must never become an output truncation parameter.
+          // The provider request uses the catalog-bounded output allowance.
           for (const body of requests.slice(1)) {
             const limit = JSON.parse(body)[providerCounting ? 'max_output_tokens' : 'max_tokens'];
-            expect(limit).toBeUndefined();
+            expect(limit).toBe(modelOutputCapacity);
           }
         } else expect(countedInputs).toHaveLength(0);
         submitWorkerSelection = true;

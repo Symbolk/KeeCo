@@ -18,10 +18,11 @@ import {
 import { registerModelCatalogRoutes } from '../apps/api/src/model-catalog.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+const databaseConfig = process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml';
+it.skipIf(!existsSync(databaseConfig))(
   'attributes old protocol graphs to exact models and enforces catalog and use scopes',
   async () => {
-    const base = await loadConfig('.local/test-database.yaml');
+    const base = await loadConfig(databaseConfig);
     if (!base.database) throw new Error('Independent test database required');
     const schema = 'model_graph_' + randomBytes(8).toString('hex');
     const pool = createPool(boundedTestDatabase(base.database, schema), () => {});
@@ -31,6 +32,45 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       user = newEntityId();
     try {
       await migrate(pool, resolve('migrations'), schema, { throughVersion: '0387' });
+      const seedLegacyModel = async (
+        tenantId: string,
+        ownerUserId: string | null,
+        name: string
+      ) => {
+        const providerId = newEntityId(),
+          modelId = newEntityId();
+        // Current catalog writes require columns added after the graph migration.
+        await pool.query(
+          `INSERT INTO model_providers(id,tenant_id,owner_user_id,provider_key,name,base_url,credential_ref,status,created_at,updated_at)
+           VALUES($1,$2,$3,$4,$4,'https://example.invalid','','active',now(),now())`,
+          [providerId, tenantId, ownerUserId, name]
+        );
+        await pool.query(
+          `INSERT INTO models(id,tenant_id,owner_user_id,provider_id,model_id,upstream_model_id,name,status,created_at,updated_at)
+           VALUES($1,$2,$3,$4,$5,$5,to_jsonb($5::text),'enabled',now(),now())`,
+          [modelId, tenantId, ownerUserId, providerId, name]
+        );
+        await pool.query(
+          `INSERT INTO model_routes(id,tenant_id,model_catalog_id,provider_id,upstream_model_id,route_kind,created_at,updated_at)
+           VALUES($1,$2,$3,$4,$5,'catalog_default',now(),now())`,
+          [newEntityId(), tenantId, modelId, providerId, name]
+        );
+        return modelId;
+      };
+      const first = await seedLegacyModel(tenant, null, 'first'),
+        second = await seedLegacyModel(tenant, null, 'second'),
+        personal = await seedLegacyModel(tenant, user, 'personal'),
+        foreign = await seedLegacyModel(otherTenant, null, 'foreign');
+      const graph = (id: string, strategy = 'native') => ({
+        modelId: id,
+        protocols: ['openai.chat'],
+        edges: [{ ingressProtocol: 'openai.chat', upstreamProtocol: 'openai.chat', strategy }]
+      });
+      await pool.query(
+        'INSERT INTO protocol_route_graphs(tenant_id,graph) VALUES ($1,$2),($3,$4),($5,$6)',
+        [tenant, graph(first), otherTenant, graph(first), newEntityId(), { nodes: [], edges: [] }]
+      );
+      await migrate(pool, resolve('migrations'), schema);
       const store = new PgModelCatalogStore(pool);
       const credentials = new ProviderCredentialResolver(
         new SecretsBox({ masterKey: randomBytes(32).toString('base64') })
@@ -47,33 +87,6 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         service,
         resolveActor: () => actor
       });
-      const create = async (scope: 'platform' | 'own', name: string) => {
-        const provider = await service.createProvider(
-          { ...actor, managementScope: scope },
-          { providerKey: name, name, baseUrl: 'https://example.invalid', apiKey: null }
-        );
-        return (
-          await service.createModel(
-            { ...actor, managementScope: scope },
-            { modelId: name, upstreamModelId: name, name, providerId: provider.id }
-          )
-        ).id;
-      };
-      const first = await create('platform', 'first'),
-        second = await create('platform', 'second'),
-        personal = await create('own', 'personal');
-      actor = { ...actor, tenantId: otherTenant };
-      const foreign = await create('platform', 'foreign');
-      const graph = (id: string, strategy = 'native') => ({
-        modelId: id,
-        protocols: ['openai.chat'],
-        edges: [{ ingressProtocol: 'openai.chat', upstreamProtocol: 'openai.chat', strategy }]
-      });
-      await pool.query(
-        'INSERT INTO protocol_route_graphs(tenant_id,graph) VALUES ($1,$2),($3,$4),($5,$6)',
-        [tenant, graph(first), otherTenant, graph(first), newEntityId(), { nodes: [], edges: [] }]
-      );
-      await migrate(pool, resolve('migrations'), schema);
       expect(
         (await pool.query('SELECT id FROM models WHERE protocol_route_graph IS NOT NULL')).rows
       ).toEqual([{ id: first }]);
@@ -84,7 +97,6 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const get = (id: string) => app.inject({ method: 'GET', url: path + '?id=' + id });
       const put = (id: string, body = graph(id)) =>
         app.inject({ method: 'POST', url: path + '/upsert?id=' + id, payload: body });
-      actor = { ...actor, tenantId: tenant };
       expect((await get(first)).json()).toEqual(graph(first));
       expect((await put(second, graph(second, 'reject'))).statusCode).toBe(200);
       expect((await get(second)).json()).toMatchObject({

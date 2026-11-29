@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { chromium, type Locator } from 'playwright';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -23,7 +23,14 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
-  const css = await readFile('packages/plugins/src/modules/office/client/OfficeEditor.css', 'utf8');
+  const css = (
+    await Promise.all(
+      [
+        'src/client/components/basic/DocumentCellInput.css',
+        'packages/plugins/src/modules/office/client/OfficeEditor.css'
+      ].map((path) => readFile(path, 'utf8'))
+    )
+  ).join('\n');
   const server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(
@@ -44,6 +51,30 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    const readPaintedFill = async (cell: Locator) => {
+      const screenshot = await cell.screenshot({ animations: 'disabled' });
+      return page.evaluate(async (png) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const pixels = canvas.getContext('2d')!;
+        pixels.drawImage(image, 0, 0);
+        // Sample inside the cell, away from its text and grid borders.
+        return [0.55, 0.7, 0.85].map((column) =>
+          Array.from(
+            pixels.getImageData(
+              Math.floor(image.width * column),
+              Math.floor(image.height / 4),
+              1,
+              1
+            ).data
+          )
+        );
+      }, screenshot.toString('base64'));
+    };
     await page.goto(`http://127.0.0.1:${address.port}`);
     await page.waitForFunction(
       () => typeof (window as unknown as { loadSheet: unknown }).loadSheet === 'function'
@@ -102,8 +133,9 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     expect(errors).toEqual([]);
     const beforeColor = await header.evaluate((cell) => getComputedStyle(cell).backgroundColor);
     expect(beforeColor).not.toBe('rgba(0, 0, 0, 0)');
-    const before = await header.screenshot();
-    const explicit = await direct.screenshot();
+    const before = await readPaintedFill(header);
+    const explicit = await readPaintedFill(direct);
+    for (const pixel of explicit) expect(pixel).toEqual([255, 0, 255, 255]);
     let received: unknown[] = [];
     let current = source;
     let version = 1;
@@ -123,11 +155,11 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
       .not.toBe(beforeColor);
     await page.keyboard.press('Escape');
     await header.click();
-    expect(await header.screenshot()).not.toEqual(before);
+    expect(await readPaintedFill(header)).not.toEqual(before);
     expect(await direct.evaluate((cell) => getComputedStyle(cell).backgroundColor)).toBe(
       'rgb(255, 0, 255)'
     );
-    expect(await direct.screenshot()).toEqual(explicit);
+    expect(await readPaintedFill(direct)).toEqual(explicit);
     expect(received).toEqual([
       { type: 'setTableStyle', sheetId: 's2', tableName: 'Sales', styleName: 'TableStyleMedium4' }
     ]);
@@ -136,22 +168,22 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
     await page.keyboard.press('Escape');
     const outside = page.locator('td[data-focus-cell="C4"]');
     await outside.click();
-    const tablePlain = await direct.screenshot();
+    const tablePlain = await readPaintedFill(direct);
     await direct.click();
     expect(await direct.getAttribute('aria-selected')).toBe('true');
-    expect(await direct.screenshot()).not.toEqual(tablePlain);
+    expect(await readPaintedFill(direct)).not.toEqual(tablePlain);
     expect(await direct.evaluate((cell) => getComputedStyle(cell).backgroundColor)).toBe(
       'rgb(255, 0, 255)'
     );
     await outside.click();
-    expect(await direct.screenshot()).toEqual(tablePlain);
+    expect(await readPaintedFill(direct)).toEqual(tablePlain);
     await page.locator('td[data-focus-cell="A1"]').click();
-    const outsidePlain = await outside.screenshot();
+    const outsidePlain = await readPaintedFill(outside);
     await outside.click({ modifiers: ['Shift'] });
     expect(await direct.getAttribute('aria-selected')).toBe('true');
     expect(await outside.getAttribute('aria-selected')).toBe('true');
-    expect(await direct.screenshot()).not.toEqual(tablePlain);
-    expect(await outside.screenshot()).not.toEqual(outsidePlain);
+    expect(await readPaintedFill(direct)).not.toEqual(tablePlain);
+    expect(await readPaintedFill(outside)).not.toEqual(outsidePlain);
     for (const cell of [direct, outside])
       expect(await cell.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
         'linear-gradient'

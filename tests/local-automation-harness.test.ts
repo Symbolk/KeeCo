@@ -294,7 +294,10 @@ it.each(['loop', 'graph', 'plugin'])(
         expect(run?.binding).toMatchObject({
           agent: null,
           principal: { source: 'automation', subject: { id: actor.userId } },
-          tools: [{ capability: 'knowledge.brief' }],
+          tools: [
+            { capability: 'knowledge.brief', sessionPlugin: { config: { planId: plan.id } } },
+            { capability: 'knowledge.video', sessionPlugin: { config: { planId: plan.id } } }
+          ],
           pluginComposition: [
             { entry: { config: { plan: { id: plan.id, focus: '推理性能', version: 2 } } } }
           ]

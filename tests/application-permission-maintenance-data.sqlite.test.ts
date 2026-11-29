@@ -18,7 +18,7 @@ it.each([
   [true, 'result'],
   ['twice', 'arguments']
 ] as const)(
-  'the production maintenance root consumes original Data bytes (%s, %s) and rechecks file grants without borrowing a Run',
+  'the production maintenance root consumes original Data bytes (%s, %s) and rechecks attachment ownership without borrowing a Run',
   async (summary, copyPart) => {
     const f = await historicalFixture(undefined, true, 'root-content', copyPart, summary);
     let reader: SessionEvidenceReader | undefined;
@@ -86,10 +86,10 @@ it.each([
           }
         })
       ).rejects.toThrow('session_maintenance_access_denied');
-      await f.rootPermission('files', ['files.read'], false);
+      await f.setOriginalAttachmentOwned(false);
       await expect(reader!.validateMaintenance(request)).rejects.toThrow();
       await expect(validate(manual)).rejects.toThrow();
-      await f.rootPermission('files', ['files.read'], true);
+      await f.setOriginalAttachmentOwned(true);
       await reader!.validateMaintenance(request);
       await validate(manual);
       expect((await f.db.query('SELECT COUNT(*) AS n FROM agent_runs')).rows[0]!.n).toBe(runCount);

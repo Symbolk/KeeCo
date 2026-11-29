@@ -31,6 +31,7 @@ import {
 } from '@keeco/execution-plane';
 import { SessionEvidenceReader, type SessionEvidenceOptions } from '@keeco/execution-plane';
 import { dataChatCapabilities } from '@keeco/plugins/data';
+import { dataSourceEvidenceSchema } from '@keeco/plugins/data/host/source-evidence';
 import { agentRuntimeTools, SessionContextService } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 
@@ -79,7 +80,7 @@ export async function fixture(
       apps = host.runtime.context.pluginResources;
     const rootInstallations = new Map<string, string>();
     const rootPermission = async (
-      domain: 'data' | 'documents' | 'files',
+      domain: 'data' | 'documents',
       _capabilities: string[],
       enabled: boolean
     ) => {
@@ -544,10 +545,7 @@ export async function historicalFixture(
     await f.grant('allow');
     if (mode === 'root-metadata' || mode === 'root-content') {
       await f.rootPermission('data', [capability], true);
-      if (mode === 'root-content') {
-        await f.rootPermission('files', ['files.import', 'files.read', 'files.list'], true);
-        await f.rootPermission('documents', ['documents.read'], true);
-      }
+      if (mode === 'root-content') await f.rootPermission('documents', ['documents.read'], true);
     }
     if (declare) await f.prepare();
     let callId = f.reference.callId;
@@ -870,6 +868,29 @@ export async function historicalFixture(
     });
     const readerFor = (authorizeSources: SessionEvidenceOptions['authorizeSources']) =>
       new SessionEvidenceReader({ store: f.sessions.store, messages, authorizeSources });
+    const otherOwner = newEntityId();
+    const setOriginalAttachmentOwned = async (owned: boolean) => {
+      const facts = dataSourceEvidenceSchema.parse(value.dataSourceEvidence);
+      const attachment = facts.sources[0]?.source.resource;
+      if (
+        facts.sources.length !== 1 ||
+        attachment?.kind !== 'keeco' ||
+        attachment.owner !== 'artifact'
+      )
+        throw new Error('Expected one original Data attachment');
+      // Core Files checks the artifact's owner independently of the Data installation.
+      const { rows } = await f.db.query(
+        `UPDATE artifacts SET record=json_set(record,'$.createdBy',?)
+         WHERE id=? AND tenant_id=? AND created_by=? RETURNING id`,
+        [
+          owned ? f.owner.userId : otherOwner,
+          attachment.entityId,
+          f.owner.tenantId,
+          owned ? otherOwner : f.owner.userId
+        ]
+      );
+      expect(rows).toEqual([{ id: attachment.entityId }]);
+    };
     return {
       ...f,
       source,
@@ -877,6 +898,7 @@ export async function historicalFixture(
       evidence,
       messages,
       readerFor,
+      setOriginalAttachmentOwned,
       parent,
       copyCallId,
       copyValue

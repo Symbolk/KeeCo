@@ -43,7 +43,6 @@ import {
   verifyConnectionInstance,
   type ApplicationPermissionScope
 } from '@keeco/execution-plane';
-import { CompanionResidencyError } from '@keeco/h2h';
 import {
   LocalOwnerManagementAuthority,
   ManagementSessionService,
@@ -148,10 +147,6 @@ import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { z } from 'zod';
 import { registerApplicationSettingsRoutes } from './application-permissions.js';
 import { BundleSession } from './bundle-session.js';
-import {
-  LocalCompanionGoalMigration,
-  registerLocalCompanionGoals
-} from './companion-local-goals.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import {
   installedFeishuCalendarAuthorization,
@@ -342,7 +337,6 @@ import {
   type PersonalLocalBridgedRunRouter,
   type PersonalLocalModelTargetOptions
 } from '@keeco/execution-plane';
-import { CompanionSettingsService, H2hService, companionPolicyReader } from '@keeco/h2h';
 import { ModuleResolver } from '@keeco/harness';
 import { SqliteHighlights } from '@keeco/highlights';
 import {
@@ -484,7 +478,6 @@ import {
   ProjectError,
   SessionEventReader,
   SessionItemProjection,
-  SessionPolicy,
   SessionPreviewHub,
   SessionTitles,
   SqliteProjects,
@@ -524,7 +517,6 @@ import {
   SqliteDelegationOutboxStore,
   SqliteDelegationUsageStore,
   SqliteHandoffStore,
-  SqlitePersonalCompanion,
   SqliteSessionResourceStore,
   SqliteSyncStateStore,
   SyncService,
@@ -589,12 +581,6 @@ import {
 } from './builtin-bundles.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
-import { CompanionNotifications } from './companion-notifications.js';
-import {
-  PersistentCompanionSettings,
-  manualCompanionRuntime,
-  registerCompanionSettingsRoutes
-} from './companion-settings.js';
 import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { registerCordisAdmission } from './cordis-admission.js';
@@ -627,12 +613,7 @@ import { mountFeishuConnection } from './feishu-connection.js';
 import { registerHighlightsRoutes } from './highlights.js';
 import { createHostKeyProviderFromArgv } from './host-key-provider.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
-import { registerKeeConnections } from './kee/connections.js';
-import { keeWorkspacePlugin } from './kee/plugin.js';
-import { registerKeeWorkspace } from './kee/routes.js';
-import { KeeSigningIdentity } from './kee/signing.js';
-import { KeeStore } from './kee/store.js';
-import { registerKeeSync } from './kee/sync.js';
+import { retireKeeWorkspace } from './kee-workspace-retirement.js';
 import { registerLocalAccountConnection } from './local-account-connection.js';
 import { registerLocalAccountResources } from './local-account-resources.js';
 import { mountLocalAgentAttachments } from './local-agent-attachments.js';
@@ -693,7 +674,6 @@ import {
   createLocalSessionAutoCompaction,
   createLocalSessionMaintenanceSourceValidator
 } from './local-session-compaction.js';
-import { SqliteSessionMemoryStore } from './local-session-memory.js';
 import {
   createSqliteOfficeUseAuthorizer,
   verifySessionDocumentReferences
@@ -716,7 +696,6 @@ import {
   registerOutboundEnrollmentRoutes
 } from './outbound-enrollment.js';
 import { registerPeerConnectionRoutes } from './peer-connections.js';
-import { registerPersonalCompanionRoutes } from './personal-companion.js';
 import { registerPersonalContactRoutes } from './personal-contacts.js';
 import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
 import { createPluginBriefContext } from './plugin-brief-context.js';
@@ -1033,10 +1012,6 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
     meetingCode?: string
   ): Promise<import('@keeco/contracts').MeetingLaunchReceipt | void>;
   systemCalendar?: import('@keeco/contracts').SystemCalendarPort;
-  companionNotificationsAvailable?(): Promise<boolean>;
-  syncCompanionNotifications?(
-    batch: import('@keeco/contracts').CompanionNotificationBatch
-  ): Promise<import('@keeco/contracts').CompanionNotificationReceipt>;
   syncAgendaReminders?(
     batch: import('@keeco/contracts').AgendaReminderBatch
   ): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
@@ -2551,8 +2526,6 @@ export async function startPersonalLocal(
       ? { fetchImpl: options.outboundEnrollment.fetchImpl }
       : {})
   });
-  const companionStore = await PersistentCompanionSettings.sqlite(database);
-
   const resolveActor = createLocalActorResolver(database);
   actorResolution.resolve = resolveActor;
   const externalSkillPackages = externalSkillPackageAccess(
@@ -3506,14 +3479,6 @@ export async function startPersonalLocal(
       }
     });
   }
-  const companion = new H2hService(runtime.context, null, config.runtime.workspaceId, {
-    sessions: new SqlitePersonalCompanion(database, sessions.store, config.runtime.workspaceId),
-    policy: companionPolicyReader(
-      async (sql, values) => (await database.query(sql, values)).rows,
-      'local-owner'
-    )
-  });
-  runtime.agentContext.addContributor(companion.context);
   const notificationAuthority = localNotificationsAuthority({
     plugin: () => notificationPlugin,
     authorization: runtime.context.authorization,
@@ -4319,51 +4284,6 @@ export async function startPersonalLocal(
   app.addHook('onClose', async () => {
     await stopTodoReminders?.();
   });
-  const companionNotifications = CompanionNotifications.sqlite(database, {
-    notifications: notificationProducer,
-    ...(options.hostKey?.syncCompanionNotifications
-      ? {
-          system: {
-            actor: async () => {
-              const actor = await resolveActor();
-              return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
-            },
-            available: () =>
-              options.hostKey!.companionNotificationsAvailable?.() ?? Promise.resolve(false),
-            sync: (batch: import('@keeco/contracts').CompanionNotificationBatch) =>
-              options.hostKey!.syncCompanionNotifications!(batch)
-          }
-        }
-      : {}),
-    readable: (actor, sessionId) => companion.read(actor, sessionId),
-    onError: (error) => app.log.warn({ err: error }, 'companion notification delivery failed')
-  });
-  let companionModels: import('@keeco/h2h').CompanionRuntimePorts['model'] | undefined;
-  registerCompanionSettingsRoutes(app, {
-    service: new CompanionSettingsService(
-      companionStore,
-      manualCompanionRuntime({
-        inAppNotifications: true,
-        systemNotifications: () =>
-          options.hostKey?.companionNotificationsAvailable?.() ?? Promise.resolve(false),
-        notificationFailure: async (accountId) => {
-          const actor = await resolveActor();
-          if (actor?.ownerId !== accountId) return false;
-          const result = await database.query(
-            `SELECT d.status FROM notification_system_delivery d
-          JOIN app_notifications n ON n.id=d.notification_id WHERE n.tenant_id=? AND n.user_id=?
-          ORDER BY d.attempted_at DESC,n.id DESC LIMIT 1`,
-            [actor.tenantId, actor.userId]
-          );
-          return result.rows[0]?.status === 'failed';
-        },
-        available: async () => Boolean(companionModels && localTools),
-        model: (account, selection) =>
-          companionModels?.(account, selection) ?? Promise.resolve(null)
-      })
-    ),
-    subjectId: (request) => request.localActor?.ownerId
-  });
   registerHighlightsRoutes(app, {
     service: await SqliteHighlights.open(database, projects, sessions.store),
     discovery: null,
@@ -4535,7 +4455,6 @@ export async function startPersonalLocal(
   }
 
   let localTools: NativeAgentTools | undefined;
-  let companionGoalMigration: LocalCompanionGoalMigration | null = null;
   let revisionTasks: LocalRevisionTasks | undefined;
   let localSessionCapabilities:
     Awaited<ReturnType<typeof openLocalSessionCapabilities>> | undefined;
@@ -4896,72 +4815,14 @@ export async function startPersonalLocal(
     unavailable: () => new SessionApplicationUnavailable()
   });
   const sessionApplicationGuard = sessionApplicationGuardOf(sessionPluginPolicy);
-  const keeStore = new KeeStore(
-    database,
-    sessionApplicationGuard,
-    !!runtime.context.personalLocalRuns
-  );
-  const keeFiber = runtime.context.plugin(
-    keeWorkspacePlugin(keeStore, resolveActor, (actor, prompt, id, signal, check) =>
-      generateDefaultOwnerText(actor, prompt, id, signal, check, 'json_object')
-    )
-  );
-  await keeFiber;
-  const keeOwner = await resolveActor();
-  if (keeOwner) await keeStore.identity(keeOwner);
-  const keeSigningIdentity = new KeeSigningIdentity(database, outboundSealer);
-  const keeSessionPolicy = new SessionPolicy({ store: sessions.store });
-  const keeCloud = new ConnectedPeerSessions({
+  await retireKeeWorkspace(database);
+  const cloudPeerSessions = new ConnectedPeerSessions({
     links: remoteCloudLinks,
     credentials: deviceTrust,
     verifyInstance: (link) =>
       verifyConnectionInstance(link, options.outboundEnrollment?.fetchImpl ?? fetch),
     fetchImpl: options.outboundEnrollment?.fetchImpl ?? fetch
   });
-  const canReadKeeSession = async (actor: LocalActor, id: string) => {
-    if (!sessionApplicationGuard) return false;
-    return sessionApplicationGuard
-      .withPermissions(
-        actor,
-        ['sessions.read'],
-        async () =>
-          !!(await keeSessionPolicy.readingPosition(actor, id, {
-            type: 'human',
-            id: actor.userId
-          }))
-      )
-      .catch(() => false);
-  };
-  await registerKeeConnections(
-    app,
-    database,
-    keeStore,
-    keeSigningIdentity,
-    async (request, packet) => {
-      const service = runtime.context.get('peerConnections')?.service;
-      if (!service) throw new Error('kee_connections_unavailable');
-      const token = readSessionToken(request.headers.cookie, config.identity.cookieName) ?? '';
-      return service.command(token, 'sessions-request', packet);
-    },
-    (owner, packet) => keeCloud.request(owner, packet),
-    canReadKeeSession
-  );
-  const keeMemory = await SqliteSessionMemoryStore.open(database);
-  await registerKeeSync(app, database, keeStore, keeSigningIdentity, {
-    current: resolveActor,
-    cloud: keeCloud,
-    memory: keeMemory,
-    canRead: canReadKeeSession
-  });
-  registerKeeWorkspace(
-    app,
-    keeStore,
-    async (actor, sessionId) =>
-      !!(await keeSessionPolicy.readingPosition(actor, sessionId, {
-        type: 'human',
-        id: actor.userId
-      }))
-  );
   const meetingApplication = localMeetingAuthority({
     plugin: () => meetingPlugin,
     owner: () => owners.current(),
@@ -8176,7 +8037,6 @@ export async function startPersonalLocal(
           ? {
               ...localSessionCapabilities,
               ...(revisionTasks ? { revisionTasks } : {}),
-              h2h: companion,
               remoteDelegation: {
                 continuation: async (run, input) => {
                   if (!peerDelegation) throw new Error('run_continuation_unavailable');
@@ -9746,7 +9606,6 @@ export async function startPersonalLocal(
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
               refreshHistory: createLocalDataHistoryRefresh(validateMaintenanceSources),
-              h2h: companion,
               ...(localModelRouting
                 ? {
                     modelSelection: localModelRouting
@@ -10148,7 +10007,6 @@ export async function startPersonalLocal(
     onRoutesReady: (routes) => {
       peerSessionRoutes = routes;
     },
-    personalCompanion: companion.sessions,
     context: sessionContext,
     ...(localData ? { commandPlugins } : {}),
     ...(secrets
@@ -10191,32 +10049,6 @@ export async function startPersonalLocal(
         }
     }
   });
-  registerPersonalCompanionRoutes(
-    app,
-    null,
-    config.runtime.workspaceId,
-    sessionService,
-    companion,
-    {
-      actor: (request) => request.localActor ?? null,
-      canStartGreeting: async (_actor, request) => {
-        const accountId = request.localActor?.ownerId;
-        if (!accountId || (await keeStore.homeSource(accountId)) || !request.localActor)
-          return false;
-        await keeStore.identity(request.localActor);
-        return !!(await companionModels?.(accountId, { mode: 'account-default' }));
-      },
-      failed: async (inputId) =>
-        (
-          await database.query(
-            `SELECT 1 FROM session_inputs i
-      LEFT JOIN agent_runs r ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
-      WHERE i.id=? AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,
-            [inputId]
-          )
-        ).rows.length > 0
-    }
-  );
   const nativeStatus =
     externalDiscovery && nativeCatalogLinks && externalStore
       ? new NativeRunningAgents({
@@ -10391,13 +10223,9 @@ export async function startPersonalLocal(
     await runtime.context.inject(['peerConnections'], async (ctx) => {
       const peer = ctx.peerConnections.service;
       const closePeerSessions = await localPeerSessions({
-        kee: keeStore,
-        keeIdentity: (id) => keeSigningIdentity.publicIdentity(id),
-        signKeeRead: keeSigningIdentity.signRead.bind(keeSigningIdentity),
-        memory: keeMemory,
         attachments: new DocumentHostAttachments(artifacts, meta),
         peer,
-        clouds: keeCloud,
+        clouds: cloudPeerSessions,
         db: database,
         routes,
         ...(localSessionCapabilities ? { questions: localSessionCapabilities.genui } : {}),
@@ -10449,19 +10277,11 @@ export async function startPersonalLocal(
       await runtime.context.plugin(knowledgeAutomationResources(knowledgePlans, resolveActor));
     if (localAutomation && localMemory)
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
-    let companionRecovery: Promise<void> | undefined;
-    let companionNotificationPump: Promise<void> | undefined;
     let capabilityRevisionWork: Promise<void> | undefined;
     let bridgeAdoption: Promise<void> | undefined;
-    let nextCompanionRecoveryAt = 0;
     app.addHook('onClose', async () => {
       await sessionLoop?.stop();
-      await Promise.all([
-        companionRecovery,
-        companionNotificationPump,
-        capabilityRevisionWork,
-        bridgeAdoption
-      ]);
+      await Promise.all([capabilityRevisionWork, bridgeAdoption]);
     });
     sessionLoop = createPersonalLocalSessionLoop({
       ...(pluginLifecycle
@@ -10560,20 +10380,6 @@ export async function startPersonalLocal(
         }
       },
       recoverCapabilities: async () => {
-        const migration = companionGoalMigration;
-        if (migration && !companionRecovery && performance.now() >= nextCompanionRecoveryAt) {
-          // A cloud retry can outlast a session pump pass. Keep it single-flight
-          // without delaying run recovery or dispatch.
-          nextCompanionRecoveryAt = performance.now() + 5_000;
-          companionRecovery = (async () => {
-            const actor = await resolveActor();
-            if (actor?.ownerId) await migration.recover({ ...actor, ownerId: actor.ownerId });
-          })()
-            .catch((err: unknown) => app.log.warn({ err }, 'companion goal recovery failed'))
-            .finally(() => {
-              companionRecovery = undefined;
-            });
-        }
         // Keep slow session capability recovery & document revision reads off the ready-run dispatch path.
         if (localSessionCapabilities || revisionTasks) {
           capabilityRevisionWork ??= (async () => {
@@ -10587,13 +10393,6 @@ export async function startPersonalLocal(
               capabilityRevisionWork = undefined;
             });
         }
-        // Keep desktop notification IPC off the ready-run dispatch path.
-        companionNotificationPump ??= companionNotifications
-          .pump()
-          .catch((err: unknown) => app.log.warn({ err }, 'companion notification pump failed'))
-          .finally(() => {
-            companionNotificationPump = undefined;
-          });
       },
       ...(localSessionCapabilities ? { artifacts: localSessionCapabilities.artifacts } : {}),
       ...(localSteer ? { steer: localSteer } : {}),
@@ -10728,25 +10527,6 @@ export async function startPersonalLocal(
   if (secrets) {
     const catalog = runtime.context.personalLocalModelCatalog.catalog;
     const modelService = localModelService!;
-    companionModels = async (accountId, selection) => {
-      const actor = await resolveActor();
-      if (!actor || actor.ownerId !== accountId) return null;
-      const catalogActor = { ...actor, admin: false };
-      const id =
-        selection.mode === 'fixed'
-          ? selection.modelId
-          : (await connectedModels.defaultView(catalogActor, modelService, catalog))
-              .effectiveModelId;
-      if (!id) return null;
-      const rows = [
-        ...(await modelService.listModelsForUser(catalogActor, 'execution', 'language')),
-        ...(await connectedModels.views(
-          { tenantId: actor.tenantId, userId: actor.userId },
-          'language'
-        ))
-      ];
-      return rows.some((row) => row.id === id || row.modelId === id) ? id : null;
-    };
     registerRuntimeModeRoutes(app, {
       resolveActor: (request) => request.localActor,
       resolveReadiness: async (actor) =>
@@ -10918,43 +10698,6 @@ export async function startPersonalLocal(
       ? {}
       : { timeoutMs: options.outboundEnrollment.timeoutMs })
   });
-  companionGoalMigration = new LocalCompanionGoalMigration({
-    db: database,
-    sessions: sessions.store,
-    settings: companionStore,
-    links: new SqliteAccountConnections(database, outboundSealer),
-    credentials: deviceTrust,
-    assertIdle: async (actor, id) => {
-      if (!runtime.context.personalLocalRuns)
-        throw new CompanionResidencyError('companion_goal_unsettled');
-      try {
-        await runtime.context.personalLocalRuns.store.assertSessionAuthorityHandoffReady(
-          actor.tenantId,
-          id
-        );
-      } catch {
-        throw new CompanionResidencyError('companion_goal_unsettled');
-      }
-    },
-    capture: async (actor, id) => {
-      const session = await sessions.store.getSession(actor, id);
-      const members = await sessions.store.listMemberships(actor, id);
-      const position = session && readingPositionOf(session, members, 'human', actor.userId);
-      if (!position) throw new CompanionResidencyError('companion_goal_not_migratable');
-      const snapshot = await sessionContext.buildSnapshot(actor, id, { position });
-      const content = await sessionContentReferences(snapshot.sections, (attachment) =>
-        sessionAttachments.metadata(actor, attachment)
-      );
-      if (content.contentRefs.length)
-        throw new CompanionResidencyError('companion_goal_dependencies_unavailable');
-      return content.sections.map((section) => `[${section.role}]\n${section.text}`).join('\n\n');
-    },
-    ...(options.outboundEnrollment?.fetchImpl
-      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
-      : {})
-  });
-  await companionGoalMigration.initialize();
-  registerLocalCompanionGoals(app, companionGoalMigration);
   registerLocalAccountConnection(app, {
     flow: () => {
       if (!runtime.context.enterpriseLink) throw new PluginUnavailableError('KeeCo 企业连接');
@@ -11694,9 +11437,6 @@ export async function startPersonalLocal(
         // before the runtime closes it — a pass in flight is waited out, and
         // its half-written pair can never outlive the process.
         await maintenance.stop();
-        // Kee owns an asynchronous inbox drain on the owner database. Stop it
-        // before HTTP/plugin teardown and the runtime's storage owner disposal.
-        await keeFiber.dispose();
         await app.close();
         if (delegationAuthorization !== null) {
           delegationAuthorization.close();

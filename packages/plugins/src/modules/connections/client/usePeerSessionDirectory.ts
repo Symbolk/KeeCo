@@ -42,20 +42,20 @@ async function readDevice(body: object, signal: AbortSignal): Promise<Directory>
 }
 
 /** Enumerate local connection records first; each device refreshes independently. */
-export function usePeerSessionDirectory(refresh = 0, kee = false) {
+export function usePeerSessionDirectory(refresh = 0) {
   const { user, status } = useAuth();
   const client = useQueryClient();
   const supported = useHostFeature('lanSessions');
   const enabled = supported && status === 'authenticated';
   const identity = authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`;
-  const namespace = kee ? 'kee-remote-sessions' : 'peer-session-navigation';
+  const namespace = 'peer-session-navigation';
   const key = [namespace, identity];
   const index = useQuery({
     queryKey: [...key, 'devices'],
     queryFn: ({ signal }) =>
       apiCommand<Directory>(
         '/api/v1/connectors/devices/lan/sessions-list',
-        { devicesOnly: true, ...(kee ? { kee: true } : {}) },
+        { devicesOnly: true },
         { signal }
       ),
     staleTime: 15000,
@@ -68,7 +68,7 @@ export function usePeerSessionDirectory(refresh = 0, kee = false) {
     queries: devices.map((device) => ({
       queryKey: [...key, 'device', device.deviceId],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        readDevice({ deviceId: device.deviceId, ...(kee ? { kee: true } : {}) }, signal),
+        readDevice({ deviceId: device.deviceId }, signal),
       staleTime: 15000,
       refetchInterval: 15000,
       retry: false,

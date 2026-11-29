@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { PeerSessionScopeSchema } from '@keeco/contracts';
+import { PeerSessionScopeSchema, readStoredPeerSessionScope } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { readAuthenticatedAccount, type AccountAuthentication } from './account-authentication.js';
 import {
@@ -24,7 +24,7 @@ type Row = {
   resource_id: string;
   account_id: string;
   device_id: string;
-  scope_json: { session: NonNullable<PeerGrant['session']> };
+  scope_json: { session: unknown };
   purpose: string;
   expires_at: Date;
   created_at: Date;
@@ -36,7 +36,7 @@ const view = (row: Row): PeerGrant => ({
   pairingId: row.pairing_id,
   resourceId: row.resource_id,
   action: 'session.access',
-  session: row.scope_json.session,
+  session: readStoredPeerSessionScope(row.scope_json.session),
   purpose: row.purpose,
   expiresAt: row.expires_at.toISOString(),
   revision: row.revision,
@@ -298,10 +298,8 @@ export class PgPeerSessionAuthorization {
         ]
       );
       const grant = result.rows[0];
-      if (
-        !grant?.scope_json.session.sessionIds.includes(binding.sessionId) ||
-        !grant.scope_json.session.actions.includes(action)
-      )
+      const session = grant ? readStoredPeerSessionScope(grant.scope_json.session) : null;
+      if (!session?.sessionIds.includes(binding.sessionId) || !session.actions.includes(action))
         throw new PeerTrustError('peer_resource_denied');
       if (action !== 'read')
         await client.query(

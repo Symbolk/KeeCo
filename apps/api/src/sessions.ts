@@ -109,7 +109,6 @@ export interface SessionRouteOptions {
     import('@keeco/plugins/external-agents').NativeAgentCatalogLinks,
     'sources' | 'history'
   >;
-  personalCompanion?: import('@keeco/plugins/sessions').PersonalCompanionRepository;
   projects?: import('@keeco/plugins/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
@@ -1083,10 +1082,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         )
       ))
     );
-    const companion = await options.personalCompanion?.read({
-      tenantId: tenantOf(actor),
-      userId: actor.id
-    });
     const automation = Object.assign(
       {},
       ...(await Promise.all(
@@ -1122,7 +1117,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return reply.send({
       sessions: page.sessions.map((session) => ({
         ...(query['runningOnly'] === 'true' ? { liveRun: liveRuns[session.id] ?? null } : {}),
-        personalCompanion: companion?.sessionId === session.id,
         ...(nativeSources?.[session.id] ? { externalAgent: nativeSources[session.id] } : {}),
         id: session.id,
         projectId: projectIds[session.id] ?? null,
@@ -1202,10 +1196,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     // Hydrate the remaining projection facts BEFORE the disclosure fence —
     // awaits inside the reply object would run after the recheck and make it
     // incomplete (root note 10 / D14).
-    const personalCompanionActive = !!(await options.personalCompanion?.read(
-      { tenantId: tenantOf(actor), userId: actor.id },
-      session.id
-    ));
     const [lastAuthorityInput] = await admission.listInputs(scope, sessionId, {
       afterSeq: session.nextInputSeq - 2,
       historyFromInputSeq: position.historyFromInputSeq,
@@ -1216,7 +1206,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ? await service.turnTaskMode(scope, lastAuthorityInput, position.historyFromInputSeq)
       : undefined;
     // Complete-projection recheck after all awaits (D14): inputs, native
-    // history, fork origin, companion state and last-task facts were all
+    // history, fork origin and last-task facts were all
     // hydrated across awaited reads before this fence.
     const deniedAfter = await applicationCheck(request, ['sessions.read']);
     if (deniedAfter) return sendError(request, reply, deniedAfter);
@@ -1228,7 +1218,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         ...(session.agentDraftTarget && session.ownerId === actor.id
           ? { agentDraftTarget: { ...session.agentDraftTarget, tenantId: tenantOf(actor) } }
           : {}),
-        personalCompanion: personalCompanionActive,
         id: session.id,
         lastTaskMode,
         projectId: projectIds[session.id] ?? null,

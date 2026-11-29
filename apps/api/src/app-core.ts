@@ -446,7 +446,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
 export interface LocalSessionRouteOptions {
   readonly scenarioSkills?: import('./sessions.js').SessionRouteOptions['scenarioSkills'];
   readonly onRoutesReady?: (options: import('./sessions.js').SessionRouteOptions) => void;
-  readonly personalCompanion?: import('./sessions.js').SessionRouteOptions['personalCompanion'];
   readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
   readonly compactAutomatically?: import('./sessions.js').SessionRouteOptions['compactAutomatically'];
   readonly context?: import('./sessions.js').SessionRouteOptions['context'];
@@ -512,7 +511,6 @@ export function mountLocalSessionRoutes(
   });
   const routeOptions: import('./sessions.js').SessionRouteOptions = {
     ...(options.scenarioSkills ? { scenarioSkills: options.scenarioSkills } : {}),
-    ...(options.personalCompanion ? { personalCompanion: options.personalCompanion } : {}),
     service,
     store: options.store,
     admission: options.admission,

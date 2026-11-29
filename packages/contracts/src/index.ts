@@ -532,8 +532,6 @@ export * from './plugin-documentation.js';
 
 export * from './intent-router.js';
 
-export * from './h2h.js';
-
 export * from './local-runtime.js';
 
 export * from './sync-transport.js';
@@ -580,14 +578,9 @@ export * from './memory-call-record.js';
 export * from './personal-todos.js';
 
 export * from './running-agents.js';
-export * from './companion-settings.js';
 
 export * from './session-import.js';
 
-export * from './companion-execution.js';
-export * from './companion-notifications.js';
-export * from './notification-push.js';
-export * from './desktop-companion.js';
 export type * from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './agent-card-link.js';
@@ -613,7 +606,6 @@ export * from './device-model-conversation.js';
 export * from './feishu-permissions.js';
 export * from './mcp-registry.js';
 export * from './installed-skill-catalog.js';
-export * from './kee-workspace.js';
 export * from './session-plan.js';
 export * from './keeco-creation.js';
 export * from './native-browser.js';

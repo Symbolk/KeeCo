@@ -35,8 +35,11 @@ export type SessionAliasSourceKind =
   | 'workflow'
   | 'personal-companion';
 
-/** Old product aliases can only be resolved; current writers cannot mint them. */
-export type CurrentSessionAliasSourceKind = Exclude<SessionAliasSourceKind, 'assistant'>;
+/** Old product aliases, including a retired personal companion, can only be resolved; current writers cannot mint them. */
+export type CurrentSessionAliasSourceKind = Exclude<
+  SessionAliasSourceKind,
+  'assistant' | 'personal-companion'
+>;
 
 export interface SessionRecord {
   agentDraftTarget?: { agentId: string; version: number };

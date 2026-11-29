@@ -1393,10 +1393,11 @@ export class PgSessionStore
                 sections: []
               })
             : null;
+        // Replaying a binding also preserves its original execution fence.
         const updated = await client.query(
           `UPDATE agent_runs
            SET session_id = $3, run_role = $4, parent_run_id = $5, sealed_strategy = $6,
-               session_stop_epoch = $7,
+               session_stop_epoch = CASE WHEN session_id IS NULL THEN $7 ELSE session_stop_epoch END,
                input = CASE WHEN $8::jsonb IS NULL THEN input
                             ELSE jsonb_set(input, '{sessionContext}', $8::jsonb) END
            WHERE id = $1 AND tenant_id = $2
@@ -2133,8 +2134,6 @@ export class PgSessionStore
     const result = await this.pool.query<GoalRow>(
       `SELECT * FROM session_goals
        WHERE keeco_owns_execution(execution_scope) AND status = 'active' AND next_wake IS NOT NULL AND next_wake <= $1
-         AND NOT EXISTS (SELECT 1 FROM companion_goal_migrations m WHERE m.goal_id=session_goals.id AND m.session_id=session_goals.session_id
-           AND m.tenant_id=session_goals.tenant_id AND m.state='activating')
        ORDER BY next_wake ASC
        LIMIT $2`,
       [now, limit]

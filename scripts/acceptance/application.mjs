@@ -160,8 +160,7 @@ try {
       }
     }
   });
-  // Companion windows can be inserted before the main window in Electron's
-  // inventory. Bind visibility and resizing to this exact Playwright Page.
+  // Bind visibility and resizing to the identified main window.
   await mainWindow.evaluate((window) => window.showInactive());
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.pageErrors.push(String(error)));
@@ -185,8 +184,6 @@ try {
         '/',
         '/session',
         '/session/agenda',
-        '/session/companion',
-        '/session/heart-to-heart',
         '/profile',
         '/profile/devices',
         '/profile/connections',
@@ -197,7 +194,6 @@ try {
         '/profile/billing',
         '/authorizations',
         '/settings',
-        '/settings/companion',
         '/settings?section=about',
         '/files',
         '/knowledge',

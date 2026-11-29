@@ -98,10 +98,6 @@ const SERIAL_FILES = [
   'tests/application-permission-maintenance-data.sqlite.test.ts',
   'tests/application-permission-repreparation.sqlite.test.ts',
   'tests/coding-skills-harness.test.ts',
-  'tests/companion-continuation.test.ts',
-  'tests/companion-delegation.test.ts',
-  'tests/companion-execution.test.ts',
-  'tests/companion-settings-composition.test.ts',
   'tests/creator-connected-model.test.ts',
   'tests/local-authoring-plugin-lifecycle.test.ts',
   'tests/data-plugin-chat.test.ts',
@@ -155,7 +151,6 @@ const SERIAL_FILES = [
   'tests/**/*electron*.test.ts',
   // real browser automation
   'tests/interaction/browser-application-scope.test.ts',
-  'tests/kee-composer-browser.test.ts',
   'tests/office-ppt-text-browser.test.ts',
   'tests/office-sheet-table-style-browser.test.ts',
   'tests/office-toolbar-colors-browser.test.ts',

@@ -28,10 +28,7 @@ export function syncPeerPair(client: QueryClient, pairingId: string) {
 }
 
 export function refreshPeerDirectories(client: QueryClient) {
-  return Promise.all([
-    client.invalidateQueries({ queryKey: ['peer-session-navigation'] }),
-    client.invalidateQueries({ queryKey: ['kee-remote-sessions'] })
-  ]);
+  return client.invalidateQueries({ queryKey: ['peer-session-navigation'] });
 }
 
 export function connectedService(view: AccountConnectionView, origin: string, accountId?: string) {

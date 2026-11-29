@@ -150,11 +150,7 @@ export interface UseSessionViewResult {
 
 export function useSessionView(
   sessionId: string | null,
-  embedded?: { scope: string; onCreated: (id: string) => void },
-  entry?: {
-    /** User gesture only. The host may resolve a server-owned existing conversation. */
-    resolveTarget(input: SessionSubmitInput): Promise<string | undefined>;
-  }
+  embedded?: { scope: string; onCreated: (id: string) => void }
 ): UseSessionViewResult {
   const sessionApi = useSessionApi();
   const { sendSessionInput } = useSessionSubmission();
@@ -171,8 +167,6 @@ export function useSessionView(
   } = sessionApi;
   const embeddedRef = useRef(embedded);
   embeddedRef.current = embedded;
-  const entryRef = useRef(entry);
-  entryRef.current = entry;
   const entryActor = useRef('');
   const [state, dispatch] = useReducer(sessionViewReducer, initialSessionViewState);
   const { user } = useAuth();
@@ -953,16 +947,10 @@ export function useSessionView(
       const key = userId ? `${userId}:${scope}` : '';
       try {
         const actor = entryActor.current;
-        const resolvedTarget =
-          !sessionId && !projectId ? await entryRef.current?.resolveTarget(input) : undefined;
-        // Identity may change while the owner resolves the singleton. Never send
-        // a previous account's draft using the next account's authenticated cookie.
-        if (actor !== entryActor.current)
-          return { ok: false, error: '账号已变化，内容尚未发送，请重新确认。' };
-        let targetSessionId = sessionId ?? resolvedTarget;
+        let targetSessionId = sessionId;
         if (!remoteSession && !sessionId && input.websiteResourceIds?.length) {
           const resourceIds = [...new Set(input.websiteResourceIds)];
-          targetSessionId ??= (
+          targetSessionId = (
             await sessionApi.createEmptySession({
               commandKey: 'plugin-website:' + resourceIds[0],
               title: interfaceCopy('新会话'),
@@ -1045,19 +1033,18 @@ export function useSessionView(
               disposition: result.disposition
             };
           }
-          if (!resolvedTarget)
-            seedSessionPreferences(
-              userId,
-              result.sessionId,
-              {
-                modelId: input.modelId ?? 'auto',
-                knowledgeBaseIds: input.knowledgeBaseIds ?? [],
-                plugins: input.plugins ?? [],
-                executionOptions: input.executionOptions ?? {},
-                runtimeMode: input.runtimeMode ?? null
-              },
-              input.skills ?? []
-            );
+          seedSessionPreferences(
+            userId,
+            result.sessionId,
+            {
+              modelId: input.modelId ?? 'auto',
+              knowledgeBaseIds: input.knowledgeBaseIds ?? [],
+              plugins: input.plugins ?? [],
+              executionOptions: input.executionOptions ?? {},
+              runtimeMode: input.runtimeMode ?? null
+            },
+            input.skills ?? []
+          );
           const query = new URLSearchParams(location.search);
           const workspaceContinuation = adoptSessionWorkspace(
             identity,

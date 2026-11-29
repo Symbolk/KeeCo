@@ -219,7 +219,6 @@ export const CONTROL_OPS = [
   'project.choose',
   'meeting.open',
   'agenda.reminders',
-  'companion.notifications',
   'agenda.calendar'
 ] as const;
 

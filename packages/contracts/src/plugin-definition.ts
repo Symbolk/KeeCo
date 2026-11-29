@@ -84,6 +84,9 @@ export function isWithdrawnBuiltinPackage(name: string): boolean {
   return (
     name === 'appweave-mcp' ||
     name === 'keeco-command-permission' ||
+    name === '@keeco/h2h' ||
+    name === 'h2h' ||
+    name === 'keeco-h2h' ||
     /^@keeco\/(?:plugins\/|bundle-)?lingji-community$/.test(name) ||
     storedBuiltinPackageName(name) === '@keeco/plugins/http-request'
   );

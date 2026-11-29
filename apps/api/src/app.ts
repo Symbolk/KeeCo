@@ -104,7 +104,6 @@ import {
   type WorkflowSessionProjection,
   type WorkflowSubtaskPort
 } from '@keeco/execution-plane';
-import { CompanionSettingsService, createCompanionWebPush, createH2hPlugin } from '@keeco/h2h';
 import { PackageStore } from '@keeco/harness';
 import {
   PgAuthorizationAuditStore,
@@ -261,15 +260,6 @@ import { BundleSession } from './bundle-session.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
-import {
-  COMPANION_CLOUD_GOAL_PATHS,
-  registerCompanionCloudGoals
-} from './companion-cloud-goals.js';
-import {
-  PersistentCompanionSettings,
-  manualCompanionRuntime,
-  registerCompanionSettingsRoutes
-} from './companion-settings.js';
 import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { registerCordisAdmission } from './cordis-admission.js';
@@ -691,7 +681,6 @@ import { SessionChannelConversationStarter } from './channel-conversations.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
 import { SessionChannelRunLauncher } from './channel-launcher.js';
 import { registerChannelRoutes } from './channels.js';
-import { CompanionNotifications } from './companion-notifications.js';
 import { registerCoreMemoryRoutes } from './core-memory.js';
 import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
 import { DocumentHostAttachments } from './document-attachments.js';
@@ -705,7 +694,6 @@ import { modelRoutingStore, mountModelRouting } from './model-routing.js';
 import { registerNotificationRoutes, type NotificationRouteOptions } from './notifications.js';
 import { orgSyncSourceAuthority } from './org-sync-source-authority.js';
 import { orgSnapshotLoader } from './org-sync-source.js';
-import { registerPersonalCompanionRoutes } from './personal-companion.js';
 import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
 import { registerPersonalTodoRoutes } from './personal-todos.js';
 import { registerPluginRuntimeLifecycleRoutes } from './plugin-runtime-lifecycle.js';
@@ -1175,10 +1163,6 @@ async function buildAppCore(
     : null;
   if (pool) {
     await composition.mount({
-      name: '@keeco/h2h',
-      plugin: createH2hPlugin(pool, config.runtime.workspaceId)
-    });
-    await composition.mount({
       name: '@keeco/intent-router',
       plugin: createIntentRouterPlugin(pool)
     });
@@ -1371,7 +1355,6 @@ async function buildAppCore(
     '/api/v1/plugin-resources',
     '/api/v1/ui-plugins',
     '/api/v1/projects',
-    '/api/v1/personal-companion',
     '/api/v1/personal-todos',
     '/api/v1/running-agents',
     '/api/v1/meeting-research',
@@ -3235,26 +3218,6 @@ async function buildAppCore(
   const documentStore = documentPluginHost?.store ?? null;
   // Notifications (P15 batch 1): database-backed only, owner-scoped self reads.
   const notifications = pool ? new NotificationService(new PgNotificationStore(pool)) : null;
-  if (config.notificationPush && (!pool || !secretsBox || config.secrets?.allowDevFallback))
-    throw new Error('Web Push requires a database and managed encryption key');
-  const companionPush =
-    pool && secretsBox && config.notificationPush
-      ? await createCompanionWebPush({
-          pool,
-          cipher: secretsBox,
-          config: config.notificationPush,
-          readable: (actor, sessionId) => runtime.context.h2h.read(actor, sessionId)
-        })
-      : null;
-  const companionNotifications =
-    pool && notifications
-      ? CompanionNotifications.postgres(pool, {
-          notifications,
-          ...(companionPush ? { push: companionPush } : {}),
-          readable: (actor, sessionId) => runtime.context.h2h.read(actor, sessionId),
-          onError: (error) => app.log.warn({ err: error }, 'companion notification delivery failed')
-        })
-      : null;
   // KeeCoMem (P16): the memory Cordis plugins mount after collaboration
   // access exists. Without a database the routes stay unmounted (honest 404).
   // The fibers are disposed on shutdown before the pool ends.
@@ -6050,11 +6013,6 @@ async function buildAppCore(
     );
   }
   if (pool) {
-    // Compatibility names map to the same Session membership and memory authority.
-    runtime.context.effect(
-      () => runtime.agentContext.addContributor(runtime.context.h2h.context),
-      'personal-companion-context'
-    );
     memoryFiber = await composition.mount(
       runtimePluginControls!.registration(
         'keeco.memory',
@@ -6277,12 +6235,6 @@ async function buildAppCore(
           message: error instanceof Error ? error.message : String(error)
         });
       }
-    }
-    // Delivery must survive an unavailable goal executor or a failed wake scan.
-    try {
-      await companionNotifications?.pump();
-    } catch (error) {
-      app.log.warn({ err: error }, 'companion notification sweep failed');
     }
     if (sessionSurfaceRecovery) {
       try {
@@ -6772,7 +6724,6 @@ async function buildAppCore(
       request.method === 'POST' &&
       [
         ...DEVICE_RESOURCE_PATHS,
-        ...COMPANION_CLOUD_GOAL_PATHS,
         ...CLOUD_PEER_SESSION_PATHS,
         creatorReviewDevicePath + '/list',
         creatorReviewDevicePath + '/submit'
@@ -7989,7 +7940,6 @@ async function buildAppCore(
             );
           return notices;
         },
-        h2h: runtime.context.h2h,
         catalogDelegates: sessionDelegates,
         namedSkill: async (principal, reference) =>
           (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
@@ -8315,27 +8265,6 @@ async function buildAppCore(
       // it is not configured the process/git tools fail closed and the
       // workspace routes answer 503 — the database file tools keep working.
       registerIntentRouterRoutes(app, runtime.context.intentRouter);
-      const personalCompanion = registerPersonalCompanionRoutes(
-        app,
-        pool,
-        scope.workspaceId,
-        unifiedSessions,
-        runtime.context.h2h,
-        {
-          canStartGreeting: async (actor, request) =>
-            modelCatalog
-              ? (
-                  await modelCatalog.defaultPreferenceView({
-                    ...actor,
-                    admin: false,
-                    ...(request.sessionPrincipal?.accountAuthentication
-                      ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
-                      : {})
-                  })
-                ).available
-              : options.modelClient !== undefined || provider !== null
-        }
-      );
       applicationPolicy.registerSettings(app);
       const sessionPolicyForRequest = (request: FastifyRequest) =>
         applicationPolicy.forSession(request.sessionPrincipal?.accountAuthentication);
@@ -8357,7 +8286,6 @@ async function buildAppCore(
               }
             }
           : {}),
-        personalCompanion,
         // Material pinning resolves documents through the mounted document
         // authority; without it the material routes honestly report 503.
         projects: registerProjectRoutes(
@@ -8741,13 +8669,7 @@ async function buildAppCore(
       sessionGoalContinuation = new SessionGoalContinuation({
         store: unifiedSessionStore,
         goals: unifiedSessionStore,
-        sessions: unifiedSessions,
-        canWake: (goal) => !config.companionWorkerAuthority || !goal.authorization?.companionPolicy,
-        capturePolicy: (scope, actor, sessionId) =>
-          runtime.context.h2h.execution.captureGoal(
-            { tenantId: scope.tenantId, userId: actor.id },
-            sessionId
-          )
+        sessions: unifiedSessions
       });
       // US08+US11 composition: membership/fork/delegation over the SAME
       // store + admission. These routes are the TARGET membership write path
@@ -8966,67 +8888,6 @@ async function buildAppCore(
       // discovery, human-only cancellation. The discovery loop is background
       // only — it never blocks a reply and stops with the app.
       const highlightsService = pool ? new PgHighlights(pool) : null;
-      if (pool) {
-        const companionSettingsService = new CompanionSettingsService(
-          PersistentCompanionSettings.postgres(pool),
-          manualCompanionRuntime({
-            inAppNotifications: Boolean(companionNotifications),
-            systemNotifications: async () => Boolean(companionPush),
-            available: async () => Boolean(modelCatalog && nativeAgentTools),
-            model: async (accountId, selection) => {
-              if (!modelCatalog) return null;
-              const owner = (
-                await pool.query(
-                  "SELECT u.id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id WHERE a.id=$1 AND a.status='active' AND u.status='active'",
-                  [accountId]
-                )
-              ).rows[0];
-              if (!owner) return null;
-              const actor = await routingActor(owner.tenant_id, owner.id);
-              if (actor.accountId !== accountId) return null;
-              const id =
-                selection.mode === 'fixed'
-                  ? selection.modelId
-                  : (await modelCatalog.defaultPreferenceView(actor)).effectiveModelId;
-              if (!id) return null;
-              return (await modelCatalog.listModelsForUser(actor, 'execution', 'language')).some(
-                (row) => row.id === id || row.modelId === id
-              )
-                ? id
-                : null;
-            }
-          })
-        );
-        registerCompanionSettingsRoutes(app, {
-          service: companionSettingsService,
-          cloudGoalHosting: Boolean(config.companionWorkerAuthority),
-          subjectId: (request) => request.sessionPrincipal?.accountId
-        });
-        if (deviceTrust && config.database && config.companionWorkerAuthority) {
-          // This port only imports the authenticated migration's context into an already resident session.
-          const contextPool = createPool(
-            config.database,
-            () => app.log.warn('Companion migration context connection lost'),
-            config.companionWorkerAuthority
-          );
-          const closeContextPool = () => contextPool.end();
-          startupCleanup.borrow('companion-migration-context', closeContextPool);
-          app.addHook('onClose', closeContextPool);
-          const workerSessions = createSessionService(new PgSessionAdmission(contextPool));
-          registerCompanionCloudGoals(app, {
-            pool,
-            devices: deviceTrust,
-            h2h: runtime.context.h2h,
-            settings: companionSettingsService,
-            sessions: unifiedSessions,
-            workerSessions,
-            goals: sessionGoalContinuation,
-            store: unifiedSessionStore,
-            workspaceId: config.runtime.workspaceId,
-            workerAuthority: config.companionWorkerAuthority
-          });
-        }
-      }
       if (pool && webTodos) {
         const todoService = webTodos.service;
         const sharedTodos = new InternalTodos(pool, notifications ?? undefined);
@@ -9270,7 +9131,6 @@ async function buildAppCore(
           resolver: executionBinding,
           workspaceId: config.runtime.workspaceId
         }),
-        h2h: runtime.context.h2h,
         intentRouter: runtime.context.intentRouter,
         ...(documentAttachments && officeHost
           ? { attachments: createSessionAttachmentReader(documentAttachments, officeHost) }
@@ -12101,13 +11961,11 @@ async function buildAppCore(
       registerNotificationRoutes(app, {
         service: notifications,
         withReadPolicy: notificationPolicy,
-        ...(companionPush ? { push: companionPush } : {}),
-        pushActor: (request) => {
-          const auth =
+        hasPushAccountSession: (request) =>
+          Boolean(
             request.accountPrincipal?.authentication ??
-            request.sessionPrincipal?.accountAuthentication;
-          return auth ? { accountId: auth.accountId, sessionId: auth.sessionId } : null;
-        },
+              request.sessionPrincipal?.accountAuthentication
+          ),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Notification route reached without a session principal');

@@ -379,13 +379,6 @@
       "font-weight": 1,
       "legacy-alias": 17
     },
-    "src/client/app/companion/CompanionWidget.css": {
-      "color": 19,
-      "font-size": 2,
-      "radius": 1,
-      "shadow": 3,
-      "important": 3
-    },
     "src/client/app/components/AgentLaunchProgress.css": {
       "color": 4,
       "font-size": 1,
@@ -742,10 +735,6 @@
       "color": 1,
       "important": 1
     },
-    "src/client/app/session/personalCompanion.css": {
-      "color": 8,
-      "radius": 1
-    },
     "src/client/app/session/projects.css": {
       "color": 11,
       "font-size": 3,
@@ -764,9 +753,6 @@
     "src/client/app/session/tool-presentation/tool.css": {
       "color": 5,
       "radius": 2
-    },
-    "src/client/app/settings/CompanionSettings.css": {
-      "font-size": 1
     },
     "src/client/app/shells/AppAccountCard.css": {
       "color": 13,

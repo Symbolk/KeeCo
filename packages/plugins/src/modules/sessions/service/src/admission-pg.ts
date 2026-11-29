@@ -6,7 +6,6 @@ import { inputPluginHistory } from './plugin-history.js';
 import { commitSessionTransaction } from './commit-policy-pg.js';
 import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
-import { isCompanionGreetingActor } from './companion-greeting.js';
 import { recoverConversationPg } from './recovery/pg.js';
 import type { RecoverConversationCommand } from './recovery/model.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -859,16 +858,12 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         }
         sessionId = String(locked['id']);
         dispatchPaused = locked['dispatch_paused'] === true;
-        const visitingUser = isCompanionGreetingActor(input.actor)
-          ? (input.actor.authorityCeiling as { onBehalfOf?: { userId?: string } }).onBehalfOf
-              ?.userId
-          : undefined;
-        if (input.actor.type === 'human' || visitingUser) {
+        if (input.actor.type === 'human') {
           const member = await client.query(
             `SELECT id FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
              AND principal_type='human' AND principal_id=$3 AND status='active'
              AND role IN ('owner','editor')`,
-            [sessionId, input.tenantId, visitingUser ?? input.actor.id]
+            [sessionId, input.tenantId, input.actor.id]
           );
           if (!member.rowCount) {
             await client.query('ROLLBACK');
@@ -876,11 +871,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           }
         }
         if (!locked['local_execution']) {
-          // A human submission or an authenticated companion visit may move an idle session. Never
+          // A human submission may move an idle session. Never
           // transfer live work, queued input, a goal, or an unresolved question.
           const adopted =
-            (input.actor.type === 'human' || Boolean(visitingUser)) &&
-            ['advance', 'queue'].includes(input.kind)
+            input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind)
               ? await client.query(
                   `UPDATE sessions s SET execution_scope=keeco_execution_scope()
                 WHERE id=$1 AND tenant_id=$2
@@ -1081,21 +1075,6 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         return { outcome: 'session_busy' } as const;
       }
 
-      // A greeting is opportunistic: never enqueue it after a competing user input.
-      if (
-        isCompanionGreetingActor(input.actor) &&
-        (disposition !== 'scheduled' ||
-          nextInputSeq !==
-            Number(
-              (input.actor.authorityCeiling as { greetingAfterInputSeq?: number })
-                .greetingAfterInputSeq
-            ) +
-              1)
-      ) {
-        await client.query('ROLLBACK');
-        return { outcome: 'session_not_writable' } as const;
-      }
-
       if (
         !planReviewMatches(
           input.reviewedPlan,
@@ -1200,9 +1179,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             // ACL-filtered tail consumer) can render the human's own words
             // without re-reading session_inputs.content. The row stays the
             // authority; the excerpt is never used for execution.
-            ...(isCompanionGreetingActor(input.actor)
-              ? { origin: 'companion-greeting' }
-              : inputExcerptOf(input.content))
+            ...inputExcerptOf(input.content)
           }),
           input.now
         ]

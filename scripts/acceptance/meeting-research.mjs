@@ -12,7 +12,7 @@ import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-research-'));
-const evidence = resolve('.local/companion-meeting-research');
+const evidence = resolve('.local/meeting-research');
 const report = { passed: false, cleaned: false, checks: [], realModel: false };
 let host, browser, page;
 await mkdir(evidence, { recursive: true });
@@ -137,7 +137,7 @@ try {
   if (await onboarding.isVisible())
     await onboarding.getByRole('button', { name: '先看看工作台' }).click();
   await page.goto(origin + '/session/' + sessionId);
-  const toggle = page.getByRole('switch', { name: '考拉跟进' });
+  const toggle = page.getByRole('switch', { name: '会后跟进' });
   await page.getByRole('button', { name: '会议设置', exact: true }).click();
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
@@ -186,7 +186,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(origin);
   await page.getByRole('region', { name: '日历', exact: true }).waitFor();
-  assert.equal(await page.getByRole('region', { name: '考拉跟进', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('region', { name: '会后跟进', exact: true }).count(), 0);
   await page.screenshot({ path: join(evidence, 'home-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

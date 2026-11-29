@@ -60,8 +60,7 @@ const domains: Record<LegacyPurpose, string[]> = {
     'knowledge-subscription',
     'websearch',
     'research',
-    'speech',
-    'h2h'
+    'speech'
   ],
   tasks: [
     'calendar',

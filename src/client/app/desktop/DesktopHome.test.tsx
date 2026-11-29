@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
   adapter: vi.fn(),
   overview: vi.fn(),
   view: vi.fn(),
-  companion: vi.fn(),
   whiteboardGet: vi.fn(),
   whiteboardCreate: vi.fn(),
   preparePrompt: vi.fn(),
@@ -96,9 +95,6 @@ vi.mock('../session/useSessionView', () => ({
     mocks.view(...args);
     return mocks.session;
   }
-}));
-vi.mock('../session/personalCompanionApi', () => ({
-  personalCompanionApi: { ensure: mocks.companion }
 }));
 // The unified home reads (never creates) the host session layout: history
 // drawer, search dialog and the newConversation chain stay single-authority.
@@ -180,7 +176,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.whiteboardGet.mockResolvedValue({ available: true });
   mocks.whiteboardCreate.mockResolvedValue({ id: 'server-board', title: '未命名白板' });
-  mocks.companion.mockResolvedValue({ companion: { sessionId: 'owned-companion' } });
   localStorage.clear();
   mocks.value = '';
   mocks.ready = true;
@@ -200,7 +195,6 @@ afterEach(cleanup);
 it('uses ordinary session admission for home tasks without resolving the companion', () => {
   setup();
   expect(mocks.view).toHaveBeenCalledWith(null);
-  expect(mocks.companion).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(
@@ -505,13 +499,12 @@ it.each([true, false])(
   'keeps the welcome and composer without overview services (compact: %s)',
   async (compact) => {
     mocks.compact = compact;
-    mocks.unavailableFeatures = ['homeOverview', 'personalCompanion'];
+    mocks.unavailableFeatures = ['homeOverview'];
     setup();
     expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
     expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
     expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
     expect(mocks.view).toHaveBeenCalledWith(null);
-    expect(mocks.companion).not.toHaveBeenCalled();
     expect(mocks.recent).not.toHaveBeenCalled();
   }
 );

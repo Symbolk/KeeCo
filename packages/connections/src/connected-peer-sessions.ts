@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { PeerSessionResponseSchema, type PeerSessionDirectoryGroup } from '@keeco/contracts';
+import {
+  PeerSessionResponseSchema,
+  omitRetiredKeeGrantFields,
+  type PeerSessionDirectoryGroup
+} from '@keeco/contracts';
 import { directoryFailure, mapDirectoryDevices } from './session-directory.js';
 import {
   PeerTrustError,
@@ -9,37 +13,35 @@ import {
 } from '@keeco/identity/portable';
 import { peerSessionOperation, type PeerSessionRequest } from './peer-sessions.js';
 
-const directorySchema = z.strictObject({
-  deviceId: z.uuidv7(),
-  accountId: z.uuidv7(),
-  sourceDeviceId: z.uuidv7(),
-  sessions: z
-    .array(
-      z.strictObject({
-        id: z.uuidv7(),
-        title: z.string(),
-        lifecycle: z.string(),
-        updatedAt: z.string(),
-        pairingId: z.uuidv7(),
-        grantId: z.uuidv7(),
-        keeIdentity: z.string().optional(),
-        actions: z.array(
-          z.enum([
-            'read',
-            'input.submit',
-            'control.stop',
-            'approval.respond',
-            'attachment.submit',
-            'kee.read',
-            'kee.contribute',
-            'kee.guide',
-            'kee.sync'
-          ])
-        )
-      })
-    )
-    .max(3200)
-});
+const directorySchema = z.preprocess(
+  omitRetiredKeeGrantFields,
+  z.strictObject({
+    deviceId: z.uuidv7(),
+    accountId: z.uuidv7(),
+    sourceDeviceId: z.uuidv7(),
+    sessions: z
+      .array(
+        z.strictObject({
+          id: z.uuidv7(),
+          title: z.string(),
+          lifecycle: z.string(),
+          updatedAt: z.string(),
+          pairingId: z.uuidv7(),
+          grantId: z.uuidv7(),
+          actions: z.array(
+            z.enum([
+              'read',
+              'input.submit',
+              'control.stop',
+              'approval.respond',
+              'attachment.submit'
+            ])
+          )
+        })
+      )
+      .max(3200)
+  })
+);
 
 // A connection row ID alone does not identify its current authority: a
 // reconnect can replace the remote account, device credential or endpoint.
@@ -135,7 +137,6 @@ export class ConnectedPeerSessions {
 
   async list(
     accountId: string,
-    kee?: boolean,
     selection: { deviceId?: string | undefined; devicesOnly?: boolean | undefined } = {}
   ) {
     const connections = (await this.deps.links.list(accountId))
@@ -158,8 +159,7 @@ export class ConnectedPeerSessions {
       try {
         const result = directorySchema.parse(
           await this.call(connection, '/api/v1/device-resources/sessions', {
-            targetDeviceId: connection.instanceId,
-            ...(kee ? { kee: true } : {})
+            targetDeviceId: connection.instanceId
           })
         );
         if (
@@ -170,13 +170,13 @@ export class ConnectedPeerSessions {
           throw new PeerTrustError('peer_resource_denied');
         group.sessions = result.sessions;
         group.sessionsState = result.sessions.length ? 'ready' : 'not-shared';
-        this.directories.set(connection.id + (kee ? ':kee' : ''), {
+        this.directories.set(connection.id, {
           authority: authorityKey(connection),
           expiresAt: Date.now() + 30000,
           sessions: result.sessions
         });
       } catch (error) {
-        this.directories.delete(connection.id + (kee ? ':kee' : ''));
+        this.directories.delete(connection.id);
         group.state = directoryFailure(error);
         group.sessionsState = 'unavailable';
       }
@@ -185,15 +185,13 @@ export class ConnectedPeerSessions {
   }
 
   async request(accountId: string, request: PeerSessionRequest) {
-    peerSessionOperation(request);
+    const op = peerSessionOperation(request);
     const connection = (await this.deps.links.list(accountId)).find(
       (link) => link.instanceId === request.targetDeviceId && link.state === 'connected'
     );
     if (!connection) return null;
     if (connection.state !== 'connected') return null;
-    const op = peerSessionOperation(request);
-    const kee = op === 'kee.read' || op === 'kee.contribute' || op === 'kee.sync';
-    let directory = this.directories.get(connection.id + (kee ? ':kee' : ''));
+    let directory = this.directories.get(connection.id);
     if (
       !directory ||
       directory.authority !== authorityKey(connection) ||
@@ -203,8 +201,7 @@ export class ConnectedPeerSessions {
       try {
         result = directorySchema.parse(
           await this.call(connection, '/api/v1/device-resources/sessions', {
-            targetDeviceId: connection.instanceId,
-            ...(kee ? { kee: true } : {})
+            targetDeviceId: connection.instanceId
           })
         );
       } catch {
@@ -221,7 +218,7 @@ export class ConnectedPeerSessions {
         expiresAt: Date.now() + 30000,
         sessions: result.sessions
       };
-      this.directories.set(connection.id + (kee ? ':kee' : ''), directory);
+      this.directories.set(connection.id, directory);
     }
     const selected = directory.sessions.find(
       (session) =>
@@ -231,16 +228,6 @@ export class ConnectedPeerSessions {
     );
     if (!selected) return null;
     if (!selected.actions.includes(op)) throw new PeerTrustError('peer_resource_denied');
-    if (op === 'kee.sync' || op === 'kee.contribute') {
-      const packet = request.body as
-        { record?: { identity?: unknown }; header?: { identity?: unknown } } | undefined;
-      if (
-        !selected.keeIdentity ||
-        selected.keeIdentity !==
-          (op === 'kee.sync' ? packet?.header?.identity : packet?.record?.identity)
-      )
-        throw new PeerTrustError('kee_identity_mismatch');
-    }
     return PeerSessionResponseSchema.parse(
       await this.call(connection, '/api/v1/device-resources/session-request', request)
     );

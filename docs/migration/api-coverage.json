@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-29T01:53:23.905Z",
+  "updatedAt": "2026-11-29T17:22:17.860Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -2444,7 +2444,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/external-agents/client/CodingAgentPage.tsx",
-          "line": 75,
+          "line": 76,
           "group": "literal:variable"
         }
       ],
@@ -6392,7 +6392,7 @@
       "frontendCallers": [
         {
           "file": "src/client/components/advanced/resourceDocument/HtmlArtifactPreview.tsx",
-          "line": 70,
+          "line": 71,
           "group": "literal:other"
         }
       ],
@@ -8833,111 +8833,6 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/self/v1/notifications/push",
-      "method": "GET",
-      "path": "/api/self/v1/notifications/push",
-      "matchPath": "/api/self/v1/notifications/push",
-      "protocol": "http",
-      "surface": "self",
-      "domain": "notifications",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/shared/notifications/browserPush.ts",
-          "line": 48,
-          "group": "status",
-          "anchor": "/api/self/v1/notifications/push"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/notifications.ts:93",
-        "route": "GET /api/self/v1/notifications/push"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/self/v1/notifications/push/subscribe",
-      "method": "POST",
-      "path": "/api/self/v1/notifications/push/subscribe",
-      "matchPath": "/api/self/v1/notifications/push/subscribe",
-      "protocol": "http",
-      "surface": "self",
-      "domain": "notifications",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/shared/notifications/browserPush.ts",
-          "line": 133,
-          "group": "receipt",
-          "anchor": "/api/self/v1/notifications/push"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/notifications.ts:101",
-        "route": "POST /api/self/v1/notifications/push/{action}"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/notification-web-push.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/self/v1/notifications/push/unsubscribe",
-      "method": "POST",
-      "path": "/api/self/v1/notifications/push/unsubscribe",
-      "matchPath": "/api/self/v1/notifications/push/unsubscribe",
-      "protocol": "http",
-      "surface": "self",
-      "domain": "notifications",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/shared/notifications/browserPush.ts",
-          "line": 141,
-          "group": "enableBrowserPush",
-          "anchor": "/api/self/v1/notifications/push"
-        },
-        {
-          "file": "src/client/shared/notifications/browserPush.ts",
-          "line": 151,
-          "group": "disableBrowserPush",
-          "anchor": "/api/self/v1/notifications/push"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/notifications.ts:101",
-        "route": "POST /api/self/v1/notifications/push/{action}"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
       "key": "GET /api/self/v1/plugins",
       "method": "GET",
       "path": "/api/self/v1/plugins",
@@ -9991,7 +9886,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/remote-account-claim.ts:66",
+        "locator": "apps/api/src/remote-account-claim.ts:65",
         "route": "POST /api/v1/account-claims/remote"
       },
       "evidence": [
@@ -10023,14 +9918,8 @@
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "src/client/app/settings/CompanionSettings.tsx",
-          "line": 69,
-          "group": "tools",
-          "anchor": "/api/v1/account/capability-authorizations"
-        },
-        {
           "file": "packages/plugins/src/modules/connections/client/LocalPeerConnections.tsx",
-          "line": 146,
+          "line": 136,
           "group": "taskCapabilities",
           "anchor": "/api/v1/account/capability-authorizations"
         },
@@ -10183,7 +10072,7 @@
         },
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 88,
+          "line": 87,
           "group": "accounts",
           "anchor": "/api/v1/account/connection"
         },
@@ -10318,7 +10207,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 443,
+          "line": 442,
           "group": "ConnectionConfirmation",
           "anchor": "/api/v1/account/connection/connect"
         }
@@ -10373,7 +10262,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 113,
+          "line": 112,
           "group": "value",
           "anchor": "/api/v1/account/connection/preview"
         }
@@ -10580,14 +10469,6 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-goal-transfer-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-resident-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/desktop-creator-reviews-isolated.pg.test.ts"
         },
         {
@@ -10597,6 +10478,14 @@
         {
           "kind": "test-locator",
           "ref": "tests/device-resource-usage-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/peer-connectivity-cloud.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/peer-relay-cloud.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -10697,13 +10586,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 273,
+          "line": 193,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/revoke-session-grant"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:591",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:396",
         "route": "POST /api/v1/account/device-access/revoke-session-grant"
       },
       "evidence": [
@@ -10736,20 +10625,16 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 196,
+          "line": 156,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/session-grant"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:563",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:368",
         "route": "POST /api/v1/account/device-access/session-grant"
       },
       "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-enterprise.pg.test.ts"
-        },
         {
           "kind": "test-locator",
           "ref": "tests/peer-sessions-cloud.pg.test.ts"
@@ -10779,13 +10664,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 71,
+          "line": 53,
           "group": "grants",
           "anchor": "/api/v1/account/device-access/session-grants"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:582",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:387",
         "route": "POST /api/v1/account/device-access/session-grants"
       },
       "evidence": [],
@@ -10988,7 +10873,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12542",
+        "locator": "apps/api/src/app.ts:12400",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -11055,76 +10940,6 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/account/kee/home",
-      "method": "POST",
-      "path": "/api/v1/account/kee/home",
-      "matchPath": "/api/v1/account/kee/home",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 55,
-          "group": "data",
-          "anchor": "/api/v1/account/kee/home"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:509",
-        "route": "POST /api/v1/account/kee/home"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-enterprise.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/account/kee/snapshot",
-      "method": "POST",
-      "path": "/api/v1/account/kee/snapshot",
-      "matchPath": "/api/v1/account/kee/snapshot",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 87,
-          "group": "EnterpriseKeeHome",
-          "anchor": "/api/v1/account/kee/snapshot"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:476",
-        "route": "POST /api/v1/account/kee/snapshot"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-enterprise.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12877,7 +12692,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:555",
+        "locator": "apps/api/src/sessions.ts:554",
         "route": "POST /api/v1/agents/draft/conversations"
       },
       "evidence": [
@@ -12912,7 +12727,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:623",
+        "locator": "apps/api/src/sessions.ts:622",
         "route": "POST /api/v1/agents/draft/conversations/apply"
       },
       "evidence": [],
@@ -15630,10 +15445,6 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/connections-legacy-migration-api.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/connections-personal-app-flow.test.ts"
         }
       ],
@@ -16337,30 +16148,6 @@
       "domain": "connectors",
       "queryTemplate": null,
       "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 205,
-          "group": "r",
-          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
-        },
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 269,
-          "group": "reply",
-          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
-        },
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 450,
-          "group": "r",
-          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
-        },
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 487,
-          "group": "r",
-          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
-        },
         {
           "file": "src/client/app/session/SessionAccess.tsx",
           "line": 66,
@@ -17807,7 +17594,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 741,
+          "line": 737,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -17825,7 +17612,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsNavigation.tsx",
-          "line": 105,
+          "line": 106,
           "group": "entry",
           "anchor": "/api/v1/files/entry"
         },
@@ -18435,14 +18222,6 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/kee-inbox-wake.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-model-dispatch.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/local-highlights.test.ts"
         },
         {
@@ -18487,14 +18266,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/highlights-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-inbox-wake.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-model-dispatch.local.test.ts"
         },
         {
           "kind": "test-locator",
@@ -19963,315 +19734,6 @@
       "statusReason": null,
       "gaps": [],
       "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/kee/connections/activity",
-      "method": "GET",
-      "path": "/api/v1/kee/connections/activity",
-      "matchPath": "/api/v1/kee/connections/activity",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 140,
-          "group": "local",
-          "anchor": "/api/v1/kee/connections/activity"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/connections.ts:158",
-        "route": "GET /api/v1/kee/connections/activity"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/app-store-sessions-policy.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/peer-session-application.local.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/kee/connections/collaborate",
-      "method": "POST",
-      "path": "/api/v1/kee/connections/collaborate",
-      "matchPath": "/api/v1/kee/connections/collaborate",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 302,
-          "group": "action",
-          "anchor": "/api/v1/kee/connections/collaborate"
-        },
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 315,
-          "group": "retry",
-          "anchor": "/api/v1/kee/connections/collaborate"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/connections.ts:184",
-        "route": "POST /api/v1/kee/connections/collaborate"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/kee/events",
-      "method": "GET",
-      "path": "/api/v1/kee/events",
-      "matchPath": "/api/v1/kee/events",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeSessionFeed.tsx",
-          "line": 52,
-          "group": "query",
-          "anchor": "/api/v1/kee/events"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/routes.ts:39",
-        "route": "GET /api/v1/kee/events"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/app-store-sessions-policy.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-inbox-wake.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/kee-model-dispatch.local.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/kee/home",
-      "method": "GET",
-      "path": "/api/v1/kee/home",
-      "matchPath": "/api/v1/kee/home",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/useHomeSources.ts",
-          "line": 80,
-          "group": "events",
-          "anchor": "/api/v1/kee/home"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/routes.ts:23",
-        "route": "GET /api/v1/kee/home"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/app-store-sessions-policy.local.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/kee/home-source",
-      "method": "GET",
-      "path": "/api/v1/kee/home-source",
-      "matchPath": "/api/v1/kee/home-source",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeWorkspace.tsx",
-          "line": 200,
-          "group": "homeSource",
-          "anchor": "/api/v1/kee/home-source"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/connections.ts:66",
-        "route": "GET /api/v1/kee/home-source"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/kee/home-source",
-      "method": "POST",
-      "path": "/api/v1/kee/home-source",
-      "matchPath": "/api/v1/kee/home-source",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 187,
-          "group": "changeSource",
-          "anchor": "/api/v1/kee/home-source"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/connections.ts:72",
-        "route": "POST /api/v1/kee/home-source"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/kee/identity",
-      "method": "GET",
-      "path": "/api/v1/kee/identity",
-      "matchPath": "/api/v1/kee/identity",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeSessionFeed.tsx",
-          "line": 96,
-          "group": "subject",
-          "anchor": "/api/v1/kee/identity"
-        },
-        {
-          "file": "src/client/app/session/ParticipantPane.tsx",
-          "line": 85,
-          "group": "ParticipantPane",
-          "anchor": "/api/v1/kee/identity"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:461",
-        "route": "GET /api/v1/kee/identity"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/kee/sync",
-      "method": "GET",
-      "path": "/api/v1/kee/sync",
-      "matchPath": "/api/v1/kee/sync",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeSyncSettings.tsx",
-          "line": 27,
-          "group": "settings",
-          "anchor": "/api/v1/kee/sync"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/sync.ts:258",
-        "route": "GET /api/v1/kee/sync"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/kee/sync",
-      "method": "POST",
-      "path": "/api/v1/kee/sync",
-      "matchPath": "/api/v1/kee/sync",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "kee",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeSyncSettings.tsx",
-          "line": 49,
-          "group": "change",
-          "anchor": "/api/v1/kee/sync"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/kee/sync.ts:271",
-        "route": "POST /api/v1/kee/sync"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -22278,10 +21740,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/memory-history-routes.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/personal-companion-isolated.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -25013,361 +24471,6 @@
       "reviewOverrides": {
         "resolvedFlags": []
       },
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/personal-companion",
-      "method": "GET",
-      "path": "/api/v1/personal-companion",
-      "matchPath": "/api/v1/personal-companion",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/session/personalCompanionApi.ts",
-          "line": 15,
-          "group": "personalCompanionApi",
-          "anchor": "/api/v1/personal-companion"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/personal-companion.ts:59",
-        "route": "GET /api/v1/personal-companion"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-resource-authority.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/asset-i18n-roundtrip.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/personal-companion",
-      "method": "POST",
-      "path": "/api/v1/personal-companion",
-      "matchPath": "/api/v1/personal-companion",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/kee/KeeWorkspace.tsx",
-          "line": 42,
-          "group": "session",
-          "anchor": "/api/v1/personal-companion"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/personal-companion.ts:55",
-        "route": "POST /api/v1/personal-companion"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-resource-authority.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/asset-i18n-roundtrip.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/personal-companion/cloud-goals",
-      "method": "GET",
-      "path": "/api/v1/personal-companion/cloud-goals",
-      "matchPath": "/api/v1/personal-companion/cloud-goals",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/settings/CompanionGoalCloud.tsx",
-          "line": 33,
-          "group": "receipts",
-          "anchor": "/api/v1/personal-companion/cloud-goals"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/companion-local-goals.ts:335",
-        "route": "GET /api/v1/personal-companion/cloud-goals"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/personal-companion/cloud-goals",
-      "method": "POST",
-      "path": "/api/v1/personal-companion/cloud-goals",
-      "matchPath": "/api/v1/personal-companion/cloud-goals",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/settings/CompanionGoalCloud.tsx",
-          "line": 53,
-          "group": "move",
-          "anchor": "/api/v1/personal-companion/cloud-goals"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/companion-local-goals.ts:342",
-        "route": "POST /api/v1/personal-companion/cloud-goals"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/personal-companion/handoffs",
-      "method": "POST",
-      "path": "/api/v1/personal-companion/handoffs",
-      "matchPath": "/api/v1/personal-companion/handoffs",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/session/personalCompanionApi.ts",
-          "line": 19,
-          "group": "personalCompanionApi",
-          "anchor": "/api/v1/personal-companion/handoffs"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/personal-companion.ts:146",
-        "route": "POST /api/v1/personal-companion/handoffs"
-      },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/personal-companion/settings",
-      "method": "GET",
-      "path": "/api/v1/personal-companion/settings",
-      "matchPath": "/api/v1/personal-companion/settings",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/settings/CompanionSettings.tsx",
-          "line": 56,
-          "group": "query",
-          "anchor": "/api/v1/personal-companion/settings"
-        },
-        {
-          "file": "src/client/app/settings/CompanionSettings.tsx",
-          "line": 156,
-          "group": "result",
-          "anchor": "/api/v1/personal-companion/settings"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/companion-settings.ts:231",
-        "route": "GET /api/v1/personal-companion/settings"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-goal-transfer-isolated.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/personal-companion/settings",
-      "method": "POST",
-      "path": "/api/v1/personal-companion/settings",
-      "matchPath": "/api/v1/personal-companion/settings",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/settings/CompanionSettings.tsx",
-          "line": 136,
-          "group": "result",
-          "anchor": "/api/v1/personal-companion/settings"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/companion-settings.ts:235",
-        "route": "POST /api/v1/personal-companion/settings"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-goal-transfer-isolated.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "POST /api/v1/personal-companion/visit",
-      "method": "POST",
-      "path": "/api/v1/personal-companion/visit",
-      "matchPath": "/api/v1/personal-companion/visit",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "personal-companion",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/app/session/personalCompanionApi.ts",
-          "line": 7,
-          "group": "personalCompanionApi",
-          "anchor": "/api/v1/personal-companion/visit"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/personal-companion.ts:66",
-        "route": "POST /api/v1/personal-companion/visit"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-visit-outcome.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/model-defaults-retirement-isolated.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
       "unsupportedDecision": null
     },
     {
@@ -30473,7 +29576,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1022",
+        "locator": "apps/api/src/sessions.ts:1021",
         "route": "GET /api/v1/session-aliases/:sourceKind/:sourceId"
       },
       "evidence": [
@@ -30610,7 +29713,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:161",
+        "locator": "apps/api/src/sessions.ts:160",
         "route": "GET /api/v1/session-commands/standard"
       },
       "evidence": [
@@ -30668,15 +29771,15 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
+          "ref": "tests/cordis-business-acceptance.pg.test.ts"
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
+          "ref": "tests/data-plugin-chat.test.ts"
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
+          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -30705,7 +29808,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:532",
+        "locator": "apps/api/src/sessions.ts:531",
         "route": "POST /api/v1/session-drafts"
       },
       "evidence": [
@@ -30723,15 +29826,15 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
+          "ref": "tests/cordis-business-acceptance.pg.test.ts"
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
+          "ref": "tests/data-plugin-chat.test.ts"
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
+          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30853,15 +29956,15 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/cordis-business-acceptance.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/data-plugin-chat.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -30890,7 +29993,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:788",
+        "locator": "apps/api/src/sessions.ts:787",
         "route": "POST /api/v1/session-inputs"
       },
       "evidence": [
@@ -30908,15 +30011,15 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/cordis-business-acceptance.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/data-plugin-chat.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31080,10 +30183,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/mobile-private-files.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/personal-companion-isolated.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31156,7 +30255,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:771",
+        "locator": "apps/api/src/sessions.ts:770",
         "route": "GET /api/v1/session-submissions/:token"
       },
       "evidence": [
@@ -31199,7 +30298,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1058",
+        "locator": "apps/api/src/sessions.ts:1057",
         "route": "GET /api/v1/sessions"
       },
       "evidence": [
@@ -31254,7 +30353,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:712",
+        "locator": "apps/api/src/sessions.ts:711",
         "route": "POST /api/v1/sessions"
       },
       "evidence": [
@@ -31309,7 +30408,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1482",
+        "locator": "apps/api/src/sessions.ts:1471",
         "route": "DELETE /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -31335,7 +30434,7 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
+          "ref": "tests/connected-peer-session-authority.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31370,7 +30469,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1141",
+        "locator": "apps/api/src/sessions.ts:1135",
         "route": "GET /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -31396,7 +30495,7 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
+          "ref": "tests/connected-peer-session-authority.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31437,7 +30536,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1374",
+        "locator": "apps/api/src/sessions.ts:1363",
         "route": "PATCH /api/v1/sessions/:sessionId"
       },
       "evidence": [
@@ -31463,7 +30562,7 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
+          "ref": "tests/connected-peer-session-authority.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31833,7 +30932,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:370",
+        "locator": "apps/api/src/sessions.ts:369",
         "route": "POST /api/v1/sessions/:sessionId/context/compact/automatic"
       },
       "evidence": [
@@ -31872,7 +30971,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1536",
+        "locator": "apps/api/src/sessions.ts:1525",
         "route": "POST /api/v1/sessions/:sessionId/controls"
       },
       "evidence": [
@@ -32280,7 +31379,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1314",
+        "locator": "apps/api/src/sessions.ts:1303",
         "route": "GET /api/v1/sessions/:sessionId/fork-origin"
       },
       "evidence": [
@@ -32345,14 +31444,6 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/session-goal-owner-authority.test.ts"
         },
         {
@@ -32397,14 +31488,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-cloud-worker.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-continuation.test.ts"
         },
         {
           "kind": "test-locator",
@@ -32690,6 +31773,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/human-decisions-isolated.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -33223,7 +32310,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sessions.ts:1299",
+        "locator": "apps/api/src/sessions.ts:1288",
         "route": "GET /api/v1/sessions/:sessionId/plan-review"
       },
       "evidence": [
@@ -37023,7 +36110,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3252",
+        "locator": "apps/api/src/local-entry.ts:3225",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -47160,19 +46247,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7341"
+      "locator": "apps/api/src/app.ts:7292"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7352"
+      "locator": "apps/api/src/app.ts:7303"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12931"
+      "locator": "apps/api/src/app.ts:12789"
     },
     {
       "method": "POST",
@@ -47323,12 +46410,6 @@
       "path": "/api/v1/linkee-community/contributions",
       "matchPath": "/api/v1/linkee-community/contributions",
       "locator": "apps/api/src/community-plugin-catalog.ts:68"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/device-resources/companion-goals/{action}",
-      "matchPath": "/api/v1/device-resources/companion-goals/{}",
-      "locator": "apps/api/src/companion-cloud-goals.ts:53"
     },
     {
       "method": "POST",
@@ -47871,24 +46952,6 @@
       "locator": "apps/api/src/interaction-task-flow-routes.ts:300"
     },
     {
-      "method": "POST",
-      "path": "/api/v1/kee/events/:id/attention",
-      "matchPath": "/api/v1/kee/events/{}/attention",
-      "locator": "apps/api/src/kee/routes.ts:52"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/kee/events/:id/method",
-      "matchPath": "/api/v1/kee/events/{}/method",
-      "locator": "apps/api/src/kee/routes.ts:92"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/kee/events/:id/retry",
-      "matchPath": "/api/v1/kee/events/{}/retry",
-      "locator": "apps/api/src/kee/routes.ts:122"
-    },
-    {
       "method": "GET",
       "path": "/api/v1/keeco-creation/sources",
       "matchPath": "/api/v1/keeco-creation/sources",
@@ -48145,6 +47208,18 @@
       "path": "/api/v1/agent-executions/plugins/revisions",
       "matchPath": "/api/v1/agent-executions/plugins/revisions",
       "locator": "apps/api/src/native-agent-executions.ts:449"
+    },
+    {
+      "method": "GET",
+      "path": "/api/self/v1/notifications/push",
+      "matchPath": "/api/self/v1/notifications/push",
+      "locator": "apps/api/src/notifications.ts:87"
+    },
+    {
+      "method": "POST",
+      "path": "/api/self/v1/notifications/push/{action}",
+      "matchPath": "/api/self/v1/notifications/push/{}",
+      "locator": "apps/api/src/notifications.ts:93"
     },
     {
       "method": "GET",
@@ -48714,19 +47789,19 @@
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/context/compact",
       "matchPath": "/api/v1/sessions/{}/context/compact",
-      "locator": "apps/api/src/sessions.ts:442"
+      "locator": "apps/api/src/sessions.ts:441"
     },
     {
       "method": "POST",
       "path": "/api/v1/session-scenarios/prepare",
       "matchPath": "/api/v1/session-scenarios/prepare",
-      "locator": "apps/api/src/sessions.ts:500"
+      "locator": "apps/api/src/sessions.ts:499"
     },
     {
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/recovery",
       "matchPath": "/api/v1/sessions/{}/recovery",
-      "locator": "apps/api/src/sessions.ts:975"
+      "locator": "apps/api/src/sessions.ts:974"
     },
     {
       "method": "POST",
@@ -49200,36 +48275,6 @@
         "kind": "apiCommand"
       },
       {
-        "file": "src/client/app/kee/KeeSessionFeed.tsx",
-        "line": 97,
-        "group": "invite",
-        "kind": "apiCommand"
-      },
-      {
-        "file": "src/client/app/kee/KeeSessionFeed.tsx",
-        "line": 112,
-        "group": "change",
-        "kind": "apiCommand"
-      },
-      {
-        "file": "src/client/app/kee/KeeSessionFeed.tsx",
-        "line": 228,
-        "group": "change",
-        "kind": "apiCommand"
-      },
-      {
-        "file": "src/client/app/kee/KeeSessionFeed.tsx",
-        "line": 282,
-        "group": "retry",
-        "kind": "apiCommand"
-      },
-      {
-        "file": "src/client/app/kee/useHomeSources.ts",
-        "line": 19,
-        "group": "readSession",
-        "kind": "apiGet"
-      },
-      {
         "file": "src/client/app/pages/DeclaredPluginAccess.tsx",
         "line": 55,
         "group": "access",
@@ -49252,12 +48297,6 @@
         "line": 389,
         "group": "providers",
         "kind": "apiGet"
-      },
-      {
-        "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-        "line": 253,
-        "group": "DeviceSessionGrants",
-        "kind": "apiCommand"
       },
       {
         "file": "src/client/app/pages/FrameworkSkills.tsx",

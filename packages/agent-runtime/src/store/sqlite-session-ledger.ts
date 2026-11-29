@@ -1,4 +1,3 @@
-import { companionBindingAllowed } from '@keeco/contracts';
 import type { SqliteResult, SqliteStatement, SqliteValue } from '@keeco/storage';
 // Structural seam (see store/sqlite.ts): the optional handle accepts any
 // SqliteDriverPort-shaped owner, not just the nominal Node transport.
@@ -98,7 +97,6 @@ export interface SqliteSessionLedgerQueries {
   claimStatements(input: SubmitRunInput, runRole: 'root' | 'continuation'): SqliteStatement[];
   /** Read-set for revalidation; the store passes its freshly read Run row. */
   revalidateStatements(run: SessionRunRevalidation): SqliteStatement[];
-  companionStatements?(run: SessionRunRevalidation): SqliteStatement[];
   /** Original accepted Session input proof for a local application invocation. */
   nativeSubjectGuards?(run: RunRecord): Promise<SqliteStatement[] | null>;
   /** Re-derive the shared revalidate verdict from that row and the results. */
@@ -648,11 +646,9 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     );
     return [
       {
-        sql: `SELECT EXISTS(SELECT 1 FROM session_aliases a WHERE a.session_id = ?
-          AND a.source_kind = 'personal-companion') AS h2h,
-          (SELECT json_extract(i.authority_ceiling, '$.peerAccess') FROM session_inputs i
+        sql: `SELECT (SELECT json_extract(i.authority_ceiling, '$.peerAccess') FROM session_inputs i
            WHERE i.session_id=? AND i.input_seq=?) AS peer_access`,
-        params: [run.sessionId!, run.sessionId!, context?.sourceInputSeq ?? -1]
+        params: [run.sessionId!, context?.sourceInputSeq ?? -1]
       },
       {
         sql: `SELECT 1 AS member FROM sessions s JOIN session_memberships m
@@ -683,25 +679,6 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     ];
   }
 
-  companionStatements(run: SessionRunRevalidation): SqliteStatement[] {
-    return [
-      {
-        sql: `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS owner_id,
- (SELECT h.owner_id FROM host_owner_legacy_accounts l JOIN host_owners h ON h.owner_id=l.owner_id
-  JOIN sessions s ON s.id=a.session_id AND s.tenant_id=h.tenant_id AND s.owner_id=h.owner_user_id
-  WHERE l.account_id=json_extract(i.authority_ceiling,'$.companionPolicy.accountId') AND h.owner_id=a.source_id) AS legacy_owner_id
- FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=?
- LEFT JOIN companion_settings c ON c.owner_id=a.source_id
- WHERE a.session_id=? AND a.source_kind='personal-companion'`,
-        params: [
-          run.input.sessionContext?.answeringInputSeq ??
-            run.input.sessionContext?.sourceInputSeq ??
-            -1,
-          run.sessionId!
-        ]
-      }
-    ];
-  }
   interpretRevalidate(
     run: SessionRunRevalidation,
     results: SqliteResult[]
@@ -711,16 +688,6 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
       reason,
       message: '会话执行授权已失效，已停止继续派发。'
     });
-    // Shared by both execution paths; Session permission is not a model grant.
-    if ((results[0]!.rows[0] as { h2h: number } | undefined)?.h2h) {
-      if (
-        !companionBindingAllowed(
-          run.binding,
-          results[run.input.sessionContext?.discussionReview ? 4 : 3]?.rows[0]
-        )
-      )
-        return denied('companion_policy_changed');
-    }
     const principal = run.input.principal;
     const context = run.input.sessionContext;
     if (

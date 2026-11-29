@@ -340,24 +340,6 @@ try {
   // Packaged cold loads (especially Rosetta) include backend and bundle startup.
   page.setDefaultNavigationTimeout(installedApp ? 60000 : 20000);
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
-  report.companionRequests = [];
-  page.on('request', (request) => {
-    if (request.url().includes('/api/v1/personal-companion')) {
-      const item = {
-        path: new URL(request.url()).pathname,
-        method: request.method(),
-        startedAt: Date.now()
-      };
-      report.companionRequests.push(item);
-      void request
-        .response()
-        .then((response) => {
-          item.status = response?.status();
-          item.elapsedMs = Date.now() - item.startedAt;
-        })
-        .catch(() => {});
-    }
-  });
   await page.goto(origin);
 
   const onboarding = page.getByRole('button', { name: '先看看工作台', exact: true });
@@ -501,15 +483,7 @@ try {
           /^\/session\/[0-9a-f-]{36}$/.test(url.pathname) && !url.pathname.endsWith(sessionId)
       );
       await page.getByText('聊天与会议并行正常，已收到当前会议上下文。', { exact: true }).waitFor();
-      const resolveCompanion = page.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === '/api/v1/personal-companion' &&
-          r.request().method() === 'POST'
-      );
-      await page.getByRole('link', { name: '考拉', exact: true }).click();
-      const companion = (await (await resolveCompanion).json()).companion;
-      await page.waitForURL((url) => url.pathname === `/session/${companion.sessionId}`);
-      report.checks.push('ordinary chat to companion navigation completed');
+      report.checks.push('ordinary chat completed while recording continued');
     }
     report.passed = true;
   } else {
@@ -595,7 +569,6 @@ try {
     console.log('background-chat-and-analysis-continued');
     await until(() => audioBytes > beforeBackground + 6400);
     assert.equal((await api(path)).meeting.captureId, running.captureId);
-    await page.getByRole('link', { name: '考拉', exact: true }).click();
     const returnMeeting = page.getByRole('link', { name: '会议录音中 · 返回会议', exact: true });
     await returnMeeting.waitFor();
     for (const width of [1440, 390]) {
@@ -605,8 +578,8 @@ try {
         true
       );
       await returnMeeting.focus();
-      await page.screenshot({ path: join(evidence, `koala-meeting-${width}.png`) });
-      report.layouts.push({ width, koalaMeetingVisible: true, overflow: false });
+      await page.screenshot({ path: join(evidence, `meeting-return-${width}.png`) });
+      report.layouts.push({ width, returnToMeetingVisible: true, overflow: false });
     }
     await page.keyboard.press('Enter');
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -630,7 +603,7 @@ try {
     await until(async () => (await api(path)).meeting.sources.length === 5);
     assert.equal((await api(path)).meeting.captureId, running.captureId);
     report.checks.push(
-      'switch to another conversation keeps capture, transcript and original capture ID; Koala returns to the same meeting; speech transport reconnects without reacquiring audio'
+      'switch to another conversation keeps capture, transcript and original capture ID; the return link reopens the same meeting; speech transport reconnects without reacquiring audio'
     );
     await until(async () => (await page.locator('.sess-turn:visible').count()) === 1);
     assert.equal(await page.getByText('会议整理已开启', { exact: true }).count(), 0);
@@ -697,8 +670,7 @@ try {
     report.backgroundMs = Date.now() - backgroundStart;
     report.clock = await strip.getByRole('timer').innerText();
     if (nativeHost) {
-      // The desktop companion window is retired. The host itself shows the main
-      // window and returns to the same recording through the navigation channel.
+      // Restore the main window and return to the recording through the navigation channel.
       await desktopApp.evaluate(
         ({ BrowserWindow }, { origin, route }) => {
           const main = BrowserWindow.getAllWindows().find((window) =>

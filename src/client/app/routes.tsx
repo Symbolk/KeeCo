@@ -63,8 +63,6 @@ const MeetingAgendaPage = lazy(() =>
     default: module.MeetingAgendaSurface
   }))
 );
-const KeeWorkspace = lazy(() => import('./kee/KeeWorkspace'));
-const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const AgentCardPage = lazy(() => import('./pages/AgentCardPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
@@ -112,7 +110,6 @@ const DeviceAuthorizationPage = lazy(
 );
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
 const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
-const CompanionSettingsPage = lazy(() => import('./settings/CompanionSettings'));
 const ModelSettingsPage = lazy(() => import('./settings/ModelSettingsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
@@ -124,7 +121,6 @@ const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 const ConnectionsResultPage = lazy(() => import('./pages/ConnectionsResultPage'));
 
 const applicationPageRoutes: RouteObject[] = [
-  { path: '/kee', element: <KeeWorkspace /> },
   { path: '/download', element: <DesktopDownloadsPage /> },
   // The unified workspace is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },
@@ -143,7 +139,6 @@ const applicationPageRoutes: RouteObject[] = [
         )
       },
       { path: 'agenda', element: <MeetingAgendaPage /> },
-      { path: 'companion', element: <PersonalCompanionEntry /> },
       { path: ':sessionId', loader: preloadSessionRoute, element: <SessionPage /> }
     ]
   },
@@ -263,8 +258,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },
   { path: '/settings/capabilities/:category', element: <CapabilitiesPage /> },
-  { path: '/settings/models', element: <ModelSettingsPage /> },
-  { path: '/settings/companion', element: <CompanionSettingsPage /> }
+  { path: '/settings/models', element: <ModelSettingsPage /> }
 ];
 
 export const applicationRoutes = applicationPageRoutes;

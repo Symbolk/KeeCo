@@ -1,9 +1,4 @@
 import {
-  companionNotificationBatchSchema,
-  companionNotificationReceiptSchema,
-  type CompanionNotificationBatch
-} from '@keeco/contracts';
-import {
   systemCalendarRequest,
   systemCalendarReply,
   type SystemCalendarRequest,
@@ -607,28 +602,6 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return (
       !!info && typeof info === 'object' && 'onBatteryPower' in info && info.onBatteryPower === true
     );
-  }
-
-  async companionNotificationsAvailable(): Promise<boolean> {
-    const info = await this.transport.request('host.info', {}, this.timeoutMs);
-    return (
-      !!info &&
-      typeof info === 'object' &&
-      'companionNotifications' in info &&
-      info.companionNotifications === true
-    );
-  }
-  async syncCompanionNotifications(batch: CompanionNotificationBatch) {
-    if (!(await this.companionNotificationsAvailable()))
-      return { supported: false, shown: [], failed: [] };
-    const result = await this.transport.request(
-      'companion.notifications',
-      {
-        batch: companionNotificationBatchSchema.parse(batch)
-      },
-      this.timeoutMs
-    );
-    return companionNotificationReceiptSchema.parse(result);
   }
 
   async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {

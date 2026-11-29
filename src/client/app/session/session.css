@@ -148,10 +148,6 @@
 .sess-new-session > svg {
   flex-shrink: 0;
 }
-.sess-companion-session {
-  flex: 0 0 auto;
-  margin-bottom: 6px;
-}
 .sess-history-search {
   display: flex;
   align-items: center;

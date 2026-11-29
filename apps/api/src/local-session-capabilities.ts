@@ -148,9 +148,7 @@ export async function openLocalSessionCapabilities(options: {
     store,
     goals: store,
     ...(options.observeCalendar ? { observeCalendar: options.observeCalendar } : {}),
-    sessions: options.sessions,
-    capturePolicy: (scope, actor, sessionId) =>
-      context.h2h.execution.captureGoal({ tenantId: scope.tenantId, userId: actor.id }, sessionId)
+    sessions: options.sessions
   });
   const pump = new SessionDelegationPump({
     delegations,

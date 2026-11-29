@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ArtifactService,
@@ -19,7 +18,6 @@ import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SqliteBudgetReservations } from '@keeco/quota';
 import { SqliteSessionStore } from '@keeco/session/portable';
 import { SqliteDatabase } from '@keeco/storage';
-import { registerKeeSync } from '../apps/api/src/kee/sync.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -109,20 +107,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       authorizeRun: async () => false
     });
     await migratePluginResources(db);
-    const app = Fastify();
-    cleanups.push(() => app.close());
-    await registerKeeSync(
-      app,
-      db,
-      {} as Parameters<typeof registerKeeSync>[2],
-      {} as Parameters<typeof registerKeeSync>[3],
-      {
-        current: async () => null,
-        memory: {} as Parameters<typeof registerKeeSync>[4]['memory'],
-        cloud: {} as Parameters<typeof registerKeeSync>[4]['cloud'],
-        canRead: async () => false
-      }
-    );
 
     const meta = new SqliteArtifactMetaStore(db);
     await meta.initialize();
@@ -150,15 +134,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
           .rows[0]?.['version']
       )
     ).toBe(2);
-    expect(
-      Number(
-        (
-          await db.query(
-            "SELECT version FROM keeco_schema_versions WHERE domain='kee-session-sync'"
-          )
-        ).rows[0]?.['version']
-      )
-    ).toBe(4);
     expect(
       Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
@@ -222,15 +197,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         ['j1', 'plugin.json']
       )
     ).toContain('plugin_resource_external_uploads_job_path_idx');
-
-    // Exact SQL from registerKeeSync tick() including ORDER BY rowid
-    const keeSyncPlan = await explainDetails(
-      db,
-      `SELECT id FROM kee_sync_subscriptions WHERE owner_id=? AND status<>'stopped' ORDER BY rowid`,
-      ['o1']
-    );
-    expect(keeSyncPlan).toContain('kee_sync_subscriptions_owner_status_idx');
-    expect(keeSyncPlan).not.toContain('TEMP B-TREE');
 
     const runQueries = vi.spyOn(db, 'query');
     expect(await runs.listActiveRunIds(10)).toEqual([]);

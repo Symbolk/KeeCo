@@ -40,7 +40,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
           : step === 1
             ? { section: 'questions', revision: 1 }
             : { through: 1 };
-      const isResearch = JSON.stringify(body.messages).includes('你是考拉。用户已启用');
+      const isResearch = JSON.stringify(body.messages).includes('用户已启用这场会议的会后跟进');
       if (!isResearch) {
         const observations = (body.messages ?? [])
           .filter((item: { role: string }) => item.role === 'tool')
@@ -89,7 +89,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
         : {
             role: 'assistant',
             content: isResearch
-              ? '考拉 · 会后思考：原文 1 只提出两个假设，未提供流失数据。应按流失阶段核对反馈，不能据此决定降价。'
+              ? '会后跟进：原文 1 只提出两个假设，未提供流失数据。应按流失阶段核对反馈，不能据此决定降价。'
               : '会议记录已更新。'
           };
       if (body.stream) {
@@ -301,10 +301,10 @@ it('automatically researches a finalized meeting in a bounded native read-only r
       )
       .toBe('succeeded');
     const run = (await host.runs!.store.getRun(runId))!;
-    expect(run.output).toContain('考拉 · 会后思考');
+    expect(run.output).toContain('会后跟进');
     const timeline = await host.app.inject({ url: `/api/v1/sessions/${sessionId}/items`, headers });
     expect(timeline.statusCode, timeline.body).toBe(200);
-    expect(timeline.body).toContain('考拉 · 会后思考');
+    expect(timeline.body).toContain('会后跟进');
     expect(run.input.sessionContext?.executionOptions?.taskMode).toBe('ask');
     expect(run.binding?.budget).toMatchObject(MEETING_RESEARCH_BUDGET);
     expect(

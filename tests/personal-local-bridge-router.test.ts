@@ -305,8 +305,8 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
     // A03's session-log tables (migrations-sqlite/0001, verbatim) plus the
-    // session_aliases projection revalidateRun's h2h EXISTS resolves at
-    // prepare time — without the table the port fails closed by design.
+    // session_aliases projection revalidateRun's agent-execution lookup resolves
+    // at prepare time — without the table the port fails closed by design.
     await database.transaction([
       {
         sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (

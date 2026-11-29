@@ -55,40 +55,6 @@ export function peerSessionOperation(
   )
     throw new PeerTrustError('peer_request_invalid', 400);
   if (
-    method === 'GET' &&
-    path === base + '/kee' &&
-    z
-      .strictObject({
-        digest: z.string().regex(/^[a-f0-9]{64}$/),
-        part: z.string().regex(/^[0-9]{1,3}$/)
-      })
-      .safeParse(query).success &&
-    body === undefined
-  )
-    return 'kee.read';
-  if (
-    method === 'GET' &&
-    path === base + '/kee' &&
-    z.strictObject({ challenge: z.string().regex(/^[a-f0-9]{32}$/) }).safeParse(query).success &&
-    body === undefined
-  )
-    return 'kee.read';
-  if (
-    method === 'GET' &&
-    path === base + '/kee/snapshot' &&
-    z
-      .strictObject({
-        stream: z.uuidv7(),
-        revision: z.string().regex(/^[1-9]\d*$/),
-        part: z.string().regex(/^\d{1,4}$/)
-      })
-      .safeParse(query).success &&
-    body === undefined
-  )
-    return 'kee.read';
-  if (method === 'POST' && path === base + '/kee/sync' && !Object.keys(query).length)
-    return 'kee.sync';
-  if (
     Object.keys(query).some(
       (key) =>
         ![
@@ -105,17 +71,6 @@ export function peerSessionOperation(
     )
   )
     throw new PeerTrustError('peer_request_invalid', 400);
-  if (method === 'POST' && path === base + '/kee/guidance' && !Object.keys(query).length)
-    return 'kee.guide';
-  if (method === 'POST' && path === base + '/kee/contributions' && !Object.keys(query).length)
-    return 'kee.contribute';
-  if (
-    method === 'GET' &&
-    path === base + '/kee' &&
-    !Object.keys(query).length &&
-    body === undefined
-  )
-    return 'kee.read';
   if (method === 'POST' && path.startsWith(`${base}/attachments/`)) {
     const operation = path.slice(`${base}/attachments/`.length) as PeerSessionAttachmentOperation;
     if (
@@ -503,15 +458,7 @@ export class PeerSessions implements PeerSessionPort {
                 (b.session?.actions.length ?? 0) - (a.session?.actions.length ?? 0)
             );
             for (const grant of grants) {
-              if (
-                !grant.session ||
-                (selection.data.kee &&
-                  !grant.session.actions.includes('kee.read') &&
-                  !grant.session.actions.includes('kee.contribute') &&
-                  !grant.session.actions.includes('kee.sync')) ||
-                (!selection.data.kee && grant.session.sessionIds.every((id) => seen.has(id)))
-              )
-                continue;
+              if (!grant.session || grant.session.sessionIds.every((id) => seen.has(id))) continue;
               requested = true;
               try {
                 const directory = z
@@ -541,7 +488,7 @@ export class PeerSessions implements PeerSessionPort {
                   if (
                     !grant.session.sessionIds.includes(session.id) ||
                     session.grantId !== grant.id ||
-                    (!selection.data.kee && seen.has(session.id))
+                    seen.has(session.id)
                   )
                     continue;
                   seen.add(session.id);
@@ -570,19 +517,16 @@ export class PeerSessions implements PeerSessionPort {
           }
           return group;
         }),
-        this.clouds?.list(ownerId, selection.data.kee, selection.data) ?? []
+        this.clouds?.list(ownerId, selection.data) ?? []
       ]);
-      return { groups: mergeDirectoryGroups([...groups, ...cloudGroups], selection.data.kee) };
+      return { groups: mergeDirectoryGroups([...groups, ...cloudGroups]) };
     }
     const parsed = PeerSessionRequestSchema.safeParse(input);
     if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
     const request = parsed.data;
     peerSessionOperation(request);
     const connected = await this.clouds?.request(ownerId, request);
-    if (connected)
-      return peerSessionOperation(request) === 'kee.read'
-        ? { ...connected, transport: 'enterprise' }
-        : connected;
+    if (connected) return connected;
     const pair = await this.peer.trust.owned(token, request.pairingId);
     if (pair.peerDeviceId !== request.targetDeviceId)
       throw new PeerTrustError('peer_resource_denied');
@@ -597,8 +541,6 @@ export class PeerSessions implements PeerSessionPort {
         request
       )
     );
-    return peerSessionOperation(request) === 'kee.read'
-      ? { ...response, transport: 'device' }
-      : response;
+    return response;
   }
 }

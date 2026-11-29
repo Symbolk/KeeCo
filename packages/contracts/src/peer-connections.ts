@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { keePublicIdentity } from './kee-workspace.js';
 
 const id = z.uuidv7().regex(/^[a-f0-9-]+$/);
 const certificate = z.string().min(200).max(8192);
@@ -12,43 +11,43 @@ const fileAction = z.enum([
   'resource.handoff',
   'session.access'
 ]);
+const retiredKeeSessionActions = new Set(['kee.read', 'kee.contribute', 'kee.guide', 'kee.sync']);
+
+/** Tolerates grants written before the Kee workspace was removed. */
+export function omitRetiredKeeGrantFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => omitRetiredKeeGrantFields(item));
+  if (!value || typeof value !== 'object') return value;
+  const next: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'kee' || key === 'keeIdentity') continue;
+    if (key === 'actions' && Array.isArray(child)) {
+      next[key] = child.filter((action) => !retiredKeeSessionActions.has(String(action)));
+      continue;
+    }
+    next[key] = omitRetiredKeeGrantFields(child);
+  }
+  return next;
+}
+
 export const PeerSessionScopeSchema = z
   .strictObject({
     sessionIds: z.array(id).min(1).max(32),
-    keeIdentity: keePublicIdentity.optional(),
     actions: z
       .array(
-        z.enum([
-          'read',
-          'input.submit',
-          'control.stop',
-          'approval.respond',
-          'attachment.submit',
-          'kee.read',
-          'kee.contribute',
-          'kee.guide',
-          'kee.sync'
-        ])
+        z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit'])
       )
       .min(1)
       .max(9)
   })
-  .refine(
-    (scope) => !scope.actions.includes('kee.guide') || scope.actions.includes('kee.read'),
-    'Guiding Kee requires reading its current session'
-  )
-  .refine(
-    (scope) =>
-      (scope.actions.includes('kee.contribute') || scope.actions.includes('kee.sync')) ===
-      !!scope.keeIdentity,
-    'A contributing Kee must be named in the grant'
-  )
   .refine((scope) => scope.actions.includes('read'), 'Session access requires read')
   .refine(
     (scope) =>
       !scope.actions.includes('attachment.submit') || scope.actions.includes('input.submit'),
     'Sending attachments requires input permission'
   );
+export function readStoredPeerSessionScope(value: unknown) {
+  return PeerSessionScopeSchema.parse(omitRetiredKeeGrantFields(value));
+}
 export const PeerSessionBindingSchema = z.strictObject({
   pairingId: id,
   grantId: id,
@@ -212,7 +211,7 @@ export const PeerGrantViewSchema = z.strictObject({
   execution: PeerTaskLimitsSchema.optional(),
   sync: PeerSyncScopeSchema.optional(),
   handoff: PeerHandoffScopeSchema.optional(),
-  session: PeerSessionScopeSchema.optional(),
+  session: z.preprocess(omitRetiredKeeGrantFields, PeerSessionScopeSchema).optional(),
   action: fileAction,
   purpose: z.string().max(120),
   expiresAt: z.iso.datetime(),
@@ -237,7 +236,6 @@ export const PeerStatusResourceSchema = z.strictObject({
 
 /** A directory read never grants access; each row retains its original authority. */
 export const PeerSessionDirectoryInputSchema = z.strictObject({
-  kee: z.literal(true).optional(),
   devicesOnly: z.literal(true).optional(),
   deviceId: z.uuidv7().optional()
 });
@@ -256,7 +254,6 @@ export interface PeerSessionDirectoryGroup {
     pairingId?: string | undefined;
     grantId: string;
     actions: string[];
-    keeIdentity?: string | undefined;
   }[];
 }
 

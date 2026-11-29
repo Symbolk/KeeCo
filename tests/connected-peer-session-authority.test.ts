@@ -188,20 +188,18 @@ it('enumerates local devices without network calls and targets only the selected
     w.onVerify(() => {
       throw new Error('metadata must not verify remote host');
     });
-    expect(await w.client.list(w.connection.ownerId, false, { devicesOnly: true })).toEqual([
+    expect(await w.client.list(w.connection.ownerId, { devicesOnly: true })).toEqual([
       expect.objectContaining({
         deviceId: w.connection.instanceId,
         state: 'checking',
         sessions: []
       })
     ]);
-    expect(await w.client.list(w.connection.ownerId, false, { deviceId: newEntityId() })).toEqual(
-      []
-    );
+    expect(await w.client.list(w.connection.ownerId, { deviceId: newEntityId() })).toEqual([]);
     expect(w.requests).toEqual([]);
     w.onVerify(() => {});
     expect(
-      await w.client.list(w.connection.ownerId, false, { deviceId: w.connection.instanceId! })
+      await w.client.list(w.connection.ownerId, { deviceId: w.connection.instanceId! })
     ).toEqual([expect.objectContaining({ state: 'available', sessionsState: 'ready' })]);
     expect(w.requests).toHaveLength(1);
   } finally {

@@ -13,11 +13,7 @@ import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-cont
 import type { AgentReferenceRequest } from '@keeco/agent-runtime';
 import type { MemoryScopeView } from '@keeco/contracts';
 import { parseResourceMemoryMaterials } from '@keeco/memory';
-import {
-  personalCompanionContributor,
-  PgCoreMemoryProvider,
-  registerReferenceComposer
-} from '@keeco/execution-plane';
+import { PgCoreMemoryProvider, registerReferenceComposer } from '@keeco/execution-plane';
 import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/memory';
 import { renderContextSections, type SystemPrompt } from '@keeco/harness/runtime/context';
 import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
@@ -25,7 +21,7 @@ import { buildApp } from '../apps/api/src/app.js';
 import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
-  'five scope Markdown reaches ordinary and native prompts on every round, for companion and ordinary sessions',
+  'five scope Markdown reaches ordinary and native prompts on every round',
   async () => {
     const config = await loadConfig('.local/test-database.yaml');
     const schema = 'memory_follow_' + randomBytes(8).toString('hex');
@@ -39,7 +35,6 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
     composer.addContributor(agentMemoryContributor(provider));
     composer.addContributor(memoryWriteContributor(provider));
-    composer.addContributor(personalCompanionContributor(pool));
     try {
       await migrate(pool, 'migrations', schema);
       api = await buildApp(
@@ -88,7 +83,6 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         `UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`,
         [platformUserId, owner.id]
       );
-      const companion = (await request('POST', '/api/v1/personal-companion', {})).companion;
       await request('POST', '/api/v1/team-spaces', { name: '隔离测试团队' });
       const team = (
         await pool.query<{ id: string; tenant_id: string }>(
@@ -140,7 +134,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         return sessionId;
       };
       const normal = await createSession(owner),
+        reserved = await createSession(owner),
         teamSession = await createSession(team);
+      await pool.query(
+        `INSERT INTO session_aliases (tenant_id, source_kind, source_id, session_id, created_at)
+         VALUES ($1, 'personal-companion', $2, $3, now())`,
+        [owner.tenant_id, owner.id, reserved]
+      );
       const scopes = (await request('GET', '/api/v1/memory/scopes')).scopes as MemoryScopeView[];
       const docs = scopes.filter(
         (scope) =>
@@ -157,8 +157,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         });
       const destinations = [
         {
-          name: 'companion',
-          sessionId: companion.sessionId,
+          name: 'reserved',
+          sessionId: reserved,
           user: owner,
           agentId: null,
           expected: ['global', 'personal']
@@ -313,10 +313,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           }
           expect(JSON.stringify(ordinary.transcript)).toContain('keeco.memory-write-policy');
           expect(native).toContain('keeco.memory-write-policy');
-          const companionInjected = JSON.stringify(ordinary.transcript).includes(
-            'keeco.personal-companion.v1'
-          );
-          expect(companionInjected).toBe(destination.name === 'companion');
+          expect(JSON.stringify(ordinary.transcript)).not.toContain('keeco.personal-companion.v1');
         }
       }
       // Ordinary and native paths also receive write policy before the first write.
@@ -408,11 +405,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         provider.command({ ...ordinaryDestination, delegated: true }, input, 'delegated')
       ).rejects.toThrow('memory_write_destination_denied');
       await expect(
-        provider.command(
-          { ...ordinaryDestination, sessionId: companion.sessionId },
-          input,
-          'wrong-session'
-        )
+        provider.command({ ...ordinaryDestination, sessionId: reserved }, input, 'wrong-session')
       ).rejects.toThrow('memory_write_destination_denied');
       await expect(
         provider.command(

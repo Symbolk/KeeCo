@@ -129,6 +129,7 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
     if (!p['status'] || ['accepted', 'attached'].includes(String(p['status'])))
       status = 'succeeded';
   }
+  // Tolerates history written by the retired companion layer.
   if (['question-answer', 'companion-greeting'].includes(String(p['origin']))) role = 'control';
   if (item.kind === 'agent_message') {
     kind = 'assistant';

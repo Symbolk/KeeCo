@@ -45,7 +45,6 @@ export const apiProfile = [
   ...optimizerProfile,
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-genui', name: '@keeco/genui' },
-  { id: 'keeco-h2h', name: '@keeco/h2h' },
   { id: 'keeco-intent-router', name: '@keeco/intent-router' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
   { id: 'keeco-credentials', name: '@keeco/credentials' },

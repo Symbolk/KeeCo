@@ -103,7 +103,6 @@ describe('native /me login-presence projection', () => {
           'loginPresence',
           'communityModelHub',
           'sessionRecommendations',
-          'personalCompanion',
           'knowledge',
           'notifications',
           'matterHistory',

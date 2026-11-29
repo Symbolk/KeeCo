@@ -140,7 +140,7 @@ const applicationGuardDouble = (deny: { read: boolean }): SessionApplicationGuar
 
 const mountDetail = (
   composition: Awaited<ReturnType<typeof detailComposition>>,
-  options: { application: SessionApplicationGuard; personalCompanion?: unknown }
+  options: { application: SessionApplicationGuard }
 ) => {
   const app = Fastify({ logger: false });
   registerSessionRoutes(app, {
@@ -149,9 +149,8 @@ const mountDetail = (
     admission: composition.admission,
     workspaceId: 'default',
     resolveActor: () => ({ tenantId: composition.tenantId, userId: composition.userId }),
-    application: options.application,
-    ...('personalCompanion' in options ? { personalCompanion: options.personalCompanion } : {})
-  } as Parameters<typeof registerSessionRoutes>[1]);
+    application: options.application
+  });
   return app;
 };
 
@@ -299,51 +298,6 @@ it('refuses inherited history when read permission changes while hydrating the f
   }
 });
 
-it('refuses the detail disclosure when sessions.read is revoked during the companion hydration await', async () => {
-  const parts = await detailComposition();
-  const deny = { read: false };
-  let release!: () => void;
-  const parked = new Promise<void>((done) => {
-    release = done;
-  });
-  // Deterministic entry: the request must PROVABLY reach this awaited seam
-  // before the revoke lands, otherwise the test only proves the upfront
-  // policy check (root 2026-11-01 verification correction).
-  let atCompanion!: () => void;
-  const entered = new Promise<void>((done) => {
-    atCompanion = done;
-  });
-  const app = mountDetail(parts, {
-    application: applicationGuardDouble(deny),
-    personalCompanion: {
-      read: async () => {
-        atCompanion();
-        await parked; // the revoke lands inside this awaited read
-        return { sessionId: parts.sessionId };
-      },
-      ensure: async () => {
-        throw new Error('not part of the detail route');
-      },
-      isSession: async () => false
-    }
-  });
-  try {
-    const pending = app.inject({ url: `/api/v1/sessions/${parts.sessionId}` });
-    await entered;
-    deny.read = true;
-    release();
-    const response = await pending;
-    expect(response.statusCode).toBe(403);
-    expect(response.json()).toMatchObject({
-      error: { code: 'session_application_denied', message: '此会话权限已关闭。' }
-    });
-    expect(response.body).not.toContain('边界验收会话');
-  } finally {
-    release();
-    await app.close();
-  }
-});
-
 it('refuses the detail disclosure when sessions.read is revoked during the last-task hydration await', async () => {
   const parts = await detailComposition();
   const deny = { read: false };
@@ -391,32 +345,22 @@ it('discloses the original projection with the same slow hydration when the perm
   const parked = new Promise<void>((done) => {
     release = done;
   });
-  // The two seams are awaited SEQUENTIALLY by the route (companion first, then
-  // the last-task read), so the deterministic entry signal is the FIRST seam;
-  // both park on the same release.
-  let atCompanion!: () => void;
+  // Park the last-task fact read and signal its deterministic entry.
+  let atLastTask!: () => void;
   const entered = new Promise<void>((done) => {
-    atCompanion = done;
+    atLastTask = done;
   });
   const original = parts.admission.listInputs.bind(parts.admission);
   const listInputs = vi.spyOn(parts.admission, 'listInputs');
   listInputs.mockImplementation(async (...args) => {
-    if ((args[2] as { limit?: number } | undefined)?.limit === 1) await parked;
+    if ((args[2] as { limit?: number } | undefined)?.limit === 1) {
+      atLastTask();
+      await parked;
+    }
     return original(...args);
   });
   const app = mountDetail(parts, {
-    application: applicationGuardDouble({ read: false }),
-    personalCompanion: {
-      read: async () => {
-        atCompanion();
-        await parked;
-        return { sessionId: parts.sessionId };
-      },
-      ensure: async () => {
-        throw new Error('not part of the detail route');
-      },
-      isSession: async () => false
-    }
+    application: applicationGuardDouble({ read: false })
   });
   try {
     const pending = app.inject({ url: `/api/v1/sessions/${parts.sessionId}` });
@@ -425,7 +369,7 @@ it('discloses the original projection with the same slow hydration when the perm
     const response = await pending;
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json()).toMatchObject({
-      session: { id: parts.sessionId, title: '边界验收会话', personalCompanion: true }
+      session: { id: parts.sessionId, title: '边界验收会话' }
     });
   } finally {
     release();

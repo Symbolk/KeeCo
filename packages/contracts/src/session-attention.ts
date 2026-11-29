@@ -1,7 +1,7 @@
 import type { SessionItemView } from './session-events.js';
 import type { ConnectionInteractionView } from './connection-interaction.js';
 
-/** Minimal authorized read model shared by dashboard and companion. */
+/** Minimal authorized read model for session dashboards. */
 export interface SessionAttentionDetail {
   session: {
     id: string;

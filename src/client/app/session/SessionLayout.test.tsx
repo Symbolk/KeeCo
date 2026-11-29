@@ -20,7 +20,6 @@ import {
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 const historyData = vi.hoisted(() => ({
   title: '测试会话',
-  personalCompanion: false,
   scheduledTask: false,
   occurrences: [] as Array<{ id: string; scheduledAt: string }>,
   reads: 0,
@@ -71,7 +70,6 @@ vi.mock('./sessionApi', () => ({
               id: options?.cursor ?? 'one',
               title: historyData.title,
               scheduledTask: historyData.scheduledTask,
-              personalCompanion: historyData.personalCompanion,
               updatedAt: '2026-10-04',
               lifecycle: 'open'
             }
@@ -142,7 +140,6 @@ afterEach(() => {
   appearance.style = 'ios';
   appearance.compact = true;
   historyData.title = '测试会话';
-  historyData.personalCompanion = false;
   historyData.scheduledTask = false;
   historyData.occurrences = [];
   historyData.reads = 0;
@@ -918,12 +915,11 @@ it('resizes the history column in both directions and restores the default width
   }
 });
 
-it('keeps the legacy resident session in ordinary history without a separate creation shortcut', async () => {
+it('keeps a stored session title in ordinary history without a separate creation shortcut', async () => {
   appearance.compact = false;
-  historyData.personalCompanion = true;
   historyData.title = '考拉';
   const { container } = render(<Fixture initialEntry="/session/one" />);
-  const entry = await screen.findByRole('link', { name: 'KeeCo' });
+  const entry = await screen.findByRole('link', { name: '考拉' });
   expect(entry.getAttribute('href')).toBe('/session/one');
   expect(container.querySelector('a[href="/session/companion"]')).toBeNull();
   expect(screen.getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/session');

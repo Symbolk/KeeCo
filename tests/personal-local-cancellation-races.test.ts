@@ -115,8 +115,8 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
     directory = await mkdtemp(join(tmpdir(), 'keeco-cancel-races-'));
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
-    // A03's session-log tables (verbatim) so revalidateRun's h2h EXISTS
-    // resolves at prepare time — the port fails closed without them.
+    // A03's session-log tables (verbatim) so revalidateRun's agent-execution
+    // alias lookup resolves at prepare time — the port fails closed without them.
     await database.transaction([
       {
         sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (

@@ -226,7 +226,8 @@ describe('host-control envelope rules', () => {
         line: JSON.stringify({ v: 1, id: 'a b', op: 'host.info' }),
         code: 'control_request_invalid'
       },
-      { line: request('r3', 'shell.exec'), code: 'control_op_unknown' }
+      { line: request('r3', 'shell.exec'), code: 'control_op_unknown' },
+      { line: request('r4', 'companion.notifications'), code: 'control_op_unknown' }
     ];
     for (const { line, code } of cases) {
       const target = session();

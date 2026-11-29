@@ -2,9 +2,6 @@ import { SessionPptToolbarScope } from '@keeco/plugins/documents/client/officeVi
 import SessionCallStatuses, { latestStatusCalls } from './SessionCallStatuses';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
-import { EnterpriseKeeHome } from '../kee/KeeActivity';
-import { KeeSessionFeed } from '../kee/KeeSessionFeed';
 import { createdAutomationTaskId } from '../genui/approvalPresentation';
 import { sessionReturnPath } from './sessionReturnPath';
 import { peerSessionPermission } from '@keeco/plugins/connections/client/peerSessionPresentation';
@@ -63,7 +60,6 @@ import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
 import { useSessionOptimizations } from '@keeco/plugins/authoring/client/session/useSessionOptimizations';
 import { SessionAuthoringPanel } from '@keeco/plugins/authoring/client/session';
-import { PersonalCompanionPanel } from './PersonalCompanionPanel';
 import {
   OfficePreviewProvider,
   useOfficePreview
@@ -1300,33 +1296,15 @@ function SessionPageContent() {
     () => (canOpenMembers ? { members, onOpen: openMember } : undefined),
     [canOpenMembers, members, openMember]
   );
-  const keeSession =
-    !hasMobileNativeCarrier() &&
-    !remoteSession &&
-    !!user &&
-    sessionId &&
-    state.session?.id === sessionId &&
-    state.connection !== 'revoked';
-  // Kee is a top-level destination of its own (/kee in workspaceNavEntries), so
-  // a session must not pre-attach its tab: doing so left every session with a
-  // non-empty workspace, which turned 打开工作区 into 恢复工作区, hid the tab
-  // guide and counted the Kee tab as a second document. The `?panel=kee` deep
-  // link below still opens it on demand.
   const panelJumpDone = useRef('');
   useEffect(() => {
     const panel = new URLSearchParams(location.search).get('panel');
-    if (
-      !state.session ||
-      (panel !== 'goals' && panel !== 'participants' && !(panel === 'kee' && keeSession)) ||
-      (panel === 'participants' && state.session.personalCompanion)
-    )
-      return;
+    if (!state.session || (panel !== 'goals' && panel !== 'participants')) return;
     const key = `${sessionId}:${location.key}`;
     if (panelJumpDone.current === key) return;
     panelJumpDone.current = key;
-    if (panel === 'kee') tabs.open({ kind: 'kee', key: 'kee', title: 'Kee' });
-    else openTool(panel);
-  }, [sessionId, location.key, location.search, state.session, openTool, keeSession, tabs.open]);
+    openTool(panel);
+  }, [sessionId, location.key, location.search, state.session, openTool]);
   useEffect(() => {
     if (!highlightNotice) return;
     const timer = window.setTimeout(() => setHighlightNotice(undefined), 6000);
@@ -1458,22 +1436,6 @@ function SessionPageContent() {
           <CollaborationTasks items={allItems} hasOlder={session.hasOlder} />
         </div>
       );
-    if (tab.kind === 'kee')
-      return keeSession && state.session && sessionId ? (
-        user?.kind !== 'local-owner' ? (
-          <EnterpriseKeeHome
-            key={workspaceScope}
-            scope={user?.accountId ?? workspaceScope}
-            sessionId={sessionId}
-          />
-        ) : (
-          <KeeSessionFeed
-            key={workspaceScope}
-            sessionId={sessionId}
-            policyRevision={state.policyRevision}
-          />
-        )
-      ) : null;
     if (tab.kind === 'resource')
       return (
         <WorkspaceResourceView
@@ -1576,7 +1538,6 @@ function SessionPageContent() {
         <SessionTabStart
           hasSession={Boolean(sessionId)}
           interactionResourcesAvailable={interactionResourcesAvailable}
-          personalCompanion={state.session?.personalCompanion}
           onOpen={(kind) => openTool(kind, { replaceTab })}
           onOpenFile={() => setOpenDocument({ replaceTab })}
           onOpenProjectFiles={
@@ -1797,11 +1758,10 @@ function SessionPageContent() {
             role={state.role}
             revision={state.eventHead}
             paused={state.session?.dispatchPaused ?? false}
-            budgeted={state.session?.personalCompanion === true}
           />
         </div>
       );
-    if (tab.kind === 'participants' && sessionId && !state.session?.personalCompanion)
+    if (tab.kind === 'participants' && sessionId)
       return (
         <div className="sess-side-content">
           <ParticipantPane
@@ -2027,9 +1987,6 @@ function SessionPageContent() {
                         {interfaceCopy('暂不支持读取原应用会话记录')}
                       </StatusNotice>
                     )}
-                    {!remoteSession && state.session?.personalCompanion && sessionId ? (
-                      <PersonalCompanionPanel key={sessionId} sessionId={sessionId} />
-                    ) : null}
                     {!user ? (
                       <StatusNotice
                         as="div"

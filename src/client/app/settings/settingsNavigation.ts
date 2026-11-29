@@ -8,12 +8,6 @@ export const settingsGroups = [
       { id: 'general', label: '常规', href: '/settings', navigationIcon: 'settings' },
       { id: 'models', label: '模型', href: '/settings/models', navigationIcon: 'models' },
       {
-        id: 'companion',
-        label: 'Kee',
-        href: '/settings/companion',
-        navigationIcon: 'kee'
-      },
-      {
         id: 'notifications',
         label: '通知',
         href: '/notifications',
@@ -86,7 +80,6 @@ export function isSettingsManagedPath(path: string): boolean {
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
   if (path.startsWith('/settings/capabilities/')) return `capability-${path.split('/')[3]}`;
   if (path === '/settings/models' || path === '/profile/model-access') return 'models';
-  if (path === '/settings/companion') return 'companion';
   if (path === '/settings') {
     if (hash === '#settings-about') return 'about';
     const section = new URLSearchParams(search).get('section') || 'general';

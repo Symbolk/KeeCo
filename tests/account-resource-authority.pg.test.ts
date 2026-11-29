@@ -168,14 +168,16 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           })
         ).statusCode
       ).not.toBe(200);
-      const companion = (
-        await app.inject({
-          method: 'POST',
-          url: '/api/v1/personal-companion',
-          headers: person.headers,
-          payload: {}
-        })
-      ).json().companion;
+      const personalSessionId = newEntityId();
+      await sessions.createSession({
+        sessionId: personalSessionId,
+        tenantId: person.actor.tenantId,
+        workspaceId: 'default',
+        ownerType: 'human',
+        ownerId: person.actor.userId,
+        title: 'Personal conversation',
+        now: new Date()
+      });
       const catalogTarget = `resourceTenantId=${encodeURIComponent(team.id)}`;
       const managementHeaders = {
         'x-keeco-credential-audience': 'management',
@@ -244,13 +246,11 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         expect(
           (
             await app.inject({
-              method: 'POST',
-              url: '/api/v1/personal-companion',
-              headers: person.headers,
-              payload: {}
+              url: `/api/v1/sessions/${personalSessionId}`,
+              headers: person.headers
             })
-          ).json().companion.sessionId
-        ).toBe(companion.sessionId);
+          ).statusCode
+        ).toBe(200);
         expect(
           (await app.inject({ url: '/api/v1/memory/scopes', headers: person.headers })).json()
             .scopes
@@ -267,7 +267,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       });
       expect(
         new Set([...list.json().sessions, ...next.json().sessions].map((s: { id: string }) => s.id))
-      ).toEqual(new Set([sessionId, companion.sessionId]));
+      ).toEqual(new Set([sessionId, personalSessionId]));
       expect(
         (await app.inject({ url: `/api/v1/sessions/${sessionId}`, headers: person.headers }))
           .statusCode

@@ -16,12 +16,6 @@ import type {
 export { useUnifiedMeeting, type UnifiedMeeting } from './useUnifiedMeeting';
 export { MeetingUIContext, bundledMeetingUIPlugin } from './runtime';
 export { MeetingRuntimeProvider, useResidentMeeting } from './resident';
-export {
-  publishCompanionMeetings,
-  useCompanionMeetings,
-  companionMeetingLabel,
-  type CompanionMeetingActivity
-} from './activity';
 export { createMeetingUIPlugin, MeetingUIRegistry } from './registry';
 export type { MeetingUIContribution, MeetingUIBinding } from './registry';
 import './UnifiedMeeting.css';

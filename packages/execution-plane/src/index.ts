@@ -39,7 +39,6 @@ export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-shell.js';
 export * from './project-tools.js';
 export * from './project-workspace.js';
-export * from './session-continuation-tools.js';
 
 export * from './task-continuation-context.js';
 export * from './task-working-context.js';
@@ -133,7 +132,6 @@ export * from './creator-code.js';
 export * from './creator-platform.js';
 export * from './optimization-code.js';
 export * from './optimization-platform.js';
-export * from './personal-companion-context.js';
 
 export { createSkillEvaluationComposition } from './skill-evaluation.js';
 

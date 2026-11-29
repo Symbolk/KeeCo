@@ -44,7 +44,6 @@ import { MobileHomeActions } from './MobileHomeActions';
 import '../session/session.css';
 import '../session/conversation.css';
 import '../session/projects.css';
-import '../session/personalCompanion.css';
 
 const apps = (
   ['files', 'knowledge', 'memory', 'highlights', 'agents', 'automation', 'market'] as const

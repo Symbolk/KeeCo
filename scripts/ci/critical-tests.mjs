@@ -61,7 +61,6 @@ export const criticalBackendFiles = [
   'tests/boundaries-api-coverage.test.ts',
   'tests/whiteboard-material-boundaries.test.ts',
   'tests/native-git-workbench.test.ts',
-  'tests/companion-execution.test.ts',
   'tests/local-office-harness.test.ts',
   'tests/appweave-installation.test.ts',
   'tests/project-repositories.pg.test.ts',

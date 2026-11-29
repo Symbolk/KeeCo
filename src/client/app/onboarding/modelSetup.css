@@ -92,8 +92,6 @@
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-lg);
   background: var(--keeco-color-bg-container);
-  max-height: 22rem;
-  overflow: auto;
 }
 .provider-model-list > li {
   display: flex;

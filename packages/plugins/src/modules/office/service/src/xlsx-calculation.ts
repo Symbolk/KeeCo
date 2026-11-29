@@ -199,14 +199,16 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       return unavailable();
     }
     if (failed.has(cell.cell)) return unavailable();
-    const formula = cell.formula.replace(/^=/, '');
-    const syntax = formula.replace(/"(?:[^"]|"")*"/g, '""');
-    if (syntax.includes('#REF!')) {
-      // String literals were stripped, so a #REF! token is a broken reference.
-      // The cell is a definite error and dependents inherit it.
-      calculated.set(cell.cell, REFERENCE_ERROR_CELL);
-      throw REFERENCE_ERROR;
-    }
+    // The library accepts a #REF! error operand, but not the address suffix
+    // retained by Excel after deleting a sheet. Normalize only that operand;
+    // quoted text and sheet names must keep their original contents.
+    const formula = cell.formula
+      .replace(/^=/, '')
+      .replace(
+        /"(?:[^"]|"")*"|'(?:[^']|'')*'|#REF!(?:\$?[A-Za-z]{1,3}\$?[1-9]\d*(?::(?:#REF!)?\$?[A-Za-z]{1,3}\$?[1-9]\d*)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[1-9]\d*:\$?[1-9]\d*)?/g,
+        (token) => (token.startsWith('#REF!') ? '#REF!' : token)
+      );
+    const syntax = formula.replace(/"(?:[^"]|"")*"/g, '""').replaceAll('#REF!', '');
     if (
       ['!', '[', ']', '{', '}'].some((symbol) => syntax.includes(symbol)) ||
       [...syntax.matchAll(/([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g)].some(

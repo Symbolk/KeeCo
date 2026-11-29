@@ -96,7 +96,16 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
     expect(liveSchema['additionalProperties']).toBe(false);
     expect(
       (liveSchema['properties'] as Record<string, { enum: string[] }>)['operation']!.enum
-    ).toEqual(['confirm', 'echo', 'error', 'hang', 'unapproved', 'whoami']);
+    ).toEqual([
+      'confirm',
+      'echo',
+      'error',
+      'hang',
+      'unapproved',
+      'whoami',
+      'resource.list',
+      'resource.read'
+    ]);
     expect(liveSchema['required']).toEqual(['arguments', 'operation']);
     expect(runtime.executor.operations.every((op) => op.sideEffect === 'external-unknown')).toBe(
       true

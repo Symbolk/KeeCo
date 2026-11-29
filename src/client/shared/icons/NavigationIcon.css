@@ -21,6 +21,10 @@
   background: none;
 }
 
+.keeco-navigation-icon[data-icon='workspace-sidebar'] {
+  color: var(--keeco-color-text-heading);
+}
+
 .keeco-navigation-icon > .keeco-project-icon {
   display: block;
   transform: scale(0.8333);
@@ -32,7 +36,7 @@
     color: CanvasText;
   }
 
-  .keeco-navigation-icon[data-active],
+  .keeco-navigation-icon:is([data-active], [data-icon='workspace-sidebar']),
   :where(.keeco-sidebar-popup-menu)
     [role='menuitem']:is(:hover, :focus-visible)
     > .keeco-navigation-icon {

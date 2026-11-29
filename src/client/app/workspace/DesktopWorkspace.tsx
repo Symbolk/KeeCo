@@ -23,7 +23,7 @@ import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
-import { CapabilitySidebarProvider } from './CapabilitySidebarContext';
+import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import {
   MaterialsMobileHead,
@@ -69,11 +69,11 @@ export default function DesktopWorkspace(props: { routes: RouteObject[] }) {
     );
   // Clear retained pages when ownership or the available product surface changes.
   return (
-    <CapabilitySidebarProvider
+    <WorkspaceSidebarProvider
       key={`${authSubjectId(user) ?? user?.id}:${user?.tenantId}:${managementEnabled}`}
     >
       <WorkspaceHost {...props} />
-    </CapabilitySidebarProvider>
+    </WorkspaceSidebarProvider>
   );
 }
 
@@ -157,6 +157,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
         navigation={
           <WorkspaceNavigation
             surfaces={surfaces}
+            surfaceId={current.id}
             homeActive={homeActive}
             activateApplication={activateApplication}
           />
@@ -215,8 +216,9 @@ function SurfacePanel({
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
   const compactViewport = useCompactViewport();
+  const materialsSidebar = useWorkspaceSidebar('materials');
   const home = surface.id === 'home';
-  const resources = ['files', 'highlights', 'knowledge', 'memory'].includes(surface.id);
+  const resources = surface.id === 'files';
   const content = (
     <>
       {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
@@ -271,6 +273,7 @@ function SurfacePanel({
                 ) : (
                   <MaterialsNavigation
                     current={materialSection(surface.location.pathname, surface.location.search)}
+                    sidebar={materialsSidebar}
                   />
                 )}
                 <div className="materials-shell-main">{content}</div>

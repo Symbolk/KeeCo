@@ -10,7 +10,7 @@ import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import { useCapabilitySidebar } from './CapabilitySidebarContext';
+import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import './CapabilitiesWorkspace.css';
 
 const HeadingSlot = createContext<HTMLDivElement | null>(null);
@@ -38,7 +38,7 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
   const location = useLocation();
   const compact = useCompactViewport();
-  const sidebar = useCapabilitySidebar();
+  const sidebar = useWorkspaceSidebar('capabilities');
   const sidebarCollapsed = !compact && sidebar?.open === false;
   const selected = capabilitySection(location.pathname);
   const updates = usePluginUpdates(true);

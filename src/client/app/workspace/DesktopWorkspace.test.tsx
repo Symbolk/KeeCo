@@ -506,14 +506,28 @@ describe('unified application shell', () => {
     );
   });
 
-  it('shows only the Home link on direct application entry', async () => {
-    setup('/files');
-    await screen.findByLabelText('文件草稿');
+  it('toggles the materials sidebar independently of Home and retains it across materials pages', async () => {
+    const router = setup('/files');
+    const draft = await screen.findByLabelText('文件草稿');
+    fireEvent.change(draft, { target: { value: '文件草稿内容' } });
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const homeEntry = within(rail).getByRole('link', { name: '主页' });
+    const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
+    const panel = screen.getByRole('navigation', { name: '资料分类' });
     expect(rail.querySelector('img')).toBeNull();
-    expect(within(rail).queryByRole('button', { name: /会话侧栏|主页/ })).toBeNull();
+    expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
+    fireEvent.click(toggle);
+    expect(panel.hidden).toBe(true);
+    expect(router.state.location.pathname).toBe('/files');
+    expect(screen.getByLabelText('文件草稿')).toBe(draft);
+    await act(async () => {
+      await router.navigate('/knowledge');
+    });
+    expect(panel.hidden).toBe(true);
+    expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(panel);
     fireEvent.click(homeEntry);
     expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
     expect(within(rail).getByRole('link', { name: '主页' })).toBe(homeEntry);
@@ -566,7 +580,7 @@ describe('unified application shell', () => {
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const home = within(rail).getByRole('link', { name: '主页' });
     const toggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
-    const toggleMark = toggle.querySelector('.workspace-rail-history-mark');
+    const toggleMark = toggle.querySelector('[data-icon="workspace-sidebar"]');
     const homeIcon = home.querySelector('[data-icon="home"]');
     expect(toggleMark).toBeTruthy();
     expect(home.hasAttribute('aria-expanded')).toBe(false);
@@ -575,7 +589,8 @@ describe('unified application shell', () => {
       fireEvent.click(toggle);
       expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(toggle.querySelector('.workspace-rail-history-mark')).toBe(toggleMark);
+      expect(toggle.querySelector('[data-icon="workspace-sidebar"]')).toBe(toggleMark);
+      expect(toggleMark?.getAttribute('data-active')).toBe('true');
       expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
       expect(home.querySelector('[data-icon="home"]')).toBe(homeIcon);
       expect(router.state.location).toBe(location);
@@ -755,6 +770,19 @@ describe('unified application shell', () => {
     });
     const draft = await screen.findByLabelText('通知草稿');
     fireEvent.change(draft, { target: { value: '尚未保存的内容' } });
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
+    const panel = nav.closest('aside');
+    const location = router.state.location;
+    expect(toggle.getAttribute('aria-controls')).toBe(panel?.id);
+    fireEvent.click(toggle);
+    expect(panel?.hidden).toBe(true);
+    expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
+    expect(router.state.location).toBe(location);
+    expect(screen.getByLabelText('通知草稿')).toBe(draft);
+    fireEvent.click(toggle);
+    expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
+    expect((search as HTMLInputElement).value).toBe('通知');
     fireEvent.click(within(nav).getByRole('link', { name: '通知' }));
     expect(await screen.findByLabelText('通知草稿')).toBe(draft);
     expect((draft as HTMLInputElement).value).toBe('尚未保存的内容');

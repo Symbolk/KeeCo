@@ -32,6 +32,7 @@ export function SettingsLayout({
   searchLabel,
   emptyLabel,
   navigationLabel,
+  sidebar,
   toolbarRef,
   workspace = false,
   hideHeading = false,
@@ -45,6 +46,7 @@ export function SettingsLayout({
   searchLabel: string;
   emptyLabel: string;
   navigationLabel: string;
+  sidebar?: { id: string; open: boolean } | undefined;
   toolbarRef: (element: HTMLDivElement | null) => void;
   workspace?: boolean;
   hideHeading?: boolean;
@@ -53,6 +55,7 @@ export function SettingsLayout({
 }) {
   const navigate = useNavigate();
   const compact = useCompactViewport();
+  const sidebarCollapsed = !compact && sidebar?.open === false;
   const [query, setQuery] = useState('');
   const items = groups.flatMap((group) => group.items);
   const compactNavigation = items.length <= 5;
@@ -75,6 +78,7 @@ export function SettingsLayout({
         className={`settings-layout${workspace ? ' settings-layout-workspace' : ''}`}
         data-compact-navigation={compactNavigation ? 'bottom' : 'select'}
         data-mobile-directory={mobileDirectory || undefined}
+        data-sidebar-collapsed={sidebarCollapsed || undefined}
       >
         {!compactNavigation && (
           <div className="settings-layout-mobile-picker">
@@ -94,7 +98,12 @@ export function SettingsLayout({
             />
           </div>
         )}
-        <aside className="settings-layout-sidebar" aria-label={title}>
+        <aside
+          className="settings-layout-sidebar"
+          id={sidebar?.id}
+          hidden={sidebarCollapsed}
+          aria-label={title}
+        >
           <UnifiedSearchInput
             type="search"
             value={query}

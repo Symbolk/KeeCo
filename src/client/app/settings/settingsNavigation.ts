@@ -1,4 +1,3 @@
-import { PanelsTopLeft } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
 
@@ -113,7 +112,14 @@ export function translatedSettingsGroups(options?: {
       items: [
         ...group.items,
         ...(group.label === '账号与设备' && options?.management && !local
-          ? [{ id: 'management', label: '管理后台', href: '/admin', Icon: PanelsTopLeft }]
+          ? [
+              {
+                id: 'management',
+                label: '管理后台',
+                href: '/admin',
+                navigationIcon: 'console' as const
+              }
+            ]
           : [])
       ]
         // Device connections live in the owning plugins; client hosts keep no devices page.

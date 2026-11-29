@@ -15,6 +15,9 @@
   --os-line: var(--keeco-color-split);
   --os-accent: var(--keeco-color-primary);
 }
+.settings-layout[data-sidebar-collapsed] {
+  grid-template-columns: minmax(0, 1fr);
+}
 .settings-layout-sidebar {
   display: flex;
   flex-direction: column;
@@ -24,6 +27,9 @@
   padding: var(--keeco-space-6) var(--keeco-space-4) var(--keeco-space-4);
   border-right: 1px solid var(--keeco-color-split);
   background: var(--keeco-color-bg-container);
+}
+.settings-layout-sidebar[hidden] {
+  display: none;
 }
 .settings-layout-mobile-picker {
   display: none;

@@ -847,7 +847,8 @@ export function OfficeSheetTools({
                         onToggle: hideRows,
                         disabled: hideRowsDisabled
                       }
-                    : undefined
+                    : undefined,
+                  { enabled: filterEnabled, onToggle: toggleFilter, disabled: filterDisabled }
                 )
               }
             ]

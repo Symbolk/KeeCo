@@ -367,7 +367,8 @@ export function officeSheetViewItems(
     onToggle: () => void;
     disabled?: boolean;
     onShowAll?: () => void;
-  }
+  },
+  filter?: { enabled: boolean; onToggle: () => void; disabled?: boolean }
 ): Items {
   const gridlines = grid?.gridlines;
   const onToggleGridlines = grid?.onToggleGridlines;
@@ -458,6 +459,20 @@ export function officeSheetViewItems(
         : { disabled: true, title: interfaceCopy('此功能暂未接入') })
     },
     { type: 'divider' },
-    pending('view-filter', interfaceCopy('筛选'))
+    filter
+      ? {
+          key: 'view-filter',
+          label: interfaceCopy(filter.enabled ? '取消筛选' : '筛选'),
+          disabled: filter.disabled === true,
+          get title() {
+            return filter.disabled
+              ? interfaceCopy('{{v0}} · 请先选择可编辑表格', {
+                  v0: interfaceCopy(filter.enabled ? '取消筛选' : '筛选')
+                })
+              : undefined;
+          },
+          onClick: filter.onToggle
+        }
+      : pending('view-filter', interfaceCopy('筛选'))
   ];
 }

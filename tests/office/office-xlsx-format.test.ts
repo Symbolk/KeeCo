@@ -3933,6 +3933,89 @@ describe('XLSX worksheet structure edits', () => {
     expect(workbook).toContain('<definedName name="GlobalMid">#REF!$A$1</definedName>');
   });
 
+  test('shows deleted-sheet references as #REF! and propagates the error to dependents', () => {
+    const engine = new XlsxFormatEngine();
+    // Every broken reference starts with a stale cached number: a delete must
+    // not keep presenting it as a valid result. C1 proves a literal string
+    // that merely contains "#REF!" is not mistaken for a broken reference.
+    const source = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    ).replaceParts({
+      'xl/worksheets/sheet1.xml': bytes(
+        `<worksheet xmlns="${SHEET}"><sheetData>` +
+          '<row r="1">' +
+          '<c r="A1"><f>SUM(Data!A1:A2)</f><v>30</v></c>' +
+          '<c r="B1"><f>Data!A1*2</f><v>20</v></c>' +
+          '<c r="C1" t="str"><f>"x #REF! y"</f><v>x #REF! y</v></c>' +
+          '</row>' +
+          '<row r="2">' +
+          '<c r="A2"><f>A1+1</f><v>31</v></c>' +
+          '<c r="B2"><f>SUM(A1:A1)</f><v>30</v></c>' +
+          '</row>' +
+          '</sheetData></worksheet>'
+      )
+    });
+    const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const keeper = deleted.metadata.sheets![0]! as {
+      cells: Array<Record<string, unknown>>;
+    };
+    expect(keeper).toMatchObject({ sheetId: 's6', name: 'Keeper' });
+    expect(keeper.cells).toEqual(
+      expect.arrayContaining([
+        // Direct references to the deleted sheet are definite #REF! errors,
+        // never the stale cached numbers.
+        expect.objectContaining({
+          cell: 'A1',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: 'SUM(#REF!A1:A2)'
+        }),
+        expect.objectContaining({
+          cell: 'B1',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: '#REF!A1*2'
+        }),
+        // A literal string stays a literal string.
+        expect.objectContaining({ cell: 'C1', value: 'x #REF! y', calculation: 'calculated' }),
+        // A single-cell dependent inherits the error like Excel.
+        expect.objectContaining({
+          cell: 'A2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: 'A1+1'
+        }),
+        // Range and single-cell dependents both inherit the error like Excel;
+        // the wrapped aggregates carry a #REF! member instead of skipping it.
+        expect.objectContaining({
+          cell: 'B2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: 'SUM(A1:A1)'
+        })
+      ])
+    );
+    // The next save writes the errors down with Excel's t="e" semantics, so a
+    // reopened file shows the same #REF! from its cached values.
+    const saved = engine.apply(deleted.document, [
+      { type: 'setRangeValues', sheetId: 's6', range: 'E1', parseFormulas: false, values: [[7]] }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(saved.document).part('xl/worksheets/sheet1.xml')
+    );
+    expect(xml).toContain('<c r="A1" t="e"><f>SUM(#REF!A1:A2)</f><v>#REF!</v></c>');
+    expect(xml).toContain('<c r="A2" t="e"><f>A1+1</f><v>#REF!</v></c>');
+    expect(xml).toContain('<c r="B2" t="e"><f>SUM(A1:A1)</f><v>#REF!</v></c>');
+  });
+
   test('rejects a rename atomically when a chart formula cannot be rewritten', () => {
     const engine = new XlsxFormatEngine();
     const broken = new OoxmlPackage(structuredWorkbook()).replaceParts({

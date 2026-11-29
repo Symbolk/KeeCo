@@ -26,7 +26,7 @@ declare module 'fast-formula-parser' {
     });
     parse(formula: string, position: CellReference): unknown;
     static Types: { NUMBER: number };
-    static FormulaError: { VALUE: Error };
+    static FormulaError: { VALUE: Error; REF: Error };
     static FormulaHelpers: {
       flattenParams(
         parameters: unknown[],

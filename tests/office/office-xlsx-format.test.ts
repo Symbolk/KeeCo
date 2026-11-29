@@ -3219,6 +3219,290 @@ describe('XLSX worksheet structure edits', () => {
     expect((after.sheets as Array<Record<string, unknown>>)[0]!.deleteBlocked).toBe(true);
   });
 
+  /** A workbook where the pivot tables and their caches are wired the way
+   * Excel writes them: the pivot table hangs off a worksheet relationship, it
+   * reaches its cache definition through its own `.rels`, the definition
+   * points at its records, and the workbook registers the cache in
+   * `<pivotCaches>` through a workbook relationship. `cacheId` pairs the two
+   * registrations. */
+  function pivotWorkbook(options: {
+    /** Pivot tables to place: the worksheet that owns each one. */
+    owners: string[];
+    /** The cache definition each pivot table pivots from (index into the
+     * pivot table list), so two tables can share one cache. */
+    caches: number[];
+    /** The sheet each cache definition sources. */
+    sources: string[];
+  }): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [
+      { type: 'addSheet', name: 'Keeper' },
+      { type: 'addSheet', name: 'Pivot' }
+    ]);
+    const base = new OoxmlPackage(added.document);
+    // Resolve each sheet name to its real worksheet part through the workbook
+    // relationships, so the fixture does not depend on which part id addSheet
+    // happened to hand out.
+    const workbookRoot = parseXml(base.part('xl/workbook.xml'));
+    const workbookRelations = parseXml(base.part('xl/_rels/workbook.xml.rels'));
+    const partOfRelationship = new Map<string, string>();
+    for (const relationship of directChildren(workbookRelations, PACKAGE_REL, 'Relationship')) {
+      const id = attr(relationship, 'Id');
+      const target = attr(relationship, 'Target');
+      if (id && target) partOfRelationship.set(id, relationTargetPart('xl', target));
+    }
+    const sheetPartOf = (name: string): string => {
+      for (const group of directChildren(workbookRoot, SHEET, 'sheets'))
+        for (const sheet of directChildren(group, SHEET, 'sheet'))
+          if (attr(sheet, 'name') === name) {
+            const id = attr(sheet, 'id', REL);
+            const part = id ? partOfRelationship.get(id) : undefined;
+            if (part) return part;
+          }
+      throw new Error(`worksheet ${name} is missing from the fixture`);
+    };
+    const patches: Record<string, Uint8Array> = {};
+    const types: string[] = [];
+    const workbookRels: string[] = [];
+    const pivotCaches: string[] = [];
+    // Every pivot table gets its own worksheet relationship id, so a sheet
+    // owning two of them stays unambiguous.
+    const sheetRelations = new Map<string, string[]>();
+    for (const [position, owner] of options.owners.entries()) {
+      const table = `xl/pivotTables/pivotTable${position + 1}.xml`;
+      const cache = `xl/pivotCache/pivotCacheDefinition${options.caches[position]! + 1}.xml`;
+      patches[table] = bytes(
+        `<pivotTableDefinition xmlns="${SHEET}" xmlns:r="${REL}" name="PivotTable${position + 1}" cacheId="${options.caches[position]! + 1}" dataOnRows="1"/>`
+      );
+      patches[`xl/pivotTables/_rels/pivotTable${position + 1}.xml.rels`] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdCache" Type="${REL}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition${options.caches[position]! + 1}.xml"/></Relationships>`
+      );
+      types.push(
+        `<Override PartName="/${table}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml"/>`
+      );
+      const ids = sheetRelations.get(owner) ?? [];
+      ids.push(
+        `<Relationship Id="rIdPivot${position + 1}" Type="${REL}/pivotTable" Target="../${table.slice('xl/'.length)}"/>`
+      );
+      sheetRelations.set(owner, ids);
+      // `cache` is kept for the assertions below.
+      void cache;
+    }
+    for (const [owner, relationships] of sheetRelations) {
+      const part = sheetPartOf(owner);
+      const rels = `xl/worksheets/_rels/${part.slice('xl/worksheets/'.length)}.rels`;
+      patches[rels] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">${relationships.join('')}</Relationships>`
+      );
+    }
+    for (const [index, source] of options.sources.entries()) {
+      const definition = `xl/pivotCache/pivotCacheDefinition${index + 1}.xml`;
+      const records = `xl/pivotCache/pivotCacheRecords${index + 1}.xml`;
+      patches[definition] = bytes(
+        `<pivotCacheDefinition xmlns="${SHEET}" xmlns:r="${REL}" r:id="rIdPCR" refreshedVersion="3" recordCount="1">` +
+          `<cacheSource type="worksheet"><worksheetSource ref="A1:B3" sheet="${source}"/></cacheSource>` +
+          '<cacheFields count="1"><cacheField name="项目" numFmtId="0"><sharedItems count="1"><s v="a"/></sharedItems></cacheField></cacheFields>' +
+          '</pivotCacheDefinition>'
+      );
+      patches[`xl/pivotCache/_rels/pivotCacheDefinition${index + 1}.xml.rels`] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdPCR" Type="${REL}/pivotCacheRecords" Target="pivotCacheRecords${index + 1}.xml"/></Relationships>`
+      );
+      patches[records] = bytes(
+        `<pivotCacheRecords xmlns="${SHEET}" count="1"><r><x v="0"/></r></pivotCacheRecords>`
+      );
+      types.push(
+        `<Override PartName="/${definition}" ContentType="application/vnd.openxmlformats.spreadsheetml.pivotCacheDefinition+xml"/>`,
+        `<Override PartName="/${records}" ContentType="application/vnd.openxmlformats.spreadsheetml.pivotCacheRecords+xml"/>`
+      );
+      workbookRels.push(
+        `<Relationship Id="rIdCache${index + 1}" Type="${REL}/pivotCacheDefinition" Target="${definition.slice('xl/'.length)}"/>`
+      );
+      pivotCaches.push(`<pivotCache cacheId="${index + 1}" r:id="rIdCache${index + 1}"/>`);
+    }
+    // Content types keep the real spreadsheetml media types; the fixture above
+    // already declares the pivot table one correctly.
+    patches['[Content_Types].xml'] = bytes(
+      new TextDecoder()
+        .decode(base.part('[Content_Types].xml'))
+        .replace('</Types>', `${types.join('')}</Types>`)
+    );
+    patches['xl/_rels/workbook.xml.rels'] = bytes(
+      new TextDecoder()
+        .decode(base.part('xl/_rels/workbook.xml.rels'))
+        .replace('</Relationships>', `${workbookRels.join('')}</Relationships>`)
+    );
+    patches['xl/workbook.xml'] = bytes(
+      new TextDecoder()
+        .decode(base.part('xl/workbook.xml'))
+        .replace('</sheets>', `</sheets><pivotCaches>${pivotCaches.join('')}</pivotCaches>`)
+    );
+    return base.replaceParts(patches);
+  }
+
+  /** The sheetId Excel assigned to a sheet name, so a test can delete by
+   * name instead of hard-coding the identity the fixture happened to get. */
+  const sheetIdOf = (source: Uint8Array, name: string): string => {
+    const root = parseXml(new OoxmlPackage(source).part('xl/workbook.xml'));
+    for (const group of directChildren(root, SHEET, 'sheets'))
+      for (const sheet of directChildren(group, SHEET, 'sheet'))
+        if (attr(sheet, 'name') === name) return `s${attr(sheet, 'sheetId')}`;
+    throw new Error(`worksheet ${name} is missing`);
+  };
+
+  test.each([
+    {
+      part: 'xl/slicerCaches/slicerCache1.xml',
+      namespace: '2009/9/main',
+      root: 'slicerCacheDefinition',
+      child: 'tabular'
+    },
+    {
+      part: 'xl/timelineCaches/timelineCache1.xml',
+      namespace: '2010/11/main',
+      root: 'timelineCacheDefinition',
+      child: 'state'
+    }
+  ])('refuses to recycle a cache referenced by ID in $part', ({ part, namespace, root, child }) => {
+    const engine = new XlsxFormatEngine();
+    const base = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+    const extension = (id: string): Uint8Array =>
+      bytes(
+        `<${root} xmlns="http://schemas.microsoft.com/office/spreadsheetml/${namespace}" name="Filter1" sourceName="项目"><${child} pivotCacheId="${id}"/></${root}>`
+      );
+    const source = new OoxmlPackage(base).replaceParts({ [part]: extension('1') });
+    const before = new Uint8Array(source);
+    const sheetId = sheetIdOf(source, 'Pivot');
+    const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    const sheet = sheets.find((entry) => entry.sheetId === sheetId)!;
+    expect(sheet.deleteBlocked).toBe(true);
+    expect(String(sheet.deleteReason)).toContain(part);
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow();
+    expect(source).toEqual(before);
+
+    // An unrelated cache ID must not disable the deletion.
+    const unrelated = new OoxmlPackage(base).replaceParts({ [part]: extension('99') });
+    const result = engine.apply(unrelated, [{ type: 'deleteSheet', sheetId }]);
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.part(part)).toEqual(extension('99'));
+    expectPackageConsistent(archive);
+  });
+
+  test.each([false, true])(
+    'maintains cache records relationships with surviving user: %s',
+    (shared) => {
+      const engine = new XlsxFormatEngine();
+      const base = pivotWorkbook({
+        owners: shared ? ['Pivot', 'Data'] : ['Pivot'],
+        caches: shared ? [0, 0] : [0],
+        sources: ['Data']
+      });
+      const rels = 'xl/pivotCache/_rels/pivotCacheRecords1.xml.rels';
+      const relationships = bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+      const source = new OoxmlPackage(base).replaceParts({ [rels]: relationships });
+      const result = engine.apply(source, [
+        { type: 'deleteSheet', sheetId: sheetIdOf(source, 'Pivot') }
+      ]);
+      const archive = new OoxmlPackage(result.document);
+      expect(archive.has(rels)).toBe(shared);
+      expect(archive.has('xl/pivotCache/pivotCacheRecords1.xml')).toBe(shared);
+      if (shared) expect(archive.part(rels)).toEqual(relationships);
+      expectPackageConsistent(archive);
+    }
+  );
+
+  test("deletes a worksheet whose pivot table is the cache's last user", () => {
+    const engine = new XlsxFormatEngine();
+    // Pivot (sheet1) owns the only pivot table, sourced from Data (sheet9).
+    // Deleting Pivot takes the pivot table with it, and the cache definition
+    // loses its last user: the whole cache - definition, records, both `.rels`
+    // and the workbook registration - is recycled instead of dangling.
+    const source = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+    const before = new OoxmlPackage(source);
+    expectPackageConsistent(before);
+    const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    // Data is the cache's source, so it stays while the cache does; Pivot owns
+    // the only pivot table and is a plain sheet otherwise.
+    expect(inspected[0]!.deleteBlocked).toBe(true);
+    expect(inspected[1]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [
+      { type: 'deleteSheet', sheetId: sheetIdOf(source, 'Pivot') }
+    ]);
+    const archive = new OoxmlPackage(result.document);
+    expectPackageConsistent(archive);
+    for (const part of [
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/pivotTables/_rels/pivotTable1.xml.rels',
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels',
+      'xl/pivotCache/pivotCacheRecords1.xml'
+    ])
+      expect(archive.names(), `${part} should be recycled`).not.toContain(part);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(workbook).not.toContain('pivotCaches');
+    expect(workbook).not.toContain('rIdCache1');
+    const workbookRels = new TextDecoder().decode(archive.part('xl/_rels/workbook.xml.rels'));
+    expect(workbookRels).not.toContain('pivotCacheDefinition');
+    // The surviving sheet and its data are untouched.
+    expect(archive.part('xl/worksheets/sheet9.xml')).toEqual(
+      before.part('xl/worksheets/sheet9.xml')
+    );
+  });
+
+  test('keeps a pivot cache a surviving pivot table still uses', () => {
+    const engine = new XlsxFormatEngine();
+    // Two pivot tables share one cache definition: Pivot owns one of them and
+    // Data owns the other. Deleting Pivot leaves Data's pivot table - and so
+    // the shared cache, its records and the workbook registration - in place.
+    const source = pivotWorkbook({
+      owners: ['Pivot', 'Data'],
+      caches: [0, 0],
+      sources: ['Data']
+    });
+    const before = new OoxmlPackage(source);
+    expectPackageConsistent(before);
+    // Data owns a pivot table over the same cache it sources, so Data stays
+    // while that pivot table does; Pivot is a plain sheet.
+    const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    expect(inspected[0]!.deleteBlocked).toBe(true);
+    expect(inspected[1]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [
+      { type: 'deleteSheet', sheetId: sheetIdOf(source, 'Pivot') }
+    ]);
+    const archive = new OoxmlPackage(result.document);
+    expectPackageConsistent(archive);
+    // The deleted sheet's own pivot table goes, the shared cache does not.
+    expect(archive.names()).not.toContain('xl/pivotTables/pivotTable1.xml');
+    expect(archive.names()).toContain('xl/pivotTables/pivotTable2.xml');
+    expect(archive.names()).toContain('xl/pivotCache/pivotCacheDefinition1.xml');
+    expect(archive.names()).toContain('xl/pivotCache/pivotCacheRecords1.xml');
+    expect(archive.part('xl/pivotCache/pivotCacheDefinition1.xml')).toEqual(
+      before.part('xl/pivotCache/pivotCacheDefinition1.xml')
+    );
+    // The workbook still registers the cache the survivor pivots from.
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(workbook).toContain('<pivotCache cacheId="1" r:id="rIdCache1"/>');
+    expect(new TextDecoder().decode(archive.part('xl/_rels/workbook.xml.rels'))).toContain(
+      'pivotCache/pivotCacheDefinition1.xml'
+    );
+  });
+
+  test('refuses to delete a worksheet a surviving pivot cache still sources', () => {
+    const engine = new XlsxFormatEngine();
+    // Pivot owns a pivot table whose cache sources Data. Deleting Data would
+    // strand the cache's source, and the cache outlives Data (Pivot keeps it),
+    // so the delete is refused with the pivot reason instead of leaving a
+    // cache pointing at a sheet that is gone.
+    const source = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+    const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    expect(inspected[0]!.deleteBlocked).toBe(true);
+    expect(String(inspected[0]!.deleteReason)).toContain('透视');
+    expect(() =>
+      engine.apply(source, [{ type: 'deleteSheet', sheetId: sheetIdOf(source, 'Data') }])
+    ).toThrow(/pivot cache/i);
+  });
+
   /** Data (s5, sheet9.xml) owns a drawing with a chart that names Data and
    * Keeper alike, a shared and an exclusive image, a table, comments with
    * their legacy drawing, a threaded comment and printer settings; Keeper
@@ -3476,7 +3760,6 @@ describe('XLSX worksheet structure edits', () => {
 
   test.each([
     { type: 'queryTable', part: 'xl/queryTables/queryTable1.xml', match: /query table/ },
-    { type: 'pivotTable', part: 'xl/pivotTables/pivotTable1.xml', match: /pivot table/ },
     { type: 'customXml', part: 'xl/customXml/item1.xml', match: /item1/ }
   ] as const)('names the owned object a delete cannot remove yet ($type)', (owned) => {
     const engine = new XlsxFormatEngine();
@@ -3648,6 +3931,89 @@ describe('XLSX worksheet structure edits', () => {
       '<definedName name="KeeperOnly" localSheetId="1">Data!$A$1</definedName>'
     );
     expect(workbook).toContain('<definedName name="GlobalMid">#REF!$A$1</definedName>');
+  });
+
+  test('shows deleted-sheet references as #REF! and propagates the error to dependents', () => {
+    const engine = new XlsxFormatEngine();
+    // Every broken reference starts with a stale cached number: a delete must
+    // not keep presenting it as a valid result. C1 proves a literal string
+    // that merely contains "#REF!" is not mistaken for a broken reference.
+    const source = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    ).replaceParts({
+      'xl/worksheets/sheet1.xml': bytes(
+        `<worksheet xmlns="${SHEET}"><sheetData>` +
+          '<row r="1">' +
+          '<c r="A1"><f>SUM(Data!A1:A2)</f><v>30</v></c>' +
+          '<c r="B1"><f>Data!A1*2</f><v>20</v></c>' +
+          '<c r="C1" t="str"><f>"x #REF! y"</f><v>x #REF! y</v></c>' +
+          '</row>' +
+          '<row r="2">' +
+          '<c r="A2"><f>A1+1</f><v>31</v></c>' +
+          '<c r="B2"><f>SUM(A1:A1)</f><v>30</v></c>' +
+          '</row>' +
+          '</sheetData></worksheet>'
+      )
+    });
+    const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const keeper = deleted.metadata.sheets![0]! as {
+      cells: Array<Record<string, unknown>>;
+    };
+    expect(keeper).toMatchObject({ sheetId: 's6', name: 'Keeper' });
+    expect(keeper.cells).toEqual(
+      expect.arrayContaining([
+        // Direct references to the deleted sheet are definite #REF! errors,
+        // never the stale cached numbers.
+        expect.objectContaining({
+          cell: 'A1',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: 'SUM(#REF!A1:A2)'
+        }),
+        expect.objectContaining({
+          cell: 'B1',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: '#REF!A1*2'
+        }),
+        // A literal string stays a literal string.
+        expect.objectContaining({ cell: 'C1', value: 'x #REF! y', calculation: 'calculated' }),
+        // A single-cell dependent inherits the error like Excel.
+        expect.objectContaining({
+          cell: 'A2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: 'A1+1'
+        }),
+        // Range and single-cell dependents both inherit the error like Excel;
+        // the wrapped aggregates carry a #REF! member instead of skipping it.
+        expect.objectContaining({
+          cell: 'B2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          calculationMismatch: true,
+          formula: 'SUM(A1:A1)'
+        })
+      ])
+    );
+    // The next save writes the errors down with Excel's t="e" semantics, so a
+    // reopened file shows the same #REF! from its cached values.
+    const saved = engine.apply(deleted.document, [
+      { type: 'setRangeValues', sheetId: 's6', range: 'E1', parseFormulas: false, values: [[7]] }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(saved.document).part('xl/worksheets/sheet1.xml')
+    );
+    expect(xml).toContain('<c r="A1" t="e"><f>SUM(#REF!A1:A2)</f><v>#REF!</v></c>');
+    expect(xml).toContain('<c r="A2" t="e"><f>A1+1</f><v>#REF!</v></c>');
+    expect(xml).toContain('<c r="B2" t="e"><f>SUM(A1:A1)</f><v>#REF!</v></c>');
   });
 
   test('rejects a rename atomically when a chart formula cannot be rewritten', () => {

@@ -41,7 +41,19 @@ export async function hydratePgSessionItems(
   const requested = items.flatMap((item) => {
     const payload = item.payload as Record<string, unknown> | null;
     return typeof payload?.['runId'] === 'string'
-      ? [{ runId: payload['runId'], sessionId: item.sessionId, callId: payload['callId'] ?? null }]
+      ? [
+          {
+            runId: payload.runId,
+            sessionId: item.sessionId,
+            callId: payload.callId ?? null,
+            legacySettlement:
+              item.kind === 'agent_message' &&
+              item.itemId === 'run:' + payload.runId &&
+              payload.lastEventType === 'run.settled' &&
+              payload.status === 'succeeded' &&
+              !payload.resultItemId
+          }
+        ]
       : [];
   });
   if (!requested.length)
@@ -51,9 +63,9 @@ export async function hydratePgSessionItems(
       ledger: { loadCorrelations: async () => [] },
       runBelongsToSession: async () => false
     });
-  const bound = `r.tenant_id=$1 AND EXISTS (
-    SELECT 1 FROM jsonb_to_recordset($2::jsonb) q("runId" text, "sessionId" text, "callId" text)
-    WHERE q."runId"=r.id AND (r.session_id=q."sessionId" OR r.input#>>'{sessionContext,sessionId}'=q."sessionId")`;
+  const page = `jsonb_to_recordset($2::jsonb) q("runId" text, "sessionId" text, "callId" text, "legacySettlement" boolean)`;
+  const sameSession = `q."runId"=r.id AND (r.session_id=q."sessionId" OR r.input#>>'{sessionContext,sessionId}'=q."sessionId")`;
+  const bound = `r.tenant_id=$1 AND EXISTS (SELECT 1 FROM ${page} WHERE ${sameSession}`;
   const args = [scope.tenantId, JSON.stringify(requested)];
   const [runs, native, legacy] = await Promise.all([
     pool.query<
@@ -89,9 +101,13 @@ export async function hydratePgSessionItems(
       args
     ),
     pool.query<LegacyMessageCall & { runId: string }>(
-      `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error
-       FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
-       WHERE ${bound} AND q."callId"=c.id)`,
+      `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error, c.idempotency_key AS "idempotencyKey"
+       FROM agent_calls c WHERE (c.run_id, c.id) IN (
+         SELECT r.id, COALESCE(q."callId", CASE WHEN q."legacySettlement" THEN (
+           SELECT last_call.id FROM agent_calls last_call WHERE last_call.run_id=r.id
+           ORDER BY last_call.created_at DESC, last_call.id DESC LIMIT 1) END)
+         FROM ${page} JOIN agent_runs r ON ${sameSession} WHERE r.tenant_id=$1)
+       ORDER BY c.created_at, c.id`,
       args
     )
   ]);

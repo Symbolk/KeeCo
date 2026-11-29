@@ -2019,7 +2019,6 @@ type SheetDeleteBlocker =
   | 'protected'
   | 'last_visible_sheet'
   | 'shared_part'
-  | 'owns_pivot_table'
   | 'owns_query_table'
   | 'unsupported_owned_part'
   | 'referenced_by_chart'
@@ -2042,10 +2041,6 @@ const SHEET_DELETE_BLOCKERS: Record<
   shared_part: {
     reason: () => '该工作表与另一张工作表共享同一个部件，不能安全删除',
     message: () => 'Worksheet package part is shared.'
-  },
-  owns_pivot_table: {
-    reason: () => '该工作表拥有透视表，其缓存生命周期暂不支持随删清理',
-    message: () => 'A pivot table on this worksheet is not removable yet.'
   },
   owns_query_table: {
     reason: () => '该工作表拥有查询表，暂不支持随删清理',
@@ -2109,21 +2104,27 @@ function chartReferencedSheetNames(archive: OoxmlPackage): Map<string, Set<strin
   return references;
 }
 
-/** Sheet names the pivot caches source from, lower-cased. A `worksheetSource`
- * backed by a relationship belongs to another workbook and never names a
- * local sheet. */
-function pivotCacheSourceSheetNames(archive: OoxmlPackage): Set<string> {
-  const names = new Set<string>();
+/** Cache definitions that source each sheet, keyed by the lower-cased sheet
+ * name. A `worksheetSource` backed by a relationship belongs to another
+ * workbook and never names a local sheet. The definition part is what lets a
+ * delete tell the caches it recycles from the ones it would strand. */
+function pivotCacheSources(archive: OoxmlPackage): Map<string, Set<string>> {
+  const sources = new Map<string, Set<string>>();
   for (const part of archive.names()) {
-    if (!part.startsWith('xl/pivot') || !part.endsWith('.xml')) continue;
+    if (!part.startsWith('xl/pivotCache/') || !part.endsWith('.xml')) continue;
+    if (posix.basename(part).startsWith('pivotCacheRecords')) continue;
     walkElements(parseXml(archive.part(part)), (element) => {
       if (element.ns !== SHEET || element.localName !== 'worksheetSource') return;
       if (attr(element, 'id', REL)) return;
       const sheet = attr(element, 'sheet');
-      if (sheet) names.add(sheet.toLocaleLowerCase('en-US'));
+      if (!sheet) return;
+      const name = sheet.toLocaleLowerCase('en-US');
+      const definitions = sources.get(name) ?? new Set<string>();
+      definitions.add(part);
+      sources.set(name, definitions);
     });
   }
-  return names;
+  return sources;
 }
 
 /** The part a `.rels` file belongs to: `xl/drawings/_rels/drawing1.xml.rels`
@@ -2135,17 +2136,25 @@ function relationshipOwnerPart(rels: string): string {
 
 /** Relationship types a worksheet can own safely: the part and its own
  * relationships disappear with the sheet, once shared users are sorted out.
- * A pivot table brings a cache shared across tabs, and a query table brings a
- * workbook-level connection, so both state their own blocker instead of dying
- * silently. */
+ * A pivot table belongs to exactly one worksheet, so it goes with the sheet;
+ * the cache definition behind it is shared across tabs and is recycled only
+ * once nothing else uses it (#378). A query table brings a workbook-level
+ * connection whose command text cannot be maintained, so it still states its
+ * own blocker instead of dying silently. */
 const SHEET_OWNED_TYPES = new Set([
   'drawing',
   'table',
   'comments',
   'vmlDrawing',
   'threadedComment',
-  'printerSettings'
+  'printerSettings',
+  'pivotTable'
 ]);
+
+/** Relationship types a pivot table can reach below itself: the cache
+ * definition it pivots from, shared with every other pivot table that names
+ * the same cache. */
+const PIVOT_TABLE_OWNED_TYPES = new Set(['pivotCacheDefinition']);
 
 /** Relationship types a drawing or a chart can own below a worksheet: the
  * drawing's charts and images, and a chart's colors, style and fills. */
@@ -2159,9 +2168,17 @@ const DRAWING_OWNED_TYPES = new Set(['chart', 'chartEx', 'image', 'chartColorSty
 function sheetOwnedParts(
   archive: OoxmlPackage,
   entry: SheetEntry
-): { blocker?: { code: SheetDeleteBlocker; detail?: string }; parts: string[] } {
+): {
+  blocker?: { code: SheetDeleteBlocker; detail?: string };
+  parts: string[];
+  /** Cache definitions this sheet's pivot tables pivot from. They are shared
+   * resources: the plan keeps them while another pivot table still uses them
+   * and recycles them otherwise. */
+  pivotCaches: string[];
+} {
   const sheetRels = posix.join('xl/worksheets/_rels', `${posix.basename(entry.part)}.rels`);
   const parts = new Set<string>(archive.has(sheetRels) ? [sheetRels] : []);
+  const pivotCaches = new Set<string>();
   const follow = (
     rels: string,
     belowWorksheet: boolean
@@ -2184,12 +2201,17 @@ function sheetOwnedParts(
       if (!archive.has(part)) continue;
       const suffix = type.slice(type.lastIndexOf('/') + 1);
       if (!belowWorksheet) {
-        if (suffix === 'pivotTable') return { code: 'owns_pivot_table' };
         if (suffix === 'queryTable') return { code: 'owns_query_table' };
         if (!SHEET_OWNED_TYPES.has(suffix)) return { code: 'unsupported_owned_part', detail: part };
-      } else if (!DRAWING_OWNED_TYPES.has(suffix))
+      } else if (!DRAWING_OWNED_TYPES.has(suffix) && !PIVOT_TABLE_OWNED_TYPES.has(suffix))
         return { code: 'unsupported_owned_part', detail: part };
+      if (suffix === 'pivotCacheDefinition') pivotCaches.add(part);
       parts.add(part);
+      // A cache definition is a shared-resource boundary: the records it
+      // points at are part of its own closure, recycled by the plan only when
+      // the definition's last user goes. Walking into it here would report
+      // the records as an object the sheet owns and block every pivot delete.
+      if (suffix === 'pivotCacheDefinition') continue;
       const nested = posix.join(
         part.slice(0, part.lastIndexOf('/')),
         '_rels',
@@ -2207,7 +2229,9 @@ function sheetOwnedParts(
     return undefined;
   };
   const blocker = archive.has(sheetRels) ? follow(sheetRels, false) : undefined;
-  return blocker ? { blocker, parts: [] } : { parts: [...parts] };
+  return blocker
+    ? { blocker, parts: [], pivotCaches: [] }
+    : { parts: [...parts], pivotCaches: [...pivotCaches] };
 }
 
 /** Owned parts a surviving relationship still needs. An image another drawing
@@ -2266,6 +2290,140 @@ function sharedOwnedParts(
     }
   }
   return kept;
+}
+
+/** Everything a pivot cache definition brings with it: the definition itself,
+ * the records part it points at, and the `.rels` of both. Excel stores the
+ * cache definition once per workbook and lets several pivot tables share it,
+ * so this closure is only ever recycled as a unit. */
+function pivotCacheClosure(archive: OoxmlPackage, definition: string): string[] {
+  const closure = new Set<string>([definition]);
+  const relsFor = (part: string): string =>
+    posix.join(part.slice(0, part.lastIndexOf('/')), '_rels', `${posix.basename(part)}.rels`);
+  const rels = relsFor(definition);
+  if (!archive.has(rels)) return [...closure];
+  closure.add(rels);
+  const root = parseXml(archive.part(rels));
+  if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') return [...closure];
+  const directory = definition.slice(0, definition.lastIndexOf('/'));
+  for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+    const target = attr(relationship, 'Target');
+    if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+    const part = target.startsWith('/')
+      ? posix.normalize(target).slice(1)
+      : posix.normalize(posix.join(directory, target));
+    if (archive.has(part)) {
+      closure.add(part);
+      const partRels = relsFor(part);
+      if (archive.has(partRels)) closure.add(partRels);
+    }
+  }
+  return [...closure];
+}
+
+/** Cache definitions that still have a user after `removed` parts disappear.
+ * A definition leaves with the last pivot table that pivots from it; a
+ * definition still named by a surviving pivot table, or by an extension part
+ * the engine cannot rewire (a slicer or timeline cache), stays. The workbook's
+ * own `<pivotCaches>` registration is not a user - the delete maintains it -
+ * so it never keeps a definition alive on its own. */
+function pivotCachesInUse(
+  archive: OoxmlPackage,
+  removed: ReadonlySet<string>,
+  definitions: readonly string[]
+): Set<string> {
+  const inUse = new Set<string>();
+  if (definitions.length === 0) return inUse;
+  const candidates = new Set(definitions);
+  for (const name of archive.names()) {
+    if (!name.endsWith('.rels') || removed.has(name)) continue;
+    const owner = relationshipOwnerPart(name);
+    // The definition's own relationships (its records part) do not keep it.
+    if (candidates.has(owner)) continue;
+    // A relationship file that leaves with a removed part cannot keep it
+    // either, and neither can the pivot table it belongs to.
+    if (removed.has(owner)) continue;
+    // The workbook registration is part of the package bookkeeping, not a
+    // reader of the cache: it goes when the definition goes.
+    if (owner === 'xl/workbook.xml') continue;
+    const root = parseXml(archive.part(name));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    const directory = owner.slice(0, owner.lastIndexOf('/'));
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const target = attr(relationship, 'Target');
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const part = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(directory, target));
+      if (candidates.has(part)) inUse.add(part);
+    }
+  }
+  return inUse;
+}
+
+/** The workbook-level `<pivotCache>` registrations that address `definition`,
+ * plus the `cacheId` each one carries. Excel keys a pivot table to its cache
+ * through this pair, so a recycled definition has to take its registration
+ * with it and a kept one has to keep it. */
+function workbookPivotCacheRegistrations(
+  archive: OoxmlPackage,
+  definition: string
+): Array<{ cacheId: string | undefined; relationshipId: string }> {
+  const registrations: Array<{ cacheId: string | undefined; relationshipId: string }> = [];
+  const rels = 'xl/_rels/workbook.xml.rels';
+  const ids = new Set<string>();
+  if (archive.has(rels)) {
+    const root = parseXml(archive.part(rels));
+    if (root.ns === PACKAGE_REL && root.localName === 'Relationships')
+      for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+        const target = attr(relationship, 'Target');
+        if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+        const part = target.startsWith('/')
+          ? posix.normalize(target).slice(1)
+          : posix.normalize(posix.join('xl', target));
+        const id = attr(relationship, 'Id');
+        if (part === definition && id) ids.add(id);
+      }
+  }
+  const workbook = parseXml(archive.part('xl/workbook.xml'));
+  if (workbook.ns !== SHEET || workbook.localName !== 'workbook') return registrations;
+  for (const group of directChildren(workbook, SHEET, 'pivotCaches'))
+    for (const cache of directChildren(group, SHEET, 'pivotCache')) {
+      const relationshipId = attr(cache, 'id', REL);
+      if (!relationshipId || !ids.has(relationshipId)) continue;
+      registrations.push({ cacheId: attr(cache, 'cacheId'), relationshipId });
+    }
+  return registrations;
+}
+
+/** Drop the workbook `<pivotCache>` registrations a recycled cache definition
+ * leaves behind, so the workbook never names a cache that is gone. */
+function removeWorkbookPivotCaches(
+  source: Uint8Array,
+  relationshipIds: ReadonlySet<string>
+): Uint8Array {
+  if (relationshipIds.size === 0) return source;
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const group of directChildren(root, SHEET, 'pivotCaches')) {
+    const entries = directChildren(group, SHEET, 'pivotCache');
+    const dropped = entries.filter((cache) => {
+      const id = attr(cache, 'id', REL);
+      return id !== undefined && relationshipIds.has(id);
+    });
+    if (dropped.length === 0) continue;
+    // An empty group is invalid content: the whole element leaves with its
+    // last registration.
+    if (dropped.length === entries.length) {
+      patches.push({ start: group.start, end: group.end, bytes: new Uint8Array() });
+      continue;
+    }
+    for (const cache of dropped)
+      patches.push({ start: cache.start, end: cache.end, bytes: new Uint8Array() });
+  }
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
 /** A table the deleted sheet owns dies with it, but another worksheet's
@@ -2342,7 +2500,9 @@ function structuredReferenceToRemovedTable(
 type SheetDeleteContext = {
   dependent: RenameDependentParts;
   chartReferences: Map<string, Set<string>>;
-  pivotNames: Set<string>;
+  /** Sheet name (lower-cased) to the cache definitions that source it, so a
+   * delete can tell a cache it recycles from one it would strand. */
+  pivotSources: Map<string, Set<string>>;
   unsupportedParts: Map<string, Set<string>>;
 };
 
@@ -2351,9 +2511,23 @@ function sheetDeleteContext(archive: OoxmlPackage, catalog: SheetEntry[]): Sheet
   return {
     dependent,
     chartReferences: chartReferencedSheetNames(archive),
-    pivotNames: pivotCacheSourceSheetNames(archive),
+    pivotSources: pivotCacheSources(archive),
     unsupportedParts: unsupportedSheetReferences(archive, catalog, dependent)
   };
+}
+
+/** Whether every cache definition that sources `name` is one this delete
+ * recycles. `pivotSources` already keyed them by sheet, so this is a subset
+ * check rather than another package scan. */
+function recycledSourceOnly(
+  context: SheetDeleteContext,
+  name: string,
+  recycled: ReadonlySet<string>
+): boolean {
+  const sources = context.pivotSources.get(name);
+  if (!sources) return true;
+  for (const part of sources) if (!recycled.has(part)) return false;
+  return true;
 }
 
 /** What deleting one worksheet does to the package: every part that
@@ -2363,6 +2537,10 @@ function sheetDeleteContext(archive: OoxmlPackage, catalog: SheetEntry[]): Sheet
 type SheetDeletionPlan = {
   blocker?: { code: SheetDeleteBlocker; detail?: string };
   removals: string[];
+  /** Cache definitions this delete recycles: the workbook `<pivotCache>`
+   * registrations and relationships for these have to leave too, or the
+   * workbook names a cache that no longer exists. */
+  recycledPivotCaches: string[];
 };
 
 /** The removal list walks the ownership closure first, then the shared
@@ -2378,35 +2556,108 @@ function sheetDeletionPlan(
   protectedWorkbook: boolean
 ): SheetDeletionPlan {
   const entry = catalog[index]!;
-  if (protectedWorkbook) return { blocker: { code: 'protected' }, removals: [] };
+  const refuse = (code: SheetDeleteBlocker, detail?: string): SheetDeletionPlan => ({
+    blocker: detail === undefined ? { code } : { code, detail },
+    removals: [],
+    recycledPivotCaches: []
+  });
+  if (protectedWorkbook) return refuse('protected');
   if (
     catalog.filter((sheet) => sheet.visibility === 'visible').length === 1 &&
     entry.visibility === 'visible'
   )
-    return { blocker: { code: 'last_visible_sheet' }, removals: [] };
+    return refuse('last_visible_sheet');
   if (catalog.some((sheet) => sheet.id !== entry.id && sheet.part === entry.part))
-    return { blocker: { code: 'shared_part' }, removals: [] };
+    return refuse('shared_part');
   const owned = sheetOwnedParts(archive, entry);
-  if (owned.blocker) return { blocker: owned.blocker, removals: [] };
+  if (owned.blocker) return refuse(owned.blocker.code, owned.blocker.detail);
   const kept = sharedOwnedParts(archive, entry.part, owned.parts);
   const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
   const removed = new Set(removals);
   const name = entry.name.toLocaleLowerCase('en-US');
   for (const [part, names] of context.chartReferences)
-    if (!removed.has(part) && names.has(name))
-      return { blocker: { code: 'referenced_by_chart' }, removals: [] };
-  if (context.pivotNames.has(name))
-    return { blocker: { code: 'referenced_by_pivot' }, removals: [] };
+    if (!removed.has(part) && names.has(name)) return refuse('referenced_by_chart');
+  // A cache definition that still names this sheet as its source blocks the
+  // delete - but only when it outlives the sheet. The pivot tables this sheet
+  // owns take their own caches with them, and a cache whose last user is one
+  // of those is recycled rather than left dangling.
+  const candidates = owned.pivotCaches.filter((part) => !removed.has(part));
+  const survivingCaches = pivotCachesInUse(archive, removed, candidates);
+  const recycledPivotCaches = candidates.filter(
+    (part) => !survivingCaches.has(part) && archive.has(part)
+  );
+  const recycled = new Set(recycledPivotCaches);
+  // A surviving cache definition still reading this sheet strands the delete:
+  // its `<worksheetSource sheet="...">` would name a sheet that is gone. A
+  // cache this sheet's own pivot tables bring and that nothing else uses is
+  // recycled instead, so it does not count. A surviving cache whose source is
+  // another sheet is not this delete's business.
+  if (!recycledSourceOnly(context, name, recycled)) return refuse('referenced_by_pivot');
+  for (const definition of recycledPivotCaches) {
+    // Extension parts keyed to the cache (slicers, timelines) are not
+    // maintainable here: recycling the definition would leave them dangling.
+    for (const part of pivotCacheExtensionDependents(archive, definition))
+      return refuse('unsupported_owned_part', part);
+  }
   for (const part of context.unsupportedParts.get(entry.name) ?? [])
     if (!removed.has(part))
-      return {
-        blocker: { code: 'referenced_by_unsupported_part', detail: unsupportedPartLabel(part) },
-        removals: []
-      };
+      return refuse('referenced_by_unsupported_part', unsupportedPartLabel(part));
   const table = structuredReferenceToRemovedTable(archive, catalog, context.dependent, removed);
-  if (table)
-    return { blocker: { code: 'referenced_by_structured_reference', detail: table }, removals: [] };
-  return { removals };
+  if (table) return refuse('referenced_by_structured_reference', table);
+  return { removals, recycledPivotCaches };
+}
+
+/** Parts keyed to a pivot cache definition that the delete cannot rewire: a
+ * slicer or timeline cache addresses the definition, and recycling the
+ * definition without them leaves a dangling target. The workbook registration
+ * and the pivot tables that use the cache are handled by the plan itself. */
+function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string): string[] {
+  const dependents: string[] = [];
+  const closure = new Set(pivotCacheClosure(archive, definition));
+  // Slicer and timeline caches address the workbook cache ID in XML,
+  // without a relationship targeting the cache definition itself.
+  const cacheIds = new Set(
+    workbookPivotCacheRegistrations(archive, definition)
+      .map((registration) => registration.cacheId)
+      .filter((id): id is string => id !== undefined)
+  );
+  for (const name of archive.names()) {
+    if (
+      !name.endsWith('.xml') ||
+      (!name.startsWith('xl/slicerCaches/') && !name.startsWith('xl/timelineCaches/'))
+    )
+      continue;
+    let referencesCache = false;
+    walkElements(parseXml(archive.part(name)), (element) => {
+      if (
+        element.ns.startsWith('http://schemas.microsoft.com/office/spreadsheetml/') &&
+        cacheIds.has(attr(element, 'pivotCacheId') ?? '')
+      )
+        referencesCache = true;
+    });
+    if (referencesCache) dependents.push(name);
+  }
+  for (const name of archive.names()) {
+    if (!name.endsWith('.rels')) continue;
+    const owner = relationshipOwnerPart(name);
+    if (closure.has(owner)) continue;
+    const root = parseXml(archive.part(name));
+    if (root.ns !== PACKAGE_REL || root.localName !== 'Relationships') continue;
+    const directory = owner.slice(0, owner.lastIndexOf('/'));
+    for (const relationship of directChildren(root, PACKAGE_REL, 'Relationship')) {
+      const target = attr(relationship, 'Target');
+      if (!target || attr(relationship, 'TargetMode') === 'External') continue;
+      const part = target.startsWith('/')
+        ? posix.normalize(target).slice(1)
+        : posix.normalize(posix.join(directory, target));
+      if (!closure.has(part)) continue;
+      // The workbook's own registration and the pivot tables that use the
+      // cache are handled by the plan, so only anything else blocks.
+      if (owner === 'xl/workbook.xml' || owner.startsWith('xl/pivotTables/')) continue;
+      dependents.push(part);
+    }
+  }
+  return dependents;
 }
 
 /** Every part replacement a worksheet delete needs beyond the workbook part
@@ -6484,6 +6735,22 @@ export class XlsxFormatEngine {
           );
           const removals = new Set(plan.removals);
           const dropCalcChain = archive.has('xl/calcChain.xml');
+          // A cache definition whose last pivot table leaves with this sheet is
+          // recycled as a whole: the definition, its records and both `.rels`,
+          // plus the workbook `<pivotCache>` registration and the workbook
+          // relationship that name it. A definition another pivot table still
+          // uses never reaches here - the plan refuses instead (#378).
+          const recycledRegistrations = plan.recycledPivotCaches.map((definition) => ({
+            definition,
+            registrations: workbookPivotCacheRegistrations(archive, definition)
+          }));
+          const recycledIds = new Set(
+            recycledRegistrations.flatMap(({ registrations }) =>
+              registrations.map((registration) => registration.relationshipId)
+            )
+          );
+          for (const { definition } of recycledRegistrations)
+            for (const part of pivotCacheClosure(archive, definition)) removals.add(part);
           // The worksheet relationship is mandatory, the calc chain one is
           // only there while the part is; every object the sheet owns leaves
           // with its part, its own relationships and its content-type
@@ -6492,15 +6759,24 @@ export class XlsxFormatEngine {
           for (const part of removals)
             if (part !== entry.part) types = removeOptionalContentTypeOverride(types, part);
           if (dropCalcChain) types = removeOptionalContentTypeOverride(types, 'xl/calcChain.xml');
-          const replacements: Record<string, Uint8Array> = {
-            'xl/workbook.xml': requestWorkbookRecalculation(workbook.document),
-            'xl/_rels/workbook.xml.rels': removeOptionalWorkbookRelationship(
-              deleteWorkbookRelationship(
-                archive.part('xl/_rels/workbook.xml.rels'),
-                workbook.relationshipId
-              ),
-              'xl/calcChain.xml'
+          let workbookRelationships = removeOptionalWorkbookRelationship(
+            deleteWorkbookRelationship(
+              archive.part('xl/_rels/workbook.xml.rels'),
+              workbook.relationshipId
             ),
+            'xl/calcChain.xml'
+          );
+          for (const { definition } of recycledRegistrations)
+            workbookRelationships = removeOptionalWorkbookRelationship(
+              workbookRelationships,
+              definition
+            );
+          const replacements: Record<string, Uint8Array> = {
+            'xl/workbook.xml': removeWorkbookPivotCaches(
+              requestWorkbookRecalculation(workbook.document),
+              recycledIds
+            ),
+            'xl/_rels/workbook.xml.rels': workbookRelationships,
             '[Content_Types].xml': types,
             ...deleteReferenceReplacements(
               archive,

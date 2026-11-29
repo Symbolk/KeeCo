@@ -1,10 +1,11 @@
 import type { GenuiStore } from '@keeco/plugins/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
-import { withSessionProcess } from '@keeco/session/process-projection';
+import { projectSessionProcess, withSessionProcess } from '@keeco/session/process-projection';
 import { sessionMemberFacts } from './session-member-participation.js';
 import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import {
+  legacyResultItemId,
   readLegacySessionModelMessage,
   readSessionAssistantMessage,
   sessionModelMessageItemId
@@ -24,7 +25,8 @@ type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'fai
   /** Only graph presence is needed; the online reader does not fetch full bindings. */
   binding?: { graph?: unknown } | null;
 };
-type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'>;
+type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'> &
+  Partial<Pick<CallRecord, 'idempotencyKey'>>;
 type NativeMessageCall = Pick<
   CallCorrelationRecord,
   'callId' | 'kind' | 'dispatchState' | 'receipt' | 'intent'
@@ -33,6 +35,7 @@ type NativeMessageCall = Pick<
 export interface HydrationSources {
   runs: {
     getRun(id: string): Promise<MessageRun | null>;
+    /** Creation order, including the run's last call when hydrating an old settlement. */
     listCalls(id: string): Promise<readonly LegacyMessageCall[]>;
   };
   ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
@@ -279,6 +282,32 @@ export async function hydrateSessionItems(
         };
       }
       if (payload['historical'] === true) return item;
+      if (
+        item.itemId === 'run:' + run.id &&
+        payload.lastEventType === 'run.settled' &&
+        payload.status === 'succeeded' &&
+        !payload.resultItemId &&
+        run.status === 'succeeded' &&
+        run.output &&
+        !run.binding?.graph
+      ) {
+        const resultItemId = legacyResultItemId(
+          run.id,
+          run.output,
+          (await getLegacyCalls(run.id)).at(-1)
+        );
+        if (resultItemId) {
+          // Feedback and permalinks on old replies belong to the settlement item.
+          payload = {
+            ...payload,
+            resultItemId,
+            conversation: {
+              ...projectSessionProcess({ ...item, payload: { ...payload, text: run.output } }),
+              resultItemId
+            }
+          };
+        }
+      }
       let text = run.output;
       // Graph End values use JSON serialization in the ledger. Decode only a
       // proven graph's string value for display; leave structured values and

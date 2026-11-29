@@ -14,7 +14,7 @@ interface InputCell {
 export interface CalculatedCell {
   value: string;
   rawValue: string;
-  type: 'n' | 'str' | 'b';
+  type: 'n' | 'str' | 'b' | 'e';
 }
 type Scalar = number | string | boolean | null;
 
@@ -82,16 +82,130 @@ const libraryIf = new FormulaParser({
 }).functions.IF as
   | ((parser: ParserContext, test: boolean, whenTrue: unknown, whenFalse: unknown) => unknown)
   | undefined;
+
+// The deleted-sheet reference error. A rewritten #REF! is a definite error,
+// not an unknown: the cell shows it and dependents inherit it like Excel.
+const REFERENCE_ERROR = FormulaParser.FormulaError.REF;
+const REFERENCE_ERROR_CELL: CalculatedCell = { value: '#REF!', rawValue: '#REF!', type: 'e' };
+
+/** A #REF! value travels through cell references and range arrays. The
+ * library's aggregates silently skip what they cannot coerce, so a wrapped
+ * aggregate carries the error instead of reading the cell as 0. */
+function carriesReferenceError(value: unknown, depth = 0): boolean {
+  if (value === REFERENCE_ERROR) return true;
+  if (depth > 8 || value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((item) => carriesReferenceError(item, depth + 1));
+  const nested = (value as { value?: unknown }).value;
+  return nested !== undefined && carriesReferenceError(nested, depth + 1);
+}
+
+const carriesError = (...parameters: never[]): boolean =>
+  parameters.some((parameter) => carriesReferenceError(parameter));
+
+const libraryTable = new FormulaParser({
+  onVariable: () => {
+    throw new Error('The wrapper never reads a named range.');
+  },
+  onCell: () => 0,
+  onRange: () => [[0]]
+}).functions as Record<string, ((...parameters: never[]) => unknown) | undefined>;
+
+/** Wrap an aggregate so a #REF! member is carried, not skipped. */
+const carrying =
+  (name: string): ((...parameters: never[]) => unknown) =>
+  (...parameters: never[]) =>
+    carriesError(...parameters) ? REFERENCE_ERROR : libraryTable[name]?.(...parameters);
+
+// COUNTA needs the original references to distinguish an absent cell from a
+// formula that returned ""; ordinary expression reads keep treating blanks as "".
+function countNonEmpty(
+  parser: ParserContext,
+  parameters: unknown[],
+  isBlank: (row: number, column: number) => boolean
+): number {
+  let total = 0;
+  for (const parameter of parameters) {
+    const ref = (
+      parameter as {
+        ref?: {
+          row?: number;
+          col?: number;
+          from?: { row: number; col: number };
+          to?: { row: number; col: number };
+        };
+      } | null
+    )?.ref;
+    const value = parser.utils.extractRefValue(parameter).val;
+    if (ref?.from && ref.to && Array.isArray(value)) {
+      for (const [row, line] of value.entries()) {
+        for (const [column] of (line as unknown[]).entries()) {
+          if (!isBlank(ref.from.row + row, ref.from.col + column)) total++;
+        }
+      }
+    } else if (ref?.row !== undefined && ref.col !== undefined) {
+      if (!isBlank(ref.row, ref.col)) total++;
+    } else if (parameter !== null && value !== null && value !== undefined) {
+      total += Array.isArray(value) ? value.flat().length : 1;
+    }
+  }
+  return total;
+}
+
+// SUMIF receives unresolved references and its parser context. Resolve through
+// the library to preserve range extension and criteria coercion, then inspect
+// only matching sum cells: an error in an excluded cell must not poison a sum.
+function sumIf(
+  parser: ParserContext,
+  range: unknown,
+  criteria: unknown,
+  sumRange: unknown
+): unknown {
+  const [matches, values] = FormulaParser.FormulaHelpers.retrieveRanges(parser, range, sumRange);
+  const criterion = FormulaParser.FormulaHelpers.retrieveArg(parser, criteria);
+  if (carriesReferenceError(criterion)) return REFERENCE_ERROR;
+  const countIf = libraryTable.COUNTIF as unknown as (
+    range: { value: unknown[][]; isArray: boolean },
+    criteria: unknown
+  ) => number;
+  let sum = 0;
+  for (const [rowIndex, row] of matches!.entries()) {
+    for (const [columnIndex, value] of row.entries()) {
+      if (!countIf({ value: [[value]], isArray: true }, criterion)) continue;
+      const member = values![rowIndex]?.[columnIndex];
+      if (member === REFERENCE_ERROR) return REFERENCE_ERROR;
+      if (typeof member === 'number') sum += member;
+    }
+  }
+  return sum;
+}
+
+// IFS selects the first true condition. Later errors and values paired with
+// false conditions do not affect that selection.
+function conditionals(...parameters: unknown[]): unknown {
+  if (parameters.length === 0 || parameters.length % 2 !== 0) return FormulaParser.FormulaError.NA;
+  for (let index = 0; index < parameters.length; index += 2) {
+    const condition = FormulaParser.FormulaHelpers.accept(
+      parameters[index],
+      FormulaParser.Types.BOOLEAN
+    );
+    if (condition) return FormulaParser.FormulaHelpers.accept(parameters[index + 1]);
+  }
+  return FormulaParser.FormulaError.NA;
+}
+
 function conditional(
   parser: ParserContext,
   test: unknown,
   whenTrue: unknown,
   whenFalse: unknown
 ): unknown {
+  // An error condition is itself the answer, exactly like Excel.
+  if (test === REFERENCE_ERROR) return REFERENCE_ERROR;
   const condition =
     test !== null && typeof test === 'object' && 'ref' in test
       ? parser.utils.extractRefValue(test).val
       : test;
+  if (condition === REFERENCE_ERROR) return REFERENCE_ERROR;
   // Excel: a number is true unless it is 0, blank is false, text is #VALUE!.
   const truth =
     typeof condition === 'number'
@@ -131,7 +245,12 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       ? Number(value.rawValue)
       : value.type === 'b'
         ? value.rawValue === '1'
-        : value.value;
+        : value.type === 'e'
+          ? // Errors cross the parser boundary as values, not throws: the
+            // library wraps thrown callbacks into #ERROR!, but returns
+            // FormulaError values so operators propagate them like Excel.
+            (REFERENCE_ERROR as unknown as Scalar)
+          : value.value;
   const evaluate = (row: number, column: number): Scalar => {
     if (now() > deadline) {
       reason = '本次公式计算已用完 5 秒计算时间；公式已保留，结果尚未计算。';
@@ -157,8 +276,16 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       return unavailable();
     }
     if (failed.has(cell.cell)) return unavailable();
-    const formula = cell.formula.replace(/^=/, '');
-    const syntax = formula.replace(/"(?:[^"]|"")*"/g, '""');
+    // The library accepts a #REF! error operand, but not the address suffix
+    // retained by Excel after deleting a sheet. Normalize only that operand;
+    // quoted text and sheet names must keep their original contents.
+    const formula = cell.formula
+      .replace(/^=/, '')
+      .replace(
+        /"(?:[^"]|"")*"|'(?:[^']|'')*'|#REF!(?:\$?[A-Za-z]{1,3}\$?[1-9]\d*(?::(?:#REF!)?\$?[A-Za-z]{1,3}\$?[1-9]\d*)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[1-9]\d*:\$?[1-9]\d*)?/g,
+        (token) => (token.startsWith('#REF!') ? '#REF!' : token)
+      );
+    const syntax = formula.replace(/"(?:[^"]|"")*"/g, '""').replaceAll('#REF!', '');
     if (
       ['!', '[', ']', '{', '}'].some((symbol) => syntax.includes(symbol)) ||
       [...syntax.matchAll(/([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g)].some(
@@ -172,12 +299,36 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       // Nested dependencies use a separate parser; parser state is mutable.
       const parser = (parsers[depth] ??= new FormulaParser({
         functions: {
-          MIN: (...parameters) => extreme('min', parameters),
-          MAX: (...parameters) => extreme('max', parameters),
-          IF: conditional
+          MIN: (...parameters) =>
+            carriesError(...parameters) ? REFERENCE_ERROR : extreme('min', parameters),
+          MAX: (...parameters) =>
+            carriesError(...parameters) ? REFERENCE_ERROR : extreme('max', parameters),
+          IF: conditional,
+          AND: carrying('AND'),
+          OR: carrying('OR'),
+          IFS: conditionals,
+          SUM: carrying('SUM'),
+          AVERAGE: carrying('AVERAGE'),
+          COUNTA: (context: ParserContext, ...parameters: unknown[]) =>
+            countNonEmpty(context, parameters, (row, column) => {
+              const cell = cells.get(`${row}:${column}`);
+              return !cell || (!cell.formula && cell.rawValue === '' && cell.type === 'n');
+            }),
+          SUMIF: sumIf,
+          COUNTIF: carrying('COUNTIF')
         },
         onVariable: unavailable,
-        onCell: ({ row, col }) => evaluate(row, col),
+        onCell: ({ row, col }) => {
+          try {
+            return evaluate(row, col);
+          } catch (error) {
+            // A thrown callback would be wrapped into #ERROR! by the parser;
+            // handed back as a value, operators and wrapped aggregates
+            // propagate the real error.
+            if (error === REFERENCE_ERROR) return error;
+            throw error;
+          }
+        },
         onRange: ({ from, to }) => {
           const count = (to.row - from.row + 1) * (to.col - from.col + 1);
           if (
@@ -189,20 +340,35 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
             return unavailable();
           }
           allocated += count * 16;
+          const read = (row: number, col: number): Scalar => {
+            try {
+              // A calculated #REF! cell reaches here as the error value; the
+              // wrapped aggregates above carry it to the dependent like Excel.
+              return evaluate(row, col);
+            } catch (error) {
+              if (error === REFERENCE_ERROR) return REFERENCE_ERROR as unknown as Scalar;
+              throw error;
+            }
+          };
           const values: Scalar[][] = [];
           for (let row = from.row; row <= to.row; row++) {
             const line: Scalar[] = [];
-            for (let col = from.col; col <= to.col; col++) line.push(evaluate(row, col));
+            for (let col = from.col; col <= to.col; col++) line.push(read(row, col));
             values.push(line);
           }
           return values;
         }
       }));
+      // Like IF and SUMIF, COUNTA must receive references before retrieval.
+      if (!parser.funsNeedContextAndNoDataRetrieve.includes('COUNTA'))
+        parser.funsNeedContextAndNoDataRetrieve.push('COUNTA');
       const beforeReads = unavailableReads;
       const result = parser.parse(formula, { row, col: column, sheet: 'current' });
       if (unavailableReads !== beforeReads) return unavailable();
       let output: CalculatedCell;
-      if (typeof result === 'number' && Number.isFinite(result)) {
+      if (result === REFERENCE_ERROR) {
+        output = REFERENCE_ERROR_CELL;
+      } else if (typeof result === 'number' && Number.isFinite(result)) {
         const value = String(Number(result.toPrecision(15)));
         output = { value, rawValue: value, type: 'n' };
       } else if (typeof result === 'string') {
@@ -213,6 +379,11 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
       calculated.set(cell.cell, output);
       return scalar(output);
     } catch (error) {
+      if (error === REFERENCE_ERROR) {
+        // The formula's own reference text hit a broken reference; the cell is
+        // already recorded as the #REF! error, so no deferred entry.
+        return unavailable();
+      }
       if (error instanceof RangeError)
         reason = '公式依赖或表达式嵌套超过当前计算引擎的调用栈容量。';
       calculated.deferred.set(cell.cell, reason);
@@ -228,8 +399,8 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
     reason = '公式包含当前计算引擎不支持的引用、函数或结果类型。';
     try {
       evaluate(cell.row, cell.column);
-    } catch {
-      calculated.deferred.set(cell.cell, reason);
+    } catch (error) {
+      if (error !== REFERENCE_ERROR) calculated.deferred.set(cell.cell, reason);
     }
   }
   return calculated;

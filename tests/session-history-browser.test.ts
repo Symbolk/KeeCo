@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { SessionItemView } from '@keeco/contracts';
+import { hydrateSessionItems } from '@keeco/execution-plane/portable';
+import { projectSessionProcess } from '@keeco/session/process-projection';
 import { projectSessionFixture } from '../src/client/shared/test/session-process.js';
 import { deferred } from './helpers/resource-deferred.js';
 
@@ -63,7 +65,7 @@ const session = {
   updatedAt: at
 };
 
-function transcript() {
+function historyRows() {
   const rows: SessionItemView[] = [];
   const append = (itemId: string, kind: SessionItemView['kind'], payload: unknown) => {
     rows.push({
@@ -77,6 +79,11 @@ function transcript() {
       payload
     });
   };
+  return { rows, append };
+}
+
+function transcript() {
+  const { rows, append } = historyRows();
   for (let round = 1; round <= 90; round++) {
     const runId = `run:${round}`;
     append(`input:${round}`, 'user_message', { text: `第 ${round} 轮问题`, inputSeq: round });
@@ -108,8 +115,7 @@ function transcript() {
   return projectSessionFixture(rows);
 }
 
-async function openHistory(page: Page, alignPages = true) {
-  const rows = transcript();
+async function openHistory(page: Page, alignPages = true, rows = transcript()) {
   const reads: { end: number; start: number; firstRoundComplete: boolean }[] = [];
   let hold: { requested: () => void; released: Promise<void> } | undefined;
   await page.route(`${origin}/**`, async (route) => {
@@ -173,6 +179,81 @@ async function openHistory(page: Page, alignPages = true) {
     }
   };
 }
+
+it('shows one copy per legacy reply after opening and reloading a web session', async () => {
+  const { rows, append } = historyRows();
+  const text = '你好！有什么我可以帮你的吗？';
+  for (const seq of [1, 2, 3]) {
+    const runId = 'run-' + seq;
+    const receiptId = `message:${runId}:call`;
+    const receipt = { runId, sourceInputSeq: seq, status: 'succeeded', outputLength: text.length };
+    // The window starts at a settlement, followed by a historical and a newly linked full turn.
+    if (seq > 1) {
+      append('question-' + seq, 'user_message', { inputSeq: seq, text: '你好' });
+      append(receiptId, 'agent_message', {
+        ...receipt,
+        callId: 'call',
+        lastEventType: 'agent.message.committed'
+      });
+    }
+    append('run:' + runId, 'agent_message', {
+      ...receipt,
+      lastEventType: 'run.settled',
+      ...(seq === 2 ? {} : { resultItemId: receiptId })
+    });
+  }
+  // Persist the host's original checkpoints, including the old settlement without a reference.
+  const stored = rows.map((item) => ({
+    ...item,
+    payload: { ...(item.payload as object), conversation: projectSessionProcess(item) }
+  }));
+  const items = await hydrateSessionItems({ tenantId: 'tenant' }, stored, {
+    runs: {
+      getRun: async (id) => ({
+        id,
+        tenantId: 'tenant',
+        input: { sessionContext: { sessionId: session.id } },
+        status: 'succeeded',
+        output: text,
+        failure: null
+      }),
+      listCalls: async (id) => [
+        {
+          id: 'call',
+          kind: 'model',
+          status: 'succeeded',
+          error: null,
+          idempotencyKey: `${id}:model:g1:0`,
+          result: { content: text, toolCalls: [] }
+        }
+      ]
+    },
+    ledger: { loadCorrelations: async () => [] },
+    admission: { getInput: async () => null },
+    resources: { getSurface: async () => null },
+    runBelongsToSession: async () => false
+  });
+  const page = await browser.newPage();
+  try {
+    await openHistory(page, true, items);
+    for (const load of ['open', 'reload']) {
+      if (load === 'reload') await page.reload();
+      const replies = page.locator('.sess-turn .sess-message[data-role="agent"]');
+      await expect.poll(() => replies.allTextContents()).toEqual([text, text, text]);
+      expect(
+        await replies.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-item-id')))
+      ).toEqual(['run:run-1', 'run:run-2', 'message:run-3:call']);
+    }
+    await page.locator('.sess-turn').first().hover();
+    const feedback = page.waitForRequest((request) => request.url().endsWith('/feedback'));
+    await page.getByRole('button', { name: '点赞', exact: true }).first().click();
+    expect(decodeURIComponent(new URL((await feedback).url()).pathname)).toContain(
+      '/items/message:run-1:call/feedback'
+    );
+  } finally {
+    await page.close();
+  }
+});
 
 it.each([false, true])(
   'shows a complete latest round with round-aligned pages %s',

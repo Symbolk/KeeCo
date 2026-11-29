@@ -2,9 +2,96 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseManifest } from '@keeco/imports/manifest';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import type { LocalPluginAdmission } from '../packages/plugins/src/composition/local-authority-contracts.js';
+import type {
+  ProducerTool,
+  ProducerToolContext
+} from '../packages/plugins/src/composition/producer-contracts.js';
+import { KnowledgeSubscriptionPlans } from '../packages/plugins/src/modules/knowledge-subscription/host/plans.js';
+import { knowledgeTools } from '../packages/plugins/src/modules/knowledge-subscription/host/service.js';
+
+it('saves only previewed, selected image hosts with their source and uses them immediately', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'keeco-knowledge-source-hosts-'));
+  const database = await SqliteDatabase.open(join(folder, 'plans.db'));
+  try {
+    const root = new URL(
+      '../packages/plugins/src/modules/knowledge-subscription/',
+      import.meta.url
+    );
+    const catalog = await readFile(new URL('engine/catalog.json', root));
+    const actor = { ownerId: newEntityId(), tenantId: newEntityId(), userId: newEntityId() };
+    const admission: LocalPluginAdmission = {
+      resolve: async () =>
+        ({}) as NonNullable<Awaited<ReturnType<LocalPluginAdmission['resolve']>>>,
+      assert: async () => {},
+      withCommit: async (_actor, _binding, task) => task()
+    };
+    const buildDirectory = () =>
+      new KnowledgeSubscriptionPlans(
+        database,
+        { configuration: { crawlerRoot: fileURLToPath(new URL('python/', root)) } },
+        admission,
+        async (listing) => ({
+          listing,
+          articles: [{ title: 'Example', url: new URL('/story', listing).href }],
+          imageHosts: ['images.example.org', 'other.example.org']
+        })
+      );
+    const directory = buildDirectory();
+    await directory.initialize();
+    const source = { name: '文章来源', listing: 'https://news.example.org/feed' };
+    const other = { name: '其他来源', listing: 'https://second.example.org/feed' };
+    await directory.preview(actor, { listing: source.listing });
+    await expect(
+      directory.addSource(actor, { ...source, imageHosts: ['unknown.example.org'] })
+    ).rejects.toMatchObject({ statusCode: 409 });
+    const grant = { ...source, imageHosts: ['images.example.org'] };
+    await expect(
+      directory.addSource({ ...actor, ownerId: newEntityId() }, grant)
+    ).rejects.toMatchObject({ statusCode: 409 });
+    const saved = await directory.addSource(actor, grant);
+    expect(saved).toMatchObject(grant);
+    await directory.preview(actor, { listing: other.listing });
+    await directory.addSource(actor, other);
+
+    const reloaded = buildDirectory();
+    await reloaded.initialize();
+    let tools: ProducerTool[] = [];
+    knowledgeTools(
+      {
+        configuration: {},
+        bundle: {
+          supply: { files: [{ path: 'engine/catalog.json', content: catalog }] }
+        } as ProducerToolContext['bundle'],
+        register(_adapter, definitions) {
+          tools = definitions;
+          return [];
+        }
+      },
+      () => ['builtin.example.org'],
+      () => reloaded
+    );
+    const prepare = tools.find((tool) => tool.id === 'knowledge.brief')!.prepare!;
+    const run = {} as Parameters<typeof prepare>[1];
+    expect((await prepare({ sources: [source.name] }, run, actor)).networkHosts).toEqual([
+      'builtin.example.org',
+      'news.example.org',
+      'images.example.org'
+    ]);
+    expect((await prepare({ sources: [other.name] }, run, actor)).networkHosts).toEqual([
+      'builtin.example.org',
+      'second.example.org'
+    ]);
+  } finally {
+    await database.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 it('keeps an independent empty input contract for listing subscription plans', async () => {
   const root = new URL('../packages/plugins/src/modules/knowledge-subscription/', import.meta.url);
@@ -147,15 +234,23 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
       '文章正文。'.repeat(40) +
       '</p></article>';
   const seen: string[] = [];
-  const network = async (_operation: string, { url }: { url: string }) => {
+  const network = async (_operation: string, { url }: { url: string }, preview = false) => {
     expect(new URL(url).origin).toBe(origin);
     const path = new URL(url).pathname;
     seen.push(path);
     expect(pages[path]).toBeDefined();
+    const body =
+      preview && path.startsWith('/story-')
+        ? pages[path]!.replace(
+            '</article>',
+            '<img src="https://cdn.example.org/a.jpg"><img src="https://cdn.example.org/b.jpg">' +
+              '<img src="/same-site.jpg"></article>'
+          )
+        : pages[path]!;
     return {
       status: 200,
       contentType: path.endsWith('.xml') ? 'application/xml' : 'text/html',
-      body: Buffer.from(pages[path]!).toString('base64')
+      body: Buffer.from(body).toString('base64')
     };
   };
   const interpreter = import.meta.resolve('pyodide');
@@ -168,9 +263,10 @@ it('previews RSS, Atom and website sections and collects two distinct feeds on o
       listing: origin + listing,
       interpreter,
       signal: AbortSignal.timeout(20000),
-      host: { call: network }
+      host: { call: (operation: string, input: { url: string }) => network(operation, input, true) }
     });
     expect(result.articles).toEqual([{ url: article, title: new URL(article!).pathname }]);
+    expect(result.imageHosts).toEqual(['cdn.example.org']);
   }
   const engine = await createPluginEngine({ configuration: { bundledInterpreter: interpreter } });
   const result = await engine.call({

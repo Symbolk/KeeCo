@@ -1000,6 +1000,12 @@ it.each(['form', 'chat', 'custom source'])(
     let enabled = false;
     const plans: object[] = [];
     const sources = ['量子位'];
+    const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
+    let hostSettings = {
+      ffmpeg: '/usr/bin/ffmpeg',
+      ffprobe: '/usr/bin/ffprobe',
+      networkHosts: ['old.example.org']
+    };
     vi.mocked(pluginApiCommand).mockImplementation(async (path, body) => {
       if (path.endsWith('/enable')) {
         enabled = true;
@@ -1008,8 +1014,13 @@ it.each(['form', 'chat', 'custom source'])(
       if (path.endsWith('/sources/preview'))
         return {
           listing: 'https://journal.example.org/news',
-          articles: [{ title: '本期文章', url: 'https://journal.example.org/article' }]
+          articles: [{ title: '本期文章', url: 'https://journal.example.org/article' }],
+          imageHosts: ['images.example.org', 'other-cdn.example.org']
         } as never;
+      if (path === hostSettingsPath) {
+        hostSettings = body as typeof hostSettings;
+        return hostSettings as never;
+      }
       if (path.endsWith('/sources')) {
         sources.push('期刊');
         return { name: '期刊' } as never;
@@ -1021,12 +1032,7 @@ it.each(['form', 'chat', 'custom source'])(
     vi.mocked(pluginApiGet).mockImplementation(async (path) => {
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources, plans, videoAvailable: true } as never;
-      if (path === '/api/v1/knowledge-subscription/host-settings')
-        return {
-          ffmpeg: '/usr/bin/ffmpeg',
-          ffprobe: '/usr/bin/ffprobe',
-          networkHosts: []
-        } as never;
+      if (path === hostSettingsPath) return hostSettings as never;
       if (path.endsWith('/packages')) return { packages: [pkg] } as never;
       if (path === '/api/v1/standard-plugins/installations')
         return [
@@ -1089,6 +1095,9 @@ it.each(['form', 'chat', 'custom source'])(
       });
       fireEvent.click(screen.getByRole('button', { name: '预览文章' }));
       expect(await screen.findByRole('link', { name: '本期文章' })).toBeTruthy();
+      const imageDomain = screen.getByRole('checkbox', { name: 'images.example.org' });
+      expect((imageDomain as HTMLInputElement).checked).toBe(false);
+      fireEvent.click(imageDomain);
       fireEvent.change(screen.getByLabelText(/来源名称/), { target: { value: '期刊' } });
       fireEvent.click(
         within(screen.getByRole('dialog', { name: '添加新闻来源' })).getByRole('button', {
@@ -1098,6 +1107,11 @@ it.each(['form', 'chat', 'custom source'])(
       expect(
         (await screen.findByRole('button', { name: '期刊' })).getAttribute('aria-pressed')
       ).toBe('true');
+      expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/knowledge-subscription/sources', {
+        name: '期刊',
+        listing: 'https://journal.example.org/news',
+        imageHosts: ['images.example.org']
+      });
     }
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() =>
@@ -1107,6 +1121,36 @@ it.each(['form', 'chat', 'custom source'])(
         focus: ''
       })
     );
+    if (entry === 'custom source') {
+      const settings = within(screen.getByRole('region', { name: '本机运行配置' }));
+      expect(settings.queryByText('images.example.org')).toBeNull();
+      expect(
+        vi.mocked(pluginApiCommand).mock.calls.some(([path]) => path === hostSettingsPath)
+      ).toBe(false);
+      const input = settings.getByRole('textbox', { name: '新增域名' });
+      const add = settings.getByRole('button', { name: '添加域名' });
+      const save = settings.getByRole('button', { name: '保存配置' });
+      fireEvent.change(input, { target: { value: 'https://cdn.example.org/image' } });
+      fireEvent.click(add);
+      expect(settings.getByText(/请输入公网主机名/)).toBeTruthy();
+      expect((save as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(input, { target: { value: 'OLD.EXAMPLE.ORG' } });
+      fireEvent.click(add);
+      expect(settings.getByText('该域名已在列表中。')).toBeTruthy();
+      fireEvent.change(input, { target: { value: 'CDN.Example.org' } });
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
+      expect(settings.getByText('cdn.example.org')).toBeTruthy();
+      fireEvent.click(settings.getByRole('button', { name: '移除域名 old.example.org' }));
+      fireEvent.click(save);
+      await waitFor(() =>
+        expect(pluginApiCommand).toHaveBeenCalledWith(hostSettingsPath, {
+          ffmpeg: '/usr/bin/ffmpeg',
+          ffprobe: '/usr/bin/ffprobe',
+          networkHosts: ['cdn.example.org']
+        })
+      );
+      expect(await settings.findByText('配置已保存。')).toBeTruthy();
+    }
     fireEvent.click(await screen.findByRole('button', { name: '在会话中使用' }));
     expect(screen.getByLabelText('location').textContent).toBe('/session');
     expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toMatchObject({

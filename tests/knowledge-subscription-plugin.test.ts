@@ -242,7 +242,11 @@ it.each(['unconfigured', 'brief', 'video'])(
               '/story':
                 '<article><h1>期刊文章</h1><time datetime="2026-11-18"></time><p>' +
                 '期刊正文。'.repeat(40) +
-                '</p></article>'
+                '</p><img src="https://media.example.org/photo.jpg">' +
+                '<img src="https://media.example.org/second.jpg">' +
+                '<img src="https://assets.example.org/cover.jpg">' +
+                '<img src="https://i.qbitai.com/cover.jpg">' +
+                '<img src="https://127.0.0.1/photo.jpg"><img src="/local.jpg"></article>'
             };
             return {
               finalUrl: req.url,
@@ -261,12 +265,30 @@ it.each(['unconfigured', 'brief', 'video'])(
           expect(preview.json().articles).toEqual([
             { url: 'https://journal.example.org/story', title: '期刊文章' }
           ]);
+          expect(preview.json().imageHosts).toEqual(['assets.example.org', 'media.example.org']);
+          const hostSettings = await host.app.inject({
+            url: '/api/v1/knowledge-subscription/host-settings',
+            headers
+          });
+          expect(hostSettings.json().networkHosts).toEqual([]);
           const sourceHost = {
             ...sessionHost,
             plugins: [{ ...item.selection, operations: ['knowledge.sources.add'] }]
           };
+          expect(
+            (await post('sources', { ...source, imageHosts: ['unlisted.example.org'] })).statusCode
+          ).toBe(409);
+          const savedSource = await post('sources', {
+            ...source,
+            imageHosts: ['media.example.org']
+          });
+          expect(savedSource.statusCode, savedSource.body).toBe(200);
+          expect(savedSource.json()).toMatchObject({
+            ...source,
+            imageHosts: ['media.example.org']
+          });
           const added = await invokeNativePeerTool(sourceHost, 'knowledge.sources.add', source);
-          expect(added).toMatchObject(source);
+          expect(added).toEqual(savedSource.json());
           expect((await post('sources', source)).json()).toEqual(added);
           expect((await post('sources', { ...source, name: '重名网址' })).statusCode).toBe(409);
           const mixed = await post('plans', {

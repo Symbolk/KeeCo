@@ -10,6 +10,7 @@ import { isEntityId, newEntityId } from '@keeco/ids';
 import {
   subscriptionPlanChoice,
   knowledgePlanSelection,
+  knowledgeSourceImageHosts,
   subscriptionPlanFields,
   subscriptionPlanSchema,
   type SubscriptionPlan
@@ -38,9 +39,20 @@ function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
   return subscriptionPlanSchema.parse({ ...row, sources: JSON.parse(String(row.sources)) });
 }
 const columns = 'id,name,sources,focus,version';
+const sourceColumns = 'id,name,listing,image_hosts';
+
+function readSource(row: Record<string, SqliteValue>) {
+  const imageHosts = knowledgeSourceImageHosts.parse(JSON.parse(String(row.image_hosts)));
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    listing: String(row.listing),
+    ...(imageHosts.length ? { imageHosts } : {})
+  };
+}
 
 export class KnowledgeSubscriptionPlans {
-  private readonly previews = new Map<string, number>();
+  private readonly previews = new Map<string, { expires: number; imageHosts: Set<string> }>();
   /** Authorized TTS model ids; injected by the host assembly for save validation. */
   ttsModelIds: (actor: LocalActor) => Promise<string[]> = async () => [];
   /**
@@ -76,6 +88,11 @@ export class KnowledgeSubscriptionPlans {
         id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, listing TEXT NOT NULL,
         UNIQUE(owner_id,name), UNIQUE(owner_id,listing)
       )`
+      }
+    ]);
+    await this.db.migrate('knowledge-subscription-source-image-hosts', 1, [
+      {
+        sql: "ALTER TABLE knowledge_subscription_sources ADD COLUMN image_hosts TEXT NOT NULL DEFAULT '[]'"
       }
     ]);
     const speechVersion = Number(
@@ -139,14 +156,10 @@ export class KnowledgeSubscriptionPlans {
 
   private async customSources(ownerId: string) {
     const { rows } = await this.db.query(
-      'SELECT id,name,listing FROM knowledge_subscription_sources WHERE owner_id=? ORDER BY name,id',
+      `SELECT ${sourceColumns} FROM knowledge_subscription_sources WHERE owner_id=? ORDER BY name,id`,
       [ownerId]
     );
-    return rows.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      listing: String(row.listing)
-    }));
+    return rows.map(readSource);
   }
 
   private async sources(ownerId: string) {
@@ -186,9 +199,14 @@ export class KnowledgeSubscriptionPlans {
       const preview = await this.previewSource(listing, actor, check, signal);
       await check();
       const now = Date.now();
-      for (const [key, expires] of this.previews) if (expires <= now) this.previews.delete(key);
+      for (const [key, entry] of this.previews) if (entry.expires <= now) this.previews.delete(key);
+      const key = JSON.stringify([actor.ownerId, listing]);
+      this.previews.delete(key);
       if (this.previews.size >= 256) this.previews.delete(this.previews.keys().next().value!);
-      this.previews.set(JSON.stringify([actor.ownerId, listing]), now + 15 * 60000);
+      this.previews.set(key, {
+        expires: now + 15 * 60000,
+        imageHosts: new Set(preview.imageHosts)
+      });
       return preview;
     });
   }
@@ -196,11 +214,16 @@ export class KnowledgeSubscriptionPlans {
   addSource(actor: LocalActor, body: unknown) {
     return this.admitted(actor, async () => {
       const fields = z
-        .strictObject({ name: z.string().trim().min(1).max(100), listing: z.string() })
+        .strictObject({
+          name: z.string().trim().min(1).max(100),
+          listing: z.string(),
+          imageHosts: knowledgeSourceImageHosts.optional()
+        })
         .safeParse(body);
       if (!fields.success) throw new KnowledgeSubscriptionError('请填写来源名称和网址。', 400);
       const { name } = fields.data;
       const listing = this.listing(fields.data.listing);
+      const imageHosts = [...new Set(fields.data.imageHosts)].sort();
       if (
         (await this.builtinSources()).some(
           (source) => source.name === name || new URL(source.listing).href === listing
@@ -210,20 +233,25 @@ export class KnowledgeSubscriptionPlans {
       const existing = (await this.customSources(actor.ownerId)).find(
         (source) => source.listing === listing && source.name === name
       );
-      if (existing) return existing;
-      if ((this.previews.get(JSON.stringify([actor.ownerId, listing])) ?? 0) <= Date.now())
+      if (existing && imageHosts.every((host) => existing.imageHosts?.includes(host)))
+        return existing;
+      const preview = this.previews.get(JSON.stringify([actor.ownerId, listing]));
+      if (!preview || preview.expires <= Date.now())
         throw new KnowledgeSubscriptionError('请先预览这个网址，再添加来源。', 409);
+      if (imageHosts.some((host) => !preview.imageHosts.has(host)))
+        throw new KnowledgeSubscriptionError('配图域名与预览不一致，请重新预览后选择。', 409);
       const { rows } = await this.db.query(
-        `INSERT INTO knowledge_subscription_sources(id,owner_id,name,listing) VALUES(?,?,?,?)
-         ON CONFLICT DO NOTHING RETURNING id,name,listing`,
-        [newEntityId(), actor.ownerId, name, listing]
+        `INSERT INTO knowledge_subscription_sources(id,owner_id,name,listing,image_hosts)
+         VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING ${sourceColumns}`,
+        [newEntityId(), actor.ownerId, name, listing, JSON.stringify(imageHosts)]
       );
       const saved =
-        rows[0] ??
+        (rows[0] && readSource(rows[0])) ??
         (await this.customSources(actor.ownerId)).find(
           (source) => source.listing === listing && source.name === name
         );
-      if (!saved) throw new KnowledgeSubscriptionError('该来源名称或网址已被使用。', 409);
+      if (!saved || imageHosts.some((host) => !saved.imageHosts?.includes(host)))
+        throw new KnowledgeSubscriptionError('该来源名称或网址已被使用。', 409);
       return saved;
     });
   }

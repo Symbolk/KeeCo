@@ -23,9 +23,11 @@ import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { hostNetworkHostLimit, isPublicHost } from '../network-hosts';
 
 const path = '/api/v1/knowledge-subscription/plans';
 const speechPath = '/api/v1/knowledge-subscription/speech-prefs';
+const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
 
 export interface SpeechPrefs {
   provider: 'gateway-tts' | 'macos-speech';
@@ -112,10 +114,11 @@ type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus'>;
 function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const { user } = useAuth();
   const client = useQueryClient();
+  const fieldId = useId();
   const prefs = useQuery({
     queryKey: [speechPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<SpeechPrefs | null>(speechPath, { signal }),
-    enabled: user?.kind === 'local-owner',
+    enabled: videoAvailable && user?.kind === 'local-owner',
     retry: false
   });
   const defaults = useQuery({
@@ -125,12 +128,14 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
         '/api/v1/knowledge-subscription/speech-defaults',
         { signal }
       ),
+    enabled: videoAvailable,
     retry: false
   });
   const models = useQuery({
     queryKey: ['knowledge-tts-models'],
     queryFn: ({ signal }) =>
       apiGet<{ models: TtsModelView[] }>('/api/v1/knowledge-subscription/tts-models', { signal }),
+    enabled: videoAvailable,
     retry: false
   });
   const macSupported = Boolean(defaults.data?.macSupported);
@@ -185,18 +190,20 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
       void save({ provider: nextProvider, modelId: nextModel, voice });
       return;
     }
+    setError('');
     setPending({ provider: nextProvider, modelId: nextModel, voice: '' });
   };
   if (!videoAvailable) return null;
   return (
-    <section className="knowledge-speech-settings" aria-label={copy('视频配音')}>
-      <h2 className="knowledge-speech-title">{copy('视频配音')}</h2>
-      <div className="knowledge-speech-form">
-        <div className="knowledge-speech-field">
-          <span>{copy('配音方式')}</span>
+    <section className="knowledge-settings" aria-label={copy('视频配音')}>
+      <h2>{copy('视频配音')}</h2>
+      <div className="knowledge-settings-fields">
+        <div className="knowledge-settings-field">
+          <label id={fieldId + '-provider'}>{copy('配音方式')}</label>
           <Select
+            aria-labelledby={fieldId + '-provider'}
             value={provider || undefined}
-            disabled={saving}
+            disabled={saving || prefs.isPending || defaults.isPending}
             onChange={(value) => {
               const nextProvider = value as SpeechPrefs['provider'];
               if (nextProvider === provider && !providerPreview) return;
@@ -216,11 +223,13 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           />
         </div>
         {provider === 'gateway-tts' && (
-          <div className="knowledge-speech-field">
-            <span>{copy('语音模型')}</span>
+          <div className="knowledge-settings-field">
+            <label id={fieldId + '-model'}>{copy('语音模型')}</label>
             <Select
+              aria-labelledby={fieldId + '-model'}
               value={providerPreview ? undefined : modelId || undefined}
               disabled={saving || !models.data}
+              loading={models.isLoading}
               onChange={(value) => choose('gateway-tts', value)}
               options={[
                 ...(modelId && !models.data?.models.some((m) => m.modelId === modelId)
@@ -234,12 +243,13 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
             />
           </div>
         )}
-        <div className="knowledge-speech-field">
-          <span>{copy('音色')}</span>
+        <div className="knowledge-settings-field">
+          <label htmlFor={fieldId + '-voice'}>{copy('音色')}</label>
           <Input
+            id={fieldId + '-voice'}
             value={voiceDraft}
             maxLength={64}
-            disabled={saving}
+            disabled={saving || !provider || !!providerPreview}
             placeholder={copy('请为当前模型填写音色')}
             onChange={(e) => setVoiceDraft(e.target.value)}
             onBlur={() => {
@@ -254,7 +264,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           />
         </div>
         <small>{copy('每个模型分别记住音色。切回已经设置过的模型会恢复原来的音色。')}</small>
-        {error && <Alert type="error" title={error} />}
+        {error && !pending && <Alert type="error" title={error} />}
       </div>
       {pending && (
         <Modal
@@ -265,6 +275,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
             if (!saving) {
               setPending(null);
               setProviderPreview(null);
+              setError('');
             }
           }}
           footer={
@@ -275,6 +286,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
                 onClick={() => {
                   setPending(null);
                   setProviderPreview(null);
+                  setError('');
                 }}
               >
                 {copy('取消')}
@@ -298,6 +310,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
         >
           <p>{copy('这个模型还没有音色。填写并确认后才会切换，取消则保持原来的选择。')}</p>
           <Input
+            aria-label={copy('音色')}
             autoFocus
             maxLength={64}
             value={pending.voice}
@@ -314,53 +327,73 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
               );
             }}
           />
+          {error && <Alert type="error" title={error} />}
         </Modal>
       )}
     </section>
   );
 }
 
-/** Operator-editable host facts: FFmpeg paths and extra allowed CDN hosts. */
+/** Operator-editable FFmpeg paths and extra image hosts. */
 function HostSettings() {
   const { user } = useAuth();
   const client = useQueryClient();
-  const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
   const settings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
     enabled: user?.kind === 'local-owner',
     retry: false
   });
-  const [ffmpeg, setFfmpeg] = useState('');
-  const [ffprobe, setFfprobe] = useState('');
-  const [hosts, setHosts] = useState('');
-  const [synced, setSynced] = useState('');
+  const fieldId = useId();
+  const [ffmpegDraft, setFfmpeg] = useState<string>();
+  const [ffprobeDraft, setFfprobe] = useState<string>();
+  const [hostsDraft, setHostsDraft] = useState<string[]>();
+  const [hostInput, setHostInput] = useState('');
+  const [hostError, setHostError] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const data = settings.data;
-  const serialized = data ? JSON.stringify([data.ffmpeg, data.ffprobe, data.networkHosts]) : '';
-  if (data && serialized !== synced) {
-    setSynced(serialized);
-    setFfmpeg(data.ffmpeg);
-    setFfprobe(data.ffprobe);
-    setHosts((data.networkHosts ?? []).join('\n'));
-  }
+  const ffmpeg = ffmpegDraft ?? data?.ffmpeg ?? '';
+  const ffprobe = ffprobeDraft ?? data?.ffprobe ?? '';
+  const hosts = hostsDraft ?? data?.networkHosts ?? [];
+  const dirty =
+    !!data &&
+    (ffmpeg.trim() !== data.ffmpeg ||
+      ffprobe.trim() !== data.ffprobe ||
+      hosts.length !== data.networkHosts.length ||
+      hosts.some((host) => !data.networkHosts.includes(host)));
+  const controlsDisabled = saving || !data;
+  const addHost = () => {
+    const host = hostInput.trim().toLowerCase();
+    if (controlsDisabled || !host || hosts.length >= hostNetworkHostLimit) return;
+    if (!isPublicHost(host)) {
+      setHostError(copy('请输入公网主机名，例如 images.example.com。'));
+      return;
+    }
+    if (hosts.includes(host)) {
+      setHostError(copy('该域名已在列表中。'));
+      return;
+    }
+    setHostsDraft([...hosts, host]);
+    setHostInput('');
+    setHostError('');
+  };
   const save = async () => {
-    if (saving) return;
+    if (saving || !dirty || hostInput.trim()) return;
     setSaving(true);
     setError('');
     setSaved(false);
     try {
-      await apiCommand(hostSettingsPath, {
+      const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath, {
         ffmpeg: ffmpeg.trim(),
         ffprobe: ffprobe.trim(),
         networkHosts: hosts
-          .split(/[\n,]/)
-          .map((host) => host.trim().toLowerCase())
-          .filter(Boolean)
       });
-      await client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
+      client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
+      setFfmpeg(undefined);
+      setFfprobe(undefined);
+      setHostsDraft(undefined);
       await client.invalidateQueries({
         queryKey: [path, authSubjectId(user), user?.tenantId]
       });
@@ -372,58 +405,126 @@ function HostSettings() {
     }
   };
   return (
-    <section className="knowledge-host-settings" aria-label={copy('本机运行配置')}>
-      <h2 className="knowledge-speech-title">{copy('本机运行配置')}</h2>
-      <div className="knowledge-speech-form">
-        <div className="knowledge-speech-field">
-          <span>{copy('ffmpeg 路径')}</span>
-          <Input
-            value={ffmpeg}
-            maxLength={4096}
-            disabled={saving}
-            placeholder={copy('FFmpeg 可执行文件的绝对路径，留空不启用视频')}
-            onChange={(e) => setFfmpeg(e.target.value)}
-          />
-        </div>
-        <div className="knowledge-speech-field">
-          <span>{copy('ffprobe 路径')}</span>
-          <Input
-            value={ffprobe}
-            maxLength={4096}
-            disabled={saving}
-            placeholder={copy('FFprobe 可执行文件的绝对路径，与 ffmpeg 成对')}
-            onChange={(e) => setFfprobe(e.target.value)}
-          />
-        </div>
-        <div className="knowledge-speech-field">
-          <span>{copy('额外放行的域名')}</span>
-          <TextArea
-            rows={4}
-            value={hosts}
-            maxLength={16000}
-            disabled={saving}
-            placeholder={copy('每行一个公网主机名，例如图片 CDN 域名')}
-            onChange={(e) => setHosts(e.target.value)}
-          />
-        </div>
-        <small>
-          {copy(
-            '保存后立即生效，无需重启。域名只写主机名（不带 https:// 和路径）；内置来源域名无需填写。'
-          )}
-        </small>
-        {settings.isError ? <PlanLoadError retry={() => void settings.refetch()} /> : null}
-        {saved && !error ? (
-          <StatusNotice as="p" tone="success">
-            {copy('配置已保存。')}
-          </StatusNotice>
-        ) : null}
-        {error && <Alert type="error" title={error} />}
-        <div>
-          <SaveButton loading={saving} disabled={settings.isLoading} onClick={() => void save()}>
-            {copy('保存配置')}
-          </SaveButton>
-        </div>
-      </div>
+    <section className="knowledge-settings" aria-label={copy('本机运行配置')}>
+      <h2>{copy('本机运行配置')}</h2>
+      {settings.isLoading && (
+        <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />
+      )}
+      {settings.isError && (
+        <Alert
+          type="error"
+          title={copy('本机运行配置读取失败')}
+          action={
+            <Button type="text" onClick={() => void settings.refetch()}>
+              {copy('重试')}
+            </Button>
+          }
+        />
+      )}
+      {data && (
+        <>
+          <div className="knowledge-settings-fields">
+            <div className="knowledge-settings-field">
+              <label htmlFor={fieldId + '-ffmpeg'}>{copy('ffmpeg 路径')}</label>
+              <Input
+                id={fieldId + '-ffmpeg'}
+                value={ffmpeg}
+                maxLength={4096}
+                disabled={controlsDisabled}
+                placeholder={copy('FFmpeg 可执行文件的绝对路径，留空不启用视频')}
+                onChange={(e) => setFfmpeg(e.target.value)}
+              />
+            </div>
+            <div className="knowledge-settings-field">
+              <label htmlFor={fieldId + '-ffprobe'}>{copy('ffprobe 路径')}</label>
+              <Input
+                id={fieldId + '-ffprobe'}
+                value={ffprobe}
+                maxLength={4096}
+                disabled={controlsDisabled}
+                placeholder={copy('FFprobe 可执行文件的绝对路径，与 ffmpeg 成对')}
+                onChange={(e) => setFfprobe(e.target.value)}
+              />
+            </div>
+          </div>
+          <fieldset className="knowledge-network-settings">
+            <legend>{copy('配图 CDN 域名')}</legend>
+            <small id={fieldId + '-hosts-help'}>
+              {copy('额外放行的域名仅填写主机名。内置来源的配图域名已自动放行。')}
+            </small>
+            {hosts.length ? (
+              <ul className="knowledge-network-hosts">
+                {hosts.map((host) => (
+                  <li key={host}>
+                    <span>{host}</span>
+                    <Button
+                      type="text"
+                      danger
+                      icon={<Trash2 size={15} />}
+                      aria-label={copy('移除域名 {{v0}}', { v0: host })}
+                      disabled={controlsDisabled}
+                      onClick={() => setHostsDraft(hosts.filter((item) => item !== host))}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <small>{copy('尚未添加额外域名。')}</small>
+            )}
+            <div className="knowledge-network-add">
+              <Input
+                aria-label={copy('新增域名')}
+                aria-describedby={fieldId + '-hosts-help'}
+                value={hostInput}
+                maxLength={253}
+                disabled={controlsDisabled || hosts.length >= hostNetworkHostLimit}
+                placeholder="images.example.com"
+                status={hostError ? 'error' : undefined}
+                onChange={(e) => {
+                  setHostInput(e.target.value);
+                  setHostError('');
+                }}
+                onPressEnter={addHost}
+              />
+              <Button
+                variant="outlined"
+                icon={<Plus size={16} />}
+                disabled={
+                  controlsDisabled || !hostInput.trim() || hosts.length >= hostNetworkHostLimit
+                }
+                onClick={addHost}
+              >
+                {copy('添加域名')}
+              </Button>
+            </div>
+            {hostError && <Alert type="error" title={hostError} />}
+            {hosts.length >= hostNetworkHostLimit && (
+              <small>{copy('额外放行的域名最多可添加 64 个。')}</small>
+            )}
+          </fieldset>
+          {error && <Alert type="error" title={error} />}
+          <div className="knowledge-settings-actions">
+            <SaveButton
+              variant="solid"
+              loading={saving}
+              disabled={!dirty || !!hostInput.trim()}
+              onClick={() => void save()}
+            >
+              {copy('保存配置')}
+            </SaveButton>
+            {saved && !dirty && !error && (
+              <StatusNotice as="small" tone="success">
+                {copy('配置已保存。')}
+              </StatusNotice>
+            )}
+            {dirty && !saving && (
+              <StatusNotice as="small" tone="neutral">
+                {copy('有未保存的配置。')}
+              </StatusNotice>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -680,8 +781,8 @@ export function KnowledgePlanManager() {
               </div>
             </article>
           ))}
-          <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />
           <HostSettings />
+          <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />
         </>
       )}
       {addingSource && (
@@ -775,6 +876,11 @@ export function KnowledgePlanManager() {
                   >
                     {copy('删除')}
                   </Button>
+                  {!!source.imageHosts?.length && (
+                    <small className="knowledge-source-image-hosts">
+                      {copy('配图域名：{{v0}}', { v0: source.imageHosts.join(', ') })}
+                    </small>
+                  )}
                 </li>
               ))}
             </ul>

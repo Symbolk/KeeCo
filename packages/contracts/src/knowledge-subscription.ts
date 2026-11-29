@@ -17,12 +17,14 @@ export const subscriptionPlanSchema = subscriptionPlanFields.extend({
 });
 export const subscriptionPlanChoice = z.strictObject({ planId: id.optional() });
 export const knowledgeSessionConfig = z.strictObject({ plan: subscriptionPlanSchema.optional() });
+export const knowledgeSourceImageHosts = z.array(z.string().max(253)).max(30);
 export const knowledgeSourcePreview = z.object({
   listing: z.url(),
   articles: z
     .array(z.object({ title: z.string().min(1).max(180), url: z.url() }))
     .min(1)
-    .max(3)
+    .max(3),
+  imageHosts: knowledgeSourceImageHosts.optional()
 });
 export type KnowledgeSourcePreview = z.infer<typeof knowledgeSourcePreview>;
 export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
@@ -30,7 +32,7 @@ export type SubscriptionPlanDirectory = {
   sources: string[];
   plans: SubscriptionPlan[];
   videoAvailable: boolean;
-  customSources?: { id: string; name: string; listing: string }[];
+  customSources?: { id: string; name: string; listing: string; imageHosts?: string[] }[];
 };
 
 export function knowledgePlanSelection(

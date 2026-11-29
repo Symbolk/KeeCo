@@ -16,6 +16,7 @@ import { z } from 'zod';
 import type { HostBundle } from '@keeco/plugins/composition';
 import { materialize, realDirectory, type SkillSnapshot } from '../../skills/host/snapshots.js';
 import type { ProducerToolContext } from '../../../composition/producer-contracts.js';
+import { hostNetworkHostLimit, isPublicHost } from '../network-hosts.js';
 
 /** Host-level settings derived from config.yaml. FFmpeg/FFprobe and the extra CDN
  *  allowlist are deliberately absent: they live in SQLite and are edited on the
@@ -35,7 +36,6 @@ const modelTimeoutMs = '120000';
  *  page stays the single source of truth. */
 const hostSettingKeys = ['ffmpeg', 'ffprobe'] as const;
 const hostSettingsDomain = 'knowledge-subscription-host-settings';
-const hostNetworkHostLimit = 64;
 const hostPathPattern = /^[a-zA-Z0-9]:[\\/].+|\/.+$/;
 /** YAML override keys that no longer reach the live configuration. */
 const yamlIgnoredConfigurationKeys = ['ffmpeg', 'ffprobe', 'modelTimeoutMs'] as const;
@@ -47,10 +47,6 @@ const builtinImageHosts = [
   'static001.infoq.cn',
   'media001.geekbang.org'
 ] as const;
-
-export function isPublicHost(value: string) {
-  return /^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/i.test(value) && value.length <= 253;
-}
 
 /** A usable FFmpeg/FFprobe path: a regular file that exists right now. A missing
  *  file, a directory or an unreadable path all mean "not configured", so a path
@@ -349,8 +345,22 @@ export class KnowledgeSubscriptionHost {
           '无法读取这个栏目或订阅地址，请检查网址和网站访问状态。',
           422
         );
-      const parsed = knowledgeSourcePreview.safeParse({ listing, articles: result.articles });
-      if (parsed.success) return parsed.data;
+      const parsed = knowledgeSourcePreview.safeParse({
+        listing,
+        articles: result.articles,
+        imageHosts: result.imageHosts
+      });
+      if (parsed.success) {
+        const admitted = new Set([...this.networkHosts, new URL(listing).hostname]);
+        const imageHosts = (parsed.data.imageHosts ?? []).filter(
+          (host) => isPublicHost(host) && !admitted.has(host)
+        );
+        return {
+          listing,
+          articles: parsed.data.articles,
+          ...(imageHosts.length && { imageHosts })
+        };
+      }
     } catch (error) {
       if (error instanceof KnowledgeSubscriptionError) throw error;
       caller?.throwIfAborted();
@@ -459,9 +469,8 @@ export function knowledgeTools(
       resources: 'host',
       readOnlyBrowser: () => true,
       // Brief and video share the merged host list: built-in listings, image
-      // CDNs, operator networkHosts, and listing hosts of custom sources in
-      // the current plan. Video re-downloads deferred images through
-      // network.request and must see the same custom listing hosts as brief.
+      // CDNs, operator networkHosts, and listing and approved image hosts of
+      // the selected custom sources. Video reuses this scope for deferred images.
       ...(tool.name === 'knowledge.brief' || tool.name === 'knowledge.video'
         ? {
             networkHosts: networkHosts(),
@@ -474,7 +483,10 @@ export function knowledgeTools(
               const hosts = [
                 ...new Set([
                   ...networkHosts(),
-                  ...customSources.map((source) => new URL(source.listing).hostname)
+                  ...customSources.flatMap((source) => [
+                    new URL(source.listing).hostname,
+                    ...(source.imageHosts ?? [])
+                  ])
                 ])
               ];
               return {

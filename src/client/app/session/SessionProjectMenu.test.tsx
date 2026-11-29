@@ -230,23 +230,6 @@ it('can cancel removal and blocks duplicate moves while saving', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
-it('keeps resident history pinnable and renamable without offering forbidden project moves', async () => {
-  const { container } = wrap(
-    <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
-      <a href="/session/resident">KeeCo</a>
-    </SessionProjectMenu>
-  );
-  expect(container.querySelector('[draggable="true"]')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 的更多操作' }));
-  await screen.findByRole('menuitem', { name: '重命名会话' });
-  expect(screen.queryByRole('menuitem', { name: '添加到项目' })).toBeNull();
-  fireEvent.click(screen.getByRole('menuitem', { name: '置顶会话' }));
-  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
-    'resident'
-  ]);
-  expect(api.assign).not.toHaveBeenCalled();
-});
-
 it('deletes a session through the more menu after confirmation and refreshes lists', async () => {
   api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
   show();
@@ -297,18 +280,6 @@ it('unpins a deleted session so the pinned section drops it immediately', async 
   fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
   await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
   expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([]);
-});
-
-it('offers no delete entry for resident companion sessions', async () => {
-  wrap(
-    <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
-      <a href="/session/resident">KeeCo</a>
-    </SessionProjectMenu>
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 的更多操作' }));
-  await screen.findByRole('menuitem', { name: '重命名会话' });
-  expect(screen.queryByRole('menuitem', { name: '删除会话' })).toBeNull();
-  expect(api.remove).not.toHaveBeenCalled();
 });
 
 it('returns to the unselected start view when deleting the open session', async () => {

@@ -28,7 +28,6 @@ export interface DesktopApplication {
 }
 export const desktopApplications: DesktopApplication[] = (
   [
-    'kee',
     'whiteboard',
     'files',
     'knowledge',
@@ -118,8 +117,7 @@ export function applicationForLocation(
     if (application) return application;
   }
   let id = 'session';
-  if (pathname === '/kee') id = 'kee';
-  else if (pathname === '/projects') id = 'projects';
+  if (pathname === '/projects') id = 'projects';
   else if (pathname === '/settings') id = 'settings';
   else if (pathname === '/authorizations') id = 'settings';
   else if (pathname === '/whiteboards') id = 'whiteboard';

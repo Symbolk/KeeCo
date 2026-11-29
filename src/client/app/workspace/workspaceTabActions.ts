@@ -5,7 +5,7 @@ type Tab = { key: string; kind?: string };
 /** DSH keeps the sole guide; hiding the pane is a separate operation. */
 export function canCloseWorkspaceTab(tabs: Tab[], key: string) {
   const tab = tabs.find((item) => item.key === key);
-  return Boolean(tab && tab.kind !== 'kee' && !(tabs.length === 1 && tab.kind === 'start'));
+  return Boolean(tab && !(tabs.length === 1 && tab.kind === 'start'));
 }
 export function tabCloseTargets(tabs: Tab[], key: string, action: TabCloseAction) {
   const index = tabs.findIndex((tab) => tab.key === key);

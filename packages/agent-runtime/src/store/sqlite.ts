@@ -1300,9 +1300,6 @@ export class SqliteRunStore implements RunStore {
     // A local SQL snapshot cannot fence an external peer authorization authority.
     if (results[0]?.rows[0]?.['peer_access'] != null || parent.input.principal?.peerAccess)
       throw new Error('application_execution_subject_unavailable');
-    if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
-      for (const statement of this.sessions.companionStatements(parent))
-        results.push(await observe(statement));
     if (!this.sessions.interpretRevalidate(parent, results).ok)
       throw new SessionRunAdmissionError('session_input_unavailable');
     const context = parent.input.sessionContext!;
@@ -2961,8 +2958,6 @@ export class SqliteRunStore implements RunStore {
       const results = await this.database.transaction(statements);
       if (results[0]?.rows[0]?.['peer_access'] != null)
         throw new Error('application_execution_subject_unavailable');
-      if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
-        statements.push(...this.sessions.companionStatements(run));
       for (const statement of statements) {
         const result = await this.database.query(statement.sql, statement.params);
         if (!result.rows.length) {
@@ -3069,8 +3064,6 @@ export class SqliteRunStore implements RunStore {
         reason: 'peer_session_authorization_revoked',
         message: '远端会话授权已失效，已停止继续派发。'
       };
-    if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
-      results.push(...(await this.database.transaction(this.sessions.companionStatements(record))));
     const verdict = this.sessions.interpretRevalidate(record, results);
     if (!verdict.ok) return verdict;
     const context = record.input.sessionContext!;
@@ -3085,7 +3078,7 @@ export class SqliteRunStore implements RunStore {
       return {
         ok: false,
         reason: 'meeting_research_source_changed',
-        message: '会议依据或考拉跟进授权已变化。'
+        message: '会议依据或会后跟进授权已变化。'
       };
     return verdict;
   }

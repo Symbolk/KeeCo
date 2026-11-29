@@ -493,7 +493,7 @@ it('keeps document tools without exposing browser or computer controls on a host
   expect(screen.queryByRole('menuitem', { name: '电脑操作' })).toBeNull();
 });
 
-it('hides unavailable shortcuts for drafts and companion participant controls', async () => {
+it('hides unavailable shortcuts for drafts', async () => {
   const props = { onOpen: vi.fn(), onOpenFile: vi.fn() };
   const view = render(<SessionTabStart {...props} hasSession={false} />);
   expect(screen.queryByRole('button', { name: '收藏夹' })).toBeNull();
@@ -503,11 +503,11 @@ it('hides unavailable shortcuts for drafts and companion participant controls', 
   expect(screen.getAllByRole('button').every((button) => !button.hasAttribute('disabled'))).toBe(
     true
   );
-  view.rerender(<SessionTabStart {...props} hasSession personalCompanion />);
+  view.rerender(<SessionTabStart {...props} hasSession />);
   fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
+  expect(await screen.findByRole('menuitem', { name: '参与与权限' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem', { name: '目标与续行' }));
   expect(props.onOpen).toHaveBeenCalledWith('goals');
-  expect(screen.queryByRole('button', { name: '参与与权限' })).toBeNull();
 });
 
 it('releases drag interaction on cancellation, lost capture and full view without further resizing', () => {

@@ -18,6 +18,9 @@ it('ships Linkee Community under a fresh installation identity', async () => {
   const retired = '@keeco/plugins/lingji-community';
   expect(isWithdrawnBuiltinPackage(retired)).toBe(true);
   expect(storedBuiltinPackageName(retired)).toBe(retired);
+  expect(isWithdrawnBuiltinPackage('@keeco/h2h')).toBe(true);
+  expect(isWithdrawnBuiltinPackage('h2h')).toBe(true);
+  expect(isWithdrawnBuiltinPackage('keeco-h2h')).toBe(true);
 });
 
 it('reads an archived plugin declaration with a retired catalog section', async () => {

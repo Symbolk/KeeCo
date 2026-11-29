@@ -1,4 +1,3 @@
-import { personalDataOwnerRef, type PersonalDataOwner } from '@keeco/identity/portable';
 /**
  * US06 goal continuation: a goal produces CONTROLLED follow-on inputs only —
  * never a hidden loop, never a side channel around admission (contract §5.2,
@@ -82,8 +81,6 @@ export interface GoalCalendarDecision {
 export interface SessionGoalAuthorization {
   /** Non-secret trusted-host proof retained with the original human delegation. */
   localOwnerAuthentication?: LocalOwnerExecutionProof;
-  /** Captured by the trusted companion owner, never accepted from a goal request. */
-  companionPolicy?: PersonalDataOwner & { revision: number; continuous?: true };
   /** Retained user selections; reauthorized at each wake, never copied as a binding. */
   execution?: SessionGoalExecution;
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
@@ -435,13 +432,6 @@ export class SessionGoalContinuation {
   private readonly sessions: SessionService;
   private readonly now: () => Date;
   private readonly canWake: (goal: SessionGoalRecord) => boolean;
-  private readonly capturePolicy:
-    | ((
-        scope: SessionTenantScope,
-        actor: SessionActorRef,
-        sessionId: string
-      ) => Promise<SessionGoalAuthorization['companionPolicy']>)
-    | undefined;
 
   constructor(deps: {
     store: SessionStore;
@@ -451,11 +441,6 @@ export class SessionGoalContinuation {
     observeCalendar?: GoalCalendarObserver;
     /** Composition-owned residency selection; never supplied by a goal request. */
     canWake?: (goal: SessionGoalRecord) => boolean;
-    capturePolicy?: (
-      scope: SessionTenantScope,
-      actor: SessionActorRef,
-      sessionId: string
-    ) => Promise<SessionGoalAuthorization['companionPolicy']>;
   }) {
     this.observeCalendar = deps.observeCalendar;
     this.store = deps.store;
@@ -463,25 +448,7 @@ export class SessionGoalContinuation {
     this.sessions = deps.sessions;
     this.now = deps.now ?? (() => new Date());
     this.canWake = deps.canWake ?? (() => true);
-    this.capturePolicy = deps.capturePolicy;
     deps.sessions.attachGoals(this);
-  }
-
-  /** Refuse a natural goal before its objective is admitted, so nothing is saved that cannot run. */
-  async refuseLaunch(
-    scope: SessionTenantScope,
-    actor: SessionActorRef,
-    sessionId: string
-  ): Promise<string | null> {
-    if (!this.capturePolicy) return null;
-    try {
-      return (await this.capturePolicy(scope, actor, sessionId))
-        ? '分身会话的目标需要明确的续行配额，请改用带预算的目标。'
-        : null;
-    } catch (error) {
-      if (error instanceof SessionError) return error.message;
-      throw error;
-    }
   }
 
   /** A creation credential reserves its backend-issued identity. Old records
@@ -507,7 +474,6 @@ export class SessionGoalContinuation {
     sessionId: string,
     input: CreateGoalInput & {
       actor: SessionActorRef;
-      expectedCompanionPolicy?: PersonalDataOwner & { revision: number };
     }
   ): Promise<SessionGoalRecord> {
     const session = await this.store.getSession(scope, sessionId);
@@ -624,24 +590,6 @@ export class SessionGoalContinuation {
       : natural
         ? { ...recorded, taskMode: 'execute' as const }
         : recorded;
-    const companionPolicy = existing
-      ? existing.authorization?.companionPolicy
-      : await this.capturePolicy?.(scope, input.actor, sessionId);
-    if (
-      input.expectedCompanionPolicy &&
-      (!companionPolicy ||
-        JSON.stringify(personalDataOwnerRef(companionPolicy)) !==
-          JSON.stringify(personalDataOwnerRef(input.expectedCompanionPolicy)) ||
-        companionPolicy?.revision !== input.expectedCompanionPolicy.revision)
-    )
-      throw new SessionError(
-        'goal_authorization_required',
-        '分身授权在目标准备期间发生变化，请重试。'
-      );
-    if (watch && companionPolicy)
-      throw new SessionError('goal_authorization_required', '请在普通个人会话中创建日程跟进目标。');
-    if (natural && companionPolicy)
-      throw new SessionError('goal_authorization_required', '分身会话的目标需要明确的续行配额。');
     if (!existing && natural)
       await this.replaceNaturalGoals(scope, sessionId, input.actor.id, input.now);
     const goal =
@@ -653,7 +601,6 @@ export class SessionGoalContinuation {
           ...(localOwnerAuthentication
             ? { localOwnerAuthentication: structuredClone(localOwnerAuthentication) }
             : {}),
-          ...(companionPolicy ? { companionPolicy } : {}),
           principalId: input.actor.id,
           historyFromInputSeq: position.historyFromInputSeq,
           sourceInputSeq: sourceInput?.inputSeq ?? Math.max(1, position.historyFromInputSeq),
@@ -1009,10 +956,6 @@ export class SessionGoalContinuation {
       input.status === 'complete'
         ? { kind: 'user_confirmed', confirmedBy: actor.id, reportedAt: now.toISOString() }
         : null;
-    const companionPolicy =
-      input.status === 'active' ? await this.capturePolicy?.(scope, actor, sessionId) : undefined;
-    if (goal.authorization?.calendarWatch && companionPolicy)
-      throw new SessionError('goal_authorization_required', '日程跟进需要普通个人会话。');
     const revokedDecision =
       goal.authorization?.calendarDecision &&
       ['pending', 'admitted'].includes(goal.authorization.calendarDecision.phase) &&
@@ -1020,10 +963,7 @@ export class SessionGoalContinuation {
         ? { ...goal.authorization }
         : null;
     if (revokedDecision) delete revokedDecision.calendarDecision;
-    let authorization =
-      companionPolicy && goal.authorization
-        ? { ...goal.authorization, companionPolicy }
-        : revokedDecision;
+    let authorization = revokedDecision;
     // An explicit continue starts the stall and failure guards afresh.
     if (natural && goal.authorization) {
       authorization = { ...(authorization ?? goal.authorization) };

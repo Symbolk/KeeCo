@@ -8,6 +8,7 @@ import {
 import { attentionSql, attentionSessionsSql } from './attention.js';
 import { listedSessionSql } from './catalog-listing-sqlite.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 /**
  * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
  * the same ports as PgSessionStore over the desktop's single SQLite owner.
@@ -577,7 +578,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
             sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))'
           }
         ]);
-      // The companion pump pages through run-raised questions by ID within each session.
+      // Index pending question history using the original migration statement.
       if (version <= 4)
         await this.database.migrate('sessions', 5, [
           {
@@ -593,31 +594,155 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         await this.database.migrate('sessions', 6, [
           { sql: 'ALTER TABLE session_inputs ADD COLUMN queue_position INTEGER' }
         ]);
-      await this.database.migrate('sessions', 7, [
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_delegations_active_outbound_idx
+      if (version <= 7)
+        await this.database.migrate('sessions', 7, [
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_delegations_active_outbound_idx
           ON session_delegations (session_id, tenant_id)
           WHERE execution_scope IS NOT NULL AND state IN ('pending','dispatched')`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_delegations_active_local_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_delegations_active_local_idx
           ON session_delegations (session_id, tenant_id)
           WHERE execution_scope IS NULL AND state IN ('pending','dispatched')`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_controls_unsettled_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_controls_unsettled_idx
           ON session_controls (session_id, tenant_id, created_at)
           WHERE settled_at IS NULL AND intent IS NOT NULL AND result IS NOT NULL`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_events_session_type_event_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_events_session_type_event_idx
           ON session_events (session_id, type, event_id)`
-        },
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_events_session_type_seq_idx
+          },
+          {
+            sql: `CREATE INDEX IF NOT EXISTS session_events_session_type_seq_idx
           ON session_events (session_id, type, seq DESC)`
+          }
+        ]);
+      // Stop goals whose authorization was the retired companion policy. There is
+      // no reason column; the policy object stays in authorization as the record.
+      if (version <= 8)
+        await this.database.migrate('sessions', 8, [
+          {
+            sql: `UPDATE session_goals
+            SET status='stopped', next_wake=NULL, attention=NULL, revision=revision+1,
+                updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000
+            WHERE status IN ('active','paused')
+              AND json_valid(authorization)
+              AND json_type(authorization, '$.companionPolicy') IS NOT NULL
+              AND json_type(authorization, '$.companionPolicy') != 'null'`
+          }
+        ]);
+      // Preserve the input and its authorization evidence while removing it from delivery.
+      if (version <= 9)
+        await this.database.migrate('sessions', 9, [
+          {
+            sql: `UPDATE session_inputs
+            SET status='rejected', blocked_reason='companion_policy_retired',
+                updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000
+            WHERE kind<>'context' AND status IN ('queued','accepted','attached')
+              AND json_type(CASE WHEN json_valid(authority_ceiling) THEN authority_ceiling END,
+                            '$.companionPolicy')='object'`
+          }
+        ]);
+      // Early automatic greetings did not carry a companion policy stamp.
+      await this.database.migrate('sessions', 10, [
+        {
+          sql: `UPDATE session_inputs
+            SET status='rejected', blocked_reason='companion_greeting_retired',
+                updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000
+            WHERE actor_type='service' AND kind<>'context'
+              AND status IN ('queued','accepted','attached')
+              AND json_extract(CASE WHEN json_valid(authority_ceiling) THEN authority_ceiling END,
+                               '$.trigger')='companion-greeting'`
         }
       ]);
+      // Hosts with the Run ledger use the existing Session execution fence to
+      // invalidate old bindings while keeping their inputs, results and receipts.
+      const runLedger = await this.database.query(
+        "SELECT 1 FROM keeco_schema_versions WHERE domain='agent-runtime'"
+      );
+      if (runLedger.rows.length)
+        await applyDomainMigrations(this.database, 'session-companion-run-retirement', [
+          {
+            version: 1,
+            statements: [
+              {
+                sql: `UPDATE agent_runs AS r
+              SET session_stop_epoch=NULL
+              WHERE r.session_stop_epoch IS NOT NULL
+                AND EXISTS (
+                  SELECT 1 FROM session_inputs i
+                  WHERE i.session_id=r.session_id AND i.tenant_id=r.tenant_id
+                    AND i.input_seq=CASE WHEN json_valid(r.input) THEN COALESCE(
+                      json_extract(r.input, '$.sessionContext.answeringInputSeq'),
+                      json_extract(r.input, '$.sessionContext.sourceInputSeq')
+                    ) END
+                    AND json_type(CASE WHEN json_valid(i.authority_ceiling) THEN i.authority_ceiling END,
+                                  '$.companionPolicy')='object'
+                )`
+              }
+            ]
+          },
+          {
+            version: 2,
+            statements: [
+              {
+                sql: `UPDATE agent_runs AS r
+                  SET session_stop_epoch=NULL
+                  WHERE r.session_stop_epoch IS NOT NULL
+                    AND EXISTS (
+                      SELECT 1 FROM session_inputs i
+                      WHERE i.session_id=r.session_id AND i.tenant_id=r.tenant_id
+                        AND i.actor_type='service'
+                        AND i.input_seq=CASE WHEN json_valid(r.input) THEN COALESCE(
+                          json_extract(r.input, '$.sessionContext.answeringInputSeq'),
+                          json_extract(r.input, '$.sessionContext.sourceInputSeq')
+                        ) END
+                        AND json_extract(CASE WHEN json_valid(i.authority_ceiling) THEN i.authority_ceiling END,
+                                         '$.trigger')='companion-greeting'
+                    )`
+              }
+            ]
+          },
+          {
+            version: 3,
+            statements: [
+              {
+                sql: `UPDATE agent_runs AS r
+                  SET session_stop_epoch=NULL
+                  WHERE r.session_stop_epoch IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM session_delegations d
+                    WHERE d.tenant_id=r.tenant_id AND d.session_id=r.session_id
+                      AND (d.child_run_id=r.id OR (d.child_run_id IS NULL
+                        AND d.parent_run_id=r.parent_run_id
+                        AND r.idempotency_key='delegation:' || d.id))
+                      AND json_type(CASE WHEN json_valid(d.authority_ceiling) THEN d.authority_ceiling END,
+                                    '$.companionPolicy')='object'
+                  )`
+              },
+              {
+                sql: `UPDATE session_delegations
+                  SET state='canceled', updated_at=CAST(strftime('%s','now') AS INTEGER) * 1000
+                  WHERE state IN ('pending','dispatched','waiting_question','awaiting_resolution')
+                    AND json_type(CASE WHEN json_valid(authority_ceiling) THEN authority_ceiling END,
+                                  '$.companionPolicy')='object'`
+              },
+              {
+                sql: `UPDATE session_delegation_resources AS r
+                  SET released_at=CAST(strftime('%s','now') AS INTEGER) * 1000
+                  WHERE r.released_at IS NULL AND EXISTS (
+                    SELECT 1 FROM session_delegations d
+                    WHERE d.id=r.delegation_id AND d.tenant_id=r.tenant_id AND d.session_id=r.session_id
+                      AND d.state='canceled'
+                      AND json_type(CASE WHEN json_valid(d.authority_ceiling) THEN d.authority_ceiling END,
+                                    '$.companionPolicy')='object'
+                  )`
+              }
+            ]
+          }
+        ]);
       await this.database.migrate('session-import-origin', 1, [
         {
           sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'

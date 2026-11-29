@@ -20,7 +20,6 @@ import {
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { callBuiltinMcp } from './builtin-mcp.js';
 import type { IntentRouterService } from '@keeco/intent-router';
-import { type H2hService } from '@keeco/h2h';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
@@ -39,7 +38,6 @@ export interface NativeSessionCapabilities {
     Record<string, import('./run-evidence.js').RunEvidenceAuthorizer['authorize']>
   >;
   management?: import('@keeco/plugins/work-management').WorkManagement;
-  h2h?: H2hService;
   intentRouter?: IntentRouterService;
   automations?: ReturnType<typeof import('@keeco/automation').createSessionAutomationTools>;
   attachments?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['attachments']>;
@@ -781,16 +779,6 @@ export class NativeAgentTools implements ExecutionTarget {
       )
         throw new Error(invalid);
     };
-    const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
-    if (
-      h2h &&
-      current.input.sessionContext &&
-      (await h2h.isSession(current.input.sessionContext.sessionId))
-    ) {
-      await h2h.execution.assertTool(current, id);
-      if (id === 'memory.write' && arguments_['scope'] !== 'personal')
-        throw new Error('h2h_personal_memory_only');
-    }
     const controller = new AbortController();
     this.controllers.add(controller);
     const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -874,16 +862,6 @@ export class NativeAgentTools implements ExecutionTarget {
       const { run, call } = await resolveBoundToolCall(this.options.store, command);
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
-      const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
-      if (
-        h2h &&
-        run.input.sessionContext &&
-        (await h2h.isSession(run.input.sessionContext.sessionId))
-      ) {
-        await h2h.execution.assertTool(run, tool.id);
-        if (tool.id === 'memory.write' && input['scope'] !== 'personal')
-          throw new Error('h2h_personal_memory_only');
-      }
       const output = await withAgentBindingUse(
         run.binding,
         this.options.withBindingCommitGuard,

@@ -74,8 +74,7 @@ export function ConnectionConfirmation({
         'account-connection',
         'local-peer-connections',
         'connections-view',
-        'peer-session-navigation',
-        'kee-remote-sessions'
+        'peer-session-navigation'
       ].map((key) => client.invalidateQueries({ queryKey: [key] }))
     );
     await client.invalidateQueries({

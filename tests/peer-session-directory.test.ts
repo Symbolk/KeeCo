@@ -31,12 +31,6 @@ it('deduplicates alternate routes without inventing a union of grant permissions
   expect(reader.sessions[0]!.actions).toEqual(['read', 'approval.respond']);
 });
 
-it('retains separate Kee grants and their original routes', () => {
-  const a = group(['kee.read']),
-    b = group(['kee.sync']);
-  expect(mergeDirectoryGroups([a, b], true)[0]!.sessions).toEqual([...a.sessions, ...b.sessions]);
-});
-
 it('does not turn an unreadable route into an empty or complete directory', () => {
   const ready = group(['read']);
   const failed = {

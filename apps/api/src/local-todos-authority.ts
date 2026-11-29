@@ -10,7 +10,7 @@ const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, todoPublicMessage: message });
 /** Same device authorization and installation/policy commit authorities as other builtins. */
 export function localTodosAuthority(options: {
-  plugin(): LocalPluginAuthority;
+  plugin(): Pick<LocalPluginAuthority, 'resolve' | 'assert' | 'withCommit'>;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner: () => Promise<{
     ownerId: string;

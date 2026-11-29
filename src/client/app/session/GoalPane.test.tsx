@@ -10,7 +10,6 @@ const api = vi.hoisted(() => ({
   controlSessionGoal: vi.fn()
 }));
 vi.mock('./sessionApi', () => api);
-vi.mock('../settings/CompanionGoalCloud', () => ({ CompanionGoalCloud: () => null }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
 const goal: SessionGoalView = {
   id: 'goal',
@@ -74,25 +73,6 @@ it('creates a natural goal from the objective alone, without limits or an interv
   expect(body).not.toHaveProperty('quota');
   expect(body).not.toHaveProperty('continuationPolicy');
 });
-it('keeps budget fields only for a session that runs goals with an explicit budget', async () => {
-  render(<GoalPane {...props} budgeted />);
-  screen.getByRole('region', { name: '目标续行' });
-  await screen.findByText(/还没有持续目标/);
-  expect(screen.getByRole('heading', { name: '持续目标' })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('目标内容'), { target: { value: '检查项目' } });
-  fireEvent.change(screen.getByLabelText('目标内容'), { target: { value: '检查项目' } });
-  fireEvent.change(screen.getByLabelText('模型 Token 上限（可选）'), {
-    target: { value: '200000' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '开启目标' }));
-  await waitFor(() => expect(api.createSessionGoal).toHaveBeenCalledTimes(1));
-  expect(api.createSessionGoal.mock.calls[0][1]).toMatchObject({
-    draftId: 'server-id',
-    creationToken: 'server-issued-creation-token',
-    objective: '检查项目',
-    quota: { maxWakes: 3, maxElapsedMs: 3_600_000, maxTokens: 200000 }
-  });
-});
 it('titles the natural form as a plain goal', async () => {
   render(<GoalPane {...props} />);
   screen.getByRole('region', { name: '目标' });
@@ -100,32 +80,6 @@ it('titles the natural form as a plain goal', async () => {
   expect(screen.queryByRole('heading', { name: '持续目标' })).toBeNull();
 });
 
-it('uses bounded companion defaults, preserves the draft on refresh and keeps stop available while disabled', async () => {
-  const view = render(<GoalPane {...props} companion />);
-  await screen.findByText(/还没有持续目标/);
-  fireEvent.change(screen.getByLabelText('目标内容'), { target: { value: '持续检查项目' } });
-  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));
-  await waitFor(() => expect(api.listSessionGoals).toHaveBeenCalledTimes(2));
-  expect((screen.getByLabelText('目标内容') as HTMLTextAreaElement).value).toBe('持续检查项目');
-  fireEvent.click(screen.getByRole('button', { name: '开启目标' }));
-  await waitFor(() => expect(api.createSessionGoal).toHaveBeenCalledTimes(1));
-  expect(api.createSessionGoal.mock.calls[0][1]).toMatchObject({
-    quota: { maxWakes: 3, maxElapsedMs: 3600000 },
-    continuationPolicy: { intervalMs: 600000, maxWakes: 3 }
-  });
-  expect(api.createSessionGoal.mock.calls[0][1].quota.maxTokens).toBeUndefined();
-  api.listSessionGoals.mockResolvedValue({ goals: [goal] });
-  view.rerender(<GoalPane {...props} companion paused revision={2} />);
-  await screen.findByText(goal.objective);
-  expect(screen.getByRole('button', { name: '开启目标' }).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '停止目标' }));
-  await waitFor(() =>
-    expect(api.controlSessionGoal).toHaveBeenCalledWith('session', 'goal', {
-      expectedRevision: 3,
-      status: 'stopped'
-    })
-  );
-});
 it('restores a pending natural goal after a lost response and retries the same content', async () => {
   api.createSessionGoal.mockRejectedValueOnce(Error('网络断开'));
   const view = render(<GoalPane {...props} />);
@@ -144,27 +98,6 @@ it('restores a pending natural goal after a lost response and retries the same c
   await waitFor(() => expect(api.createSessionGoal).toHaveBeenCalledTimes(2));
   expect(api.createSessionGoal.mock.calls[1][1]).toEqual(original);
   expect((screen.getByLabelText('目标内容') as HTMLTextAreaElement).value).toBe('');
-  expect(api.createSessionDraft).toHaveBeenCalledTimes(1);
-});
-it('restores the exact pending cap after a lost response and retries without another credential', async () => {
-  api.createSessionGoal.mockRejectedValueOnce(Error('网络断开'));
-  const view = render(<GoalPane {...props} budgeted />);
-  fireEvent.change(screen.getByLabelText('目标内容'), { target: { value: '持久任务' } });
-  fireEvent.change(screen.getByLabelText('模型 Token 上限（可选）'), {
-    target: { value: '320000' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '开启目标' }));
-  await screen.findByText('网络断开');
-  const original = api.createSessionGoal.mock.calls[0][1];
-  view.unmount();
-  render(<GoalPane {...props} budgeted />);
-  await screen.findByRole('button', { name: '重试原配置' });
-  expect((screen.getByLabelText('模型 Token 上限（可选）') as HTMLInputElement).value).toBe(
-    '320000'
-  );
-  fireEvent.click(screen.getByRole('button', { name: '重试原配置' }));
-  await waitFor(() => expect(api.createSessionGoal).toHaveBeenCalledTimes(2));
-  expect(api.createSessionGoal.mock.calls[1][1]).toEqual(original);
   expect(api.createSessionDraft).toHaveBeenCalledTimes(1);
 });
 it('controls the revision shown and does not offer resume after exhaustion', async () => {

@@ -60,7 +60,6 @@ import {
   type RunRecord,
   type SqliteStoreDatabase
 } from '@keeco/agent-runtime';
-import { companionBindingAllowed } from '@keeco/contracts';
 import type { SqliteValue } from '@keeco/storage';
 import {
   AcceptRunInputRefusalError,
@@ -241,9 +240,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     const row = (
       await this.database.query(
         `SELECT tenant_id, workspace_id, session_id, session_stop_epoch, run_role, idempotency_key,
-                input, binding,
-                EXISTS(SELECT 1 FROM session_aliases a
-                  WHERE a.session_id = agent_runs.session_id AND a.source_kind = 'personal-companion') AS h2h
+                input, binding
          FROM agent_runs WHERE id = ?`,
         [runId]
       )
@@ -257,7 +254,6 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           idempotency_key: string;
           input: string;
           binding: string | null;
-          h2h: number;
         }
       | undefined;
     const denied = (reason: string) => ({
@@ -268,23 +264,6 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     if (!row) return denied('run_missing');
     // Non-Session business runs keep their existing binding policy.
     if (!row.session_id) return { ok: true };
-    const binding = parseJson<RunRecord['binding']>(row.binding);
-    if (row.h2h) {
-      const context = (JSON.parse(row.input) as RunRecord['input']).sessionContext;
-      const facts = (
-        await this.database.query(
-          `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS owner_id,
- (SELECT h.owner_id FROM host_owner_legacy_accounts l JOIN host_owners h ON h.owner_id=l.owner_id
-  JOIN sessions s ON s.id=a.session_id AND s.tenant_id=h.tenant_id AND s.owner_id=h.owner_user_id
-  WHERE l.account_id=json_extract(i.authority_ceiling,'$.companionPolicy.accountId') AND h.owner_id=a.source_id) AS legacy_owner_id
- FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=?
- LEFT JOIN companion_settings c ON c.owner_id=a.source_id
- WHERE a.session_id=? AND a.source_kind='personal-companion'`,
-          [context?.answeringInputSeq ?? context?.sourceInputSeq ?? -1, row.session_id]
-        )
-      ).rows[0];
-      if (!companionBindingAllowed(binding, facts)) return denied('companion_policy_changed');
-    }
     const input = JSON.parse(row.input) as RunRecord['input'];
     const principal = input.principal;
     const context = input.sessionContext;

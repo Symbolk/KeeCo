@@ -13,7 +13,7 @@ const actor = {
   id: 'user',
   authorityCeiling: { tenantId: 'tenant', workspaceId: 'workspace' }
 };
-function harness(h2h = false) {
+function harness() {
   const runStore = new InMemoryRunStore();
   const runs = new AgentRunService({
     store: runStore,
@@ -40,8 +40,7 @@ function harness(h2h = false) {
     namedSkill,
     catalogDelegates,
     externalAgents: { require: async () => {} },
-    resolveAgent: async () => ({ agentId: 'agent', installationId: 'installed-agent' }),
-    h2h: { isSession: async () => h2h }
+    resolveAgent: async () => ({ agentId: 'agent', installationId: 'installed-agent' })
   });
   return { port, defaults, prepare, namedSkill, catalogDelegates };
 }
@@ -105,14 +104,13 @@ it('still publishes queued workspace skill discovery while skipping host default
   expect(h.catalogDelegates).toHaveBeenCalledOnce();
   expect(h.defaults).not.toHaveBeenCalled();
 });
-for (const lane of ['external', 'agent', 'companion', 'service'] as const) {
+for (const lane of ['external', 'agent', 'service'] as const) {
   it(`does not add ordinary defaults to the ${lane} lane`, async () => {
-    const h = harness(lane === 'companion');
+    const h = harness();
     await h.port.preflight({
       ...input,
       ...(lane === 'external' ? { externalAgent: 'codex' as const } : {}),
       ...(lane === 'agent' ? { agentId: 'agent' } : {}),
-      ...(lane === 'companion' ? { sessionId: 'companion' } : {}),
       ...(lane === 'service' ? { actor: { ...actor, type: 'service' as const } } : {})
     });
     expect(h.defaults).not.toHaveBeenCalled();

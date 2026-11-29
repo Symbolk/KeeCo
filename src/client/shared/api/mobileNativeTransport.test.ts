@@ -273,7 +273,7 @@ describe('mobile native transport activation', () => {
         : resultEnvelope(key, { groups: [] })
     );
     const deviceId = '019a1234-0000-7000-8000-000000000201';
-    for (const input of [{ devicesOnly: true }, { deviceId }, { deviceId, kee: true }]) {
+    for (const input of [{ devicesOnly: true }, { deviceId }] as const) {
       const response = await handleMobileNativeApiRequest(
         'POST',
         '/api/v1/connectors/devices/lan/sessions-list',
@@ -287,13 +287,18 @@ describe('mobile native transport activation', () => {
       });
     }
     const count = calls.length;
-    const invalid = await handleMobileNativeApiRequest(
-      'POST',
-      '/api/v1/connectors/devices/lan/sessions-list',
-      undefined,
-      { deviceId: 'wrong', accountId: deviceId }
-    );
-    expect(invalid?.status).toBe(503);
+    for (const input of [
+      { deviceId: 'wrong', accountId: deviceId },
+      { deviceId, kee: true }
+    ]) {
+      const invalid = await handleMobileNativeApiRequest(
+        'POST',
+        '/api/v1/connectors/devices/lan/sessions-list',
+        undefined,
+        input
+      );
+      expect(invalid?.status).toBe(503);
+    }
     expect(calls.length).toBe(count);
   });
 

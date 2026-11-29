@@ -26,7 +26,6 @@ import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
 import { BoundSessionEntry } from './session-entry.js';
 import { createSkillEvaluationComposition } from './skill-evaluation.js';
-import { createH2hPlugin } from '@keeco/h2h';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/interactions';
@@ -436,7 +435,6 @@ export interface ExecutionWorkerOptions {
    * the next tick; it never fails the dispatch pass itself.
    */
   afterRunPass?: (lane: {
-    h2h: import('@keeco/h2h').H2hService;
     service: AgentRunService;
     resolveAgent?: ReturnType<typeof createSessionAgentResolver>;
     documents: Pick<DocumentStore, 'readDocument'>;
@@ -1605,7 +1603,6 @@ async function composeExecutionWorkerWithPool(
   )
     .isolate('agentRuns')
     .isolate('agentDriver')
-    .isolate('h2h')
     .isolate('intentRouter')
     .isolate('genui');
   const contextConfig = agentContextConfigSchema.parse(config.runtime.context);
@@ -1655,9 +1652,6 @@ async function composeExecutionWorkerWithPool(
     todoOwner = () => todoScope.get('personalTodos');
     contextOwner.effect(() => () => fiber.dispose(), registration.name);
   }
-  const h2hProvider = contextOwner.plugin(createH2hPlugin(pool, scope.workspaceId));
-  await h2hProvider;
-  const h2h = h2hProvider.ctx.h2h;
   const intentProvider = contextOwner.plugin(createIntentRouterPlugin(pool));
   await intentProvider;
   const intentRouter = intentProvider.ctx.intentRouter;
@@ -1692,10 +1686,6 @@ async function composeExecutionWorkerWithPool(
     }
   }
   if (!options.trustedLocal) {
-    contextOwner.effect(
-      () => agentContextService.addContributor(h2h.context),
-      'worker-personal-companion'
-    );
     contextOwner.effect(
       () =>
         agentContextService.addContributor(
@@ -2228,9 +2218,8 @@ async function composeExecutionWorkerWithPool(
       : {}),
     runStore,
     workspaceId: scope.workspaceId,
-    h2h,
     nativeTools: nativeToolIds
-      .filter((id) => !['research.fetch', 'report.html', 'session.continuation'].includes(id))
+      .filter((id) => !['research.fetch', 'report.html'].includes(id))
       .concat(discoveredProductTools.ids),
     serviceToolScope: meetingServiceToolScope,
     documentReferenceTools: discoveredProductTools.documentReferenceTools,
@@ -2405,7 +2394,6 @@ async function composeExecutionWorkerWithPool(
           nativeSessionStore
         ).reconcile(scope, id)
     }),
-    h2h,
     intentRouter,
     // Phase 3 file workspace: same store, same per-call ownership rechecks as
     // the API process.
@@ -2623,7 +2611,6 @@ async function composeExecutionWorkerWithPool(
           if (options.afterRunPass) {
             try {
               await options.afterRunPass({
-                h2h,
                 service,
                 documents: documentHost.store,
                 verifyDocumentReferences,

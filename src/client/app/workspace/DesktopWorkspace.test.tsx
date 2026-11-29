@@ -255,7 +255,7 @@ it('keeps one startup skeleton until the first home and visible history reads bo
   expect(screen.getByRole('link', { name: '已有会话' })).toBeTruthy();
 });
 
-it('opens project management below Kee as its own retained surface', async () => {
+it('opens project management as its own retained surface', async () => {
   setup();
   const rail = await screen.findByRole('navigation', { name: '主导航' });
   const entries = rail.querySelectorAll('.workspace-rail-primary > a');
@@ -263,7 +263,7 @@ it('opens project management below Kee as its own retained surface', async () =>
     Array.from(entries)
       .slice(0, 3)
       .map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页', 'Kee', '项目']);
+  ).toEqual(['主页', '项目', '资料']);
   fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
   await screen.findByLabelText('项目草稿');
   expect(

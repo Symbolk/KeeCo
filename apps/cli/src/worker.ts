@@ -1,6 +1,3 @@
-import { CompanionNotifications, createCompanionWebPush } from '@keeco/h2h';
-import { SecretsBox } from '@keeco/secrets';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { meetingServiceFirstInputTools, meetingServiceToolScope } from '@keeco/plugins/meeting';
 import { readResourceIdentity } from '@keeco/identity';
@@ -475,7 +472,6 @@ export async function workerCommand(
   let workerSessionLanes: {
     scheduler: SessionScheduler;
     goals: SessionGoalContinuation;
-    notifications: CompanionNotifications;
     delegationPump: SessionDelegationPump;
     surfaces: GenuiSurfacePort;
     repairDocuments: () => Promise<number>;
@@ -490,21 +486,6 @@ export async function workerCommand(
     // Session admission to a fully assembled peer instead of consuming input.
     if (!lane.resolveAgent) return;
     if (!workerSessionLanes) {
-      if (config.notificationPush && (!config.secrets || config.secrets.allowDevFallback))
-        throw new Error('Web Push requires a managed encryption key');
-      const companionPush =
-        config.notificationPush && config.secrets
-          ? await createCompanionWebPush({
-              pool: bootstrapPool,
-              config: config.notificationPush,
-              cipher: new SecretsBox({
-                ...(config.secrets.masterKey ? { masterKey: config.secrets.masterKey } : {}),
-                previousMasterKeys: config.secrets.previousMasterKeys,
-                allowDevFallback: false
-              }),
-              readable: (actor, sessionId) => lane.h2h.read(actor, sessionId)
-            })
-          : null;
       const store = new PgSessionStore(bootstrapPool);
       const meetingContext = createMeetingContextReader({
         sessions: store,
@@ -537,7 +518,6 @@ export async function workerCommand(
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
-        h2h: lane.h2h,
         sessionNotices: async (principal, sessionId) => {
           if (principal.subject.kind !== 'user') return [];
           const identity = await readResourceIdentity(bootstrapPool!, {
@@ -898,22 +878,7 @@ export async function workerCommand(
         goals: new SessionGoalContinuation({
           store,
           goals: store,
-          sessions,
-          canWake: (goal) =>
-            !goal.authorization?.companionPolicy ||
-            !config.companionWorkerAuthority ||
-            config.companionWorkerAuthority === config.runtime.authority,
-          capturePolicy: (scope, actor, sessionId) =>
-            lane.h2h.execution.captureGoal(
-              { tenantId: scope.tenantId, userId: actor.id },
-              sessionId
-            )
-        }),
-        notifications: CompanionNotifications.postgres(bootstrapPool, {
-          ...(companionPush ? { push: companionPush } : {}),
-          notifications: new NotificationService(new PgNotificationStore(bootstrapPool)),
-          readable: (actor, sessionId) => lane.h2h.read(actor, sessionId),
-          onError: (error) => observeFailure('companion_notification.delivery_failed', '', error)
+          sessions
         }),
         delegationPump: new SessionDelegationPump({
           delegations,
@@ -926,26 +891,9 @@ export async function workerCommand(
     }
     // Notification failures cannot stop goal execution, and executor recovery failures
     // cannot prevent an already durable result from notifying its owner.
-    try {
-      await workerSessionLanes.notifications.pump();
-    } catch {
-      console.error(
-        JSON.stringify({
-          layer: 'L3',
-          component: 'notifications',
-          name: 'companion_notification.sweep_failed'
-        })
-      );
-    }
     await workerSessionLanes.repairDocuments();
     await workerSessionLanes.delivery?.recoverPending();
     await workerSessionLanes.scheduler.pump();
-    if (config.companionWorkerAuthority === config.runtime.authority)
-      await bootstrapPool.query(
-        `INSERT INTO companion_worker_presence(authority,seen_at) VALUES($1,now())
-        ON CONFLICT(authority) DO UPDATE SET seen_at=excluded.seen_at`,
-        [config.runtime.authority]
-      );
     const woken = await workerSessionLanes.goals.wakeDue();
     for (const outcome of woken) {
       if (outcome.outcome === 'error') {

@@ -1,9 +1,5 @@
 import { withSessionProcess } from '@keeco/session/process-projection';
-import { defaultCompanionSettings, externalAgentProviderSchema } from '@keeco/contracts';
-import { CompanionNotifications } from '@keeco/h2h';
-import { SqliteNotificationStore } from '@keeco/notification-service';
-import { PersistentCompanionSettings } from '../apps/api/src/companion-settings.js';
-import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { externalAgentProviderSchema } from '@keeco/contracts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -653,8 +649,8 @@ describe('restart re-entrancy', () => {
     expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
   });
 
-  it('refuses to reopen a v8 sessions database with the v7 runtime', async () => {
-    await database.migrate('sessions', 8, [
+  it('refuses to reopen a v11 sessions database with the v10 runtime', async () => {
+    await database.migrate('sessions', 11, [
       { sql: 'CREATE TABLE future_session_data(id TEXT PRIMARY KEY)' }
     ]);
     await database.close();
@@ -714,44 +710,6 @@ describe('restart re-entrancy', () => {
       [{ question_id: questionId, status: 'asked' }]
     );
   });
-});
-
-it('uses the pending-question index for the companion notification sweep over answered history', async () => {
-  const { tenantId, userId, ownerId } = await ensureTestLocalOwner(database);
-  const sessionId = newEntityId();
-  await create(sessionId, {
-    tenantId,
-    ownerId: userId,
-    aliases: [{ sourceKind: 'personal-companion', sourceId: ownerId }]
-  });
-  const settings = await PersistentCompanionSettings.sqlite(database);
-  await settings.save(ownerId, { expectedRevision: 0, settings: defaultCompanionSettings() });
-  await SqliteNotificationStore.open(database);
-  await database.query(
-    `INSERT INTO session_questions
-     (tenant_id,session_id,question_id,question,blocking,status,asked_by_run,created_at)
-     SELECT ?,?,value,'History','none','answered',?,0 FROM json_each(?)`,
-    [
-      tenantId,
-      sessionId,
-      newEntityId(),
-      JSON.stringify(Array.from({ length: 1000 }, () => newEntityId()))
-    ]
-  );
-
-  const queries = vi.spyOn(database, 'query');
-  await CompanionNotifications.sqlite(database, {
-    notifications: { create: vi.fn() },
-    readable: vi.fn(),
-    onError: vi.fn()
-  }).pump();
-  const scan = queries.mock.calls.find(([sql]) => /\bsession_questions\b/i.test(sql));
-  expect(scan).toBeDefined();
-  const [sql, params] = scan!;
-  const plan = await database.query(`EXPLAIN QUERY PLAN ${sql}`, params);
-  expect(plan.rows.map((row) => row['detail'])).toContainEqual(
-    expect.stringMatching(/\bUSING (?:COVERING )?INDEX session_questions_companion_pending_idx\b/i)
-  );
 });
 
 it('rebuilds a terminal extension checkpoint from SQLite after its definition is unloaded', async () => {

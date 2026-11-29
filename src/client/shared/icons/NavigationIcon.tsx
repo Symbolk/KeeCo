@@ -20,7 +20,6 @@ export type NavigationIconName =
   | 'favorites'
   | 'help'
   | 'home'
-  | 'kee'
   | 'knowledge'
   | 'light'
   | 'local-files'

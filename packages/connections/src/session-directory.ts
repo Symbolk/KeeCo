@@ -7,7 +7,7 @@ export function directoryFailure(error: unknown): PeerSessionDirectoryGroup['sta
     : 'unavailable';
 }
 
-export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[], kee = false) {
+export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[]) {
   const result = new Map<string, PeerSessionDirectoryGroup>();
   const rank = (actions: string[]) =>
     Number(actions.includes('input.submit')) * 100 + actions.length;
@@ -18,11 +18,7 @@ export function mergeDirectoryGroups(groups: PeerSessionDirectoryGroup[], kee = 
       continue;
     }
     for (const session of group.sessions) {
-      const index = previous.sessions.findIndex(
-        (item) =>
-          item.id === session.id &&
-          (!kee || (item.grantId === session.grantId && item.pairingId === session.pairingId))
-      );
+      const index = previous.sessions.findIndex((item) => item.id === session.id);
       // Select one actual grant; combining permissions would invent authority.
       if (index < 0) previous.sessions.push(session);
       else if (rank(session.actions) > rank(previous.sessions[index]!.actions))

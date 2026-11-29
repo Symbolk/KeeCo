@@ -203,8 +203,7 @@
     overflow: visible;
     padding: 0;
   }
-  .mobile-home-list .sess-history-tools,
-  .mobile-home-list .sess-companion-session {
+  .mobile-home-list .sess-history-tools {
     display: none;
   }
   .mobile-home-list .sess-project-heading {

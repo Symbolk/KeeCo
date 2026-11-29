@@ -98,7 +98,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
     // A03's session-log tables (migrations-sqlite/0001, verbatim), plus the
-    // minimal projection of A03's session_aliases its h2h probe reads. The
+    // minimal projection of A03's session_aliases its agent-execution lookup reads. The
     // deployed owner file carries both domains; revalidateRun's EXISTS on
     // session_aliases resolves at prepare time even for non-session runs, so
     // the table must exist or the port fails closed (by design).

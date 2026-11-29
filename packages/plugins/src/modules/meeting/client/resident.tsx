@@ -12,7 +12,6 @@ import {
 } from 'react';
 import { useAuth } from '@keeco/shared/auth';
 import { useUnifiedMeeting as useMeetingOwner, type UnifiedMeeting } from './useUnifiedMeeting';
-import { publishCompanionMeetings } from './activity';
 
 type Entry = { sessionId: string; consumers: number; value?: UnifiedMeeting };
 const needsAttention = (value: UnifiedMeeting | undefined) =>
@@ -99,45 +98,15 @@ const MeetingOwner = memo(function MeetingOwner({
 
 function OwnedMeetings({
   subjectId,
-  actor,
   store,
   children
 }: {
   subjectId: string;
-  actor: string;
   store: MeetingOwners;
   children: ReactNode;
 }) {
   const [context] = useState(() => ({ store, subjectId }));
   useSyncExternalStore(store.subscribe, store.snapshot);
-  useEffect(() => {
-    const publisher = publishCompanionMeetings(actor, () =>
-      [...store.entries.values()].flatMap(({ sessionId, value }) => {
-        const captureId = value?.record?.captureId;
-        if (!value || !captureId || (!value.blocked && !needsAttention(value))) return [];
-        return [
-          {
-            sessionId,
-            captureId,
-            state: value.recording
-              ? value.speechStatus.includes('重连')
-                ? ('reconnecting' as const)
-                : ('recording' as const)
-              : value.busy
-                ? ('saving' as const)
-                : value.blocked
-                  ? ('pending' as const)
-                  : ('interrupted' as const)
-          }
-        ];
-      })
-    );
-    const unsubscribe = store.subscribe(publisher.update);
-    return () => {
-      unsubscribe();
-      publisher.close();
-    };
-  }, [store, actor]);
   return (
     <Owners.Provider value={context}>
       {[...store.entries.values()].map((entry) => (
@@ -164,7 +133,7 @@ export function MeetingRuntimeProvider({
   const actor = `${subjectId}:${user.tenantId}:${user.id}`;
   const scope = (runtime ?? local).get(subjectId, actor);
   return resident ? (
-    <OwnedMeetings key={actor} subjectId={subjectId} actor={actor} store={scope.store}>
+    <OwnedMeetings key={actor} subjectId={subjectId} store={scope.store}>
       {children}
     </OwnedMeetings>
   ) : (

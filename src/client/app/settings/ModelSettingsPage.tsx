@@ -180,6 +180,7 @@ function ProviderSettingsConnection({
         <Modal
           open
           className="model-settings-dialog"
+          classNames={{ body: 'model-settings-dialog-body' }}
           overlaySize="form"
           footer={null}
           keyboard={!busy}

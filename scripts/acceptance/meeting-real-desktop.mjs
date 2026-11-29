@@ -793,7 +793,7 @@ acceptance: try {
       () => audioBytes > priorBytes + 6400 && speech.clients.size > 0,
       'real speech reconnect in another conversation'
     );
-    // This meeting was opened directly, not delegated by Koala. Return through its session entry.
+    // Return to the recording through its session entry.
     await page.locator(`a[href="/session/${sessionId}"]`).first().click();
     await page.waitForURL((url) => url.pathname === `/session/${sessionId}`);
     report.checks.push(

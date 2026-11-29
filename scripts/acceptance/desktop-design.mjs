@@ -246,7 +246,6 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     ['conversation-preferences', '/settings?section=preferences'],
     ['voice', '/settings?section=voice'],
     ['performance', '/settings?section=performance'],
-    ['companion', '/settings/companion'],
     ['devices', '/profile/devices'],
     ['connections', '/profile/connections'],
     ['notifications', '/notifications'],

@@ -265,7 +265,7 @@ function SessionLayoutHost({
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
   const conversationHeader =
     /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname) &&
-    !/^\/session\/(agenda|companion)\/?$/.test(location.pathname);
+    !/^\/session\/agenda\/?$/.test(location.pathname);
   const settingsSurface = isSettingsManagedPath(location.pathname);
   const settingsDetail =
     settingsSurface &&

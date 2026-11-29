@@ -25,7 +25,6 @@ spec:
       - connector-github
       - connector-gitee
       - document
-      - h2h
       - intent-router
       - plugin-resources
       - sandbox
@@ -222,24 +221,6 @@ metadata:
     en:
       title: Document management
       description: Store document versions, change proposals and operation receipts.
----
-apiVersion: keeco.dev/v1alpha1
-kind: Plugin
-metadata:
-  name: h2h
-  title: 交心
-  description: 维护个人交心会话及其关系上下文。
-  tags:
-    zh-CN:
-      - 陪伴
-      - 会话
-    en:
-      - Companionship
-      - Conversations
-  i18n:
-    en:
-      title: Personal companion
-      description: Maintain personal companion conversations and their relationship context.
 ---
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin

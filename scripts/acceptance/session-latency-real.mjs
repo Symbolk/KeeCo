@@ -36,12 +36,7 @@ const models = [{ identifier: 'deepseek/deepseek-flash', protocol: 'openai.chat'
 const schema = `session_latency_${randomBytes(8).toString('hex')}`;
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-session-latency-'));
 const cookieName = `test_${schema}`;
-const evidence = resolve(
-  process.env.KEECO_LATENCY_EVIDENCE ??
-    (process.argv.includes('--companion')
-      ? '.local/session-latency-companion'
-      : '.local/session-latency-real')
-);
+const evidence = resolve(process.env.KEECO_LATENCY_EVIDENCE ?? '.local/session-latency-real');
 mkdirSync(evidence, { recursive: true });
 const report = {
   startedAt: new Date().toISOString(),
@@ -398,43 +393,6 @@ async function capture(sessionId, name) {
     })
   );
 }
-async function runCompanion() {
-  phase = 'companion-visit';
-  const { companion } = await request('POST', '/api/v1/personal-companion', {});
-  const visit = await request('POST', '/api/v1/personal-companion/visit', {
-    timeZone: 'Asia/Shanghai'
-  });
-  assert.ok(visit.inputId);
-  await waitRun(visit.inputId);
-  await capture(companion.sessionId, phase);
-  const questions = (await request('GET', `/api/v1/sessions/${companion.sessionId}/questions`))
-    .questions;
-  assert.equal(questions.length, 1, 'Greeting must publish a durable question');
-  phase = 'companion-answer';
-  const answer = await request(
-    'POST',
-    `/api/v1/sessions/${companion.sessionId}/questions/${encodeURIComponent(questions[0].questionId)}/answers`,
-    { answer: '我想学一点 Python，每天晚上可以花半小时。请给我今天的一个小练习。', followUp: true }
-  );
-  assert.ok(answer.followUpInputId);
-  await waitRun(answer.followUpInputId);
-  await capture(companion.sessionId, phase);
-  assert.equal(report.rounds.at(-1).runs.length, 2);
-  const after = (await request('GET', `/api/v1/sessions/${companion.sessionId}/questions`))
-    .questions;
-  assert.equal(after.find((q) => q.questionId === questions[0].questionId)?.status, 'answered');
-  const repeat = await request('POST', '/api/v1/personal-companion/visit', {
-    timeZone: 'Asia/Shanghai'
-  });
-  assert.equal(repeat.inputId, visit.inputId);
-  report.assertions = {
-    realModel: true,
-    durablePrompt: true,
-    answered: true,
-    twoSuccessfulRuns: true,
-    sameDayDeduplicated: true
-  };
-}
 async function runScenarios() {
   phase = 'greeting';
   const first = await submit('你好，请用一句话回应。');
@@ -592,8 +550,7 @@ try {
     catalog.set(model.identifier, entry.id);
   }
   await app.listen({ host: '127.0.0.1', port: 0 });
-  if (process.argv.includes('--companion')) await runCompanion();
-  else await runScenarios();
+  await runScenarios();
   report.passed = true;
 } catch (error) {
   report.error = error.stack;

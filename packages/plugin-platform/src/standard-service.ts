@@ -80,6 +80,8 @@ function assertCurrentPackageName(name: string) {
       'invalid_package',
       'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
     );
+  if (name === '@keeco/h2h' || name === 'h2h' || name === 'keeco-h2h')
+    fail('invalid_package', 'The personal companion plugin was retired.');
   if (current === '@keeco/plugins/http-request')
     fail(
       'invalid_package',

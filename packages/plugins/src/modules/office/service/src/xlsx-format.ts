@@ -2487,7 +2487,6 @@ function sheetDeletionPlan(
   const kept = sharedOwnedParts(archive, entry.part, owned.parts);
   const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
   const removed = new Set(removals);
-  const name = entry.name.toLocaleLowerCase('en-US');
   // Charts that survive the delete follow it like cell formulas: their series,
   // category and title references to the deleted sheet become #REF! (3D spans
   // shrink), and the rendered chart reports the deleted source instead of

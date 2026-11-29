@@ -179,9 +179,6 @@
       "path": "../../packages/plugins/src/modules/interactions/genui"
     },
     {
-      "path": "../../packages/h2h"
-    },
-    {
       "path": "../../packages/plugins/src/modules/sessions/intent-router"
     },
     {

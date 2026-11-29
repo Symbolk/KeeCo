@@ -37,6 +37,8 @@
   }
 }
 .workspace-rail {
+  --keeco-sidebar-rail-padding: 0;
+  --keeco-sidebar-rail-radius: var(--keeco-radius-md);
   /* The history column slides behind the rail as it folds. */
   z-index: 3;
   flex: 0 0 var(--workspace-rail-width);

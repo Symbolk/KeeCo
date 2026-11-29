@@ -357,11 +357,11 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
                 className="sess-meeting-research-label"
                 htmlFor={`meeting-research-${m.record.id}`}
               >
-                考拉跟进
+                会后跟进
               </label>
               <Switch
                 id={`meeting-research-${m.record.id}`}
-                aria-label="考拉跟进"
+                aria-label="会后跟进"
                 checked={m.record.research?.enabled ?? false}
                 disabled={m.researchBusy}
                 onChange={(enabled) => void m.setResearch(enabled)}

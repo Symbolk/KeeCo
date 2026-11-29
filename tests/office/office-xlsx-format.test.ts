@@ -4173,9 +4173,7 @@ describe('XLSX worksheet structure edits', () => {
       )
     });
     const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
-    const keeper = deleted.metadata.sheets![0]! as {
-      cells: Array<Record<string, unknown>>;
-    };
+    const keeper = (deleted.metadata.sheets as { cells: Array<Record<string, unknown>> }[])[0]!;
     expect(keeper).toMatchObject({ sheetId: 's6', name: 'Keeper' });
     expect(keeper.cells).toEqual(
       expect.arrayContaining([
@@ -4246,9 +4244,11 @@ describe('XLSX worksheet structure edits', () => {
     // Reopened, the file presents the same states through the inspect view:
     // the written #REF! caches stay definite errors, and the external
     // reference stays deferred instead of resurrecting its stale cache.
-    const reopened = engine.inspect(saved.document).metadata.sheets![0]! as {
-      cells: Array<Record<string, unknown>>;
-    };
+    const reopened = (
+      engine.inspect(saved.document).metadata.sheets as {
+        cells: Array<Record<string, unknown>>;
+      }[]
+    )[0]!;
     expect(reopened.cells).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

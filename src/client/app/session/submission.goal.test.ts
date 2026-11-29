@@ -155,7 +155,7 @@ it('explains goal and command refusals with fixed copy', () => {
     '任务内容已保存，但目标没有启动。'
   );
   expect(presentSessionSubmissionError(refused(422, 'goal_launch_refused'))).toBe(
-    '目标没有启动：会话暂停时不能设置目标；分身会话请改用带预算的目标。'
+    '会话已暂停。请继续会话后再启动目标。'
   );
   expect(
     presentSessionSubmissionError(refused(422, 'session_command_incompatible_selection'))

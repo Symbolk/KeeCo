@@ -1126,8 +1126,6 @@ export const configSchema = z.strictObject({
         .optional()
     })
     .prefault({}),
-  /** Optional dedicated authority for durable companion scheduling. */
-  companionWorkerAuthority: z.string().trim().min(1).max(200).nullable().default(null),
   /** OS-managed startup credential file for product GitHub/Gitee OAuth applications. */
   repositoryOAuthFile: z.string().max(1024).refine(isAbsolute).nullable().default(null),
   /** Optional host DNS servers for GitHub/Gitee API requests on split-DNS networks. */
@@ -1135,20 +1133,6 @@ export const configSchema = z.strictObject({
     .array(z.union([z.ipv4(), z.ipv6()]))
     .max(8)
     .optional(),
-  notificationPush: z
-    .strictObject({
-      subject: z
-        .string()
-        .max(2048)
-        .refine(
-          (value) => /^mailto:[^\s@]+@[^\s@]+$/.test(value) || /^https:\/\/[^\s]+$/.test(value)
-        ),
-      publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
-      privateKeyFile: z.string().max(1024).refine(isAbsolute),
-      privateKeyEncoding: z.enum(['raw', 'sealed']).default('raw')
-    })
-    .nullable()
-    .default(null),
   /** Provider-credential sealing for the database model catalog (P03).
    *  null disables the catalog surface and database model resolution.
    *  The master key seals provider credentials at rest (AES-256-GCM, legacy
@@ -1480,6 +1464,19 @@ const retiredKnowledgeAdapterDigest =
 const configObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+function omitRetiredKeeConfig(value: unknown): unknown {
+  if (!configObject(value)) return value;
+  if (
+    !Object.hasOwn(value, 'companionWorkerAuthority') &&
+    !Object.hasOwn(value, 'notificationPush')
+  )
+    return value;
+  const next = { ...value };
+  delete next.companionWorkerAuthority;
+  delete next.notificationPush;
+  return next;
+}
+
 function upgradeRetiredHostAdapters(value: unknown): unknown {
   if (!configObject(value) || !configObject(value.mcp) || !Array.isArray(value.mcp.executables))
     return value;
@@ -1603,7 +1600,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
       throw new Error('Runtime credentials unavailable or invalid; values are not logged.');
     }
   }
-  const result = configSchema.safeParse(upgradeRetiredHostAdapters(data));
+  const result = configSchema.safeParse(upgradeRetiredHostAdapters(omitRetiredKeeConfig(data)));
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
     throw new Error(`Invalid configuration fields: ${fields}`);

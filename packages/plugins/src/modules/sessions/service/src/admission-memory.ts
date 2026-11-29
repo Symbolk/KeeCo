@@ -5,7 +5,6 @@ import { deliveryRetryReady } from './admission.js';
 import { inputPluginHistory } from './plugin-history.js';
 import { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
 import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
-import { isCompanionGreetingActor } from './companion-greeting.js';
 import { recoverConversationMemory } from './recovery/memory.js';
 import { inputInRecovery, type RecoverConversationCommand } from './recovery/model.js';
 import { newEntityId } from '@keeco/ids';
@@ -878,21 +877,6 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         return { outcome: 'session_busy' } as const;
       }
 
-      // 6. Input + durable event under the same lock, seqs from the session.
-      // A greeting is opportunistic: never enqueue it after a competing user input.
-      if (
-        isCompanionGreetingActor(input.actor) &&
-        (disposition !== 'scheduled' ||
-          session.nextInputSeq !==
-            Number(
-              (input.actor.authorityCeiling as { greetingAfterInputSeq?: number })
-                .greetingAfterInputSeq
-            ) +
-              1)
-      ) {
-        return { outcome: 'session_not_writable' } as const;
-      }
-
       if (!planReviewMatches(input.reviewedPlan, session, null, disposition))
         return { outcome: 'plan_review_stale' };
       const inputId = newEntityId();
@@ -971,9 +955,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
               }
             : {}),
           // US10: bounded display excerpt (same rule as the PG admission).
-          ...(isCompanionGreetingActor(input.actor)
-            ? { origin: 'companion-greeting' }
-            : inputExcerptOf(input.content))
+          ...inputExcerptOf(input.content)
         },
         occurredAt: input.now
       });

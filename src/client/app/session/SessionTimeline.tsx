@@ -1,9 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
-import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
 import { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
 import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
@@ -498,7 +496,6 @@ function UserMessageItem({
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
   const author = discussionAuthor(item);
-  const remote = useRemoteSession();
   const viewer = useContext(AuthContext)?.user;
   const authorId = author?.id ?? item?.requestedExecution?.actorId;
   if (payload.origin === 'goal-continuation')
@@ -557,19 +554,6 @@ function UserMessageItem({
           (item ? messageTextOf(item) : undefined) ??
           interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
       </SessionUserBubble>
-      {!remote &&
-        !hasMobileNativeCarrier() &&
-        viewer?.kind === 'local-owner' &&
-        author?.id === viewer.id &&
-        author.inputId &&
-        !author.relation &&
-        item && (
-          <DecisionMarker
-            sessionId={item.sessionId}
-            itemId={item.itemId}
-            inputId={author.inputId}
-          />
-        )}
       {payload.rejected ? (
         <StatusNotice
           as="span"
@@ -3283,7 +3267,6 @@ export default function SessionTimeline({
               </StatusNotice>
             )}
             {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
-            !state.session?.personalCompanion &&
             !state.session?.externalAgent &&
             !inheritedMessages.length &&
             !supplementalEntries.length &&
@@ -3427,19 +3410,5 @@ export default function SessionTimeline({
       </div>
     </div>
   );
-  if (
-    !remoteSession &&
-    !hasMobileNativeCarrier() &&
-    viewer?.kind === 'local-owner' &&
-    state.session &&
-    state.connection !== 'revoked' &&
-    items.some((item) => discussionAuthor(item)?.id === viewer.id)
-  ) {
-    return (
-      <DecisionMarkers sessionId={state.session.id} revision={state.policyRevision}>
-        {timeline}
-      </DecisionMarkers>
-    );
-  }
   return timeline;
 }

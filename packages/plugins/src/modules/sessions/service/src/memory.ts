@@ -987,7 +987,7 @@ export class InMemorySessionStore
         sessionId: input.sessionId,
         runRole: input.runRole,
         parentRunId: input.parentRunId ?? null,
-        stopEpoch: input.stopEpoch ?? session.stopEpoch
+        stopEpoch: existing ? (existing.stopEpoch ?? null) : (input.stopEpoch ?? session.stopEpoch)
       });
       session.updatedAt = now;
       return { outcome: 'bound', runId: input.runId };

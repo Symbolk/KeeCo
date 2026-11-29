@@ -738,6 +738,7 @@ async function supervisorFor(
   port: number,
   overrides: { nodeBinary?: string; platform?: NodeJS.Platform; drainTimeoutMs?: number } = {}
 ): Promise<BackendSupervisor> {
+  const systemRoot = process.platform === 'win32' ? process.env.SystemRoot : undefined;
   return new BackendSupervisor({
     nodeBinary: overrides.nodeBinary ?? process.execPath,
     ...(overrides.platform ? { platform: overrides.platform } : {}),
@@ -746,7 +747,7 @@ async function supervisorFor(
     cwd: layout.root,
     env: buildBackendEnvironment({
       platform: process.platform,
-      ...(process.platform === 'win32' ? { systemRoot: process.env.SystemRoot } : {}),
+      ...(systemRoot !== undefined ? { systemRoot } : {}),
       homeDir: layout.data,
       tmpDir: layout.tmp
     }),

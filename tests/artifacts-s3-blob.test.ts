@@ -28,6 +28,7 @@ class FakeS3 {
   readonly objects = new Map<string, Buffer>();
   readonly uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
   readonly abortedUploads: string[] = [];
+  readonly headStatuses = new Map<string, number>();
   copyCount = 0;
   copyResponse?: (res: ServerResponse, copy: () => void) => void;
   completionResponse?: (res: ServerResponse) => void;
@@ -191,6 +192,11 @@ class FakeS3 {
       return;
     }
     if (key !== '' && method === 'HEAD') {
+      const status = this.headStatuses.get(key);
+      if (status !== undefined) {
+        res.writeHead(status).end();
+        return;
+      }
       const bytes = this.objects.get(key);
       if (bytes) res.writeHead(200, { 'content-length': String(bytes.length) }).end();
       else res.writeHead(404).end();
@@ -338,6 +344,46 @@ describe('S3ArtifactBlobStore', () => {
     expect(await collect(await store.openRead(secondKey))).toEqual(content);
     expect(fake.objects.has('pfx/staging/st-dup-2.part')).toBe(false);
   });
+
+  it.each([503, 200])(
+    'publishes a fresh copy when the candidate HEAD returns %i without Content-Length',
+    async (status) => {
+      const service = new ArtifactService(new InMemoryArtifactMetaStore(), store);
+      const bytes = Buffer.from('probe fallback');
+      const put = () =>
+        service.put({
+          tenantId: 'local',
+          createdBy: 'user',
+          name: 'report',
+          mediaType: 'text/plain',
+          content: chunksOf(bytes)
+        });
+      const { record: original } = await put();
+      const key = `pfx/${original.blobKey}`;
+      fake.headStatuses.set(key, status);
+      try {
+        // An inconclusive probe during maintenance must preserve the published claim.
+        await expect(service.reconcile()).rejects.toThrow(
+          status === 503 ? /503/ : /Content-Length/
+        );
+        expect(await service.get('local', original.id)).toMatchObject({
+          status: 'available',
+          blobKey: original.blobKey
+        });
+
+        const { record: incoming } = await put();
+        expect(incoming.status).toBe('available');
+        expect(incoming.blobKey).not.toBe(original.blobKey);
+        for (const id of [original.id, incoming.id]) {
+          const { stream } = await service.open('local', id);
+          expect(await collect(stream)).toEqual(bytes);
+        }
+      } finally {
+        fake.headStatuses.delete(key);
+        await service.close();
+      }
+    }
+  );
 
   it('aborts the multipart upload when a part fails', async () => {
     fake.failPartNumber = 2;

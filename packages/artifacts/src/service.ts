@@ -464,7 +464,10 @@ export class ArtifactService {
           await this.blobs.discardStaging(record.id);
           throw new ArtifactError('artifact_gone', 'Upload ownership has ended');
         }
-        const existing = await this.findPresentBlob(locked, digest);
+        // The verified staging file can be published even if a candidate cannot be probed.
+        const existing = await this.findPresentBlob(locked, digest, (key) =>
+          this.blobPresent(key).catch(() => false)
+        );
         // New physical generations are never reused after their last reference
         // disappears. A delayed GC from a lost connection cannot delete a new upload.
         const blobKey = existing ?? blobKeyForDigest(staged.digestHex, record.id);
@@ -894,8 +897,9 @@ export class ArtifactService {
           const survivor = await this.findPresentBlob(
             locked,
             digest,
-            live.blobKey,
-            options.verifyDigest
+            async (key) =>
+              options.verifyDigest ? (await this.hashBlob(key)) === digest : this.blobPresent(key),
+            live.blobKey
           );
           if (survivor !== null) {
             if (
@@ -930,18 +934,15 @@ export class ArtifactService {
   private async findPresentBlob(
     store: ArtifactMetaStore,
     digest: string,
-    excluded: string | null = null,
-    verifyDigest = false
+    usable: (key: string) => Promise<boolean>,
+    excluded: string | null = null
   ): Promise<string | null> {
+    // Each distinct candidate costs one storage probe (one HEAD on S3 during upload).
     let after: string | undefined;
     for (;;) {
       const key = await store.findLiveBlob(digest, after);
       if (!key || key === after) return null;
-      if (
-        key !== excluded &&
-        (verifyDigest ? (await this.hashBlob(key)) === digest : await this.blobPresent(key))
-      )
-        return key;
+      if (key !== excluded && (await usable(key))) return key;
       after = key;
     }
   }

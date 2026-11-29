@@ -21,17 +21,18 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureImmutableDirectory } from './immutable-directory-cache.js';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 
 // Repo root regardless of the runner's cwd: this file lives at tests/helpers/.
 const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
-const TEMPLATE_VERSION = 'v1';
+const TEMPLATE_VERSION = 'v2';
 
 /** One in-memory key slot, reconstructed from bytes so a copied root stays openable. */
 export interface WarmHostKey {
@@ -59,18 +60,9 @@ function templateLocation(name: string) {
   const base = resolve(REPO_ROOT, '.cache', `keeco-warm-template-${TEMPLATE_VERSION}-${name}`);
   return {
     root: base,
-    keyFile: `${base}.key`,
-    readyFile: `${base}.ready`
+    data: join(base, 'snapshot'),
+    keyFile: join(base, 'host.key')
   };
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function readTemplateKey(keyFile: string): Promise<WarmHostKey> {
@@ -78,61 +70,54 @@ async function readTemplateKey(keyFile: string): Promise<WarmHostKey> {
   return hostKeyFromBytes(Buffer.from(raw.key, 'base64'), raw.keyId);
 }
 
-/** Serialized per template name so concurrent test files build it exactly once. */
+/** Avoid duplicate builds within this module; publication also tolerates other processes. */
 const builds = new Map<string, Promise<WarmHostKey>>();
 
-async function buildTemplate(name: string): Promise<WarmHostKey> {
-  const location = templateLocation(name);
+async function buildTemplate(name: string, staging: string): Promise<void> {
   const keyBytes = randomBytes(32);
   const keyId = createHash('sha256').update(keyBytes).digest('hex').slice(0, 16);
   const key = hostKeyFromBytes(keyBytes, keyId);
   const source = await mkdtemp(join(tmpdir(), `keeco-warm-build-${name}-`));
-  const host = await startPersonalLocal(
-    configSchema.parse({
-      identity: {
-        mode: 'local-default',
-        localOrigin: 'http://127.0.0.1',
-        cookieName: 'warm_template'
-      },
-      personal: { dataRoot: join(source, 'data') },
-      artifacts: { directory: join(source, 'attachments') },
-      logging: { level: 'silent' }
-    }),
-    {
-      admissionRuns: true,
-      userTerminalHome: join(source, 'home'),
-      hostKey: key
-    }
-  );
-  await host.close();
-  await rm(location.root, { recursive: true, force: true });
-  await mkdir(join(location.root, '..'), { recursive: true });
-  await cp(source, location.root, { recursive: true });
-  await rm(source, { recursive: true, force: true });
-  await writeFile(
-    location.keyFile,
-    JSON.stringify({ keyId, key: Buffer.from(keyBytes).toString('base64') }),
-    { mode: 0o600 }
-  );
-  await writeFile(location.readyFile, TEMPLATE_VERSION);
-  return key;
+  try {
+    const host = await startPersonalLocal(
+      configSchema.parse({
+        identity: {
+          mode: 'local-default',
+          localOrigin: 'http://127.0.0.1',
+          cookieName: 'warm_template'
+        },
+        personal: { dataRoot: join(source, 'data') },
+        artifacts: { directory: join(source, 'attachments') },
+        logging: { level: 'silent' }
+      }),
+      {
+        admissionRuns: true,
+        userTerminalHome: join(source, 'home'),
+        hostKey: key
+      }
+    );
+    await host.close();
+    await cp(source, join(staging, 'snapshot'), { recursive: true });
+    await writeFile(
+      join(staging, 'host.key'),
+      JSON.stringify({ keyId, key: Buffer.from(keyBytes).toString('base64') }),
+      { mode: 0o600 }
+    );
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
 }
 
 async function ensureTemplate(name: string): Promise<WarmHostKey> {
   const location = templateLocation(name);
-  if (await exists(location.readyFile)) {
-    try {
-      return await readTemplateKey(location.keyFile);
-    } catch {
-      // A half-written template (e.g. an interrupted earlier run) is rebuilt.
-      await rm(location.root, { recursive: true, force: true });
-      await rm(location.readyFile, { force: true });
-      await rm(location.keyFile, { force: true });
-    }
-  }
+  await mkdir(join(location.root, '..'), { recursive: true });
   let pending = builds.get(name);
   if (!pending) {
-    pending = buildTemplate(name).finally(() => builds.delete(name));
+    pending = (async () => {
+      await ensureImmutableDirectory(location.root, (staging) => buildTemplate(name, staging));
+      // Read the published winner's key, which may belong to another process.
+      return readTemplateKey(location.keyFile);
+    })().finally(() => builds.delete(name));
     builds.set(name, pending);
   }
   return pending;
@@ -160,7 +145,7 @@ export async function openWarmPersonalLocal(
   const location = templateLocation(name);
   const root = await mkdtemp(join(tmpdir(), `keeco-warm-open-${name}-`));
   await rm(root, { recursive: true, force: true });
-  await cp(location.root, root, { recursive: true });
+  await cp(location.data, root, { recursive: true });
   const host = await startPersonalLocal(
     configSchema.parse({
       identity: {
@@ -182,8 +167,11 @@ export async function openWarmPersonalLocal(
     root,
     host,
     async cleanup() {
-      await host.close().catch(() => undefined);
-      await rm(root, { recursive: true, force: true }).catch(() => undefined);
+      try {
+        await host.close();
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
     }
   };
 }

@@ -460,14 +460,6 @@
   .unified-workspace > .sess-history .sess-history-entry {
     min-height: var(--keeco-space-8);
   }
-  .unified-workspace
-    > .sess-history
-    .sess-project-children
-    .sess-history-entry
-    > .native-agent-badge {
-    position: absolute;
-    inset-inline-start: var(--keeco-space-2);
-  }
   .unified-workspace > .sess-history .sess-history-pagination.keeco-button {
     min-height: var(--keeco-space-8);
   }

@@ -3299,6 +3299,23 @@ describe('XLSX worksheet structure edits', () => {
     // The chart no longer locks the delete: its references follow the sheet.
     expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
 
+    // A title can lose its source independently of the numeric series.
+    const titleOnlySource = new OoxmlPackage(source).replaceParts({
+      'xl/charts/chart1.xml': bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(source).part('xl/charts/chart1.xml'))
+          .replace('Data!$B$2:$B$4', 'Keeper!$B$2:$B$4')
+      )
+    });
+    const titleOnlyResult = engine.apply(titleOnlySource, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const titleOnlySheets = engine.inspect(titleOnlyResult.document).metadata.sheets as Array<
+      Record<string, unknown>
+    >;
+    const titleOnlyChart = (titleOnlySheets[0]!['charts'] as Array<Record<string, unknown>>)[0]!;
+    expect(titleOnlyChart['titleSourceDeleted']).toBe(true);
+    expect(titleOnlyChart['dataSourceDeleted']).toBeUndefined();
+    expect(String(titleOnlyChart['svg'])).toContain('标题数据源已删除');
+
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     const after = new OoxmlPackage(result.document);
     expectPackageConsistent(after);

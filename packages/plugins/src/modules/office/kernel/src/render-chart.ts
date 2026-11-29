@@ -22,6 +22,7 @@ export interface ChartPointLabel {
 export interface DisplayChart {
   kind: ChartKind;
   title?: string | undefined;
+  titleSourceDeleted?: boolean | undefined;
   titleStyle?: ChartTextStyle | undefined;
   highlightCategory?: string | undefined;
   showValues?: boolean | undefined;
@@ -468,6 +469,7 @@ export function parseChart(
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
+    titleSourceDeleted: titleBroken || undefined,
     deletedSources: series.some((item) => item.broken)
       ? series.filter((item) => item.broken).map((item) => item.name)
       : undefined,

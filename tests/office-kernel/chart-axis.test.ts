@@ -171,6 +171,22 @@ test('detects reference errors after quoted formula text', () => {
   expect(chart.deletedSources).toEqual(['系列 1']);
 });
 
+test('reports a deleted title source while keeping healthy series drawable', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart>${series([5], ['Q1'])}</c:barChart>`,
+      '<c:title><c:tx><c:strRef><c:f>#REF!$A$1</c:f><c:strCache><c:pt idx="0"><c:v>Stale title</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title>'
+    )
+  )!;
+  expect(chart.title).toBeUndefined();
+  expect(chart.titleSourceDeleted).toBe(true);
+  expect(chart.deletedSources).toBeUndefined();
+  expect(chart.series[0]).toMatchObject({ values: [5], broken: false });
+  const svg = renderChart(chart);
+  expect(svg).toContain('标题数据源已删除');
+  expect(svg).not.toContain('Stale title');
+});
+
 test('a deleted source sheet drops the series data and names the affected series', () => {
   // The broken series keeps Excel's cached values in the file, but they are a
   // historical snapshot: the renderer never draws them, and the chart says

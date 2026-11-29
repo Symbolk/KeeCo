@@ -5558,7 +5558,8 @@ function linkedSheetParts(
         // A `#REF!` reference means the chart's source range is gone (usually a
         // deleted worksheet): the affected series are named so the client can
         // report the deleted data source instead of trusting the snapshot.
-        const deletedSources = parseChart(parseXml(archive.part(part)))?.deletedSources;
+        const chartView = parseChart(parseXml(archive.part(part)));
+        const deletedSources = chartView?.deletedSources;
         charts.push({
           chartId: match[1]!,
           offsetX: Number(/<xdr:colOff>(\d+)<\/xdr:colOff>/.exec(from)?.[1] ?? 0) / 9525,
@@ -5571,6 +5572,7 @@ function linkedSheetParts(
           title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',
           values: /<c:numRef><c:f>([^<]+)<\/c:f>/.exec(xml)?.[1] ?? '',
           ...(deletedSources?.length ? { dataSourceDeleted: deletedSources } : {}),
+          ...(chartView?.titleSourceDeleted ? { titleSourceDeleted: true } : {}),
           part
         });
       }

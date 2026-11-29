@@ -216,9 +216,12 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   // A broken series reference (usually a deleted source worksheet) leaves the
   // cached values as a historical snapshot only; the chart says so instead of
   // letting the snapshot pass for current data.
-  if (chart.deletedSources?.length) {
+  if (chart.deletedSources?.length || chart.titleSourceDeleted) {
     const notice = '历史快照：数据源已删除，不再更新';
-    const affected = `受影响系列：${chart.deletedSources.join('、')}`;
+    const affected = [
+      ...(chart.titleSourceDeleted ? ['标题数据源已删除'] : []),
+      ...(chart.deletedSources?.length ? [`受影响系列：${chart.deletedSources.join('、')}`] : [])
+    ].join('；');
     const noticeY = y + h / 2;
     body +=
       `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY - 8).toFixed(2)}" text-anchor="middle" font-size="13" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(notice)}</text>` +

@@ -76,7 +76,7 @@ it.each([
   }
 );
 
-it('names the deleted data source in the chart label', () => {
+it.each([false, true])('names deleted sources in the chart label (title only: %s)', (titleOnly) => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -101,7 +101,9 @@ it('names the deleted data source in the chart label', () => {
             offsetX: 0,
             offsetY: 0,
             svg: '<svg/>',
-            dataSourceDeleted: ['系列 1', '系列 2']
+            ...(titleOnly
+              ? { titleSourceDeleted: true }
+              : { dataSourceDeleted: ['系列 1', '系列 2'] })
           }
         ]
       }}
@@ -110,6 +112,6 @@ it('names the deleted data source in the chart label', () => {
     />
   );
   expect(screen.getByRole('img').getAttribute('alt')).toBe(
-    '销售额（数据源已删除：系列 1、系列 2）'
+    titleOnly ? '销售额（数据源已删除：标题）' : '销售额（数据源已删除：系列 1、系列 2）'
   );
 });

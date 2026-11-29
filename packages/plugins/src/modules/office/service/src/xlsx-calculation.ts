@@ -116,6 +116,41 @@ const carrying =
   (...parameters: never[]) =>
     carriesError(...parameters) ? REFERENCE_ERROR : libraryTable[name]?.(...parameters);
 
+// COUNTA needs the original references to distinguish an absent cell from a
+// formula that returned ""; ordinary expression reads keep treating blanks as "".
+function countNonEmpty(
+  parser: ParserContext,
+  parameters: unknown[],
+  isBlank: (row: number, column: number) => boolean
+): number {
+  let total = 0;
+  for (const parameter of parameters) {
+    const ref = (
+      parameter as {
+        ref?: {
+          row?: number;
+          col?: number;
+          from?: { row: number; col: number };
+          to?: { row: number; col: number };
+        };
+      } | null
+    )?.ref;
+    const value = parser.utils.extractRefValue(parameter).val;
+    if (ref?.from && ref.to && Array.isArray(value)) {
+      for (const [row, line] of value.entries()) {
+        for (const [column] of (line as unknown[]).entries()) {
+          if (!isBlank(ref.from.row + row, ref.from.col + column)) total++;
+        }
+      }
+    } else if (ref?.row !== undefined && ref.col !== undefined) {
+      if (!isBlank(ref.row, ref.col)) total++;
+    } else if (parameter !== null && value !== null && value !== undefined) {
+      total += Array.isArray(value) ? value.flat().length : 1;
+    }
+  }
+  return total;
+}
+
 // SUMIF receives unresolved references and its parser context. Resolve through
 // the library to preserve range extension and criteria coercion, then inspect
 // only matching sum cells: an error in an excluded cell must not poison a sum.
@@ -260,8 +295,11 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
           IFS: carrying('IFS'),
           SUM: carrying('SUM'),
           AVERAGE: carrying('AVERAGE'),
-          COUNT: carrying('COUNT'),
-          COUNTA: carrying('COUNTA'),
+          COUNTA: (context: ParserContext, ...parameters: unknown[]) =>
+            countNonEmpty(context, parameters, (row, column) => {
+              const cell = cells.get(`${row}:${column}`);
+              return !cell || (!cell.formula && cell.rawValue === '' && cell.type === 'n');
+            }),
           SUMIF: sumIf,
           COUNTIF: carrying('COUNTIF')
         },
@@ -307,6 +345,9 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
           return values;
         }
       }));
+      // Like IF and SUMIF, COUNTA must receive references before retrieval.
+      if (!parser.funsNeedContextAndNoDataRetrieve.includes('COUNTA'))
+        parser.funsNeedContextAndNoDataRetrieve.push('COUNTA');
       const beforeReads = unavailableReads;
       const result = parser.parse(formula, { row, col: column, sheet: 'current' });
       if (unavailableReads !== beforeReads) return unavailable();

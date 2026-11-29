@@ -18,6 +18,8 @@ declare module 'fast-formula-parser' {
   export default class FormulaParser {
     /** The effective table, including the library functions an override does not replace. */
     functions: Record<string, ParserFunction>;
+    /** Functions receiving parser context and unresolved references (IF/SUMIF by default). */
+    funsNeedContextAndNoDataRetrieve: string[];
     constructor(options: {
       functions?: Record<string, ParserFunction>;
       onCell: (reference: CellReference) => unknown;

@@ -80,3 +80,26 @@ describe('SUMIF reference errors', () => {
     });
   });
 });
+
+describe('COUNT and COUNTA reference errors', () => {
+  test.each([
+    ['COUNT(A1:A2)', '1'],
+    ['COUNTA(A1:A2)', '2'],
+    ['COUNT(A1,A2)', '1'],
+    ['COUNTA(A1,A2)', '2']
+  ])('uses counting semantics for %s', (formula, value) => {
+    const result = calculate(formula, [cell('A1', 1, 1, '#REF!A1'), cell('A2', 2, 1, '', '2')]);
+    expect(result.get('C1')).toEqual({ value, rawValue: value, type: 'n' });
+    expect(result.deferred.size).toBe(0);
+  });
+
+  test('COUNTA distinguishes absent cells from formula-produced empty strings', () => {
+    const source = [cell('A1', 1, 1, '""'), cell('A3', 3, 1, '', '')];
+    expect(calculate('COUNTA(A1:A4)', source).get('C1')).toEqual({
+      value: '1',
+      rawValue: '1',
+      type: 'n'
+    });
+    expectNumber('COUNTA("")', '1');
+  });
+});

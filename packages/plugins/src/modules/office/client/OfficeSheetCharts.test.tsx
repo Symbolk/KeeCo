@@ -75,3 +75,43 @@ it.each([
     expect(onDelete).toHaveBeenCalledTimes(success && !cancel ? 1 : 0);
   }
 );
+
+it.each([false, true])('names deleted sources in the chart label (title only: %s)', (titleOnly) => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  render(
+    <OfficeSheetCharts
+      sheet={{
+        sheetId: 's1',
+        name: '汇总',
+        rowCount: 1,
+        cells: [],
+        charts: [
+          {
+            chartId: 'rIdChart1',
+            name: 'Chart 1',
+            title: '销售额',
+            row: 1,
+            column: 1,
+            offsetX: 0,
+            offsetY: 0,
+            svg: '<svg/>',
+            ...(titleOnly
+              ? { titleSourceDeleted: true }
+              : { dataSourceDeleted: ['系列 1', '系列 2'] })
+          }
+        ]
+      }}
+      rowStart={1}
+      columnStart={1}
+    />
+  );
+  expect(screen.getByRole('img').getAttribute('alt')).toBe(
+    titleOnly ? '销售额（数据源已删除：标题）' : '销售额（数据源已删除：系列 1、系列 2）'
+  );
+});

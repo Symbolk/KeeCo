@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetColumnName } from './officeSheetEditing';
 
@@ -169,7 +170,11 @@ export function OfficeSheetCharts({
           <img
             key={chart.chartId}
             data-office-chart={chart.chartId}
-            alt={chart.title || chart.name}
+            alt={
+              chart.dataSourceDeleted?.length || chart.titleSourceDeleted
+                ? `${chart.title || chart.name}（${interfaceCopy('数据源已删除')}：${[...(chart.titleSourceDeleted ? [interfaceCopy('标题')] : []), ...(chart.dataSourceDeleted ?? [])].join('、')}）`
+                : chart.title || chart.name
+            }
             src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
             draggable={false}
             tabIndex={

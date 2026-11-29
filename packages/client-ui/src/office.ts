@@ -168,6 +168,12 @@ export interface XlsxSheet {
     offsetX: number;
     offsetY: number;
     svg: string;
+    /** Present when the chart's source range is gone (usually the worksheet it
+     * read was deleted): the affected series names, so the client reports the
+     * deleted data source instead of trusting the historical snapshot. */
+    dataSourceDeleted?: string[];
+    /** The chart title referenced a source range that no longer exists. */
+    titleSourceDeleted?: boolean;
   }>;
 
   sheetId: string;

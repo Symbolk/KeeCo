@@ -500,6 +500,28 @@ type LegacyMessageCall = Pick<
   'id' | 'kind' | 'status' | 'result' | 'error' | 'createdAt' | 'updatedAt'
 >;
 
+/** The ordinary ledger loop can finish directly from its last model receipt.
+ * Graph nodes, tool finalizations and earlier commentary have separate owners. */
+export function legacyResultItemId(
+  runId: string,
+  output: string | null,
+  lastCall:
+    | (Pick<CallRecord, 'id' | 'kind' | 'status' | 'result'> & { idempotencyKey?: string })
+    | undefined
+): string | undefined {
+  if (
+    !output ||
+    lastCall?.kind !== 'model' ||
+    lastCall.status !== 'succeeded' ||
+    !lastCall.idempotencyKey?.startsWith(`${runId}:model:g`) ||
+    !Array.isArray(lastCall.result?.toolCalls) ||
+    lastCall.result.toolCalls.length ||
+    lastCall.result.content !== output
+  )
+    return undefined;
+  return sessionModelMessageItemId(runId, lastCall.id);
+}
+
 export async function projectLegacySessionModelMessage(
   store: SessionStore,
   scope: { tenantId: string },

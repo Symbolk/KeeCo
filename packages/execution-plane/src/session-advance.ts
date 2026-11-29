@@ -26,6 +26,7 @@ import {
 } from '@keeco/agent-runtime';
 import { sessionActivityOutcomeSchema, skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
+  legacyResultItemId,
   projectSessionModelMessage,
   projectLegacySessionModelMessage,
   readSessionAssistantMessage,
@@ -994,7 +995,10 @@ export class SessionAdvance {
         // question concludes the current Run. It is not a delivered answer.
         return message?.status === 'succeeded' && !!message.text && !result?.toolCalls?.length;
       });
-    return final ? { resultItemId: sessionModelMessageItemId(run.runId, final.callId) } : {};
+    const resultItemId = final
+      ? sessionModelMessageItemId(run.runId, final.callId)
+      : legacyResultItemId(run.runId, run.output, run.calls?.at(-1));
+    return resultItemId ? { resultItemId } : {};
   }
 
   private async projectCalls(

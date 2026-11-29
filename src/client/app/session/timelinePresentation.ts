@@ -285,6 +285,7 @@ export function presentationEntries(
   };
   const continuation = new Map<number, string>();
   const operationOfInput = new Map<number, { key: string; background: boolean }>();
+  const receiptsShownByAnswer = new Set<string>();
   for (const input of state.inputs) {
     const runId = record(input.claim)?.claimedByRun;
     if (typeof runId === 'string') inputOfRun.set(runId, input.inputSeq);
@@ -293,6 +294,22 @@ export function presentationEntries(
   }
   for (const node of snapshot.nodes) {
     const p = node.process;
+    // Historical answers retain their original feedback and permalink; the same
+    // dispatch also has a receipt that remains available in the trajectory.
+    if (
+      p.role === 'answer' &&
+      p.visibility !== 'trajectory' &&
+      p.runId &&
+      p.resultItemId &&
+      record(node.item?.payload)?.lastEventType === 'run.settled'
+    ) {
+      const receipt = snapshot.byId.get(p.resultItemId);
+      if (
+        receipt?.process.runId === p.runId &&
+        record(receipt.item?.payload)?.lastEventType === 'agent.message.committed'
+      )
+        receiptsShownByAnswer.add(receipt.key);
+    }
     // Older question records carry the visibility floor, not the input being answered.
     if (p.runId && p.kind === 'plugin') {
       // A lifecycle snapshot can predate adoption and carry the source visibility floor.
@@ -360,6 +377,7 @@ export function presentationEntries(
   let exchangeInputSeq: number | undefined;
   let askedAt: number | undefined;
   for (const node of snapshot.nodes) {
+    if (receiptsShownByAnswer.has(node.key)) continue;
     if (node.process.role === 'input') {
       if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
       exchange = node.key;
@@ -498,8 +516,15 @@ export function presentationEntries(
         nodes.findLast(
           (node) =>
             node.process.visibility !== 'trajectory' &&
-            node.process.role === 'answer' &&
-            (!currentRunId || node.process.runId === currentRunId)
+            (!currentRunId || node.process.runId === currentRunId) &&
+            (node.process.role === 'answer' ||
+              // A legacy settlement carries the answer until its referenced receipt is loaded.
+              (node.process.kind === 'run' &&
+                node.process.status === 'succeeded' &&
+                node.item?.kind === 'agent_message' &&
+                !!record(node.item.payload)?.text &&
+                !!node.process.resultItemId &&
+                !snapshot.byId.has(node.process.resultItemId)))
         ));
     if (answer) turn.answer = entryOf(answer);
     const steps: TimelineEntry[] = [];

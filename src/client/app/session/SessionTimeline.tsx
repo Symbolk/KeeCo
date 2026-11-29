@@ -1474,7 +1474,11 @@ function renderTurnActions(params: {
   const { turn, presentation, items, state, onBranch, draft, remoteSession, branching, restoring } =
     params;
   if (presentation === 'assistant') return null;
-  const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
+  const reply = turn.answer?.kind === 'item' ? turn.answer.item : undefined;
+  const answer = reply && payloadOf(reply);
+  // A partial page can display the settlement until the reply is loaded.
+  const feedbackItemId =
+    (reply?.process?.kind === 'run' && reply.process.resultItemId) || reply?.itemId;
   const text = answer?.text ?? answer?.summary;
   const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.usageRunIds ?? []);
   const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
@@ -1492,16 +1496,12 @@ function renderTurnActions(params: {
       tabIndex={text ? undefined : 0}
     >
       {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
-      {presentation !== 'member' &&
-      !remoteSession &&
-      text &&
-      !draft &&
-      turn.answer?.kind === 'item' ? (
+      {presentation !== 'member' && !remoteSession && text && !draft && reply && feedbackItemId ? (
         <ReplyFeedback
-          key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
-          sessionId={turn.answer.item.sessionId}
-          itemId={turn.answer.item.itemId}
-          completedRunId={completedReplyRun(state, turn.answer.item)}
+          key={`${reply.sessionId}:${feedbackItemId}`}
+          sessionId={reply.sessionId}
+          itemId={feedbackItemId}
+          completedRunId={completedReplyRun(state, reply)}
         />
       ) : null}
       {canBranch

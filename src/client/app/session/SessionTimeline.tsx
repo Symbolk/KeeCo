@@ -2299,7 +2299,7 @@ function buildRoundSlice(params: {
   savedPages: ReadonlyMap<string, string>;
   parallel: ReadonlySet<string>;
   memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
-  backgroundRunIds: readonly string[];
+  backgroundRuns: ReadonlySet<string>;
   approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
 }): RoundSlice {
   const {
@@ -2320,7 +2320,7 @@ function buildRoundSlice(params: {
     savedPages,
     parallel,
     memberRowsByKey,
-    backgroundRunIds,
+    backgroundRuns,
     approvalsByItemId
   } = params;
 
@@ -2549,7 +2549,7 @@ function buildRoundSlice(params: {
     if (list?.length) scopedApprovals.set(itemId, list);
   }
 
-  const scopedBackgroundRuns = backgroundRunIds.filter((runId) => runIds.has(runId));
+  const scopedBackgroundRuns = [...runIds].filter((runId) => backgroundRuns.has(runId));
 
   const sliceSession =
     isLive && settledStateBase.session && mainRunId !== undefined
@@ -3715,6 +3715,7 @@ export default function SessionTimeline({
         ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
       }
     : undefined;
+  const backgroundRuns = useMemo(() => new Set(backgroundRunIds), [backgroundRunIds]);
   const activeTurn = tail
     ? (awaitingTurn ??
       entries.findLast(
@@ -3724,7 +3725,7 @@ export default function SessionTimeline({
           (awaitingRunId
             ? !!entry.runIds?.includes(awaitingRunId)
             : entry.foregroundContinuation ||
-              (!entry.background && !backgroundRunIds.some((id) => entry.runIds?.includes(id))))
+              (!entry.background && !entry.runIds?.some((id) => backgroundRuns.has(id))))
       ))
     : undefined;
   const runningTurn =
@@ -4323,7 +4324,7 @@ export default function SessionTimeline({
                   savedPages,
                   parallel,
                   memberRowsByKey,
-                  backgroundRunIds,
+                  backgroundRuns,
                   approvalsByItemId
                 });
                 return {

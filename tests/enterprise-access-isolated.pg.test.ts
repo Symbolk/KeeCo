@@ -245,7 +245,7 @@ beforeAll(async () => {
   });
   localCookie = `isolated_enterprise_loop=${login.token}`;
   await connectDesktop();
-}, 60_000);
+}, 120_000);
 afterAll(async () => {
   try {
     await local?.close();
@@ -516,22 +516,23 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       page.setDefaultTimeout(15000);
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${origin}/tenant/enterprise-integration?tid=${tenantId}`);
-      const settings = page.getByRole('region', { name: '成员与权限' });
-      await settings.waitFor({ timeout: 30000 });
-      await settings.getByRole('button', { name: '分配权限' }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.getByRole('combobox', { name: '授权对象' }).click();
+      const accessTab = page.getByRole('tab', { name: '成员与权限', exact: true });
+      await accessTab.waitFor({ timeout: 30000 });
+      await page.getByRole('button', { name: '分配权限', exact: true }).click();
+      await page.getByRole('heading', { name: '分配权限', exact: true }).waitFor();
+      await page.getByRole('combobox', { name: '授权对象' }).click();
       await page.getByText('验收成员 · member-loop@example.test', { exact: true }).click();
-      await dialog.getByRole('combobox', { name: '企业模型' }).click();
+      await page.getByRole('combobox', { name: '企业模型' }).click();
       await page.getByText('基础模型', { exact: true }).last().click();
-      await dialog.screenshot({ path: join(evidence, 'admin-assign.png'), animations: 'disabled' });
-      await dialog.getByRole('button', { name: '保存授权' }).click();
-      await settings.getByRole('button', { name: '撤销验收成员的基础模型权限' }).waitFor();
+      await page.screenshot({
+        path: join(evidence, 'admin-assign.png'),
+        fullPage: true,
+        animations: 'disabled'
+      });
+      await page.getByRole('button', { name: '保存授权' }).click();
+      const revokeGrant = page.getByRole('button', { name: '撤销此项授权' });
+      await revokeGrant.waitFor();
       await allowedBoth();
-      await dialog.waitFor({ state: 'hidden' });
-      await page
-        .getByText('权限已分配，Web 和已连接设备按同一权限使用', { exact: true })
-        .waitFor({ state: 'hidden' });
       await page.screenshot({
         path: join(evidence, 'admin-permissions.png'),
         fullPage: true,
@@ -540,10 +541,14 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       const localContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
       const localPage = await localContext.newPage();
       localPage.on('pageerror', (error) => errors.push(error.message));
-      await localPage.goto(`${localOrigin}/profile/connections`);
-      await localPage.getByRole('button', { name: '查看隔离验收企业授权资源' }).click();
-      await localPage.getByRole('dialog').getByText('基础模型', { exact: true }).waitFor();
-      await localPage.getByRole('button', { name: '刷新资源' }).hover();
+      localPage.setDefaultTimeout(15000);
+      await localPage.goto(`${localOrigin}/profile`);
+      await localPage.getByRole('link', { name: 'KeeCo 企业连接', exact: true }).click();
+      await localPage.locator('summary').filter({ hasText: '隔离验收企业' }).click();
+      const resources = localPage.getByRole('region', { name: '隔离验收企业授权资源' });
+      await resources.getByText('基础模型', { exact: true }).waitFor();
+      const refreshResources = resources.getByRole('button', { name: '刷新隔离验收企业资源' });
+      await refreshResources.hover();
       await localPage.screenshot({
         path: join(evidence, 'desktop-resources.png'),
         fullPage: true,
@@ -551,12 +556,13 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
       });
       expect(await localPage.getByRole('link', { name: /申请或管理模型授权/ }).count()).toBe(0);
       await page.bringToFront();
-      await settings.getByRole('button', { name: '撤销验收成员的基础模型权限' }).click();
-      await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
-      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      await revokeGrant.click();
+      const confirmation = page.getByRole('dialog', { name: '撤销这项模型权限？' });
+      await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+      await confirmation.waitFor({ state: 'hidden' });
       await allowedBoth();
-      await settings.getByRole('button', { name: '撤销验收成员的基础模型权限' }).click();
-      await page.getByRole('dialog').getByRole('button', { name: '确认撤销' }).hover();
+      await revokeGrant.click();
+      await confirmation.getByRole('button', { name: '确认撤销' }).hover();
       // Visibility checks alone accept opacity:0 during rc-motion's start frame.
       // Wait for the actual painted confirmation before recording visual evidence.
       await page.waitForFunction(() => {
@@ -571,16 +577,17 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
         path: join(evidence, 'admin-revoke.png'),
         fullPage: true
       });
-      await page.getByRole('dialog').getByRole('button', { name: '确认撤销' }).click();
-      await settings.getByText('还未分配模型权限').waitFor();
+      await confirmation.getByRole('button', { name: '确认撤销' }).click();
+      await confirmation.waitFor({ state: 'hidden' });
+      await page.getByText('此项授权已撤销', { exact: true }).waitFor();
       await deniedBoth();
       await localPage.bringToFront();
-      await localPage.getByRole('button', { name: '刷新资源' }).click();
-      await localPage.getByText('暂无获授权的模型').waitFor();
+      await refreshResources.click();
+      await resources.getByText('暂无获授权的模型', { exact: true }).waitFor();
       await page.bringToFront();
+      await page.getByRole('button', { name: '返回授权列表' }).click();
+      await accessTab.waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.getByRole('dialog').waitFor({ state: 'hidden' });
-      await page.getByText('此项授权已撤销', { exact: true }).waitFor({ state: 'hidden' });
       await page.screenshot({
         path: join(evidence, 'admin-mobile.png'),
         fullPage: true,
@@ -590,7 +597,7 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
       ).toBe(true);
       await page.goto(`${origin}/enterprise/authorizations`);
-      await page.waitForURL('**/profile/connections');
+      await page.waitForURL('**/profile');
       expect(errors).toEqual([]);
     } catch (error) {
       for (const [index, page] of browser

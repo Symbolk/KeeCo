@@ -125,6 +125,19 @@
 .model-settings-dialog .model-setup-form {
   margin-top: var(--keeco-space-4);
 }
+/* Move the body scrollbar into the shell inset while keeping content aligned. */
+.model-settings-dialog {
+  --model-settings-scroll-inset: var(--keeco-space-4);
+}
+.model-settings-dialog .ant-modal-body {
+  margin-inline-end: calc(-1 * var(--model-settings-scroll-inset));
+  padding-inline-end: var(--model-settings-scroll-inset);
+}
+@media (max-width: 767px) {
+  .model-settings-dialog {
+    --model-settings-scroll-inset: var(--keeco-space-2);
+  }
+}
 .model-settings-dialog .model-setup-actions > .model-settings-delete {
   margin-inline-end: auto;
 }

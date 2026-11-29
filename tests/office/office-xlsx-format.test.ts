@@ -2815,6 +2815,42 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageIntact(new OoxmlPackage(source), archive);
   });
 
+  test.each(['D<!-- split -->ata', 'Da<?split title?>ta', 'Data<!-- split -->'])(
+    'renames the complete app.xml title %s while preserving XML markup',
+    (title) => {
+      const archive = new OoxmlPackage(appPropertiesWorkbook());
+      const xml = new TextDecoder().decode(archive.part('docProps/app.xml'));
+      const source = archive.replaceParts({
+        'docProps/app.xml': bytes(
+          xml.replace('<vt:lpstr>Data</vt:lpstr>', `<vt:lpstr>${title}</vt:lpstr>`)
+        )
+      });
+      const result = new XlsxFormatEngine().apply(source, [
+        { type: 'renameSheet', sheetId: 's5', name: 'R&D' }
+      ]);
+      const updated = new OoxmlPackage(result.document);
+      const expected = xml.replace(
+        '<vt:lpstr>Data</vt:lpstr>',
+        `<vt:lpstr>R&amp;D${title.includes('<?') ? '<?split title?>' : '<!-- split -->'}</vt:lpstr>`
+      );
+      expect(new TextDecoder().decode(updated.part('docProps/app.xml'))).toBe(expected);
+      expectPackageIntact(new OoxmlPackage(source), updated);
+    }
+  );
+
+  test('app.xml title with only a matching text prefix stays byte-identical', () => {
+    const archive = new OoxmlPackage(appPropertiesWorkbook());
+    const xml = new TextDecoder().decode(archive.part('docProps/app.xml'));
+    const original = bytes(
+      xml.replace('<vt:lpstr>Data</vt:lpstr>', '<vt:lpstr>Data<!-- split -->Other</vt:lpstr>')
+    );
+    const source = archive.replaceParts({ 'docProps/app.xml': original });
+    const result = new XlsxFormatEngine().apply(source, [
+      { type: 'renameSheet', sheetId: 's5', name: 'Report' }
+    ]);
+    expect(new OoxmlPackage(result.document).part('docProps/app.xml')).toEqual(original);
+  });
+
   test('a renamed worksheet title is escaped in docProps/app.xml', () => {
     const engine = new XlsxFormatEngine();
     const source = appPropertiesWorkbook();

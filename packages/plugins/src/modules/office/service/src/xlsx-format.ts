@@ -3208,15 +3208,22 @@ function rewriteAppPropertiesSheetTitles(
   for (const [index, sheet] of catalog.entries()) {
     const entry = entries[index];
     if (!entry) return source;
-    const title = entry.children.find((node) => node.kind === 'text');
-    if (!title || title.kind !== 'text' || !sameSheetName(title.text, sheet.name)) return source;
-    const replacement = resolve(title.text, { names: [title.text], index: 0 });
-    if (typeof replacement !== 'string' || replacement === title.text) continue;
-    patches.push({
-      start: title.start,
-      end: title.end,
-      bytes: encoder.encode(escapeXmlText(replacement))
-    });
+    // Comments and processing instructions can split a simple XML string into
+    // several text nodes. Compare the complete title and retain those nodes'
+    // surrounding markup; nested elements are not valid lpstr content.
+    if (entry.children.some((node) => node.kind === 'element')) return source;
+    const nodes = entry.children.filter((node) => node.kind === 'text');
+    const title = nodes.map((node) => node.text).join('');
+    if (!sameSheetName(title, sheet.name)) return source;
+    const replacement = resolve(title, { names: [title], index: 0 });
+    if (typeof replacement !== 'string' || replacement === title) continue;
+    for (const [nodeIndex, node] of nodes.entries()) {
+      patches.push({
+        start: node.start,
+        end: node.end,
+        bytes: encoder.encode(nodeIndex === 0 ? escapeXmlText(replacement) : '')
+      });
+    }
   }
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }

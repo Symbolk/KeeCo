@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -16,6 +16,11 @@ import { configPath, loadConfig, selectApplicationStorage } from '@keeco/config'
 import { DevelopmentBuildGate } from './dev-build-gate.js';
 import { developmentAssetChange } from './dev-asset-change.js';
 import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
+import {
+  assertDevelopmentPortAvailable,
+  killDevelopmentProcess as killTree,
+  spawnDevelopmentProcess as spawn
+} from './dev-process.js';
 
 const { positionals, values } = parseArgs({
   args: process.argv.slice(2),
@@ -58,6 +63,11 @@ if (
     'Desktop development config must be the data root config.yaml (or a symlink to it)'
   );
 }
+// Check before spawning watchers or expensive documentation builds. A failed
+// second launch must not look like a successful build waiting indefinitely.
+if (config.dev?.ui || browserRequested) {
+  await assertDevelopmentPortAvailable(config.dev?.ui?.upstream ?? 'http://127.0.0.1:5173');
+}
 const electronBinary = desktopLocal
   ? await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
   : null;
@@ -69,23 +79,15 @@ let stopping = false;
 const stop = (code: number) => {
   if (stopping) return;
   stopping = true;
+  console.log(`[dev] Stopping development services (exit ${code}).`);
   buildGate.dispose();
   clearTimeout(apiKillTimeout);
   clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
   killAll('SIGTERM');
-  const force = setTimeout(() => killAll('SIGKILL'), 10000);
-  force.unref();
-};
-// A Windows child spawned through a shell is only the cmd.exe wrapper; kill()
-// would orphan its grandchildren (the actual dev server) and leak the port.
-const killTree = (child: ChildProcess, signal: NodeJS.Signals): void => {
-  if (process.platform === 'win32' && child.pid !== undefined) {
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    return;
-  }
-  child.kill(signal);
+  // Stay alive for escalation even if npm exits before a stubborn grandchild.
+  setTimeout(() => killAll('SIGKILL'), 10000);
 };
 const killAll = (signal: NodeJS.Signals): void => {
   for (const child of children) killTree(child, signal);
@@ -119,8 +121,8 @@ const buildGate = new DevelopmentBuildGate(() => {
   console.log('[dev] Build complete; restarting API from the current workspace.');
   restartingApi = true;
   const previous = api;
-  previous.kill('SIGTERM');
-  apiKillTimeout = setTimeout(() => previous.kill('SIGKILL'), 10000);
+  killTree(previous, 'SIGTERM');
+  apiKillTimeout = setTimeout(() => killTree(previous, 'SIGKILL'), 10000);
 });
 function startApi() {
   if (stopping || !buildGate.canStart) return;
@@ -220,8 +222,8 @@ const compiler = spawn(
   { stdio: ['inherit', 'pipe', 'inherit'] }
 );
 children.push(compiler);
-compiler.stdout.pipe(process.stdout);
-createInterface({ input: compiler.stdout }).on('line', (line) => {
+compiler.stdout!.pipe(process.stdout);
+createInterface({ input: compiler.stdout! }).on('line', (line) => {
   if (/Found 0 errors\. Watching for file changes\./.test(line)) apiFailures = 0;
   buildGate.compilerLine(line);
 });

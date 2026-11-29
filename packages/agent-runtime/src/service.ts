@@ -114,6 +114,8 @@ import {
 import type { ContextModelCapacity } from '@keeco/agent-protocol';
 
 const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime process shutdown');
+// The preview hub caps JSON frames at 16 KiB. Allow for six-byte escapes and metadata.
+const SESSION_PREVIEW_CHUNK_SIZE = 2048;
 
 /** One coalesced slice of model text for a collaboration run. */
 export interface ModelOutputPublication {
@@ -132,8 +134,9 @@ export interface SessionModelDelta {
   runId: string;
   callId: string;
   attemptId: string;
+  streamEpoch?: string;
   chunkIndex: number;
-  contentKind?: 'text' | 'reasoning' | 'tool';
+  contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
   /** `tool` deltas: the tool call's position in this response and its name. */
   toolCall?: { index: number; name?: string };
   delta: string;
@@ -2850,13 +2853,18 @@ export class AgentRunService {
       sessionPublish &&
       Array.isArray(offered) &&
       offered.some((tool) => typeof tool?.id === 'string' && canIssueRoutineLookup(tool.id));
-    const lookupPreview = deferLookupText
-      ? new SessionLookupPreview(
-          lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
-        )
-      : undefined;
     if ((!publish || !contextId) && !sessionPublish) return { signal, beforeModelDispatch };
-    let chunkIndex = 0;
+    const lookupTurn = deferLookupText
+      ? lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
+      : null;
+    const previewState = (streamEpoch: string) => ({
+      streamEpoch,
+      chunkIndex: 0,
+      lookup: lookupTurn === null ? undefined : new SessionLookupPreview(lookupTurn)
+    });
+    let preview = previewState(claim.attempt.id);
+    let resets = 0;
+    const dispatch = { runId: claim.run.id, callId: claim.call.id, attemptId: claim.attempt.id };
     const round = claim.call.input['round'];
     const turn = typeof round === 'number' && Number.isSafeInteger(round) && round >= 1 ? round : 1;
     const publication = {
@@ -2865,7 +2873,8 @@ export class AgentRunService {
       turn
     };
     let pending = '';
-    let pendingChannel: ModelOutputPublication['channel'] = 'answer';
+    type OutputChannel = ModelOutputPublication['channel'] | 'reasoning_summary';
+    let pendingChannel: OutputChannel = 'answer';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let chain = Promise.resolve();
     // Coalesce queued fragments while the previous publication is in flight.
@@ -2894,26 +2903,28 @@ export class AgentRunService {
       const text = pending;
       pending = '';
       const channel = pendingChannel;
-      enqueue(`text:${channel}`, text, async (text) => {
+      const epoch = preview;
+      enqueue(`text:${epoch.streamEpoch}:${channel}`, text, async (text) => {
         try {
-          if (publish && contextId) await publish({ ...publication, contextId, channel, text });
+          if (publish && contextId && channel !== 'reasoning_summary')
+            await publish({ ...publication, contextId, channel, text });
         } catch {
           /* Transient output cannot fail a durable dispatch. */
         }
         try {
-          if (sessionPublish && sessionId && channel === 'answer') {
-            text = lookupPreview?.text(text) ?? text;
-            const index = chunkIndex;
-            chunkIndex += Math.ceil(text.length / 8192);
-            for (let offset = 0; offset < text.length; offset += 8192)
+          if (sessionPublish && sessionId && channel !== 'reasoning') {
+            const contentKind = channel === 'answer' ? 'text' : 'reasoning_summary';
+            if (channel === 'answer') text = epoch.lookup?.text(text) ?? text;
+            const index = epoch.chunkIndex;
+            epoch.chunkIndex += Math.ceil(text.length / SESSION_PREVIEW_CHUNK_SIZE);
+            for (let offset = 0; offset < text.length; offset += SESSION_PREVIEW_CHUNK_SIZE)
               await sessionPublish({
+                ...dispatch,
                 sessionId,
-                runId: claim.run.id,
-                callId: claim.call.id,
-                attemptId: claim.attempt.id,
-                chunkIndex: index + offset / 8192,
-                contentKind: 'text',
-                delta: text.slice(offset, offset + 8192)
+                streamEpoch: epoch.streamEpoch,
+                chunkIndex: index + offset / SESSION_PREVIEW_CHUNK_SIZE,
+                contentKind,
+                delta: text.slice(offset, offset + SESSION_PREVIEW_CHUNK_SIZE)
               });
           }
         } catch {
@@ -2921,7 +2932,7 @@ export class AgentRunService {
         }
       });
     };
-    const append = (channel: ModelOutputPublication['channel'], text: string): void => {
+    const append = (channel: OutputChannel, text: string): void => {
       if (!text) return;
       if (pending && pendingChannel !== channel) flushPending();
       pendingChannel = channel;
@@ -2937,7 +2948,32 @@ export class AgentRunService {
       signal,
       beforeModelDispatch,
       onModelDelta: (delta: ModelStreamDelta) => {
+        if (delta.reset && sessionPublish && sessionId) {
+          flushPending();
+          const previous = preview;
+          const epoch = previewState(`${claim.attempt.id}:retry:${++resets}`);
+          preview = epoch;
+          enqueue(`reset:${epoch.streamEpoch}`, '', async () => {
+            if (!previous.chunkIndex) return;
+            // The replacement may emit no public content. Clear the old view
+            // as soon as its queued chunks have been delivered.
+            try {
+              await sessionPublish({
+                ...dispatch,
+                sessionId,
+                streamEpoch: epoch.streamEpoch,
+                chunkIndex: epoch.chunkIndex++,
+                contentKind: 'text',
+                delta: ''
+              });
+            } catch {
+              /* The committed message repairs missed previews. */
+            }
+          });
+        }
         if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
+        if (delta.reasoningSummary && sessionPublish)
+          append('reasoning_summary', delta.reasoningSummary);
         if (typeof delta.text === 'string') append('answer', delta.text);
         if (delta.toolCall?.name && sessionPublish && sessionId) {
           const { index, name } = delta.toolCall;
@@ -2947,10 +2983,8 @@ export class AgentRunService {
           enqueue(`tool:${index}`, '', async () => {
             try {
               await sessionPublish({
+                ...dispatch,
                 sessionId,
-                runId: claim.run.id,
-                callId: claim.call.id,
-                attemptId: claim.attempt.id,
                 chunkIndex: 0,
                 contentKind: 'tool',
                 toolCall: { index, name },

@@ -14,10 +14,10 @@ import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgSessionModelMessages } from '@keeco/execution-plane';
 import { hydratePgSessionItems } from '../apps/api/src/session-item-hydration.js';
 
-const configPath = resolve('.local/test-database.yaml');
+const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
 it.skipIf(!existsSync(configPath))(
-  'recovers public text from legacy receipts without crossing session, tenant or child-run boundaries',
+  'recovers public text and summaries from legacy receipts within the authorized session',
   async () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Missing test database');
@@ -53,6 +53,7 @@ it.skipIf(!existsSync(configPath))(
       for (const [id, tenant, session, role, content] of [
         ['reply', 'tenant', 'session', 'root', '实际正文'],
         ['reasoning', 'tenant', 'session', 'continuation', ''],
+        ['summary', 'tenant', 'session', 'continuation', ''],
         ['child', 'tenant', 'session', 'child', '子任务正文'],
         ['foreign', 'other', 'foreign-session', 'root', '其他租户'],
         ['unrelated', 'tenant', 'other-session', 'root', '其他会话']
@@ -68,7 +69,19 @@ it.skipIf(!existsSync(configPath))(
           `INSERT INTO agent_calls (id,run_id,task_id,kind,status,capability_id,capability_version,
         input,idempotency_key,generation,side_effect,result,created_at,updated_at)
         VALUES ($1,$1,'task','model','succeeded','model.generate','1','{}',$1,1,'none',$2,now(),now())`,
-          [id, { content, reasoning: `已保存的思考:${id}` }]
+          [
+            id,
+            {
+              content,
+              reasoning: `已保存的思考:${id}`,
+              ...(id === 'summary'
+                ? {
+                    reasoningSummary: '先核对可用资料。',
+                    toolCalls: [{ id: 'lookup', name: 'tools.load', arguments: '{}' }]
+                  }
+                : {})
+            }
+          ]
         );
       }
       const messages = new PgSessionModelMessages(
@@ -80,7 +93,10 @@ it.skipIf(!existsSync(configPath))(
       await messages.reconcile(scope, 'session');
       await new SessionItemProjection({ store }).advance(scope, 'session');
       const items = await store.listItems(scope, 'session');
-      expect(items.map((item) => item.itemId).sort()).toEqual(['message:reply:reply']);
+      expect(items.map((item) => item.itemId).sort()).toEqual([
+        'message:reply:reply',
+        'message:summary:summary'
+      ]);
       expect(await store.listItems(scope, 'session', { itemIds: [] })).toEqual([]);
       expect(
         (await store.listItems(scope, 'session', { itemIds: ['message:reply:reply'] })).map(
@@ -100,8 +116,9 @@ it.skipIf(!existsSync(configPath))(
         events.events
           .filter((event) => event.type === 'agent.message.committed')
           .map((event) => event.itemId)
-      ).toEqual(['message:reply:reply']);
-      expect(JSON.stringify(events)).not.toContain('已保存的思考');
+          .sort()
+      ).toEqual(['message:reply:reply', 'message:summary:summary']);
+      expect(JSON.stringify(events)).not.toMatch(/已保存的思考|先核对可用资料/);
       expect(await messages.getMessage('tenant', 'session', 'reply', 'reply')).toBe('实际正文');
       expect(await messages.getMessage('tenant', 'session', 'child', 'child')).toBeNull();
       expect(await messages.getMessage('tenant', 'session', 'foreign', 'foreign')).toBeNull();
@@ -286,6 +303,9 @@ it.skipIf(!existsSync(configPath))(
       expect(
         hydrated.find((item) => item.itemId === 'message:reply:finish')?.payload
       ).toMatchObject({ text: '最终核验结果', status: 'succeeded' });
+      expect(
+        hydrated.find((item) => item.itemId === 'message:summary:summary')?.payload
+      ).toMatchObject({ text: '', reasoningSummary: '先核对可用资料。', reasoning: '' });
       expect(await recovered.getMessage('other', 'session', 'reply', 'finish')).toBeNull();
       expect(await recovered.getMessage('tenant', 'other-session', 'reply', 'finish')).toBeNull();
       for (const id of ['lookalike', 'old-finish', 'failed-finish'])

@@ -235,22 +235,19 @@ export class LocalTrustedTarget implements ExecutionTarget {
       // Verified skill instructions (E01 round-5): server-assembled on the
       // call intent from the sealed binding's pins, passed through verbatim.
       const instructions = command.input['instructions'] as readonly string[] | undefined;
-      let streamedContent = false;
-      let streamedText = false;
-      let streamedReasoning = false;
       const receivedText: string[] = [];
       const receivedReasoning: string[] = [];
+      const receivedSummary: string[] = [];
       const onDelta = runtime?.onModelDelta
         ? (delta: ModelStreamDelta) => {
             if (delta.reset) {
-              streamedContent = streamedText = streamedReasoning = false;
-              receivedText.length = receivedReasoning.length = 0;
+              receivedText.length = 0;
+              receivedReasoning.length = 0;
+              receivedSummary.length = 0;
             }
-            if (delta.text || delta.reasoning) streamedContent = true;
-            if (delta.text) streamedText = true;
-            if (delta.reasoning) streamedReasoning = true;
             if (delta.text) receivedText.push(delta.text);
             if (delta.reasoning) receivedReasoning.push(delta.reasoning);
+            if (delta.reasoningSummary) receivedSummary.push(delta.reasoningSummary);
             runtime.onModelDelta!(delta);
           }
         : undefined;
@@ -289,16 +286,21 @@ export class LocalTrustedTarget implements ExecutionTarget {
           // A non-language protocol refuses stream=true before any token.
           // Retry once so that refusal cannot fail a call that never streamed.
           if (
-            !streamedContent &&
+            !receivedText.length &&
+            !receivedReasoning.length &&
+            !receivedSummary.length &&
             isProviderHttpError(error) &&
             error.message.includes('does not support streaming')
           )
             response = await generate(false);
           else throw error;
         }
-        if (!streamedReasoning && response.reasoning)
+        if (!receivedReasoning.length && response.reasoning)
           runtime?.onModelDelta?.({ reasoning: response.reasoning });
-        if (!streamedText && response.content) runtime?.onModelDelta?.({ text: response.content });
+        if (!receivedSummary.length && response.reasoningSummary)
+          runtime?.onModelDelta?.({ reasoningSummary: response.reasoningSummary });
+        if (!receivedText.length && response.content)
+          runtime?.onModelDelta?.({ text: response.content });
         return receipt(command, 'succeeded', {
           output: response as unknown as Record<string, unknown>
         });
@@ -307,11 +309,12 @@ export class LocalTrustedTarget implements ExecutionTarget {
         return receipt(command, canceled ? 'canceled' : 'failed', {
           // These are provider deltas already observed by this dispatch,
           // never a reconstructed answer or an executable partial tool call.
-          ...(receivedText.length || receivedReasoning.length
+          ...(receivedText.length || receivedReasoning.length || receivedSummary.length
             ? {
                 output: {
                   content: receivedText.join(''),
                   reasoning: receivedReasoning.join(''),
+                  ...(receivedSummary.length ? { reasoningSummary: receivedSummary.join('') } : {}),
                   toolCalls: [],
                   partial: true
                 }

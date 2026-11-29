@@ -20,10 +20,14 @@ it('rechecks original file, project and memory access across a Web host restart'
   let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
   let workerTarget: NativeAgentTools | undefined;
   try {
+    const credentials = {
+      email: 'read@recovery.example.test',
+      password: 'Isolated-read-recovery-2026'
+    };
     const signup = await w.app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
-      payload: { email: 'read@recovery.example.test', password: 'Isolated-read-recovery-2026' }
+      payload: credentials
     });
     expect(signup.statusCode, signup.body).toBe(201);
     const headers = { cookie: w.cookieOf(signup), host: 'localhost', origin: 'http://localhost' };
@@ -33,12 +37,15 @@ it('rechecks original file, project and memory access across a Web host restart'
     const row = (
       await w.pool.query(
         'SELECT a.id,a.owner_user_id,u.tenant_id,s.id AS auth FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id JOIN identity_account_sessions s ON s.account_id=a.id JOIN identity_account_credentials c ON c.account_id=a.id WHERE c.email=$1',
-        ['read@recovery.example.test']
+        [credentials.email]
       )
     ).rows[0]!;
     const actor = { tenantId: row.tenant_id, userId: row.owner_user_id };
     const account = { kind: 'account-session' as const, accountId: row.id, sessionId: row.auth };
-    const switchPlugin = async (domain: string, mode: 'deny' | 'allow') => {
+    const switchPlugin = async (
+      domain: 'projects' | 'sessions' | 'documents',
+      mode: 'deny' | 'allow'
+    ) => {
       const installations = await get('/api/v1/standard-plugins/installations');
       expect(installations.statusCode, installations.body).toBe(200);
       const installed = installations
@@ -47,7 +54,7 @@ it('rechecks original file, project and memory access across a Web host restart'
           (entry: { revision: { packageKey: string } }) =>
             entry.revision.packageKey === `@keeco/plugins/${domain}`
         );
-      expect(installed).toBeDefined();
+      expect(installed, domain).toBeDefined();
       const enabled = mode === 'allow';
       if ((installed.installation.desiredState === 'enabled') === enabled) return;
       const op = enabled ? 'enable' : 'disable';
@@ -90,6 +97,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     });
     expect(raw.statusCode, raw.body).toBe(201);
     const rawUrl = '/api/v1/artifacts/' + raw.json().artifactId;
+    const attachmentText = '/api/v1/agent-attachments/text?attachmentId=' + file.id;
     const fileUrls = [
       rawUrl,
       rawUrl + '/content',
@@ -166,37 +174,39 @@ it('rechecks original file, project and memory access across a Web host restart'
     };
     const memoryRead = async () =>
       new PgCoreMemoryProvider(w.pool).readMaterials({ ...actor, runId: run.id, sessionId });
-    await switchPlugin('files', 'allow');
     await switchPlugin('projects', 'allow');
     await switchPlugin('sessions', 'allow');
     await switchPlugin('documents', 'allow');
     await editMemory(true);
-    const check = async (
-      files: boolean,
-      projects: boolean,
-      memory: boolean,
-      projectFiles = projects
-    ) => {
-      for (const url of [...fileUrls, '/api/v1/projects/' + projectId]) {
+    const check = async (documents: boolean, projects: boolean, memory: boolean) => {
+      // The host authorizes original bytes directly; parsing also requires Documents.
+      for (const url of fileUrls) {
         const r = await get(url);
-        expect(r.statusCode, url + ' ' + r.body.slice(0, 120)).toBe(
-          (url.startsWith('/api/v1/projects/') ? projects : files) ? 200 : 503
-        );
-        if (files && url === rawUrl + '/content') expect(r.body).toBe(body);
+        expect(r.statusCode, url + ' ' + r.body.slice(0, 120)).toBe(200);
+        if (url === rawUrl + '/content') expect(r.body).toBe(body);
       }
+      const extraction = await get(attachmentText);
+      expect(extraction.statusCode, extraction.body).toBe(documents ? 200 : 422);
+      if (documents) expect(extraction.json().content).toContain(body);
+      const project = await get(projectUrl);
+      expect(project.statusCode, project.body).toBe(projects ? 200 : 503);
       const projectBytes = await get(projectUrl + '/files/entry?path=original.txt');
-      expect(projectBytes.statusCode, projectBytes.body).toBe(projectFiles ? 200 : 503);
-      if (projectFiles) expect(projectBytes.body).toContain(body);
+      expect(projectBytes.statusCode, projectBytes.body).toBe(projects ? 200 : 503);
+      if (projects) expect(projectBytes.body).toContain(body);
       for (const target of [
         w.runtime.context.nativeAgentTools.target,
         ...(workerTarget ? [workerTarget] : [])
       ]) {
         for (const [i, allowed, expected] of [
-          [0, files, body],
+          [0, documents, body],
           [1, projects, 'Original project'],
-          [3, projectFiles, body]
+          [3, projects, body]
         ] as const) {
-          if (allowed) expect(JSON.stringify(await readRun(i, target))).toContain(expected);
+          if (allowed)
+            await expect(
+              readRun(i, target).then((result) => JSON.stringify(result)),
+              calls[i]!.capability
+            ).resolves.toContain(expected);
           else await expect(readRun(i, target)).rejects.toThrow();
         }
         const result = await readRun(2, target);
@@ -270,7 +280,7 @@ it('rechecks original file, project and memory access across a Web host restart'
           throw Error('tool returned before parser barrier');
         })
       ]);
-      await switchPlugin('files', 'deny');
+      await switchPlugin('documents', 'deny');
       resume();
       await expect(pending).rejects.toThrow();
     } finally {
@@ -287,12 +297,12 @@ it('rechecks original file, project and memory access across a Web host restart'
         config: w.config,
         runId,
         headers,
-        urls: [rawUrl + '/content', projectUrl],
+        urls: [rawUrl + '/content', attachmentText, projectUrl],
         calls
       });
       expect(result.pid).not.toBe(process.pid);
       expect(result.digest).toBe(digest);
-      expect(result.statuses).toEqual(allowed ? [200, 200] : [503, 503]);
+      expect(result.statuses).toEqual(allowed ? [200, 200, 200] : [200, 422, 503]);
       expect(result.reads.map((r) => r.ok)).toEqual([allowed, allowed, true, allowed]);
       expect(result.reads[2]?.text?.includes(memoryText)).toBe(allowed);
       if (allowed) {
@@ -329,7 +339,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     });
     expect(workerTarget).toBeDefined();
     await check(false, false, false);
-    await switchPlugin('files', 'allow');
+    await switchPlugin('documents', 'allow');
     await switchPlugin('projects', 'allow');
     await editMemory(true);
     await check(true, true, true);
@@ -349,9 +359,6 @@ it('rechecks original file, project and memory access across a Web host restart'
           [projectId, writeArgs.path]
         )
       ).rows.map((row) => [Number(row.version), row.content]);
-    await switchPlugin('files', 'deny');
-    expect((await post('/api/v1/files/folders', { name: 'blocked' })).statusCode).toBe(503);
-    expect((await get('/api/v1/files')).statusCode).toBe(503);
     // Pause after the native call was admitted and the resource transaction
     // entered, before the resource owner takes its permission locks.
     let entered!: () => void, resumeWrite!: () => void;
@@ -442,17 +449,29 @@ it('rechecks original file, project and memory access across a Web host restart'
     const [memoryRecord] = await ledger.loadCorrelations(runId, [memoryCall.native.callId]);
     expect(memoryRecord?.receipt?.result).toMatchObject({ value: savedMemory });
 
-    await switchPlugin('files', 'allow');
     const folderCommand = {
       commandId: newEntityId(),
       expectedVersion: (await get('/api/v1/files/version')).json().version,
       operation: { action: 'create-folder', name: 'One committed folder', parentId: null }
     };
     const folderPath = '/api/v1/files/commands';
-    const request = { headers, method: 'POST', url: folderPath, payload: folderCommand };
-    await switchPlugin('files', 'deny');
-    expect((await post(folderPath, folderCommand)).statusCode).toBe(503);
-    await switchPlugin('files', 'allow');
+    const request = { headers, method: 'POST' as const, url: folderPath, payload: folderCommand };
+    // Revoke a second login while keeping the original Run owner's credential live.
+    const login = await w.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: credentials
+    });
+    expect(login.statusCode, login.body).toBe(200);
+    const revokedHeaders = { ...headers, cookie: w.cookieOf(login) };
+    expect(revokedHeaders.cookie).not.toBe(headers.cookie);
+    const logout = await w.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: revokedHeaders
+    });
+    expect(logout.statusCode, logout.body).toBe(200);
+    expect((await w.app.inject({ ...request, headers: revokedHeaders })).statusCode).toBe(401);
     await killResourceWriter({ config: w.config, request, point: 'before-commit' });
     expect((await get('/api/v1/files/version')).json().version).toBe(folderCommand.expectedVersion);
     expect(
@@ -487,8 +506,7 @@ it('rechecks original file, project and memory access across a Web host restart'
         ])
       ).rows
     ).toEqual([{ id: savedFolder.id }]);
-    await switchPlugin('files', 'deny');
-    expect((await get(receiptUrl)).statusCode).toBe(503);
+    expect((await w.app.inject({ url: receiptUrl, headers: revokedHeaders })).statusCode).toBe(401);
     // This unfinished call still has the correct resource version. Only
     // the execution generation and writer fence should invalidate it.
     const lateCall = await dispatch('project.files.write', {

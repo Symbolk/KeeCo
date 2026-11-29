@@ -91,7 +91,7 @@ it('the production history root rechecks current Data permission on dispatch and
   }
 }, 60000);
 
-it('the production history root consumes actual attachment bytes and rejects revoked original file access', async () => {
+it('the production history root consumes actual attachment bytes and rechecks original attachment ownership', async () => {
   const f = await historicalFixture(undefined, true, 'root-content');
   try {
     const history = nativeSessionHistoryContext(f.store, f.host.runtime.agentContext);
@@ -101,9 +101,9 @@ it('the production history root consumes actual attachment bytes and rejects rev
     const value = JSON.parse(f.evidence.result.content);
     expect(value.dataSourceEvidence.sources.length).toBeGreaterThan(0);
     expect(value.dataSourceEvidence.sources[0].source.resource.owner).toBe('artifact');
-    await f.rootPermission('files', ['files.read'], false);
+    await f.setOriginalAttachmentOwned(false);
     await expect(projected.validate()).rejects.toThrow();
-    await f.rootPermission('files', ['files.read'], true);
+    await f.setOriginalAttachmentOwned(true);
     await projected.validate();
     expect((await f.store.getRun(f.run.id))!.binding).toEqual(f.run.binding);
   } finally {
@@ -129,10 +129,10 @@ it.each(['result', 'arguments'] as const)(
       const projected = await history.assemble(input);
       expect(projected.text).toContain('agent.result');
       expect(f.copyValue).toMatchObject({ part, offset: 1, totalCharacters: expect.any(Number) });
-      await f.rootPermission('files', ['files.read'], false);
+      await f.setOriginalAttachmentOwned(false);
       await expect(projected.validate()).rejects.toThrow();
       await expect(history.assemble(input)).rejects.toThrow();
-      await f.rootPermission('files', ['files.read'], true);
+      await f.setOriginalAttachmentOwned(true);
       await projected.validate();
       expect((await history.assemble(input)).text).toBe(projected.text);
     } finally {
@@ -143,7 +143,7 @@ it.each(['result', 'arguments'] as const)(
 );
 
 it.each([true, 'twice'] as const)(
-  'the production history root refuses an automatic Data summary (%s) after its original file permission is revoked',
+  'the production history root refuses an automatic Data summary (%s) when the original attachment no longer belongs to the reader',
   async (automaticSummary) => {
     const f = await historicalFixture(undefined, true, 'root-content', undefined, automaticSummary);
     try {
@@ -155,10 +155,10 @@ it.each([true, 'twice'] as const)(
       };
       const projected = await history.assemble(input);
       expect(projected.text).toContain('Historical Data summary');
-      await f.rootPermission('files', ['files.read'], false);
+      await f.setOriginalAttachmentOwned(false);
       await expect(projected.validate()).rejects.toThrow();
       await expect(history.assemble(input)).rejects.toThrow();
-      await f.rootPermission('files', ['files.read'], true);
+      await f.setOriginalAttachmentOwned(true);
       await projected.validate();
       expect((await history.assemble(input)).text).toBe(projected.text);
       expect((await f.store.getRun(f.run.id))!.binding).toEqual(f.run.binding);

@@ -50,7 +50,9 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
   if (auth?.kind !== 'account-session') return 'deny';
   const domain = applicationDomain(capability);
   if (!domain) return 'deny';
-  const domains = new Set([domain, ...(scopedReaders.get(capability)?.webDomains ?? [])]);
+  const domains = new Set(scopedReaders.get(capability)?.webDomains);
+  // The host authorizes core file access. Only installed plugins have lifecycle state to check.
+  if (domain !== 'files') domains.add(domain);
   if (capability.startsWith('project.')) domains.add('sessions');
   if (Object.hasOwn(personalTodoToolSchemas, capability)) {
     const pin = run.binding?.tools.find((tool) => tool.capability === capability)?.component;

@@ -2022,7 +2022,6 @@ type SheetDeleteBlocker =
   | 'shared_part'
   | 'owns_query_table'
   | 'unsupported_owned_part'
-  | 'referenced_by_pivot'
   | 'referenced_by_unsupported_part'
   | 'referenced_by_structured_reference';
 
@@ -2050,10 +2049,6 @@ const SHEET_DELETE_BLOCKERS: Record<
     reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
     message: (part) => `An object this worksheet owns (${part ?? ''}) is not removable yet.`
   },
-  referenced_by_pivot: {
-    reason: () => '透视表缓存的数据源是该工作表，暂不支持删除',
-    message: () => 'A pivot cache sources this worksheet.'
-  },
   referenced_by_unsupported_part: {
     reason: (label) => `${label ?? ''}仍引用该工作表，暂不支持删除`,
     message: (label) => `${label ?? ''} still references this worksheet.`
@@ -2064,29 +2059,6 @@ const SHEET_DELETE_BLOCKERS: Record<
     message: (table) => `Another worksheet still references table ${table ?? ''} on this worksheet.`
   }
 };
-
-/** Cache definitions that source each sheet, keyed by the lower-cased sheet
- * name. A `worksheetSource` backed by a relationship belongs to another
- * workbook and never names a local sheet. The definition part is what lets a
- * delete tell the caches it recycles from the ones it would strand. */
-function pivotCacheSources(archive: OoxmlPackage): Map<string, Set<string>> {
-  const sources = new Map<string, Set<string>>();
-  for (const part of archive.names()) {
-    if (!part.startsWith('xl/pivotCache/') || !part.endsWith('.xml')) continue;
-    if (posix.basename(part).startsWith('pivotCacheRecords')) continue;
-    walkElements(parseXml(archive.part(part)), (element) => {
-      if (element.ns !== SHEET || element.localName !== 'worksheetSource') return;
-      if (attr(element, 'id', REL)) return;
-      const sheet = attr(element, 'sheet');
-      if (!sheet) return;
-      const name = sheet.toLocaleLowerCase('en-US');
-      const definitions = sources.get(name) ?? new Set<string>();
-      definitions.add(part);
-      sources.set(name, definitions);
-    });
-  }
-  return sources;
-}
 
 /** The part a `.rels` file belongs to: `xl/drawings/_rels/drawing1.xml.rels`
  * describes the relationships of `xl/drawings/drawing1.xml`. */
@@ -2460,9 +2432,6 @@ function structuredReferenceToRemovedTable(
  * the chart, pivot and unmaintained parts, however many tabs there are. */
 type SheetDeleteContext = {
   dependent: RenameDependentParts;
-  /** Sheet name (lower-cased) to the cache definitions that source it, so a
-   * delete can tell a cache it recycles from one it would strand. */
-  pivotSources: Map<string, Set<string>>;
   unsupportedParts: Map<string, Set<string>>;
 };
 
@@ -2470,23 +2439,8 @@ function sheetDeleteContext(archive: OoxmlPackage, catalog: SheetEntry[]): Sheet
   const dependent = renameDependentParts(archive);
   return {
     dependent,
-    pivotSources: pivotCacheSources(archive),
     unsupportedParts: unsupportedSheetReferences(archive, catalog, dependent)
   };
-}
-
-/** Whether every cache definition that sources `name` is one this delete
- * recycles. `pivotSources` already keyed them by sheet, so this is a subset
- * check rather than another package scan. */
-function recycledSourceOnly(
-  context: SheetDeleteContext,
-  name: string,
-  recycled: ReadonlySet<string>
-): boolean {
-  const sources = context.pivotSources.get(name);
-  if (!sources) return true;
-  for (const part of sources) if (!recycled.has(part)) return false;
-  return true;
 }
 
 /** What deleting one worksheet does to the package: every part that
@@ -2547,13 +2501,13 @@ function sheetDeletionPlan(
   const recycledPivotCaches = candidates.filter(
     (part) => !survivingCaches.has(part) && archive.has(part)
   );
-  const recycled = new Set(recycledPivotCaches);
-  // A surviving cache definition still reading this sheet strands the delete:
-  // its `<worksheetSource sheet="...">` would name a sheet that is gone. A
-  // cache this sheet's own pivot tables bring and that nothing else uses is
-  // recycled instead, so it does not count. A surviving cache whose source is
-  // another sheet is not this delete's business.
-  if (!recycledSourceOnly(context, name, recycled)) return refuse('referenced_by_pivot');
+  // A surviving cache definition still reading this sheet keeps its source
+  // text verbatim as a historical snapshot (#378): like Excel after deleting
+  // a source worksheet, the pivot keeps its last data and refresh reports the
+  // broken source instead of succeeding silently. The rename resolver matches
+  // live sheets only, so the stale `sheet=` text never resurfaces as a
+  // phantom blocker, and the cache parts stay whitelisted in the unsupported
+  // part scan.
   for (const definition of recycledPivotCaches) {
     // Extension parts keyed to the cache (slicers, timelines) are not
     // maintainable here: recycling the definition would leave them dangling.

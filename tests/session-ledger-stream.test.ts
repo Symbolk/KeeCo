@@ -660,6 +660,11 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
       `message:${submitted.run.id}:${call.id}`
     );
     expect(JSON.stringify(items)).not.toContain('第一段');
+    await advance.advanceSession(scope, 'session');
+    const events = (await store.listEvents(scope, 'session', { afterSeq: 0 })).events;
+    expect(events.find((event) => event.type === 'run.settled')?.payload).toMatchObject({
+      resultItemId: `message:${submitted.run.id}:${call.id}`
+    });
     await service.quiesce();
   }
 );

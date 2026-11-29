@@ -33,6 +33,7 @@ export function stopDevelopmentProcess(child: ChildProcess, graceMs = 10_000): v
 export async function assertDevelopmentPortAvailable(address: string): Promise<void> {
   const url = new URL(address);
   const port = Number(url.port || 80);
+  const hostname = url.hostname.replace(/^\[(.*)\]$/, '$1');
   await new Promise<void>((resolve, reject) => {
     const server = createServer();
     server.once('error', (error) => {
@@ -42,6 +43,6 @@ export async function assertDevelopmentPortAvailable(address: string): Promise<v
         )
       );
     });
-    server.listen(port, url.hostname, () => server.close(() => resolve()));
+    server.listen(port, hostname, () => server.close(() => resolve()));
   });
 }

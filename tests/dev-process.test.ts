@@ -25,6 +25,21 @@ describe('development process lifecycle', () => {
     await expect(assertDevelopmentPortAvailable(url)).resolves.toBeUndefined();
   });
 
+  it('checks available and occupied IPv6 loopback ports', async () => {
+    const server = createServer();
+    server.listen(0, '::1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected TCP address');
+    const url = `http://[::1]:${address.port}`;
+    try {
+      await expect(assertDevelopmentPortAvailable(url)).rejects.toThrow('EADDRINUSE');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    await expect(assertDevelopmentPortAvailable(url)).resolves.toBeUndefined();
+  });
+
   it.skipIf(process.platform === 'win32')(
     'escalates after the wrapper exits while a grandchild ignores SIGTERM',
     async () => {

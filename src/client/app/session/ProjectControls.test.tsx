@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
+import { i18n } from '../../shared/i18n';
 import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 
 const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
@@ -96,6 +97,110 @@ it('does not create a project when the native folder picker is canceled', async 
   await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
   expect(api.createFolder).not.toHaveBeenCalled();
   expect(api.create).not.toHaveBeenCalled();
+});
+
+it('opens a local folder project directly from the picker footer', async () => {
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(api.createFolder).toHaveBeenCalledWith(
+      expect.objectContaining({ selectionToken: 'host-selection', name: 'project' })
+    )
+  );
+  await waitFor(() =>
+    expect(onSelect).toHaveBeenCalledWith({ id: 'server-project', name: 'project' })
+  );
+});
+
+it.each(['select', 'clear'] as const)(
+  'preserves a later %s action when folder creation finishes',
+  async (action) => {
+    const existing = { id: 'existing-project', name: 'Existing', lifecycle: 'active' };
+    api.get.mockResolvedValue({ project: existing });
+    api.list.mockResolvedValue({
+      available: true,
+      localFoldersAvailable: true,
+      projects: [existing]
+    });
+    let resolveCreation!: (value: { project: { id: string; name: string } }) => void;
+    api.createFolder.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCreation = resolve;
+      })
+    );
+    const onSelect = vi.fn();
+    render(
+      <ProjectPicker projectId={action === 'clear' ? existing.id : null} onSelect={onSelect} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+    fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+    await waitFor(() => expect(api.createFolder).toHaveBeenCalledOnce());
+    fireEvent.click(
+      screen.getByRole('button', { name: action === 'clear' ? '清除项目选择' : 'Existing' })
+    );
+    expect(onSelect).toHaveBeenCalledWith(action === 'clear' ? null : existing);
+    await act(async () => resolveCreation({ project: { id: 'server-project', name: 'project' } }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('does not create a folder project when the picker is canceled', async () => {
+  api.choose.mockResolvedValue({ selection: null });
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  await waitFor(() => expect(api.choose).toHaveBeenCalledOnce());
+  expect(api.createFolder).not.toHaveBeenCalled();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it('shows why opening a local folder failed instead of failing silently', async () => {
+  api.createFolder.mockRejectedValueOnce(new Error('本机文件夹服务不可用'));
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('本机文件夹服务不可用');
+  expect(onSelect).not.toHaveBeenCalled();
+  // The button must return to its idle label so the user can retry.
+  expect(screen.getByRole('button', { name: '打开本地文件夹' })).toBeTruthy();
+});
+
+it('labels the open-folder shortcut in English instead of falling back to Chinese', async () => {
+  // `interfaceCopy` returns the Chinese source when a key is unregistered, so an
+  // untranslated shortcut silently ships Chinese copy to English users.
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose project' }));
+    expect(await screen.findByRole('button', { name: 'Open a local folder' })).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});
+
+it('reports a failed native picker separately from a cancelled one', async () => {
+  api.choose.mockRejectedValueOnce(new Error('本机文件选择器不可用'));
+  const onSelect = vi.fn();
+  render(<ProjectPicker projectId={null} onSelect={onSelect} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开本地文件夹' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('本机文件选择器不可用');
+  expect(api.createFolder).not.toHaveBeenCalled();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it('hides the open-folder button when local folders are unavailable', async () => {
+  api.list.mockResolvedValue({ available: true, localFoldersAvailable: false, projects: [] });
+  render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  await screen.findByRole('button', { name: '新建项目' });
+  expect(screen.queryByRole('button', { name: '打开本地文件夹' })).toBeNull();
 });
 
 it('includes the selected appearance in folder creation and retains it after a failed save', async () => {

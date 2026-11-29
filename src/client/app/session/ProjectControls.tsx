@@ -394,6 +394,14 @@ export function ProjectPicker({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [openingFolder, setOpeningFolder] = useState(false);
+  const [folderOpenError, setFolderOpenError] = useState('');
+  const folderSelectionGeneration = useRef(0);
+  useEffect(() => {
+    return () => {
+      folderSelectionGeneration.current += 1;
+    };
+  }, [projectId, disabled]);
   const [current, setCurrent] = useState<ProjectView>();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   useEffect(() => {
@@ -416,9 +424,36 @@ export function ProjectPicker({
       project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );
   function choose(project: ProjectView | null) {
+    folderSelectionGeneration.current += 1;
     setOpen(false);
     setSearch('');
     onSelect(project);
+  }
+  async function openFolderProject() {
+    if (openingFolder) return;
+    const requestGeneration = folderSelectionGeneration.current;
+    setOpeningFolder(true);
+    setFolderOpenError('');
+    try {
+      const { selection } = await chooseProjectFolder();
+      // A null selection is the user cancelling the native picker, not a failure.
+      if (!selection || requestGeneration !== folderSelectionGeneration.current) return;
+      const { project } = await createFolderProject({
+        name: selection.name.slice(0, 120),
+        description: '',
+        commandKey: createClientIdempotencyKey('open-folder-project'),
+        selectionToken: selection.token
+      });
+      announceProjectsChanged();
+      if (requestGeneration === folderSelectionGeneration.current) choose(project);
+    } catch (cause) {
+      // An unavailable host, an expired authorization or a failed create all
+      // leave the button unchanged; surface why so the user can recover.
+      if (requestGeneration === folderSelectionGeneration.current)
+        setFolderOpenError(projectMessage(cause));
+    } finally {
+      setOpeningFolder(false);
+    }
   }
   return (
     <>
@@ -487,6 +522,22 @@ export function ProjectPicker({
             <div className="sess-project-picker-footer">
               {selected ? (
                 <ProjectFileEntry project={selected} onOpen={() => setOpen(false)} />
+              ) : null}
+              {allowCreate && catalog.available && catalog.localFoldersAvailable ? (
+                <ControlButton
+                  htmlType="button"
+                  className="sess-project-option"
+                  disabled={openingFolder}
+                  onClick={() => void openFolderProject()}
+                >
+                  <FolderOpen size={16} />
+                  {openingFolder ? interfaceCopy('正在打开…') : interfaceCopy('打开本地文件夹')}
+                </ControlButton>
+              ) : null}
+              {folderOpenError ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {folderOpenError}
+                </StatusNotice>
               ) : null}
               {allowCreate && catalog.available ? (
                 <ControlButton

@@ -1003,6 +1003,10 @@ class DesktopHost {
       transparent: true,
       hasShadow: false,
       opacity: 0,
+      // A normal owned window can still fall behind the browser when Windows
+      // denies foreground activation. Keep this invisible owner topmost so its
+      // native modal dialog stays above the browser for the pending request.
+      alwaysOnTop: true,
       focusable: true,
       width: 1,
       height: 1,

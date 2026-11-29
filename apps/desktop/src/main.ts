@@ -41,6 +41,7 @@ import {
   Tray,
   type Event as ElectronEvent,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -97,6 +98,7 @@ import {
 } from './protocol.js';
 import { OsKeyVault, VaultError } from './vault.js';
 import { confirmLocalFolder } from './local-folder-trust.js';
+import { NativeDialogPresenter } from './native-dialog-presenter.js';
 import { LocalFiles } from './local-files.js';
 import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
@@ -589,9 +591,9 @@ class DesktopHost {
           securityScopedBookmarks: process.mas === true,
           properties: ['openDirectory', 'createDirectory']
         };
-        const result = this.window
-          ? await dialog.showOpenDialog(this.window, options)
-          : await dialog.showOpenDialog(options);
+        const result = await this.showNativeDialog((owner) =>
+          owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options)
+        );
         const path = result.canceled ? null : (result.filePaths[0] ?? null);
         if (path && this.folderGrants)
           await this.folderGrants.remember(path, result.bookmarks?.[0]);
@@ -964,11 +966,66 @@ class DesktopHost {
       if (!this.origin || this.quitting) return;
       await shell.openExternal(this.origin);
     } catch {
-      await dialog.showMessageBox({
+      await this.showNativeMessageBox({
         type: 'warning',
         message: t('操作未完成，请确认本机服务可用后重试。')
       });
     }
+  }
+
+  /** Native dialogs route through a hidden owner when the host is windowless;
+   * see native-dialog-presenter.ts for the lifecycle and why it never destroys.
+   *
+   * Why an owner window rather than `app.focus({ steal: true })` (#506's other
+   * suggestion): focus-stealing only asks the OS to activate our process, and
+   * Windows' foreground lock can deny that request — the same restriction that
+   * stranded the dialog to begin with. A modal dialog shown against an owner
+   * window is drawn in that owner's z-order regardless of whether the process
+   * is foreground, so it does not depend on the steal being granted. */
+  private readonly nativeDialogs = new NativeDialogPresenter<BrowserWindow>({
+    mainWindow: () => this.window,
+    createOwner: () => this.dialogOwnerWindow()
+  });
+
+  private showNativeDialog<T>(show: (owner: BrowserWindow | undefined) => Promise<T>): Promise<T> {
+    return this.nativeDialogs.show(show);
+  }
+
+  private dialogOwnerWindow(): BrowserWindow {
+    // Invisible to the user: fully transparent, shadowless and 1×1, so it never
+    // paints a pixel on screen. It stays focusable because `focus()` is what
+    // lifts the dialog into its z-order. Explicit webPreferences keep it the
+    // same hardened surface as every other window.
+    return new BrowserWindow({
+      show: false,
+      skipTaskbar: true,
+      frame: false,
+      transparent: true,
+      hasShadow: false,
+      opacity: 0,
+      // A normal owned window can still fall behind the browser when Windows
+      // denies foreground activation. Keep this invisible owner topmost so its
+      // native modal dialog stays above the browser for the pending request.
+      alwaysOnTop: true,
+      focusable: true,
+      width: 1,
+      height: 1,
+      webPreferences: {
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        nodeIntegrationInWorker: false,
+        webviewTag: false,
+        webSecurity: true,
+        devTools: false
+      }
+    });
+  }
+
+  private async showNativeMessageBox(options: MessageBoxOptions) {
+    return this.showNativeDialog((owner) =>
+      owner ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options)
+    );
   }
 
   private checkingUpdateFromMenu = false;

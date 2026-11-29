@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MCP_RESOURCE_LIST_OPERATION,
   MCP_RESOURCE_READ_OPERATION,
@@ -22,7 +22,19 @@ const component = {
   principal,
   tools: [{ name: 'echo', capabilityId: 'c', description: '', inputSchema: { type: 'object' } }]
 };
-const invocation = { principal } as never;
+const invocation = {
+  principal,
+  tool: {
+    operations: [
+      'echo',
+      'resource.list',
+      'resource.read',
+      'tool:resource.list',
+      'tool:resource.read',
+      'tool:tool:resource.read'
+    ]
+  }
+} as never;
 const installation = {
   packageKey: 'pkg',
   installationId: 'install',
@@ -134,6 +146,66 @@ describe('MCP resource operations', () => {
     await expect(list!.handler(context(MCP_RESOURCE_LIST_OPERATION, {}))).resolves.toMatchObject({
       result: { resources: expect.any(Array) }
     });
+  });
+
+  it('keeps conflicting and prefixed server tools callable beside resource operations', async () => {
+    const names = ['resource.list', 'resource.read', 'tool:resource.read'];
+    const colliding = {
+      ...component,
+      tools: names.map((name) => ({ ...component.tools[0]!, name }))
+    };
+    const call = vi.fn(async () => ({
+      record: {
+        id: 'intent',
+        state: 'succeeded',
+        failure: null,
+        sendAttempts: 1,
+        wireRequestIds: [],
+        cancelRequested: false,
+        result: { tool: true }
+      },
+      replay: false
+    }));
+    const runtime = createMcpPluginExecutor({
+      owner: ownerStub({ readyComponents: () => [colliding], call }) as never,
+      pluginKey: 'pkg'
+    });
+    const operations = runtime.executor.operations;
+    const advertised = (
+      describeMcpPluginCapability(colliding as never).inputSchema as {
+        properties: { operation: { enum: string[] } };
+      }
+    ).properties.operation.enum;
+    expect(operations.map((op) => op.name).sort()).toEqual(advertised);
+    expect(new Set(advertised).size).toBe(5);
+    for (const name of names) {
+      const operation = `tool:${name}`;
+      await expect(
+        operations
+          .find((op) => op.name === operation)!
+          .handler(context(operation, { value: 'original tool arguments' }))
+      ).resolves.toMatchObject({ result: { tool: true } });
+      expect(call).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          tool: { operations: ['echo', 'resource.list', 'resource.read', 'tool:resource.read'] }
+        }),
+        component.componentId,
+        name,
+        { value: 'original tool arguments' },
+        undefined
+      );
+    }
+    await expect(
+      operations
+        .find((op) => op.name === MCP_RESOURCE_LIST_OPERATION)!
+        .handler(context(MCP_RESOURCE_LIST_OPERATION, {}))
+    ).resolves.toMatchObject({ result: { resources: expect.any(Array) } });
+    await expect(
+      operations
+        .find((op) => op.name === MCP_RESOURCE_READ_OPERATION)!
+        .handler(context(MCP_RESOURCE_READ_OPERATION, { uri: 'fixture://doc/one' }))
+    ).resolves.toMatchObject({ result: { contents: expect.any(Array) } });
+    expect(call).toHaveBeenCalledTimes(3);
   });
 
   it('maps a boundary refusal to the mcp_ prefix', async () => {

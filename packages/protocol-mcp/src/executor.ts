@@ -84,10 +84,24 @@ export const MCP_RESOURCE_OPERATIONS = [
   MCP_RESOURCE_READ_OPERATION
 ] as const;
 
+// Escape conflicting tool names injectively, including names already using the
+// escape prefix. Ordinary tool names retain their existing operation names.
+const MCP_TOOL_OPERATION_PREFIX = 'tool:';
+function toolOperationName(name: string): string {
+  return name === MCP_RESOURCE_LIST_OPERATION ||
+    name === MCP_RESOURCE_READ_OPERATION ||
+    name.startsWith(MCP_TOOL_OPERATION_PREFIX)
+    ? `${MCP_TOOL_OPERATION_PREFIX}${name}`
+    : name;
+}
+
 /** Metadata for one durable component. No handler or local ownership is created. */
 export function describeMcpPluginCapability(component: InstalledMcpReadyComponent): ToolCapability {
   const operations = [
-    ...new Set([...component.tools.map((tool) => tool.name), ...MCP_RESOURCE_OPERATIONS])
+    ...new Set([
+      ...component.tools.map((tool) => toolOperationName(tool.name)),
+      ...MCP_RESOURCE_OPERATIONS
+    ])
   ].sort();
   return {
     id: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
@@ -104,7 +118,8 @@ export function describeMcpPluginCapability(component: InstalledMcpReadyComponen
             "Operation to perform; one of the plugin's allowed operations. " +
             '`resource.list` returns the resources and URI templates the server publishes (arguments: {}). ' +
             '`resource.read` fetches one published resource (arguments: {uri}). ' +
-            'Both refuse when the server does not publish resources.'
+            'Both refuse when the server does not publish resources. ' +
+            'Server tools named resource.list/resource.read or starting with tool: are exposed with an extra tool: prefix.'
         }
       },
       required: ['arguments', 'operation'],
@@ -218,6 +233,9 @@ async function runMcpOperation(
   if (!isPlainObject(args)) refuse('mcp_arguments_invalid');
   const resourceOperation =
     toolName === MCP_RESOURCE_LIST_OPERATION || toolName === MCP_RESOURCE_READ_OPERATION;
+  const remoteToolName = toolName.startsWith(MCP_TOOL_OPERATION_PREFIX)
+    ? toolName.slice(MCP_TOOL_OPERATION_PREFIX.length)
+    : toolName;
   const candidates = componentsFor(
     options.owner,
     packageKey,
@@ -234,7 +252,8 @@ async function runMcpOperation(
       component.principal.subjectId === invocation.principal.subjectId &&
       component.controlVersion === installation.installationControlVersion &&
       component.packageDigest === installation.packageDigest &&
-      (resourceOperation || component.tools.some((tool) => tool.name === toolName))
+      (resourceOperation ||
+        component.tools.some((tool) => toolOperationName(tool.name) === toolName))
   );
   if (candidates.length === 0) refuse('mcp_tool_not_bound');
   if (new Set(candidates.map((c) => c.componentId)).size > 1) refuse('mcp_provider_pin_missing');
@@ -279,9 +298,26 @@ async function runMcpOperation(
   let outcome: McpCallOutcome;
   try {
     outcome = await options.owner.call(
-      invocation,
+      invocation.tool
+        ? {
+            ...invocation,
+            tool: {
+              ...invocation.tool,
+              operations: invocation.tool.operations
+                .filter(
+                  (name) =>
+                    name !== MCP_RESOURCE_LIST_OPERATION && name !== MCP_RESOURCE_READ_OPERATION
+                )
+                .map((name) =>
+                  name.startsWith(MCP_TOOL_OPERATION_PREFIX)
+                    ? name.slice(MCP_TOOL_OPERATION_PREFIX.length)
+                    : name
+                )
+            }
+          }
+        : invocation,
       component.componentId,
-      toolName,
+      remoteToolName,
       args,
       signal ?? undefined
     );
@@ -325,7 +361,11 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
       // without exposing any tool, so the gate is the binding, not `tools.length`.
       if (components.length === 0) return [];
       const tools = [
-        ...new Set(components.flatMap((component) => component.tools.map((tool) => tool.name)))
+        ...new Set(
+          components.flatMap((component) =>
+            component.tools.map((tool) => toolOperationName(tool.name))
+          )
+        )
       ].sort();
       return [...tools.map(operationFor), ...MCP_RESOURCE_OPERATIONS.map(operationFor)];
     }

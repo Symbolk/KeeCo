@@ -152,6 +152,13 @@ export class AuthorizationPortService extends Service {
   private readonly auditSink: AuthorizationPortOptions['auditSink'];
   private readonly auditRequired: boolean;
   private readonly auditTimeoutMs: number;
+  /**
+   * Last persisted `allow` for each coalescible background scan. A trusted host
+   * scan (agenda/todo reminders) repeats the same decision every tick; only the
+   * first identical allow is written, so an idle host cannot grow the audit
+   * table. Any change of decision, evidence, or policy shape re-arms the row.
+   */
+  private readonly backgroundScanAllows = new Map<string, string>();
 
   constructor(ctx: Context, options: AuthorizationPortOptions) {
     super(ctx, 'authorization');
@@ -194,11 +201,62 @@ export class AuthorizationPortService extends Service {
     return structuredClone(this.auditRing);
   }
 
+  /**
+   * Coalescing key for a trusted host background scan, or `null` for a decision
+   * that must always be written. Only a `backgroundScan` marker with a bare
+   * `operation` context qualifies: any execution-ledger coordinate or evidence
+   * stays a first-class audit row that can be re-read by decision id.
+   */
+  private backgroundScanKey(request: AuthorizationRequest): string | null {
+    const context = request.context;
+    if (context?.backgroundScan !== true) return null;
+    if (
+      context.callId !== undefined ||
+      context.attemptId !== undefined ||
+      context.generation !== undefined ||
+      context.capabilityId !== undefined ||
+      context.argumentsDigest !== undefined ||
+      context.sessionId !== undefined ||
+      context.projectId !== undefined ||
+      context.dataClasses !== undefined
+    )
+      return null;
+    return JSON.stringify([
+      request.principal.kind === 'agent-run' ? request.principal.runId : principalLabel(request),
+      request.action,
+      request.resource.type,
+      request.resource.id,
+      request.resource.scope.tenantId,
+      request.resource.scope.userId,
+      context.operation ?? null
+    ]);
+  }
+
+  /** A coalescible allow's shape; equal shapes share one persisted row. */
+  private static allowShape(decision: Decision & { effect: 'allow' }): string {
+    return JSON.stringify([
+      decision.policyVersion,
+      decision.expiresAt,
+      decision.obligations.map(obligationKey).sort()
+    ]);
+  }
+
   private async audit(
     request: AuthorizationRequest,
     decision: Decision,
     supersedesDecisionId: string | null = null
   ): Promise<void> {
+    const scanKey = this.backgroundScanKey(request);
+    const coalescibleAllow =
+      scanKey !== null && decision.effect === 'allow' && decision.evidence === undefined;
+    const shape = coalescibleAllow
+      ? AuthorizationPortService.allowShape(decision as Decision & { effect: 'allow' })
+      : null;
+    if (coalescibleAllow && this.backgroundScanAllows.get(scanKey!) === shape) return;
+    // A refusal, evidence-backed decision, or changed allow shape must be
+    // written. Clear the scan's marker so the next identical allow is recorded
+    // as a fresh recovery row (it is re-armed only after a durable write).
+    if (scanKey !== null) this.backgroundScanAllows.delete(scanKey);
     const initiator =
       request.principal.kind === 'agent-run' ? request.principal.initiator : request.principal;
     const represented = initiator.kind === 'device' ? initiator.onBehalfOf : null;
@@ -270,6 +328,9 @@ export class AuthorizationPortService extends Service {
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
+    // Record the coalescing marker only after the sink accepted the row, so a
+    // failed or timed-out write can never make the next tick look persisted.
+    if (coalescibleAllow) this.backgroundScanAllows.set(scanKey!, shape!);
   }
 
   async authorize(request: AuthorizationRequest): Promise<Decision> {

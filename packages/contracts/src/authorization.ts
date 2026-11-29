@@ -56,6 +56,14 @@ export interface AuthorizationRequest {
     readonly projectId?: string;
     readonly dataClasses?: readonly DataClass[];
     readonly operation?: string;
+    /**
+     * Set by a trusted host for its own periodic scan (agenda/todo reminders).
+     * The port still authorizes every tick so revocation and plugin disablement
+     * apply immediately, but coalesces repeated identical `allow` rows so an
+     * idle host does not grow the durable audit table. Never inferred from
+     * caller input; only a bare `operation` marker is coalescible.
+     */
+    readonly backgroundScan?: true;
     /** Trusted execution ledger context; never copied from tool arguments. */
     readonly capabilityId?: string;
     readonly operationVersion?: string;

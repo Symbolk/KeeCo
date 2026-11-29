@@ -83,7 +83,15 @@ export async function localAgendaAuthority(options: {
           principal,
           action: 'application.invoke',
           resource: { type: 'agenda', id: owner.ownerId, scope: resourceScope },
-          context: invocation.kind === 'agent' ? invocation.context : { operation }
+          // The reminder/calendar pumps scan every 15-60s. Mark a background
+          // operation so the port coalesces repeated allows instead of growing
+          // the audit table; a human or agent call stays a first-class row.
+          context:
+            invocation.kind === 'agent'
+              ? invocation.context
+              : invocation.kind === 'background'
+                ? { operation, backgroundScan: true }
+                : { operation }
         });
         if (decision.effect !== 'allow')
           throw failure(403, '日程访问未获授权。', 'agenda_permission_denied');

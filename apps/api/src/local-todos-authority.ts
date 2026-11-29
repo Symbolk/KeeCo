@@ -102,7 +102,13 @@ export function localTodosAuthority(options: {
             principal,
             action: 'application.invoke',
             resource: { type: 'todos', id: ownerId, scope: principal.scope },
-            context: expected.context ?? { operation: capability }
+            // The reminder pump scans every 15s. Mark its bare operation so the
+            // port coalesces repeated allows instead of growing the audit table.
+            context:
+              expected.context ??
+              (expected.kind === 'background'
+                ? { operation: capability, backgroundScan: true }
+                : { operation: capability })
           })
         );
         if (decision.effect !== 'allow') throw failure(403, '待办访问未获授权。');

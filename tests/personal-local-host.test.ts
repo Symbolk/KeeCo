@@ -746,6 +746,7 @@ async function supervisorFor(
     cwd: layout.root,
     env: buildBackendEnvironment({
       platform: process.platform,
+      ...(process.platform === 'win32' ? { systemRoot: process.env.SystemRoot } : {}),
       homeDir: layout.data,
       tmpDir: layout.tmp
     }),
@@ -835,7 +836,11 @@ describe('managed backend supervisor', () => {
     const layout = await createPersonalLocalRoot();
     cleanups.push(layout.cleanup);
     const port = await freePort();
-    const backend = await createFixtureBackend({ root: layout.root, port });
+    const backend = await createFixtureBackend({
+      root: layout.root,
+      port,
+      parentDisconnect: 'close'
+    });
     const supervisor = await supervisorFor(layout, backend.entry, port);
     cleanups.push(() => supervisor.drain().then(() => undefined));
     await supervisor.start();

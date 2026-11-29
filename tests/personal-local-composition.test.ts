@@ -31,6 +31,8 @@ import {
 describe('personal-local composition', () => {
   it('declares the local applications, identity authorities and service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
+      'keeco-permission-control',
+      'keeco-creation',
       'keeco-creator-registry',
       'keeco-skill-creator',
       'keeco-agent-creator',

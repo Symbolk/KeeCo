@@ -464,7 +464,7 @@ export class ArtifactService {
           await this.blobs.discardStaging(record.id);
           throw new ArtifactError('artifact_gone', 'Upload ownership has ended');
         }
-        const existing = await locked.findLiveBlob(digest);
+        const existing = await this.findPresentBlob(locked, digest);
         // New physical generations are never reused after their last reference
         // disappears. A delayed GC from a lost connection cannot delete a new upload.
         const blobKey = existing ?? blobKeyForDigest(staged.digestHex, record.id);
@@ -816,30 +816,42 @@ export class ArtifactService {
         }
         const staged = (await this.blobs.inspectStaging?.(live.id)) ?? null;
         if (staged && staged.digestHex === digestHex) {
-          try {
-            const existing = await store.findLiveBlob(digest);
-            const blobKey = existing ?? blobKeyForDigest(digestHex, live.id);
-            if (existing) await this.blobs.discardStaging(live.id);
-            else await this.blobs.commit(live.id, digestHex);
+          await store.coordinate(`blob:${digestHex}`, async (locked) => {
+            // The intended generation is gone. Give the verified staging file
+            // its own durable claim before promotion, including across another crash.
+            const blobKey = blobKeyForDigest(digestHex, live.id);
             if (
-              await store.updateStatus(
+              !(await locked.updateStatus(
                 live.tenantId,
                 live.id,
                 {
-                  status: 'available',
+                  status: 'verifying',
                   digest,
                   sizeBytes: staged.sizeBytes,
-                  blobKey,
-                  failureReason: null
+                  blobKey
                 },
+                this.now()
+              ))
+            )
+              return;
+            try {
+              await this.blobs.commit(live.id, digestHex);
+            } catch {
+              // A lost commit response can leave bytes in either location. The
+              // next recovery can inspect both using the refreshed intent.
+              return;
+            }
+            if (
+              await locked.updateStatus(
+                live.tenantId,
+                live.id,
+                { status: 'available', failureReason: null },
                 this.now()
               )
             )
               promoted += 1;
-            return;
-          } catch {
-            /* fall through to retirement: bytes never became confirmable */
-          }
+          });
+          return;
         }
         await this.blobs.discardStaging(live.id).catch(() => {});
         await store.updateStatus(
@@ -878,46 +890,72 @@ export class ArtifactService {
         }
         if (healthy) return;
         // Repair: another live row for the same digest may still hold bytes.
-        const survivor = await store.findLiveBlob(digest);
-        if (survivor !== null && survivor !== live.blobKey && (await this.blobPresent(survivor))) {
-          if (
-            await store.updateStatus(
-              live.tenantId,
-              live.id,
-              { status: 'available', blobKey: survivor, failureReason: null },
-              this.now()
+        await store.coordinate(`blob:${digest.slice(DIGEST_PREFIX.length)}`, async (locked) => {
+          const survivor = await this.findPresentBlob(
+            locked,
+            digest,
+            live.blobKey,
+            options.verifyDigest
+          );
+          if (survivor !== null) {
+            if (
+              await locked.updateStatus(
+                live.tenantId,
+                live.id,
+                { status: 'available', blobKey: survivor, failureReason: null },
+                this.now()
+              )
             )
-          )
-            repointed += 1;
-          return;
-        }
-        // The key keeps the bytes reachable by GC when the volume comes back.
-        if (!present && live.blobKey !== null && options.preserveMissingPublishedBytes) return;
-        await store.updateStatus(
-          live.tenantId,
-          live.id,
-          {
-            status: 'failed',
-            failureReason: options.verifyDigest && present ? 'digest_mismatch' : 'bytes_missing'
-          },
-          this.now()
-        );
-        failed += 1;
+              repointed += 1;
+            return;
+          }
+          // The key keeps the bytes reachable by GC when the volume comes back.
+          if (!present && live.blobKey !== null && options.preserveMissingPublishedBytes) return;
+          await locked.updateStatus(
+            live.tenantId,
+            live.id,
+            {
+              status: 'failed',
+              failureReason: options.verifyDigest && present ? 'digest_mismatch' : 'bytes_missing'
+            },
+            this.now()
+          );
+          failed += 1;
+        });
       });
     }
     return { promoted, repointed, failed, verified, unsupported };
   }
 
+  private async findPresentBlob(
+    store: ArtifactMetaStore,
+    digest: string,
+    excluded: string | null = null,
+    verifyDigest = false
+  ): Promise<string | null> {
+    let after: string | undefined;
+    for (;;) {
+      const key = await store.findLiveBlob(digest, after);
+      if (!key || key === after) return null;
+      if (
+        key !== excluded &&
+        (verifyDigest ? (await this.hashBlob(key)) === digest : await this.blobPresent(key))
+      )
+        return key;
+      after = key;
+    }
+  }
+
   private async blobPresent(blobKey: string): Promise<boolean> {
     if (this.blobs.blobInfo) return (await this.blobs.blobInfo(blobKey)) !== null;
+    let reader: ArtifactByteReader;
     try {
-      const stream = await this.blobs.openRead(blobKey);
-      const iterator = stream[Symbol.asyncIterator]();
-      await iterator.return?.();
-      return true;
+      reader = await this.blobs.openByteRead(blobKey);
     } catch {
       return false;
     }
+    await reader.close();
+    return true;
   }
 
   private async hashBlob(blobKey: string): Promise<string | null> {

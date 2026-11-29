@@ -191,7 +191,9 @@ class FakeS3 {
       return;
     }
     if (key !== '' && method === 'HEAD') {
-      res.writeHead(this.objects.has(key) ? 200 : 404).end();
+      const bytes = this.objects.get(key);
+      if (bytes) res.writeHead(200, { 'content-length': String(bytes.length) }).end();
+      else res.writeHead(404).end();
       return;
     }
     if (key !== '' && method === 'DELETE') {
@@ -252,6 +254,8 @@ describe('S3ArtifactBlobStore', () => {
 
     const blobKey = await store.commit('st-small', staged.digestHex);
     expect(blobKey).toBe(blobKeyForDigest(staged.digestHex, 'st-small'));
+    expect(await store.blobInfo(blobKey)).toEqual({ sizeBytes: content.length });
+    expect(await store.blobInfo('objects/absent')).toBeNull();
     expect(fake.objects.has('pfx/staging/st-small.part')).toBe(false);
     expect((await collect(await store.openRead(blobKey))).equals(content)).toBe(true);
     expect(await store.listBlobs()).toEqual([blobKey]);

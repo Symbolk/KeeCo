@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
@@ -54,12 +54,14 @@ function contractSuite(
 ) {
   describe(`artifact service (${label})`, () => {
     let service: ArtifactService;
+    let meta: ArtifactMetaStore;
     let blobs: ArtifactBlobStore;
 
     beforeEach(async () => {
       const made = await make();
       blobs = made.blobs;
-      service = new ArtifactService(made.meta, made.blobs, () => T0);
+      meta = made.meta;
+      service = new ArtifactService(meta, blobs, () => T0);
     });
 
     it('reads back the verified upload when the producer reuses its chunk buffer', async () => {
@@ -144,6 +146,52 @@ function contractSuite(
       });
     });
 
+    it('recovers verified staging when its recorded deduplication target has disappeared', async () => {
+      const body = 'incoming attachment';
+      const put = () =>
+        service.put({
+          tenantId: 't1',
+          createdBy: 'u1',
+          name: 'notes.txt',
+          mediaType: 'text/plain',
+          content: chunksOf(body, 5)
+        });
+      const { record: prior } = await put();
+      const { record: interrupted } = await put();
+      expect(interrupted.blobKey).toBe(prior.blobKey);
+      // A crash after recording the verifying intent leaves the upload in staging.
+      await meta.updateStatus('t1', interrupted.id, { status: 'verifying' }, T0);
+      await blobs.putStaging(interrupted.id, chunksOf(body, 5));
+      await blobs.deleteBlob(prior.blobKey!);
+
+      let now = T0.getTime() + 16 * 60_000;
+      const afterRestart = new ArtifactService(meta, blobs, () => new Date(now));
+      const commit = blobs.commit.bind(blobs);
+      vi.spyOn(blobs, 'commit').mockImplementationOnce(async (...args) => {
+        await commit(...args);
+        throw new Error('lost commit response');
+      });
+      expect(await afterRestart.reconcile({ preserveMissingPublishedBytes: true })).toMatchObject({
+        promoted: 0,
+        failed: 0
+      });
+      await afterRestart.collectGarbage();
+      expect((await meta.get('t1', interrupted.id))?.status).toBe('verifying');
+      now += 16 * 60_000;
+      expect(await afterRestart.reconcile()).toMatchObject({
+        promoted: 1,
+        repointed: 1,
+        failed: 0
+      });
+      await afterRestart.collectGarbage();
+      for (const id of [prior.id, interrupted.id]) {
+        const { stream } = await afterRestart.open('t1', id);
+        expect(new TextDecoder().decode(await collect(stream))).toBe(body);
+      }
+      expect(await blobs.listStaging()).toEqual([]);
+      await afterRestart.close();
+    });
+
     it('scopes every operation by tenant', async () => {
       const { record } = await service.put({
         tenantId: 't1',
@@ -224,7 +272,7 @@ describe('artifact service (metadata commit failure cleanup)', () => {
       storageUsage: (owner) => inner.storageUsage(owner),
       coordinate: (key, work) => inner.coordinate(key, () => work(faulting)),
       listInterrupted: (before, limit) => inner.listInterrupted(before, limit),
-      findLiveBlob: (digest) => inner.findLiveBlob(digest),
+      findLiveBlob: (digest, after) => inner.findLiveBlob(digest, after),
       updateStatus: async (tenantId, id, patch, now) =>
         patch.status === 'available' ? false : inner.updateStatus(tenantId, id, patch, now),
       insert: (record, key) => inner.insert(record, key),

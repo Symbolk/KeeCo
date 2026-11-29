@@ -2610,6 +2610,29 @@ function sheetDeletionPlan(
 function pivotCacheExtensionDependents(archive: OoxmlPackage, definition: string): string[] {
   const dependents: string[] = [];
   const closure = new Set(pivotCacheClosure(archive, definition));
+  // Slicer and timeline caches address the workbook cache ID in XML,
+  // without a relationship targeting the cache definition itself.
+  const cacheIds = new Set(
+    workbookPivotCacheRegistrations(archive, definition)
+      .map((registration) => registration.cacheId)
+      .filter((id): id is string => id !== undefined)
+  );
+  for (const name of archive.names()) {
+    if (
+      !name.endsWith('.xml') ||
+      (!name.startsWith('xl/slicerCaches/') && !name.startsWith('xl/timelineCaches/'))
+    )
+      continue;
+    let referencesCache = false;
+    walkElements(parseXml(archive.part(name)), (element) => {
+      if (
+        element.ns.startsWith('http://schemas.microsoft.com/office/spreadsheetml/') &&
+        cacheIds.has(attr(element, 'pivotCacheId') ?? '')
+      )
+        referencesCache = true;
+    });
+    if (referencesCache) dependents.push(name);
+  }
   for (const name of archive.names()) {
     if (!name.endsWith('.rels')) continue;
     const owner = relationshipOwnerPart(name);

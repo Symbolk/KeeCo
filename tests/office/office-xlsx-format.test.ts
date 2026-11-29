@@ -3349,6 +3349,44 @@ describe('XLSX worksheet structure edits', () => {
     throw new Error(`worksheet ${name} is missing`);
   };
 
+  test.each([
+    {
+      part: 'xl/slicerCaches/slicerCache1.xml',
+      namespace: '2009/9/main',
+      root: 'slicerCacheDefinition',
+      child: 'tabular'
+    },
+    {
+      part: 'xl/timelineCaches/timelineCache1.xml',
+      namespace: '2010/11/main',
+      root: 'timelineCacheDefinition',
+      child: 'state'
+    }
+  ])('refuses to recycle a cache referenced by ID in $part', ({ part, namespace, root, child }) => {
+    const engine = new XlsxFormatEngine();
+    const base = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+    const extension = (id: string): Uint8Array =>
+      bytes(
+        `<${root} xmlns="http://schemas.microsoft.com/office/spreadsheetml/${namespace}" name="Filter1" sourceName="项目"><${child} pivotCacheId="${id}"/></${root}>`
+      );
+    const source = new OoxmlPackage(base).replaceParts({ [part]: extension('1') });
+    const before = new Uint8Array(source);
+    const sheetId = sheetIdOf(source, 'Pivot');
+    const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    const sheet = sheets.find((entry) => entry.sheetId === sheetId)!;
+    expect(sheet.deleteBlocked).toBe(true);
+    expect(String(sheet.deleteReason)).toContain(part);
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId }])).toThrow();
+    expect(source).toEqual(before);
+
+    // An unrelated cache ID must not disable the deletion.
+    const unrelated = new OoxmlPackage(base).replaceParts({ [part]: extension('99') });
+    const result = engine.apply(unrelated, [{ type: 'deleteSheet', sheetId }]);
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.part(part)).toEqual(extension('99'));
+    expectPackageConsistent(archive);
+  });
+
   test("deletes a worksheet whose pivot table is the cache's last user", () => {
     const engine = new XlsxFormatEngine();
     // Pivot (sheet1) owns the only pivot table, sourced from Data (sheet9).

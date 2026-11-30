@@ -11,6 +11,8 @@
   color: var(--keeco-color-text-tertiary);
   user-select: none;
   pointer-events: none;
+  /* The paper is scaled by this variable; the ruler must follow the same zoom. */
+  zoom: var(--office-document-zoom, 1);
 }
 .office-word-ruler-margin {
   flex: none;

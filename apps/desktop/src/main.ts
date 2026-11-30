@@ -116,6 +116,19 @@ import { startupDiagnostic } from './startup-diagnostic.js';
 import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
 
+// Stdout and stderr are pipes whenever the host is launched from a terminal or
+// supervisor. If that reader goes away while the host keeps running (an
+// orphaned dev host with PPID 1), every console write raises EPIPE and
+// Electron surfaces each one as a modal "JavaScript error in the main
+// process" dialog. Losing a log line is acceptable; losing the host is not.
+// Attach the listener before any module-level code can log.
+for (const stdio of [process.stdout, process.stderr]) {
+  stdio?.on?.('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EPIPE') return;
+    throw error;
+  });
+}
+
 const APP_NAME = 'KeeCo';
 // The backend verifies an online SQLite backup before applying a migration.
 const STARTUP_TIMEOUT_MS = 120_000;

@@ -14,7 +14,7 @@ description: 在 Windows 上为 KeeCo 配置 Android 打包环境（JDK 21、And
 | 本机还没有 JDK 21 / Android SDK | 运行 `scripts/install-android-toolchain.ps1`，或按 [references/toolchain-setup.md](references/toolchain-setup.md) 手动做 |
 | 首次检出，还没构建过            | 直接运行 `scripts/build-android.ps1`，它会先补 `build:ui` + `cap sync android`                                           |
 | 已构建过，改代码后要新包        | `scripts/build-android.ps1`，或手敲下方 Gradle 命令                                                                      |
-| 要装到手机                      | `scripts/build-android.ps1 -Install`，或按「安装到真机」操作                                                             |
+| 要装到手机                      | 先按「安装到真机」做完手机端设置，再 `scripts/build-android.ps1 -Install`                                                |
 | 要分发或上架                    | 看「签名与发布」                                                                                                         |
 | 构建或安装报错                  | 查 [references/troubleshooting.md](references/troubleshooting.md)                                                        |
 
@@ -48,17 +48,31 @@ cd apps\mobile; npx --no-install cap sync android; cd ..\..
 
 ## 安装到真机
 
+### 手机端先做完这些
+
+以荣耀 / MagicOS 为例，其他品牌菜单名略有不同；顺序不要省：
+
+1. **开启开发者模式**：设置 → 关于手机 → 连续点「版本号」7 次（可能要输锁屏密码）。这只是打开了入口，手机显示「已处于开发者模式」不等于 USB 调试已开。
+2. **打开 USB 调试**：设置 → 系统和更新 → 开发人员选项 → 「USB 调试」。建议同时打开「仅充电模式下允许 ADB 调试」，否则 USB 模式切换后 adb 会掉线。
+3. **允许 USB 安装**：同一页找「USB 安装」或「通过 USB 安装应用」并打开。不开的话 `adb install` 会被系统直接拒绝（`INSTALL_FAILED_ABORTED: User rejected permissions`），甚至不弹确认框。
+4. **USB 用途选「传输文件」**：下拉通知 → USB 用途 → 传输文件（MTP）。
+5. **授权这台电脑**：首次连接时手机弹「是否允许 USB 调试？」→ 勾选「始终允许使用这台计算机进行调试」→ 允许。之前电脑端 `adb devices` 显示 `unauthorized`，之后变成 `device`。
+6. **每次安装时确认**：`adb install` 期间手机可能弹「是否允许通过 USB 安装」，保持解锁并点允许（可勾选不再提示）。
+
+设备管理器里 `HDB Interface` 带感叹号是荣耀手机助手的接口没驱动，可忽略；只要 `ADB Interface`（WinUSB）出现即可。
+
+### 电脑端
+
 ```powershell
 $env:ADB_LIBUSB = '1'   # platform-tools 35+ 的默认 USB 后端在部分 Windows 上枚举不到荣耀设备
-adb devices              # 必须是 "device"；"unauthorized" 表示手机上还没点允许
+adb devices              # device 可装；unauthorized 回手机端第 5 步；空列表回第 2 步
 adb install -r apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n ac.cn.tlaic.keeco/.MainActivity
 adb logcat -s Capacitor/Console:* AndroidRuntime:E
 ```
 
-- 荣耀 / MagicOS：开发者选项里打开「USB 调试」和「仅充电模式下允许 ADB 调试」，保持「传输文件」模式，弹出授权时勾选「始终允许」。设备管理器里的 `HDB Interface` 报错是手机助手接口，可忽略。
-- 荣耀上 `adb install` 会在手机上弹「是否允许通过 USB 安装」，要保持解锁并点允许，否则报 `INSTALL_FAILED_ABORTED: User rejected permissions`。
-- 看不到设备时先确认 Windows 设备管理器出现了 `ADB Interface`（WinUSB），再重启 adb：`adb kill-server; adb start-server`。
+- `adb devices` 为空但设备管理器已有 `ADB Interface`：是 adb 的 USB 后端问题，`$env:ADB_LIBUSB='1'` 后 `adb kill-server; adb start-server`。
+- 连着多台设备时加 `-s <serial>`。
 
 ## 签名与发布
 

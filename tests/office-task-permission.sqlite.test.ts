@@ -173,13 +173,7 @@ it('retains independent document decisions across SQLite close and reopen and se
         expiresAt: new Date(Date.now() + 600000)
       });
       await expect(
-        permissions.approveTask(
-          run,
-          callId,
-          'a'.repeat(64),
-          run.input.principal!,
-          'b'.repeat(64)
-        )
+        permissions.approveTask(run, callId, 'a'.repeat(64), run.input.principal!, 'b'.repeat(64))
       ).rejects.toThrow();
       const decisions = await Promise.all(
         [1, 2, 3].map(() =>

@@ -484,8 +484,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
     );
     expect(allowed).toHaveLength(8);
     for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
-    const targetCaps = (await call(b, 'GET', '/api/v1/account/permission-activity'))
-      .capabilities;
+    const targetCaps = (await call(b, 'GET', '/api/v1/account/permission-activity')).capabilities;
     const enabledTargetCaps = targetCaps.filter((c: { id: string }) =>
       ['tools.load', 'agent.plan'].includes(c.id)
     );

@@ -431,7 +431,8 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         return sendError(request, reply, {
           status: 403,
           code: 'session_maintenance_source_denied',
-          message: '当前无法验证全部历史工具结果的读取权限。请核对原资源的访问授权后重试。原始会话已保留。'
+          message:
+            '当前无法验证全部历史工具结果的读取权限。请核对原资源的访问授权后重试。原始会话已保留。'
         });
       if (error instanceof Error && error.message === 'session_compaction_history_too_large')
         return sendError(request, reply, {

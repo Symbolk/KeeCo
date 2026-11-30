@@ -152,8 +152,7 @@ export async function invokeNativePeerTool(
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    const capabilities = (await call('GET', '/api/v1/account/permission-activity'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
     if (host.installationId)
       capabilities.push(
         ...(await call('GET', `/api/v1/plugins/installations/${host.installationId}/permissions`))

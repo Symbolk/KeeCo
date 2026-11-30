@@ -120,13 +120,7 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
       const offer = (await permissions.offer(run, 'office.create', args))!;
       expect(offer.taskScope).toBeDefined();
       await expect(
-        permissions.approveTask(
-          run,
-          callId,
-          'a'.repeat(64),
-          run.input.principal!,
-          'b'.repeat(64)
-        )
+        permissions.approveTask(run, callId, 'a'.repeat(64), run.input.principal!, 'b'.repeat(64))
       ).rejects.toThrow();
       expect((await pool.query('SELECT * FROM capability_task_delegations')).rows).toHaveLength(0);
       expect((await approvals.listApprovals(runId))[0]!.status).toBe('pending');

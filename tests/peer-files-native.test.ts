@@ -331,8 +331,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
     await setLocalPluginAvailability(b.runtime, b.headers, b.accountId, 'documents', [
       'documents.read'
     ]);
-    const capabilities = (await call('GET', '/api/v1/account/permission-activity'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
     const grantIds = ['tools.load', ...ids];
     const grants = capabilities.filter((c: { id: string }) => grantIds.includes(c.id));
     expect(grants).toHaveLength(grantIds.length);

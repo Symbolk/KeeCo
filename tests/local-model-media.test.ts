@@ -199,8 +199,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
       if (name === 'image') imageModel = `media/${name}`;
       if (name === 'embedding') embeddingModel = `media/${name}`;
     }
-    const capabilities = (await call('GET', '/api/v1/account/permission-activity'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
     expect(capabilities.map((c: { id: string }) => c.id)).not.toContain('session.model.media');
     expect(capabilities.map((c: { id: string }) => c.id)).not.toContain('session.model.embed');
     const selected = capabilities.filter((c: { id: string }) =>

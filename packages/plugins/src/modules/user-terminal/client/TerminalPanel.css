@@ -41,14 +41,13 @@
 }
 .workspace-terminal-unavailable {
   color: var(--ant-color-text-secondary);
-  /* `font:` alone is invalid CSS (the shorthand requires a family) and was
-     dropped entirely; longhands keep the caption rhythm and the app font. */
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
+  /* Body size on purpose: the old `font: var(--keeco-font-caption)` shorthand
+     was invalid CSS (the shorthand requires a family) and never applied, so
+     this notice has always read at the body size. Keep that effective size. */
   overflow-wrap: anywhere;
 }
 .status-notice.workspace-terminal-unavailable > .state-icon {
-  margin-top: calc((var(--keeco-leading-caption) - 18px) / 2);
+  margin-top: calc((var(--keeco-leading-body) - 18px) / 2);
 }
 /* The retry stays on the message line; a long message wraps inside the
    content instead of pushing the action to its own row. This also beats the
@@ -64,6 +63,6 @@
   margin-inline-start: 0;
 }
 .status-notice.workspace-terminal-unavailable .status-notice-actions .ant-btn {
-  block-size: var(--keeco-leading-caption);
+  block-size: var(--keeco-leading-body);
   padding-block: 0;
 }

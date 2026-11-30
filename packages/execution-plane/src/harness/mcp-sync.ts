@@ -28,33 +28,28 @@ import { modelMcpResult } from './mcp-result.js';
 import type { ModelOutputWriter } from '@keeco/model-gateway';
 import { invocationOf } from '@keeco/agent-runtime';
 import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
-import {
-  mcpRuntimeCapabilityStatement,
-  standardMcpPluginKey,
-  mapMcpOutcome,
-  type InstalledMcpOwner
-} from '@keeco/protocol-mcp';
+import { standardMcpPluginKey, mapMcpOutcome, type InstalledMcpOwner } from '@keeco/protocol-mcp';
 
 /**
- * B06: MCP resources and prompts are NOT bridged. The runtime client
- * surface this process serves is tools-only (list_tools/tools/call); a
- * resource or prompt capability that appears in an installation's
- * declaration shows up nowhere in the DSH registry rather than being
- * faked as tools — explicit absence, never伪装.
+ * B06: the DSH registry this module feeds bridges TOOLS ONLY. `resync` below
+ * iterates `component.tools` and registers one model tool per entry; it never
+ * registers `resource.list` / `resource.read`. A resource or prompt capability
+ * that appears in an installation's declaration therefore shows up nowhere in
+ * the DSH registry rather than being faked as a tool — explicit absence, never
+ * 伪装.
  *
- * R08.6: these exports are PROJECTIONS — the authority is the structured
- * capability statement derived from the operations McpClientRuntime
- * actually implements (mcpRuntimeCapabilityStatement), surfaced as a
- * structured result through the public MCP entry, not independent
- * constants.
+ * This is NARROWER than the protocol runtime surface. `McpClientRuntime`
+ * (and the standard-MCP session path via `describeMcpPluginCapability`) DOES
+ * implement resources/list, resources/templates/list and resources/read, and
+ * `mcpRuntimeCapabilityStatement()` truthfully reports them as supported. The
+ * constants here describe only what this harness registers, so they stay
+ * tools-only regardless of the wider protocol statement — do NOT derive them
+ * from `mcpRuntimeCapabilityStatement().features`, or this projection would
+ * claim a resource bridge the DSH registry does not provide.
  */
-const FEATURE_STATEMENT = mcpRuntimeCapabilityStatement();
-const resourcesFeature = FEATURE_STATEMENT.features.find((entry) => entry.feature === 'resources');
-export const MCP_RESOURCES_PROMPTS_SUPPORT: 'supported' | 'unsupported' =
-  resourcesFeature?.support === 'supported' ? 'supported' : 'unsupported';
+export const MCP_RESOURCES_PROMPTS_SUPPORT: 'supported' | 'unsupported' = 'unsupported';
 export const MCP_RESOURCES_PROMPTS_REASON =
-  resourcesFeature?.reason ??
-  'the installed MCP runtime serves tools only; resources and prompts are not bridged and are not advertised as tools';
+  'the DSH harness registry bridges MCP tools only; resources and prompts are not registered as tools (the protocol runtime still serves resource.list / resource.read through the session plugin path)';
 
 /** The live view this sync polls — ImplementedMcpOwner.readyComponents(). */
 export interface McpReadyComponentsView {

@@ -32,6 +32,7 @@ export function registerLocalWorkflowRoutes(
     resolveActor(request: FastifyRequest): Promise<Actor>;
     currentActor(): Promise<Actor | null>;
     executions?: WorkflowRouteOptions['executions'];
+    usage?: WorkflowRouteOptions['usage'];
   }
 ): void {
   const { store } = options;
@@ -47,6 +48,7 @@ export function registerLocalWorkflowRoutes(
     authorizationMode: new WorkflowAuthorizationModeController('enforce'),
     ownerOnly: true,
     ...(options.executions ? { executions: options.executions } : {}),
+    ...(options.usage ? { usage: options.usage } : {}),
     async resolveActor(request) {
       const actor = await options.resolveActor(request);
       const path = request.routeOptions.url;

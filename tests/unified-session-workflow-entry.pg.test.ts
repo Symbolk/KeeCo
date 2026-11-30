@@ -10,7 +10,7 @@
  * failure keeps the claim stale-reclaimable (never failExecution) and heals
  * to the SAME run via the durable workflow key; repeated pumps add nothing.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';

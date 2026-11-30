@@ -423,9 +423,7 @@ try {
           throw new Error(`Isolated model setup ${response.status}: ${await response.text()}`);
         return response.json();
       };
-      const capabilityList = await (
-        await fetch('/api/v1/account/capability-authorizations')
-      ).json();
+      const capabilityList = await (await fetch('/api/v1/account/permission-activity')).json();
       const selected = capabilityList.capabilities.filter((item) =>
         [
           'tools.load',
@@ -435,14 +433,6 @@ try {
         ].includes(item.id)
       );
       if (selected.length !== 4) throw new Error('Meeting task capabilities unavailable');
-      await post('/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: selected.map((item) => ({
-          capability: item.id,
-          revision: item.settingsRevision,
-          definitionDigest: item.definitionDigest
-        }))
-      });
       const provider = (
         await post('/api/v1/model-providers?scope=own', {
           providerKey: 'meeting-acceptance',

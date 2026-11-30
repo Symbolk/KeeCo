@@ -5,7 +5,7 @@
  * replays and restarts. PG twin over a throwaway schema with 0164 applied;
  * behavior twins live in tests/unified-session-scheduler*.test.ts.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the suite skips silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';

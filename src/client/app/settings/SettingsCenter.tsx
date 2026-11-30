@@ -43,7 +43,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
   const { scopes } = useManagementScopes(user);
   const groups = translatedSettingsGroups({
-    management: scopes.length > 0,
+    managementScopes: scopes,
     native: nativeMobile,
     local: user?.kind === 'local-owner'
   })
@@ -64,7 +64,6 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       mobileDirectory
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
-      panelTitle={activeId === 'downloads' ? settingsPageTitle(location.pathname) : undefined}
       navigationLabel={interfaceCopy('设置分类')}
       sidebar={sidebar}
       searchLabel={interfaceCopy('搜索设置')}

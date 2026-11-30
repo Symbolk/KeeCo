@@ -4,7 +4,7 @@ import { GatewayKeyError, gatewayKeyCreateSchema } from '@keeco/model-gateway';
 import type { UsageEventRecord, UsageRange, UsageStore } from '@keeco/usage';
 
 /**
- * Gateway admin surface (P09 batch 3): tenant-admin management of gateway API
+ * Gateway admin surface: tenant-admin management of gateway API
  * keys and read-only usage ledger queries. Key plaintext appears exactly once
  * in the create/rotate response; every view is hash-free by construction.
  * Usage events serialize bigint costs as decimal strings — JSON never sees a
@@ -20,7 +20,7 @@ export interface GatewayAdminActor {
 export interface GatewayAdminRouteOptions {
   keys: GatewayKeyService;
   usage: UsageStore;
-  /** Same session-derived resolution as the model catalog routes (P00/P01). */
+  /** Same session-derived resolution as the model catalog routes. */
   resolveActor: (request: FastifyRequest) => GatewayAdminActor | Promise<GatewayAdminActor>;
 }
 

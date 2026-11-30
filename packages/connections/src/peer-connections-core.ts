@@ -107,6 +107,7 @@ export interface PeerSyncPort {
 
 export interface PeerSessionPort extends PeerTaskPort {
   readonly attachmentsAvailable?: boolean;
+  readonly ownerAccessAvailable?: boolean;
   validateScope(token: string, scope: NonNullable<PeerGrant['session']>): Promise<void>;
   local(token: string, action: string, input: unknown): Promise<unknown>;
 }
@@ -238,7 +239,12 @@ export class PeerConnectionsCore {
     remoteDeviceId: string,
     valid: () => Promise<boolean>
   ): Promise<void> {
-    if (this.closed || !(await valid()) || this.bootstrapStreams.size >= 8) {
+    if (
+      this.options.clientOnly ||
+      this.closed ||
+      !(await valid()) ||
+      this.bootstrapStreams.size >= 8
+    ) {
       socket.destroy();
       return;
     }
@@ -341,6 +347,10 @@ export class PeerConnectionsCore {
     socket: Duplex,
     route: 'relay' | 'webrtc' | 'control' = 'relay'
   ): Promise<void> {
+    if (this.options.clientOnly) {
+      socket.destroy();
+      return;
+    }
     const current = await this.trust.pair(pair.id);
     if (
       (current.state !== 'paired' && !(route === 'control' && current.state === 'revoked')) ||
@@ -475,7 +485,8 @@ export class PeerConnectionsCore {
     readonly trust: SqlitePeerTrustStore,
     private readonly network: HostNetworkPort,
     private readonly publisher?: PeerAdvertisementPort,
-    private readonly discovery?: DeviceDiscoveryPort
+    private readonly discovery?: DeviceDiscoveryPort,
+    private readonly options: { clientOnly?: boolean } = {}
   ) {
     this.authorization = new SqlitePeerAuthorizationStore(trust);
     this.webRtc = platform.webRtc?.(() => {
@@ -516,10 +527,17 @@ export class PeerConnectionsCore {
   }
 
   private destination(endpoint: string) {
-    if (!this.configured?.settings.enabled || !this.listener)
+    if (!this.configured?.settings.enabled || (!this.listener && !this.options.clientOnly))
       throw new PeerTrustError('peer_listener_required', 409);
-    const selected = this.selected(this.configured.settings);
     const target = this.platform.endpoint(endpoint);
+    const selected = this.options.clientOnly
+      ? selectPeerNetwork(this.network.addresses(), {
+          saved: this.configured.settings,
+          target: target.hostname,
+          contains: this.platform.containsAddress
+        })
+      : this.selected(this.configured.settings);
+    if (!selected) throw new PeerTrustError('peer_same_network_required', 503);
     if (!this.platform.containsAddress(selected.cidr!, target.hostname))
       throw new PeerTrustError('peer_endpoint_outside_interface');
     return selected.address;
@@ -530,7 +548,7 @@ export class PeerConnectionsCore {
       if (this.closed) return;
       this.configured = await this.trust.configured();
       this.remoteDeviceId = (await this.trust.hostDevice())?.deviceId ?? null;
-      if (this.configured?.settings.enabled) {
+      if (!this.options.clientOnly && this.configured?.settings.enabled) {
         try {
           await this.listen();
         } catch (error) {
@@ -554,6 +572,7 @@ export class PeerConnectionsCore {
   }
 
   private async listen() {
+    if (this.options.clientOnly) return;
     const configured = this.configured;
     if (!configured) throw new PeerTrustError('peer_listener_required', 409);
     this.selected(configured.settings);
@@ -590,7 +609,13 @@ export class PeerConnectionsCore {
   }
 
   private watchInterface() {
-    if (this.monitor || this.closed || !this.configured?.settings.enabled) return;
+    if (
+      this.options.clientOnly ||
+      this.monitor ||
+      this.closed ||
+      !this.configured?.settings.enabled
+    )
+      return;
     let checking = false;
     this.monitor = setInterval(() => {
       if (checking) return;
@@ -697,7 +722,7 @@ export class PeerConnectionsCore {
     await this.trust.configure(token, settings);
     this.configured = { device, settings };
     this.error = null;
-    if (settings.enabled) {
+    if (settings.enabled && !this.options.clientOnly) {
       try {
         await this.listen();
         await this.trust.configure(token, this.configured!.settings);
@@ -849,7 +874,7 @@ export class PeerConnectionsCore {
             );
           const current = this.configured;
           if (
-            this.listener &&
+            (this.listener || this.options.clientOnly) &&
             current?.settings.enabled &&
             current.settings.address === address.address &&
             current.settings.interfaceName === address.interfaceName
@@ -981,9 +1006,14 @@ export class PeerConnectionsCore {
         return this.sync(token, pairingId);
       }
       case 'decide': {
-        const { pairingId, approve } = parse(PeerDecisionSchema, input);
+        const { pairingId, approve, useOwnerSessions } = parse(PeerDecisionSchema, input);
+        if (
+          this.options.clientOnly ||
+          (useOwnerSessions && !this.sessionAccess?.ownerAccessAvailable)
+        )
+          throw new PeerTrustError('peer_operation_unavailable', 409);
         const wasPending = (await this.trust.owned(token, pairingId)).state === 'pending';
-        await this.trust.decide(token, pairingId, approve);
+        await this.trust.decide(token, pairingId, approve, useOwnerSessions);
         if (approve && wasPending) await this.trust.approveRemoteRoute(token, pairingId);
         await this.alternate?.refresh();
         return { ok: true };
@@ -1003,6 +1033,7 @@ export class PeerConnectionsCore {
         if (!this.sessionAccess) throw new PeerTrustError('peer_sessions_unavailable', 503);
         return this.sessionAccess.local(token, action, input);
       case 'grant': {
+        if (this.options.clientOnly) throw new PeerTrustError('peer_operation_unavailable', 409);
         const grant = parse(PeerGrantSchema, input);
         return this.authorization.approve(
           token,
@@ -1106,9 +1137,13 @@ export class PeerConnectionsCore {
       defaultDeviceLabel: this.platform.defaultDeviceLabel ?? '我的电脑',
       remoteAvailable: Boolean(this.alternate?.command),
       directAvailable: Boolean(this.webRtc),
+      ...(this.options.clientOnly ? { clientOnly: true as const } : {}),
+      ...(this.sessionAccess?.ownerAccessAvailable
+        ? { ownerSessionAccessAvailable: true as const }
+        : {}),
       listener: this.listener
         ? 'listening'
-        : this.configured?.settings.enabled
+        : !this.options.clientOnly && this.configured?.settings.enabled
           ? 'unavailable'
           : 'off',
       error: this.error,
@@ -1159,6 +1194,7 @@ export class PeerConnectionsCore {
               ? 'expired'
               : pair.state,
           acknowledged: pair.acknowledged,
+          ...(pair.useOwnerSessions ? { useOwnerSessions: true as const } : {}),
           revocationPending: pair.revocationPending,
           relayRoutes: pair.relayRoutes ?? [],
           webRtcExpiresAt: pair.webRtcExpiresAt ?? null,

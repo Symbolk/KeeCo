@@ -1,5 +1,5 @@
 /**
- * @keeco/protocol-a2a — Cordis A2A 1.0 bidirectional adapter (P25b).
+ * @keeco/protocol-a2a — Cordis A2A 1.0 bidirectional adapter.
  *
  * Inbound: real local HTTP → official SDK JsonRpcTransportHandler →
  * RunBackedA2ARequestHandler → real AgentRunService/RunStore.

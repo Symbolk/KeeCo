@@ -1,5 +1,5 @@
 /**
- * R08 (§27.2): tools, Office and MCP dispatch on REAL invocation resources.
+ * R08: tools, Office and MCP dispatch on REAL invocation resources.
  *
  * The Office bridge no longer fabricates its invocation — the trusted
  * context is sealed from the run's ledger facts and the DSH call id, the

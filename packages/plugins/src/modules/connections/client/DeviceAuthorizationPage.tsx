@@ -1,6 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -59,6 +58,7 @@ function DeviceAuthorizationPage() {
       })
   });
   const preview = !needsInspection && !device.isFetching && device.isSuccess ? device.data : null;
+  const signedInAccount = user?.name || user?.email;
   useEffect(() => {
     // Remove bearer invitation text from the address bar; it stays in this flow only.
     if (window.location.hash)
@@ -153,9 +153,22 @@ function DeviceAuthorizationPage() {
               </>
             ) : (
               <>
-                <p>{organization.data.organizationName}</p>
-                <p>{window.location.origin}</p>
-                <p>{interfaceCopy('使用当前登录账号加入，个人资料和会话不会自动转入企业。')}</p>
+                <dl className="device-authorization-facts">
+                  <div>
+                    <dt>{interfaceCopy('企业')}</dt>
+                    <dd>{organization.data.organizationName}</dd>
+                  </div>
+                  <div>
+                    <dt>{interfaceCopy('站点')}</dt>
+                    <dd>{window.location.origin}</dd>
+                  </div>
+                  {signedInAccount && (
+                    <div>
+                      <dt>{interfaceCopy('使用账号')}</dt>
+                      <dd>{signedInAccount}</dd>
+                    </div>
+                  )}
+                </dl>
                 <Button
                   type="primary"
                   loading={busy}
@@ -175,7 +188,7 @@ function DeviceAuthorizationPage() {
                     })
                   }
                 >
-                  {interfaceCopy('确认加入企业')}
+                  {interfaceCopy('申请加入')}
                 </Button>
               </>
             )}
@@ -223,15 +236,10 @@ function DeviceAuthorizationPage() {
                 <dd>{preview.displayName}</dd>
               </div>
             </dl>
-            <ul className="device-authorization-scope">
-              <li>{interfaceCopy('建立设备连接；企业资源沿用管理员已分配的权限')}</li>
-              <li>{interfaceCopy('按实际使用的资源计算额度与费用')}</li>
-              <li>{interfaceCopy('不授予管理权限，不自动上传本机资料')}</li>
-            </ul>
-            <Disclosure className="device-authorization-details">
-              <Disclosure.Summary>{interfaceCopy('账号详情')}</Disclosure.Summary>
-              <code>{preview.accountId}</code>
-            </Disclosure>
+            <div className="device-authorization-scope">
+              <p>{interfaceCopy('此设备将用你的账号访问有权限的会话和企业资源。')}</p>
+              <p>{interfaceCopy('用量和费用按实际使用计算。')}</p>
+            </div>
             <div className="device-authorization-action">
               <Button type="primary" loading={busy} onClick={() => void confirmDevice()}>
                 {interfaceCopy('确认授权此设备')}
@@ -261,7 +269,7 @@ function DeviceAuthorizationPage() {
         {preview && !approved && (
           <p className="device-authorization-note">
             <ShieldCheck size={16} />
-            {interfaceCopy('仅确认你正在使用的 KeeCo 应用发出的请求。')}
+            {interfaceCopy('只授权你正在使用的设备。')}
           </p>
         )}
       </section>

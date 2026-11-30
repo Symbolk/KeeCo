@@ -244,19 +244,6 @@ try {
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
   if (mode !== 'direct') {
-    const grant = (await api('/api/v1/account/capability-authorizations')).capabilities.find(
-      (c) => c.id === 'session.resource.read'
-    );
-    await api('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: [
-        {
-          capability: grant.id,
-          revision: grant.settingsRevision,
-          definitionDigest: grant.definitionDigest
-        }
-      ]
-    });
     const text = '批号 MICA-742，共 37 件。';
     const form = new globalThis.FormData();
     form.append('file', new globalThis.Blob([text], { type: 'text/plain' }), 'synthetic.txt');

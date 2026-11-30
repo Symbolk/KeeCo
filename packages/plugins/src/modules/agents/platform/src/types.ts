@@ -1,5 +1,5 @@
 /**
- * Agent platform domain types (P12a). Mirrors the legacy authoring semantics:
+ * Agent platform domain types. Mirrors the legacy authoring semantics:
  * - one current draft per agent; optimistic version CAS on every update;
  * - create idempotency binds a (key, sha256 fingerprint) pair — same key with
  *   a different fingerprint is a conflict, never a silent replay;
@@ -146,7 +146,7 @@ export interface AgentRecord {
   readonly name: string;
   readonly boundWorkflowId: string | null;
   /**
-   * Server-side avatar identity (T1): a bundled static path or
+   * Server-side avatar identity: a bundled static path or
    * `attachment:<id>` on the agent attachment plane. Never a data URL —
    * uploaded bytes live in the attachment plane, not this row.
    */

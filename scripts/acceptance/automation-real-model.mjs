@@ -218,18 +218,6 @@ try {
     agentId: agent.id,
     revisionId: admitted.revision.id
   });
-  const { capabilities } = await api('/api/v1/account/capability-authorizations');
-  const grants = capabilities.filter(
-    (c) => c.id.startsWith('automation.') || c.id === 'tools.load'
-  );
-  await api('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: grants.map((c) => ({
-      capability: c.id,
-      revision: c.settingsRevision,
-      definitionDigest: c.definitionDigest
-    }))
-  });
   page = await context.newPage();
   page.on('pageerror', (error) => report.pageErrors.push(error.message));
 

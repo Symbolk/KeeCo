@@ -1,15 +1,42 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LoadingLogo } from './LoadingLogo';
+// eslint-disable-next-line no-restricted-imports -- The shared Button adapts Ant Design here.
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save } from 'lucide-react';
-import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  forwardRef,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode
+} from 'react';
 import { copyTextToClipboard } from './copyText';
 import { UnifiedSearchInput } from './UnifiedSearchInput';
 import './Controls.css';
 import './TabControls.css';
 import './optionControls.css';
 
-/** Text by default; `type="primary"` is the single solid action of its view region. */
+export const ButtonDefaultType = createContext<'default' | 'text'>('default');
+
+const buttonVariants = {
+  default: 'outlined',
+  primary: 'solid',
+  dashed: 'dashed',
+  link: 'link',
+  text: 'text'
+} as const;
+
+const lightControlRoles = new Set([
+  'tab',
+  'option',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio'
+]);
+
 export const Button = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
   ButtonProps & { inline?: boolean; hoverStyle?: 'highlight' | 'outlined' }
@@ -28,6 +55,23 @@ export const Button = forwardRef<
   ref
 ) {
   useInterfaceLanguage();
+  const groupType = useContext(ButtonDefaultType);
+  const lightweight =
+    inline ||
+    hoverStyle ||
+    (props.icon && props.children == null) ||
+    (props.role && lightControlRoles.has(props.role));
+  const resolvedType =
+    type ?? (props.href !== undefined ? 'link' : lightweight ? 'text' : groupType);
+  const resolvedColor =
+    color ??
+    (variant
+      ? props.danger
+        ? 'danger'
+        : resolvedType === 'primary'
+          ? 'primary'
+          : 'default'
+      : undefined);
   const loadingIcon = (
     <span aria-hidden="true">
       {(typeof loading === 'object' && loading.icon) || <LoadingLogo tone="inherit" />}
@@ -51,20 +95,9 @@ export const Button = forwardRef<
         .filter(Boolean)
         .join(' ')}
       autoInsertSpace={autoInsertSpace}
-      type={type === 'link' ? 'link' : 'text'}
-      color={
-        color ??
-        (type === 'primary'
-          ? props.danger
-            ? 'danger'
-            : 'primary'
-          : variant
-            ? props.danger
-              ? 'danger'
-              : 'default'
-            : undefined)
-      }
-      variant={variant ?? (type === 'primary' ? 'solid' : 'text')}
+      type={resolvedType}
+      color={resolvedColor}
+      variant={variant ?? (color ? buttonVariants[resolvedType] : undefined)}
     />
   );
 });
@@ -76,15 +109,7 @@ export const PrimaryActionButton = forwardRef<
   PrimaryActionButtonProps
 >(function PrimaryActionButton(props, ref) {
   useInterfaceLanguage();
-  return (
-    <Button
-      {...props}
-      ref={ref}
-      type="text"
-      color={props.danger ? 'danger' : 'primary'}
-      variant="solid"
-    />
-  );
+  return <Button {...props} ref={ref} type="primary" />;
 });
 
 /** Document headings share indentation and keyboard/pointer states with other text actions. */
@@ -114,6 +139,7 @@ export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, Icon
     useInterfaceLanguage();
     return (
       <Button
+        type="text"
         aria-label={label}
         title={label}
         {...props}
@@ -147,6 +173,7 @@ export function CopyButton({
   useEffect(() => setCopied(false), [value]);
   return (
     <Button
+      type="text"
       {...props}
       icon={copied ? <Check size={16} /> : <Copy size={16} />}
       loading={pending || props.loading}
@@ -174,14 +201,13 @@ export function CopyButton({
   );
 }
 
-/** Inline saves stay text; a form's only submission passes `variant="solid"`. */
 export type SaveButtonProps = Omit<
   ButtonProps,
   'type' | 'color' | 'className' | 'style' | 'styles'
 >;
 export function SaveButton({
   children = interfaceCopy('保存'),
-  variant = 'text',
+  variant = 'outlined',
   ...props
 }: SaveButtonProps) {
   useInterfaceLanguage();
@@ -189,7 +215,6 @@ export function SaveButton({
     <Button
       icon={<Save size={16} />}
       {...props}
-      type="text"
       color={props.danger ? 'danger' : 'primary'}
       variant={variant}
     >

@@ -79,7 +79,9 @@ it('offers device and connection entry points without an account or logout actio
   expect(state.logout).not.toHaveBeenCalled();
   expect(state.login).not.toHaveBeenCalled();
 });
-it('opens both management entries for the server-authorized local owner without cloud login', async () => {
+it.each(['Web', 'desktop'])('opens the authorized management entries on %s', async (host) => {
+  if (host === 'desktop')
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   state.user = {
     ...state.user!,
     productSurface: 'application',
@@ -125,8 +127,8 @@ it('retains Web account identity and explicit logout confirmation', async () => 
     roles: []
   };
   show();
-  fireEvent.click(screen.getByRole('button', { name: '账户菜单' }));
-  await screen.findByRole('menu', { name: '账户菜单' });
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  await screen.findByRole('menu', { name: '应用菜单' });
   expect(screen.getByRole('menuitem', { name: /小林/ }).getAttribute('href')).toBe('/profile');
   fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }));
   expect(await screen.findByText('确定退出当前账号？')).toBeTruthy();
@@ -159,7 +161,7 @@ it.each([
     };
     vi.mocked(apiRequest).mockResolvedValue({ scopes });
     show();
-    fireEvent.click(screen.getByRole('button', { name: '账户菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
     await waitFor(() => expect(screen.queryByText('读取管理权限')).toBeNull());
     expect(Boolean(screen.queryByRole('menuitem', { name: '平台管理' }))).toBe(platform);
     expect(Boolean(screen.queryByRole('menuitem', { name: '控制台' }))).toBe(consoleAccess);
@@ -168,7 +170,7 @@ it.each([
       expect(screen.getByLabelText('当前位置').textContent).toBe(
         platform ? '/platform' : '/console'
       );
-      expect(screen.getByRole('button', { name: '账户菜单' }).getAttribute('aria-expanded')).toBe(
+      expect(screen.getByRole('button', { name: '应用菜单' }).getAttribute('aria-expanded')).toBe(
         'false'
       );
     }
@@ -188,7 +190,7 @@ it('recovers a failed management lookup without granting access from account rol
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValue({ scopes: [{ tenantId: '', roles: ['system_admin'] }] });
   show();
-  fireEvent.click(screen.getByRole('button', { name: '账户菜单' }));
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
   const retry = await screen.findByRole('menuitem', { name: '重新读取管理权限' });
   expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
   fireEvent.click(retry);
@@ -207,81 +209,101 @@ it('keeps a refused navigation in place and preserves the file location when set
   expect(screen.getByLabelText('当前位置').getAttribute('data-return')).toBe('/files?q=doc');
 });
 
-it('opens Web systems on hover and navigates installer choices and back by keyboard', async () => {
+it.each(['Web', 'desktop'])(
+  'offers direct installers and keyboard navigation on %s',
+  async (host) => {
+    if (host === 'desktop')
+      vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    const origin = 'https://downloads.example.test';
+    const url = origin + '/downloads/desktop/v1.2.3/KeeCo-1.2.3-mac-arm64.dmg';
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          publisher: { origin, channel: 'stable', mobilePlatforms: ['android', 'ios'] }
+        })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            schemaVersion: 1,
+            downloads: [
+              {
+                platform: 'darwin',
+                arch: 'arm64',
+                version: '1.2.3',
+                url,
+                bytes: 42,
+                sha256: 'a'.repeat(64),
+                acceptance: ''
+              }
+            ]
+          })
+      });
+    vi.stubGlobal('fetch', fetcher);
+    const guard = vi.fn().mockReturnValue(false);
+    show(guard);
+    fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+    const apps = await screen.findByRole('menuitem', { name: '应用程序' });
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.mouseEnter(apps);
+    const installer = await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' });
+    expect(installer.getAttribute('href')).toBe(url);
+    expect(installer.hasAttribute('download')).toBe(true);
+    expect(installer.hasAttribute('aria-haspopup')).toBe(false);
+    expect(
+      screen.getByRole('menuitem', { name: /Windows.*暂未提供/ }).hasAttribute('disabled')
+    ).toBe(true);
+    fireEvent.keyDown(apps, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(installer);
+    fireEvent.keyDown(installer, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(apps);
+    expect(apps.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(apps);
+    fireEvent.click(await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' }));
+    expect(guard).not.toHaveBeenCalled();
+  }
+);
+
+it('keeps mobile QR codes usable when the desktop installer catalog fails', async () => {
   const origin = 'https://downloads.example.test';
-  const url = origin + '/downloads/desktop/v1.2.3/KeeCo-1.2.3-mac-arm64.dmg';
+  const androidApkPath = '/downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk';
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce({
       ok: true,
       json: async () => ({
-        publisher: { origin, channel: 'stable', mobilePlatforms: ['android', 'ios'] }
+        publisher: {
+          origin,
+          channel: 'stable',
+          mobilePlatforms: ['android', 'ios'],
+          androidApkPath
+        }
       })
     })
-    .mockResolvedValueOnce({
-      ok: true,
-      text: async () =>
-        JSON.stringify({
-          schemaVersion: 1,
-          downloads: [
-            {
-              platform: 'darwin',
-              arch: 'arm64',
-              version: '1.2.3',
-              url,
-              bytes: 42,
-              sha256: 'a'.repeat(64),
-              acceptance: ''
-            }
-          ]
-        })
-    });
-  vi.stubGlobal('fetch', fetcher);
-  show();
-  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
-  const apps = await screen.findByRole('menuitem', { name: '应用程序' });
-  expect(fetcher).not.toHaveBeenCalled();
-  fireEvent.mouseEnter(apps);
-  const mac = await screen.findByRole('menuitem', { name: 'macOS' });
-  for (const name of ['Windows', 'Linux', 'Android', 'iOS'])
-    expect(screen.getByRole('menuitem', { name })).toBeTruthy();
-  fireEvent.keyDown(apps, { key: 'ArrowRight' });
-  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Windows' }));
-  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-  expect(document.activeElement).toBe(mac);
-  fireEvent.keyDown(mac, { key: 'ArrowRight' });
-  const installer = await screen.findByRole('menuitem', { name: /Apple 芯片.*1\.2\.3/ });
-  expect(installer.textContent).toBe('下载');
-  expect(installer.getAttribute('href')).toBe(url);
-  expect(document.activeElement).toBe(installer);
-  fireEvent.keyDown(installer, { key: 'ArrowLeft' });
-  expect(document.activeElement).toBe(mac);
-  fireEvent.keyDown(mac, { key: 'Escape' });
-  expect(document.activeElement).toBe(apps);
-  expect(apps.getAttribute('aria-expanded')).toBe('false');
-});
-
-it('offers only mobile releases inside the desktop host and skips the desktop catalog', async () => {
-  const origin = 'https://downloads.example.test';
-  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-  const fetcher = vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({
-      publisher: { origin, channel: 'stable', mobilePlatforms: ['android'] }
-    })
-  });
+    .mockResolvedValueOnce({ ok: false });
   vi.stubGlobal('fetch', fetcher);
   show();
   fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '应用程序' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Android' }));
-  const release = await screen.findByRole('menuitem', { name: /APK 发布页/ });
-  expect(release.getAttribute('href')).toBe(origin + '/downloads/mobile/android/');
-  expect(release.querySelector('.keeco-qr')).toBeTruthy();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'iOS' }));
-  await screen.findByText('暂未提供');
+  const android = await screen.findByRole('menuitem', { name: 'Android' });
+  fireEvent.keyDown(android, { key: 'ArrowRight' });
+  const code = await screen.findByRole('group', { name: 'Android 下载二维码' });
+  expect(code.querySelector('.keeco-qr')).toBeTruthy();
+  expect(code.closest('a')).toBeNull();
+  expect(code.textContent).toBe('');
+  expect(document.activeElement).toBe(code.closest('[role="menu"]'));
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(android);
+  expect(screen.getByRole('menuitem', { name: /iOS.*暂未提供/ }).hasAttribute('disabled')).toBe(
+    true
+  );
   expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('menuitem', { name: '下载目录' })).toBeTruthy();
 });
 
 it('reports a request timeout and can retry without AbortSignal.any or timeout', async () => {
@@ -305,7 +327,7 @@ it('reports a request timeout and can retry without AbortSignal.any or timeout',
     .mockResolvedValueOnce(Response.json({ publisher: null }));
   vi.stubGlobal('fetch', request);
   try {
-    const view = renderHook(() => useApplicationDownloads(true));
+    const view = renderHook(() => useApplicationDownloads());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000);
     });
@@ -322,9 +344,9 @@ it('reports a request timeout and can retry without AbortSignal.any or timeout',
   }
 });
 
-it('hides management entries in the desktop host even when the server grants management', async () => {
+it('omits management entries on a desktop host when management is unavailable', async () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-  state.user = { ...state.user!, managementAvailable: true, roles: ['system_admin'] };
+  state.user = { ...state.user!, managementAvailable: false, roles: ['system_admin'] };
   vi.mocked(apiRequest).mockResolvedValue({
     scopes: [
       { tenantId: 'local-scope', userId: 'internal-user', roles: ['tenant_admin'] },

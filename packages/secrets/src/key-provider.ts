@@ -13,7 +13,7 @@ import {
  * `.local/edge-cloud-agents/interfaces.md` §3).
  *
  * Local assemblies must not invent their own key storage and must not call an
- * Electron/cloud SDK from package code: the desktop host (A05) implements this
+ * Electron/cloud SDK from package code: the desktop host implements this
  * interface over the OS credential store, and every other consumer — SecretsBox
  * construction, rotation, recovery gating — goes through SecretsAccess below.
  * Master-key material never reaches the renderer, argv, logs or dataRoot.

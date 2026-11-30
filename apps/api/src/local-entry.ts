@@ -642,7 +642,7 @@ import { createDelegationSourceReader } from './local-delegation-sources.js';
 import { localDirectoryAuthority } from './local-directory-authority.js';
 import { mountLocalDocumentFiles } from './local-document-files.js';
 import { localDocumentsAuthority } from './local-documents-authority.js';
-import { localFileArtifacts } from './local-file-artifacts.js';
+import { localFileArtifacts, readLocalReport } from './local-file-artifacts.js';
 import { coreFilesPermissionScope, localFilesAuthority } from './local-files-authority.js';
 import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
 import { createLocalGraphPort } from './local-graph.js';
@@ -2995,6 +2995,12 @@ export async function startPersonalLocal(
   const staticRoot =
     options.staticRoot ??
     staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
+  // Dev can finish building the docs after the API starts. The packaged backend
+  // always has a staged client next to the documentation directory.
+  const documentationDirectory = resolvePath(
+    staticRoot ?? resolvePath(moduleDir, '../../../dist/client'),
+    '../documentation'
+  );
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
   const app = createLocalHttpApp({
@@ -3018,6 +3024,7 @@ export async function startPersonalLocal(
     owners,
     resolveActor,
     ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
+    documentationDirectory,
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
   for (const warning of configurationDeprecations(config)) app.log.warn(warning);
@@ -7574,7 +7581,6 @@ export async function startPersonalLocal(
           : {})
       });
     }
-    if (localAgents) await localPermissionStorage?.migrateNativeExecutors();
     if (localAgents && secrets) {
       const authoringGovernance = {
         ...(await localModelGovernance(database)),
@@ -10416,22 +10422,24 @@ export async function startPersonalLocal(
     sessionLoop.start();
     sessionLoop.kick();
   }
+  const requestFilesAuthority = (request: FastifyRequest) => {
+    const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+    if (!localFileAdmission || principal?.kind !== 'local-owner')
+      throw Object.assign(new Error('文件服务暂不可用。'), {
+        statusCode: 503,
+        applicationPublicMessage: '文件服务暂不可用。'
+      });
+    return { admission: localFileAdmission, invocation: { kind: 'human' as const, principal } };
+  };
   mountLocalArtifactRoutes(app, {
     service: artifacts,
     forRequest: (request, actor) => {
-      const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-      if (!localFileAdmission || principal?.kind !== 'local-owner')
-        throw Object.assign(new Error('文件服务暂不可用。'), {
-          statusCode: 503,
-          applicationPublicMessage: '文件服务暂不可用。'
-        });
-      return localFileArtifacts(
-        artifacts,
-        meta,
-        localFileAdmission,
-        { kind: 'human', principal },
-        actor
-      );
+      const { admission, invocation } = requestFilesAuthority(request);
+      return localFileArtifacts(artifacts, meta, admission, invocation, actor);
+    },
+    withReportRead: (request, actor, id, read) => {
+      const { admission, invocation } = requestFilesAuthority(request);
+      return readLocalReport(meta, admission, invocation, actor, id, read);
     }
   });
   mountLocalAgentAttachments(

@@ -169,19 +169,23 @@ it.each(['discovery', 'manual'])(
     await screen.findByText('记忆服务尚未启动');
     fireEvent.click(screen.getByRole('button', { name: /连接其他服务端/ }));
     const picker = within(await screen.findByRole('dialog', { name: '连接其他服务端' }));
-    const address = picker.getByRole('textbox', { name: 'MCP 服务地址' });
+    const address = picker.getByRole<HTMLInputElement>('textbox', { name: 'MCP 服务地址' });
+    const save = picker.getByRole<HTMLButtonElement>('button', { name: '保存并配置授权' });
+    const detect = picker.getByRole('button', { name: '检测本机服务' });
+    expect(save.form).toBe(address.form);
+    expect(detect.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     if (action === 'discovery') {
-      fireEvent.click(picker.getByRole('button', { name: '检测本机服务' }));
+      fireEvent.click(detect);
       fireEvent.click(await picker.findByRole('button', { name: new RegExp('选用') }));
-      expect((address as HTMLInputElement).value).toBe(endpoint);
+      expect(address.value).toBe(endpoint);
     } else {
       fireEvent.change(address, { target: { value: 'https://user:password@example.com/mcp' } });
-      fireEvent.click(picker.getByRole('button', { name: '保存并配置授权' }));
+      fireEvent.click(save);
       await picker.findByRole('alert');
       fireEvent.change(address, { target: { value: endpoint } });
     }
     expect(apiCommand).not.toHaveBeenCalled();
-    fireEvent.click(picker.getByRole('button', { name: '保存并配置授权' }));
+    fireEvent.click(save);
     const editor = within(await screen.findByRole('dialog', { name: '连接设置' }));
     const token = await editor.findByLabelText('LinkeeMem 连接凭据');
     expect(apiCommand).toHaveBeenCalledExactlyOnceWith(

@@ -14,7 +14,7 @@ import {
 import type { Pool } from 'pg';
 
 /**
- * Legacy identity migration reconciliation (S2). Runs only when the
+ * Legacy identity migration reconciliation. Runs only when the
  * integration database (.local/test-database.yaml) is present: builds
  * legacy-shaped fixture tables in a scratch schema, then dry-run + apply +
  * re-run against the real migration path.

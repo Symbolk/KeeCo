@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-// E01 round-9 (C3 / P01c §4): this suite pins the machine-principal
+// E01 round-9: this suite pins the machine-principal
 // semantics that land in round-9 — the frozen source vocabulary, the two
 // server-private mint functions, the binding seal's machine consistency, the
 // scope-aware services port, and dispatch refusal on disable/narrow/revoke —
@@ -99,7 +99,7 @@ describe('C3 machine-principal minting', () => {
       subject: { kind: 'service', id: 'svc_pipeline01' },
       source: 'http-api-key',
       // The machine subject IS the service account — delegation is never
-      // fabricated from ownership or process facts (P01c §4).
+      // fabricated from ownership or process facts.
       delegatedBy: null
     });
     expect(principal.machine).toEqual({

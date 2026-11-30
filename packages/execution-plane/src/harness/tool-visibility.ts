@@ -94,9 +94,16 @@ export async function discoverContinuedTools(
   }
 }
 
-/** Visibility only: dispatch continues to enforce the sealed capability binding. */
+/**
+ * Visibility only: dispatch continues to enforce the sealed capability binding.
+ *
+ * Tool definitions keep their first projected order within a Run. A definition
+ * that becomes eligible later goes after the definitions already sent. Current
+ * eligibility can still retract a definition.
+ */
 export class NativeToolVisibility {
   private readonly names = new Set<string>();
+  private readonly order = new Map<string, number>();
   private readonly core = new Set([
     'tools.load',
     'catalog.search',
@@ -105,8 +112,6 @@ export class NativeToolVisibility {
     'agent.plan',
     'agent.finish'
   ]);
-
-  private readonly exactLookups = new Map<string, string>();
 
   constructor(initialTools: readonly string[] = []) {
     for (const name of initialTools) this.names.add(name);
@@ -120,12 +125,7 @@ export class NativeToolVisibility {
     return this.names.has(name);
   }
 
-  observe(
-    capability: string | undefined,
-    operation: string | undefined,
-    result: unknown,
-    callId?: string
-  ) {
+  observe(capability: string | undefined, operation: string | undefined, result: unknown) {
     if (
       capability !== 'tools.load' ||
       operation !== undefined ||
@@ -133,21 +133,41 @@ export class NativeToolVisibility {
       typeof result !== 'object'
     )
       return;
-    const value = result as { toolDiscovery?: unknown; loadedTools?: unknown; nextTool?: unknown };
+    const value = result as { toolDiscovery?: unknown; loadedTools?: unknown };
     if (value.toolDiscovery !== 'catalog-v2' || !Array.isArray(value.loadedTools)) return;
-    if (
-      callId &&
-      typeof value.nextTool === 'string' &&
-      value.loadedTools.length === 1 &&
-      value.loadedTools[0] === value.nextTool
-    )
-      this.exactLookups.set(callId, value.nextTool);
-    for (const name of value.loadedTools)
+    for (const name of value.loadedTools) {
       if (typeof name === 'string' && name.length <= 256) this.names.add(name);
+    }
   }
 
-  restore(calls: readonly CallCorrelationRecord[]) {
+  private remember(names: Iterable<string>) {
+    for (const name of names) if (!this.order.has(name)) this.order.set(name, this.order.size);
+  }
+
+  restore(calls: readonly CallCorrelationRecord[], sessionId: string) {
     for (const call of calls) {
+      if (call.kind === 'model') {
+        const input = call.modelInput;
+        if (
+          input?.request.sessionId === sessionId &&
+          input.request.purpose == null &&
+          !input.entry?.supersededBy &&
+          Array.isArray(input.request.tools)
+        ) {
+          const names = new Set<string>();
+          for (const schema of input.request.tools) {
+            const name = (schema as Partial<ToolSchema> | null)?.name;
+            if (typeof name === 'string') names.add(name);
+          }
+          this.remember(names);
+          // Older Runs can have recorded a different order on a later request.
+          // Keep that request replayable while retaining the slots of retracted tools.
+          const slots = [...names].map((name) => this.order.get(name)!).sort((a, b) => a - b);
+          let index = 0;
+          for (const name of names) this.order.set(name, slots[index++]!);
+        }
+        continue;
+      }
       if (
         call.kind !== 'tool' ||
         call.intent?.notDispatched ||
@@ -160,22 +180,19 @@ export class NativeToolVisibility {
       this.observe(
         call.intent?.executionPin?.capability,
         call.intent?.executionPin?.operation,
-        result.value,
-        call.callId.replace(/^tool:/, '')
+        result.value
       );
     }
   }
 
-  project(schemas: ToolSchema[], continued?: ReadonlySet<string>, previousCall?: string) {
+  project(schemas: ToolSchema[], continued?: ReadonlySet<string>, record = true) {
     const visible = schemas.filter(
       (schema) =>
         this.core.has(schema.name) || this.names.has(schema.name) || continued?.has(schema.name)
     );
-    const ready = previousCall && this.exactLookups.get(previousCall);
-    // For the single decision immediately after an exact hit, offer the requested
-    // operation directly. New input, ordinary work and retraction restore search.
-    return ready && visible.some((schema) => schema.name === ready)
-      ? visible.filter((schema) => schema.name !== 'tools.load')
-      : visible;
+    const position = (schema: ToolSchema) => this.order.get(schema.name) ?? this.order.size;
+    visible.sort((a, b) => position(a) - position(b));
+    if (record) this.remember(visible.map((schema) => schema.name));
+    return visible;
   }
 }

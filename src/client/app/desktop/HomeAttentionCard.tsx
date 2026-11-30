@@ -95,7 +95,7 @@ export function HomeAttentionCard({
     }
   };
   const decide = async (
-    decision: 'approved' | 'rejected' | 'remember' | 'task',
+    decision: 'approved' | 'rejected' | 'task',
     offerDigest?: string
   ) => {
     const request = todo.approval;

@@ -69,6 +69,7 @@ it('starts a generic plugin trial without choosing a task; only an explicit exam
   fireEvent.click(screen.getByRole('button', { name: '立即试用' }));
   expect(onTry).toHaveBeenLastCalledWith('');
   const prompt = '读取我已授权的 HTTPS 接口，整理返回的数据。';
+  expect(screen.getByText(prompt).closest('button')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: `在会话中使用：${prompt}` }));
   expect(onTry).toHaveBeenLastCalledWith(prompt);
   expect(onTry).toHaveBeenCalledTimes(2);

@@ -23,8 +23,7 @@ export const deviceModelConversationSchema = resourceInput.extend({
         toolCalls: z.array(toolCall).max(64).optional()
       })
     )
-    .min(1)
-    .max(200),
+    .min(1),
   tools: z
     .array(
       z.strictObject({
@@ -69,8 +68,7 @@ export function packetizeDeviceModelConversation(input: unknown) {
             toolCalls: z.array(toolCall).max(64).optional()
           })
         )
-        .min(1)
-        .max(200),
+        .min(1),
       instructions: z.array(z.string()).max(32).default([])
     })
     .parse(input);

@@ -12,7 +12,11 @@ const step = (
   id: string,
   start: number,
   end: number,
-  reply: { text?: string; tools?: string[] } = {}
+  reply: {
+    text?: string;
+    tools?: string[];
+    blocks?: NonNullable<CallCorrelationRecord['receipt']>['blocks'];
+  } = {}
 ) =>
   ({
     runId: 'run',
@@ -25,6 +29,7 @@ const step = (
     receiptRecordedAt: at(end),
     receipt: {
       outcome: 'succeeded',
+      ...(reply.blocks ? { blocks: reply.blocks } : {}),
       result: {
         text: reply.text ?? '',
         toolCalls: (reply.tools ?? []).map((name, index) => ({
@@ -67,6 +72,18 @@ describe('progress reminder', () => {
       step('2', 25, 45, reads)
     ];
     expect(nativeProgressReminder('run', calls, t0 + 61_000)).toContain('61 seconds');
+  });
+  it('starts counting again after a published reasoning summary', () => {
+    const first = step('1', 0, 20, reads);
+    const draft = { type: 'reasoning', text: '核对了两份资料。' } as const;
+    const privateStep = step('2', 25, 45, { ...reads, blocks: [draft] });
+    expect(nativeProgressReminder('run', [first, privateStep], t0 + 61_000)).toContain(
+      '61 seconds'
+    );
+    const publicStep = step('2', 25, 45, { ...reads, blocks: [{ ...draft, publicSummary: true }] });
+    const calls = [first, publicStep, step('3', 50, 70, reads)];
+    expect(nativeProgressReminder('run', calls, t0 + 104_000)).toBeNull();
+    expect(nativeProgressReminder('run', calls, t0 + 105_000)).toContain('60 seconds');
   });
   it('repeats no sooner than a full span after the previous reminder', () => {
     const calls = [

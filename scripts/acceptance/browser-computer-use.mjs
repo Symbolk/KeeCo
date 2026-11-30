@@ -549,29 +549,7 @@ function clientFor(appOrUrl) {
         payload: { email, password, displayName }
       });
       expect(response.statusCode === 201, 'registration failed: ' + response.body);
-      const cookie = cookieOf(response);
-      const catalog = await inject('GET', '/api/v1/account/capability-authorizations', { cookie });
-      for (const capability of catalog
-        .json()
-        .capabilities.filter(
-          (c) =>
-            c.registered &&
-            (c.id.startsWith('browser.') || ['tools.load', 'agent.finish'].includes(c.id))
-        )) {
-        const allowed = await inject('POST', '/api/v1/account/capability-settings', {
-          cookie,
-          payload: {
-            capability: capability.id,
-            enabled: true,
-            revision: capability.settingsRevision
-          }
-        });
-        expect(
-          allowed.statusCode === 200,
-          'isolated browser authorization failed: ' + allowed.body
-        );
-      }
-      return cookie;
+      return cookieOf(response);
     },
     login: async (email, password) => {
       const response = await inject('POST', '/api/v1/auth/login', { payload: { email, password } });
@@ -602,7 +580,7 @@ async function settle(http, cookie, sessionId, runPrefix) {
       ).json();
       expect(
         !approvals.some((item) => item.actionable),
-        'capability was already authorized but asked again'
+        'the browser workflow unexpectedly required confirmation'
       );
     }
     const view = await (
@@ -639,7 +617,8 @@ async function submitTurn(http, cookie, providerId, text, sessionId) {
       ...(sessionId ? { sessionId } : {}),
       kind: 'advance',
       text,
-      modelId: 'personal/' + providerId + '/browser-cu-fixture'
+      modelId: 'personal/' + providerId + '/browser-cu-fixture',
+      executionOptions: { approvalMode: 'full_access' }
     }
   });
   expect(submitted.statusCode === 202, 'submit failed: ' + submitted.body);
@@ -697,35 +676,20 @@ async function scenarios(http) {
     })();
   });
   const resource1 = turn1?.results?.[0]?.parsed?.resourceId;
-  await record('unified-browser-authorization', async () => {
-    const center = await http.inject('GET', '/api/v1/account/capability-authorizations', {
-      cookie: cookieA
-    });
-    const current = center.json().capabilities.find((c) => c.id === 'browser.open');
-    expect(current.enabled, 'allowed browser missing from authorization center');
-    const revoke = await http.inject('POST', '/api/v1/account/capability-settings', {
-      cookie: cookieA,
-      payload: { capability: 'browser.open', enabled: false, revision: current.settingsRevision }
-    });
-    expect(revoke.statusCode === 200, 'browser revoke failed: ' + revoke.body);
-    const after = await http.inject('GET', '/api/v1/account/capability-authorizations', {
-      cookie: cookieA
-    });
-    expect(
-      !after.json().capabilities.find((c) => c.id === 'browser.open').enabled,
-      'browser remained allowed after off'
+  await record('browser-permission-record', async () => {
+    expect(turn1?.runId && turn2?.runId, 'browser workflow must have completed');
+    const response = await http.inject(
+      'GET',
+      '/api/v1/account/permission-decisions?sessionId=' + encodeURIComponent(s1),
+      { cookie: cookieA }
     );
-    const restored = await http.inject('POST', '/api/v1/account/capability-settings', {
-      cookie: cookieA,
-      payload: { capability: 'browser.open', enabled: true, revision: revoke.json().revision }
-    });
-    expect(restored.statusCode === 200, 'browser authorization restore failed');
-    return {
-      switchAuthorizes: true,
-      noDuplicateApprovals: true,
-      visibleInCenter: true,
-      revoked: true
-    };
+    expect(response.statusCode === 200, 'permission records failed: ' + response.body);
+    const opening = response
+      .json()
+      .rows.find((row) => row.runId === turn1.runId && row.capability === 'browser.open');
+    expect(opening?.decision === 'allow', 'missing browser-open decision');
+    expect(opening.mode === 'full_access', 'incorrect browser-open approval mode');
+    return { decision: opening.decision, mode: opening.mode, resourceId: resource1 };
   });
 
   // Listing probe (real-model failure forensics): does the owner-facing

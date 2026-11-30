@@ -57,7 +57,7 @@ const CONTROL_CHARS = /[\0-\x1f\x7f]/;
 const runeCount = (value: string): number => [...value].length;
 
 /**
- * Workflow authoring service (P12c batch 1). Same invariants as the agent
+ * Workflow authoring service. Same invariants as the agent
  * side: idempotent create with fingerprint pairs, one draft per workflow,
  * CAS on every mutation, append-only revisions. Plus the legacy Rename path
  * (metadata CAS distinct from the draft CAS).

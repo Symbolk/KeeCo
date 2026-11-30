@@ -1,5 +1,5 @@
 /**
- * R05 (§27) management lifecycle closure over migration 0148: intent-digest
+ * R05 management lifecycle closure over migration 0148: intent-digest
  * bound idempotency, heartbeat liveness, adoption CAS, fenced settlement,
  * and liveness-aware recovery classification. WRITTEN, NOT RUN — the
  * unified verification phase executes these against a throwaway schema.

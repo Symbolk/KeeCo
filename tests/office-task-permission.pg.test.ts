@@ -58,7 +58,7 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
       };
       const catalog = (
         await host.app.inject({
-          url: '/api/v1/account/capability-authorizations',
+          url: '/api/v1/account/permission-activity',
           headers: { cookie }
         })
       ).json().capabilities;
@@ -120,39 +120,36 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
       const offer = (await permissions.offer(run, 'office.create', args))!;
       expect(offer.taskScope).toBeDefined();
       await expect(
-        permissions.remember(
+        permissions.approveTask(
           run,
           callId,
           'a'.repeat(64),
           run.input.principal!,
-          'b'.repeat(64),
-          true
+          'b'.repeat(64)
         )
       ).rejects.toThrow();
       expect((await pool.query('SELECT * FROM capability_task_delegations')).rows).toHaveLength(0);
       expect((await approvals.listApprovals(runId))[0]!.status).toBe('pending');
       const decisions = await Promise.all(
         [1, 2, 3].map(() =>
-          permissions.remember(
+          permissions.approveTask(
             run,
             callId,
             'a'.repeat(64),
             run.input.principal!,
-            permissionDigest(offer),
-            true
+            permissionDigest(offer)
           )
         )
       );
       const saved = decisions[0]!;
       expect(decisions.every((decision) => decision.id === saved.id)).toBe(true);
       expect(
-        await permissions.remember(
+        await permissions.approveTask(
           run,
           callId,
           'a'.repeat(64),
           run.input.principal!,
-          permissionDigest(offer),
-          true
+          permissionDigest(offer)
         )
       ).toEqual(saved);
       expect((await pool.query('SELECT * FROM capability_task_delegations')).rows).toHaveLength(1);
@@ -200,13 +197,12 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
         expiresAt: new Date(Date.now() + 60000)
       });
       const secondOffer = (await permissions.offer(run, 'office.create', args))!;
-      const second = await permissions.remember(
+      const second = await permissions.approveTask(
         run,
         secondCall,
         'b'.repeat(64),
         run.input.principal!,
-        permissionDigest(secondOffer),
-        true
+        permissionDigest(secondOffer)
       );
       expect(second.id).not.toBe(saved.id);
       const independent = await evidence.grants(runId, offer.executorKey);
@@ -229,13 +225,12 @@ test.each(['pptx', 'docx', 'xlsx', 'markdown', 'text', 'code'] as const)(
 
       const context = (await permissions.identity(auth)).contexts;
       await evidence.revoke(saved.id, context);
-      await permissions.remember(
+      await permissions.approveTask(
         run,
         callId,
         'a'.repeat(64),
         run.input.principal!,
-        permissionDigest(offer),
-        true
+        permissionDigest(offer)
       );
       expect(
         (await evidence.grants(runId, offer.executorKey)).find((g) => g.id === saved.id)!.scope

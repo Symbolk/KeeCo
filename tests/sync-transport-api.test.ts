@@ -29,7 +29,7 @@ import type { FastifyInstance } from 'fastify';
 
 /**
  * EC-05 sync transport routes (interfaces.md §9.2) — WRITTEN, NOT RUN —
- * executed in the unified verification phase (A05). Fastify inject against a
+ * executed in the unified verification phase. Fastify inject against a
  * fresh OS-temp SQLite database wired exactly like the personal-local entry:
  * real session/artifact stores, real sync stores, page + ack delivery with
  * pageLimit 1 so multi-page snapshots and CAS acks are forced, and the
@@ -521,7 +521,7 @@ describe('sync transport routes (local wiring)', () => {
     });
     expect(completed.json().phase).toBe('completed');
 
-    // A sealed chain keeps restored backups read-only (S19).
+    // A sealed chain keeps restored backups read-only.
     const inspection = await app.inject({
       method: 'POST',
       url: '/api/v1/handoffs/restore-inspection',

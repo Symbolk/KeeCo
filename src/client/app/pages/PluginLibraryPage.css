@@ -79,33 +79,6 @@
 .plugin-setting-section .plugin-online-configuration {
   margin-top: var(--keeco-space-5);
 }
-.plugin-connection-row-title,
-.plugin-connection-row .keeco-settings-row-control {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-}
-.plugin-connection-row-title > svg {
-  flex: none;
-  color: var(--keeco-color-text-secondary);
-}
-.plugin-connection-row-title strong {
-  font-weight: var(--keeco-weight-medium);
-}
-.plugin-connection-row .keeco-settings-row-description {
-  padding-inline-start: calc(17px + var(--keeco-space-2));
-}
-.plugin-connection-state {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-}
-.plugin-connection-state[data-tone='success'] {
-  color: var(--keeco-color-success-on-soft);
-}
-.plugin-connection-state[data-tone='warning'] {
-  color: var(--keeco-color-warning-on-soft);
-}
 .plugin-shortcuts {
   margin-block-start: var(--keeco-space-6);
 }
@@ -138,15 +111,6 @@
 }
 .plugin-filter-chip {
   margin-bottom: var(--keeco-space-4);
-}
-.plugin-library-page .plugin-scenario-showcase {
-  min-height: 0;
-  padding: 0;
-  margin: 0;
-  background: transparent;
-}
-.plugin-library-page .plugin-scenario-showcase::before {
-  content: none;
 }
 .plugin-features {
   list-style: none;
@@ -254,9 +218,6 @@
   height: 100%;
 }
 .plugin-directory .global-tag-small {
-  background: transparent;
-  border-color: var(--keeco-color-split);
-  color: var(--keeco-color-text-secondary);
   font-weight: var(--keeco-weight-regular);
 }
 .plugin-catalog-status {
@@ -395,11 +356,6 @@
   flex: 1 1 auto;
 }
 
-.plugin-record .plugin-detail-section > h2 {
-  border-bottom: 0;
-  padding: 0;
-  margin-bottom: var(--keeco-space-3);
-}
 .plugin-record .plugin-detail-section {
   margin-top: var(--keeco-space-6);
 }
@@ -483,7 +439,7 @@
   text-decoration: none;
 }
 .capability-source-tag:is(:hover, :focus-visible) .global-tag {
-  color: var(--keeco-color-primary);
+  color: var(--keeco-color-tag);
   border-color: currentColor;
 }
 .capability-source-tag:focus-visible {
@@ -529,27 +485,6 @@
 [data-account-page] .plugin-detail-facts > div {
   padding-block: var(--keeco-space-3);
 }
-.plugin-personal-permissions {
-  list-style: none;
-  padding: 0;
-  margin: var(--keeco-space-3) 0;
-}
-.plugin-personal-permissions li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-3);
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-.plugin-personal-permissions li > div {
-  flex: 1 1 12rem;
-}
-.plugin-personal-permissions p {
-  margin: var(--keeco-space-1) 0 0;
-  color: var(--keeco-color-text-secondary);
-}
 
 @media (max-width: 767px) {
   :is(.plugin-record, .plugin-settings-record) .plugin-detail-header {
@@ -568,4 +503,28 @@
   padding-block: var(--keeco-space-3);
   font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
+}
+
+.plugin-record
+  .plugin-detail-section:is([data-kind='skills'], [data-kind='workflows'], [data-kind='agents'])
+  .capability-list[data-width='parent'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+.plugin-record .plugin-detail-metadata .plugin-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--keeco-space-4);
+  border: 0;
+  padding: 0;
+}
+.plugin-record .plugin-detail-metadata .plugin-detail-facts > div {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.plugin-record .plugin-detail-facts dd {
+  margin-top: var(--keeco-space-1);
+}
+.plugin-record .plugin-detail-facts > div:has(.plugin-detail-references) {
+  grid-column: 1 / -1;
 }

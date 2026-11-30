@@ -9,7 +9,7 @@ import {
 import type { NotificationStore } from './store.js';
 
 /**
- * In-memory notification store (P15 batch 1): same ordering and unread-count
+ * In-memory notification store: same ordering and unread-count
  * semantics as the PostgreSQL adapter. Deviation: there is no user table, so
  * the legacy active-owner guard on Create does not apply here.
  */

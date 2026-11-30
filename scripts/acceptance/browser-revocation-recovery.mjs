@@ -510,29 +510,7 @@ function clientFor(baseUrl) {
         payload: { email, password, displayName }
       });
       expect(response.statusCode === 201, 'registration failed: ' + response.body);
-      const cookie = cookieOf(response);
-      const catalog = await inject('GET', '/api/v1/account/capability-authorizations', { cookie });
-      for (const capability of catalog
-        .json()
-        .capabilities.filter(
-          (c) =>
-            c.registered &&
-            (c.id.startsWith('browser.') || ['tools.load', 'agent.finish'].includes(c.id))
-        )) {
-        const allowed = await inject('POST', '/api/v1/account/capability-settings', {
-          cookie,
-          payload: {
-            capability: capability.id,
-            enabled: true,
-            revision: capability.settingsRevision
-          }
-        });
-        expect(
-          allowed.statusCode === 200,
-          'isolated browser authorization failed: ' + allowed.body
-        );
-      }
-      return cookie;
+      return cookieOf(response);
     },
     login: async (email, password) => {
       const response = await inject('POST', '/api/v1/auth/login', { payload: { email, password } });

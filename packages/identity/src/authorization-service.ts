@@ -40,7 +40,7 @@ function governanceObservation(
 }
 
 /**
- * Effective-permission judgment and role-governance use cases (P01b), ported
+ * Effective-permission judgment and role-governance use cases, ported
  * from the legacy identity services:
  *
  * - `authorize` recomputes every decision from the directory — the input is

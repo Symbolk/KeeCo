@@ -23,7 +23,7 @@ export const connectionCatalogDetail: CatalogDetailProvider = ({
       ) : key === 'enterprise-link' || !localOwner ? (
         hostAccountConnection
       ) : (
-        <LocalPeerConnections />
+        <LocalPeerConnections showCurrentDevice />
       );
     return { accountLayout: true, accounts };
   }

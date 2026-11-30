@@ -12,7 +12,7 @@ import {
  * idempotent per action token, reconcile from the durable fact, and surface
  * concurrency conflicts honestly instead of silently overwriting.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these.
+ * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

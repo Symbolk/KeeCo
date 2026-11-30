@@ -26,7 +26,7 @@
  *    after that the minimal receipt says `result_expired` — the order is NOT
  *    re-run and completion is never re-claimed.
  *
- * Budget (R16/R24) is a REFERENCE here, not a reservation: the inbox records
+ * Budget is a REFERENCE here, not a reservation: the inbox records
  * the initiator's `budgetReference` and the accept path may verify it through
  * the quota seam, but no cross-service transaction is assumed (delivery §2:
  * recoverable preparation steps only).
@@ -44,12 +44,12 @@
  *  delegation row idempotency-derives from, so both sides converge on one
  *  identity per order. */
 export interface DelegationOrderIdentity {
-  /** Dedup identity on the target (R01). */
+  /** Dedup identity on the target. */
   readonly orderKey: string;
   /** Initiator node/principal scope, e.g. 'cloud:tenant-9' or 'edge:device-3'. */
   readonly initiatorScope: string;
   /** Initiator's per-scope monotonic sequence — advances the closed
-   *  watermark (R18). Replayed windows at or below it are rejected. */
+   *  watermark. Replayed windows at or below it are rejected. */
   readonly initiatorSeq: number;
   /** Digest of the FULL order payload; same key + different digest is a
    *  divergent replay (conflict), never a silent second execution. */
@@ -61,7 +61,7 @@ export interface DelegationOrderPayload {
   readonly resultSchema: unknown;
   readonly context: unknown;
   readonly authorityCeiling: unknown;
-  /** Hard deadline (epoch-ms). Past it, admission rejects (R06). */
+  /** Hard deadline (epoch-ms). Past it, admission rejects. */
   readonly hardDeadline: number;
   /** Initiator's budget reservation reference (verified elsewhere; recorded
    *  here so receipts can correlate, R16/R24). */
@@ -129,10 +129,10 @@ export interface DelegationInboxReceipt {
   readonly runId: string | null;
   readonly rejectReason: DelegationInboxRejectReason | null;
   /** Result digest once completed/failed — payload itself only inside the
-   *  retention window (R20). */
+   *  retention window. */
   readonly resultDigest: string | null;
   readonly resultRetainedUntil: number | null;
-  /** The EFFECTIVE hard deadline (R15) — the sealed one, or the extended
+  /** The EFFECTIVE hard deadline — the sealed one, or the extended
    *  one once a renewal applied. Optional: store twins always set it from
    *  the durable row; facade-synthesized receipts set it when known. */
   readonly hardDeadline?: number | null;
@@ -191,7 +191,7 @@ export type ReceiveCancelOutcome =
   | { outcome: 'cancel_pending' }
   | { outcome: 'unknown_order' };
 
-/** One renewal intent (R15) — sealed by the initiator, applied by the
+/** One renewal intent — sealed by the initiator, applied by the
  *  target. Idempotent by (orderKey, renewalSeq): the same pair + same
  *  extended deadline replays; a divergent deadline conflicts. */
 export interface DelegationRenewal {
@@ -320,7 +320,7 @@ export interface DelegationInboxStore {
   ): Promise<DelegationInboxOrderRecord | null>;
 
   /** Terminal settlement (completed with digest / failed) + retention
-   *  window for the result payload (R20). Terminal states never reopen. */
+   *  window for the result payload. Terminal states never reopen. */
   settleOrder(
     tenantId: string,
     orderKey: string,

@@ -12,7 +12,7 @@ import { DEPENDENCY_KINDS } from './spec.js';
 import { isGraphWorkflowSpec } from './graph-definition/index.js';
 
 /**
- * External workflow import domain (P12c batch 5b). Ported from the legacy Go
+ * External workflow import domain. Ported from the legacy Go
  * module (`domain/workflow_import.go`, `domain/workflow_import_mapping.go`,
  * `integration/source/external/graph.go`):
  * - the import source is a closed envelope: kind + pinned version + exactly

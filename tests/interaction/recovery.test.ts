@@ -10,11 +10,11 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { activateAction, desktopSurfaceKey, makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP03 step 7 — crash recovery and restart adoption (§9.3, A09):
+ * WP03 step 7 — crash recovery and restart adoption:
  * journal evidence settles; missing evidence with an executing marker is
  * preserved as `unknown` and never re-dispatched; never-dispatched queued
  * work archives safely; an expired desktop lease leaves the surface
- * quiescent-pending until the old instance is confirmed quiescent (§9.2).
+ * quiescent-pending until the old instance is confirmed quiescent.
  */
 describe('WP03 recovery', () => {
   const RUN = { kind: 'run' as const, runId: '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192' };

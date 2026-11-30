@@ -397,7 +397,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     201
   );
   await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-  const permissions = await call('GET', '/api/v1/account/capability-authorizations');
+  const permissions = await call('GET', '/api/v1/account/permission-activity');
   const capabilities = permissions.capabilities.filter((c: { id: string }) =>
     c.id.startsWith('mcp.')
   );

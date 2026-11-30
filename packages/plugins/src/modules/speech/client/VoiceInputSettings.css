@@ -1,34 +1,52 @@
 .voice-settings {
+  box-sizing: border-box;
   display: grid;
-  gap: 12px;
+  gap: var(--keeco-space-3);
   min-width: 0;
-  width: 100%;
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
 }
 .voice-settings h3,
 .voice-settings p {
   margin: 0;
 }
+.voice-settings-intro {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.voice-settings-intro > svg {
+  flex: none;
+  padding: var(--keeco-space-2);
+  box-sizing: content-box;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+}
 .voice-settings-help,
 .speech-model-help {
-  color: var(--app-muted);
-  font-size: 13px;
-  line-height: 1.7;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
 }
 .speech-model-field {
+  container: appearance-settings / inline-size;
   display: grid;
-  gap: 8px;
+  gap: var(--keeco-space-2);
   min-width: 0;
 }
 .speech-model-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--keeco-space-2);
 }
 .voice-settings .keeco-appearance-row-panel {
-  padding: 14px 0;
+  padding: var(--keeco-space-3) 0;
   border: 0;
-  border-bottom: 1px solid var(--app-border-soft);
+  border-block: 1px solid var(--keeco-color-split);
   border-radius: 0;
   background: transparent;
   box-shadow: none;

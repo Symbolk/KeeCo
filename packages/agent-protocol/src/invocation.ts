@@ -2,7 +2,7 @@ import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 export type ModelParameterSelections = Readonly<Record<string, string | number | boolean>>;
 
 /**
- * E01 round-9 (C3 / P01c §4) plus ACP stdio (P25c) plus messaging channels
+ * E01 round-9 plus ACP stdio plus messaging channels
  * (P19 batch 45): the provenance vocabulary. The four legacy/user literals
  * keep their exact semantics; the two machine literals carry a
  * BoundMachineAuthorization on the principal (see below). A2A inbound
@@ -114,7 +114,7 @@ export interface ExecutionPrincipal {
   /** Delegation provenance (one level at most), e.g. a WS command inside a collaboration. */
   readonly delegatedBy: { source: PrincipalSource; subject: PrincipalSubject } | null;
   /**
-   * Machine provenance (E01 round-9 / P01c §4). Present exactly when `source`
+   * Machine provenance. Present exactly when `source`
    * is a machine channel; ABSENT on user and legacy rows so old persisted
    * principals re-digest byte-identically (stableStringify skips nothing it
    * does not see). Never fabricated from owner/process facts, and
@@ -284,7 +284,7 @@ export interface InvocationContext {
    */
   readonly executorEpoch?: number;
   /**
-   * The sealed tool fact for the CLAIMED capability (E01 round-6): derived
+   * The sealed tool fact for the CLAIMED capability: derived
    * from the persisted binding at dispatch time so a business execution
    * target (plugin operations) can verify the installation pin and the
    * per-call operation bound WITHOUT trusting the model payload. Null for

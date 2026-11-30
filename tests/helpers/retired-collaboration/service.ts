@@ -84,7 +84,7 @@ export interface CollaborationServiceOptions {
   makeId?: (prefix: string) => string;
   onObservation?: (observation: ServiceObservation) => void;
   /**
-   * Resolves published Agent config (P12) into per-branch prompt/tools.
+   * Resolves published Agent config into per-branch prompt/tools.
    * Missing bindings refuse the agent id; the default stand-in reuses the
    * outer prompt with no tools and is not a published catalog.
    */
@@ -92,7 +92,7 @@ export interface CollaborationServiceOptions {
   /** Trusted, Collaboration-native capabilities; never Agent plugin selections. */
   nativeTools?: readonly string[];
   /**
-   * B08 single-loop routing for INNER runs (§27.3 R09.2): called after each
+   * B08 single-loop routing for INNER runs: called after each
    * durable inner accept. 'bridge' → the orchestrator's DSH loop advances
    * the inner run; 'legacy' → the ledger loop as before; 'unrouted' →
    * refused or awaiting a matching execution owner, never a silent legacy
@@ -128,7 +128,7 @@ export interface BranchBinding {
   /** Exact non-secret plugin provider closures available on this publication. */
   plugins?: BranchPluginBinding[];
   /**
-   * Installed-agent pin facts (E01): proven by the production resolver through
+   * Installed-agent pin facts: proven by the production resolver through
    * resolveInstalledConfig (installation → release → revision → candidate →
    * live decision) and persisted on the branch so retries/rebuilds inherit the
    * ORIGINAL revisions — a new publication can never drift an accepted branch.
@@ -256,7 +256,7 @@ export type CommandOutcome =
   | { outcome: 'accepted'; run: OuterRunRecord; messageId?: string }
   | { outcome: 'rejected'; reason: string };
 
-/** Legacy ChannelRunOutcome projection (P19 batch 45): durable state + answer. */
+/** Legacy ChannelRunOutcome projection: durable state + answer. */
 export interface ChannelRunProjection {
   /** Outer run state; the channels plane compares strings (legacy contract). */
   state: OuterStatus;
@@ -326,7 +326,7 @@ export class CollaborationService {
   private readonly observe: (observation: ServiceObservation) => void;
   private readonly publishedAgents: PublishedAgentResolver;
   private readonly nativeTools: readonly string[];
-  /** B08 inner-run routing hook (R09.2); null = every inner run stays legacy. */
+  /** B08 inner-run routing hook; null = every inner run stays legacy. */
   private readonly routeInnerRun:
     | ((run: {
         readonly id: string;
@@ -569,7 +569,7 @@ export class CollaborationService {
   }
 
   /**
-   * Legacy rename (P19 batch 24): CAS-gated title update feeding the old
+   * Legacy rename: CAS-gated title update feeding the old
    * frontend's { collaborationId, name, expectedVersion, expectedName? }
    * contract; the store enforces the version guard and appends the
    * `collaboration.renamed` event in the same transaction.
@@ -839,7 +839,7 @@ export class CollaborationService {
     agentRevisions?: { agentId: string; revisionId: string; revisionDigest: string }[];
     /** Exact plugin provider closures selected by a server-owned entry plan. */
     agentPlugins?: PlanAgentPluginBindings[];
-    /** Submitting principal (E01); persisted and inherited by every continuation. */
+    /** Submitting principal; persisted and inherited by every continuation. */
     principal?: OuterRunPrincipal | null;
     approvalMode?: OuterRunRecord['approvalMode'];
     contextPolicy?: 'smart' | 'isolated' | 'explicit' | undefined;
@@ -1193,7 +1193,7 @@ export class CollaborationService {
         payload: { runId: run.id, innerRunId: submitted.run.id, attempt }
       }
     });
-    // B08 (R09.2): route the durably accepted inner run — sealed composition
+    // B08: route the durably accepted inner run — sealed composition
     // first, never a silent legacy handoff.
     if (this.routeInnerRun)
       await this.routeInnerRun({ id: submitted.run.id, tenantId: submitted.run.tenantId });
@@ -1205,7 +1205,7 @@ export class CollaborationService {
   }
 
   /**
-   * Sealed bindings of the prior inner runs of this outer run (E01): the
+   * Sealed bindings of the prior inner runs of this outer run: the
    * single continuation binding plus one per agent branch, keyed by agentId.
    * Read from the inner ledger — never from a request or a process Map.
    */
@@ -1283,7 +1283,7 @@ export class CollaborationService {
    * fan-out can resume without duplicating work. Bindings already stored on
    * the branch are reused; P12 is not consulted again. New submissions carry
    * the persisted principal and the branch's agent pin, and inherit the
-   * ORIGINAL sealed binding of a previous attempt for that agent (E01).
+   * ORIGINAL sealed binding of a previous attempt for that agent.
    */
   private async startBranchAttempt(
     run: OuterRunRecord,
@@ -1350,7 +1350,7 @@ export class CollaborationService {
           }
         }
       });
-      // B08 (R09.2): route each durably accepted branch inner run as it is
+      // B08: route each durably accepted branch inner run as it is
       // persisted — sealed composition first, never a silent legacy handoff.
       if (this.routeInnerRun)
         await this.routeInnerRun({ id: submitted.run.id, tenantId: submitted.run.tenantId });
@@ -2215,7 +2215,7 @@ export class CollaborationService {
   // -------------------------------------------------------------------------
 
   /**
-   * Drafts one immutable entry plan revision (P06). Replayed requestKeys
+   * Drafts one immutable entry plan revision. Replayed requestKeys
    * return the original revision (created=false); an `expected` ref chains a
    * new revision onto the stored latest — a stale or foreign ref mismatches.
    * Participants are resolved through the published-agent authority: agent ids
@@ -2624,10 +2624,10 @@ export class CollaborationService {
   }
 
   /**
-   * Confirms a plan revision into exactly one outer run (P06). The store CAS
+   * Confirms a plan revision into exactly one outer run. The store CAS
    * on confirmedRunId makes retries idempotent: a replayed confirm returns
    * the original run with created=false. The run inherits the plan's goal and
-   * resolved participant agents, and the caller's principal (E01).
+   * resolved participant agents, and the caller's principal.
    */
   async confirmPlan(
     collaborationId: string,

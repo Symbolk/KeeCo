@@ -1,5 +1,5 @@
 /**
- * Semantic action execution (WP05, design §8.4/§10.2).
+ * Semantic action execution.
  *
  * Every action re-resolves its target at execution time: role/name-first
  * locating on the live frame, structural/stable fallbacks recorded at
@@ -8,7 +8,7 @@
  * there is no evaluate() on any model-reachable path here.
  *
  * Postconditions that CAN be checked cheaply are checked (set_text/select
- * read back), so receipts carry honest effect/verification facts (§9.3).
+ * read back), so receipts carry honest effect/verification facts.
  */
 
 import type { Locator, Page } from 'playwright';
@@ -33,7 +33,7 @@ export type LocateOutcome =
   | { error: ReturnType<typeof interactionError> };
 
 /**
- * Role/name-first resolution (§10.2). Structural and stable selectors are
+ * Role/name-first resolution. Structural and stable selectors are
  * capture-time facts recorded by the provider, tried in order of stability;
  * the first candidate that matches exactly one live element wins. Ambiguity
  * is never resolved by picking — it is surfaced for a fresh observation.
@@ -377,7 +377,7 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
 
 /**
  * Coordinate actions (pointer/drag): valid only against the exact frame
- * capture and transform revision they were read from (§8.4). Any resize or
+ * capture and transform revision they were read from. Any resize or
  * navigation since invalidates them — checked BEFORE the mouse moves.
  */
 async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
@@ -459,7 +459,7 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
 }
 
 /**
- * Bounded wait on explicit conditions (§8.1) — never an unbounded sleep.
+ * Bounded wait on explicit conditions — never an unbounded sleep.
  * `networkQuiet` reports live in-flight request count (provider-installed
  * tracker); without it network_quiet degrades to an honest timeout.
  */

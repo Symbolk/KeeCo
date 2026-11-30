@@ -37,6 +37,7 @@ export function DisconnectAccountButton({
 }) {
   return (
     <ConfirmActionButton
+      variant="outlined"
       disabled={disabled}
       icon={<Unplug size={15} aria-hidden />}
       confirmTitle={

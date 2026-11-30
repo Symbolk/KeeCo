@@ -2201,7 +2201,7 @@ export class PgRunStore implements RunStore {
     if (!attempt.rows[0] || !(await revalidateSessionRun(this.database, attempt.rows[0].run_id)).ok)
       return false;
     const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
-    // Generation-fenced renewal (O05): the attempt must still be in-flight on
+    // Generation-fenced renewal: the attempt must still be in-flight on
     // the same generation, its call still dispatched, its run still running,
     // and the old lease not yet expired (an expired lease belongs to the
     // recovery scan — renewal never revives it).
@@ -2514,7 +2514,7 @@ export class PgRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'checkpoint-foreign' } satisfies RewindResult;
       const nextGeneration = num(runRow.lease_generation) + 1;
       // Old in-flight attempts stay open: their late receipts must be archived
-      // as facts (F2), not silently discarded as duplicates.
+      // as facts, not silently discarded as duplicates.
       await client.query(
         `UPDATE agent_calls SET status = 'canceled', updated_at = $2
          WHERE run_id = $1 AND status IN ('intended', 'dispatched')`,

@@ -1,5 +1,5 @@
 /**
- * PostgreSQL knowledge repository (P16 batch 3), ported from the legacy Go
+ * PostgreSQL knowledge repository, ported from the legacy Go
  * `knowledge/repository/postgres` (repository.go + deletion.go). Statements
  * are constant, parameterized and byte-aligned with the legacy SQL; the only
  * deliberate adaptation is that the jsonb columns arrive pre-parsed from the

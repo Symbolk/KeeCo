@@ -147,7 +147,7 @@ export interface CollaborationStore extends CollaborationWorkStore {
   getCollaboration(collaborationId: string): Promise<CollaborationRecord | null>;
 
   /**
-   * Legacy rename (P19 batch 24): optimistic write guarded by the stored
+   * Legacy rename: optimistic write guarded by the stored
    * version — title updates only while `version` still matches, bumping the
    * counter and appending a `collaboration.renamed` event in the same
    * transaction. `expectedTitle`, when given, must also match the current
@@ -245,7 +245,7 @@ export interface CollaborationStore extends CollaborationWorkStore {
   listEvents(collaborationId: string, afterSeq: number, limit: number): Promise<EventsPage>;
 
   /**
-   * Creates one immutable entry plan revision (P06). The store enforces
+   * Creates one immutable entry plan revision. The store enforces
    * uniqueness of (collaborationId, requestKey) and (planId, planRevision):
    * a replayed draft returns the original record with created=false.
    */

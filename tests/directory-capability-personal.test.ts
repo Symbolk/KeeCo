@@ -48,7 +48,7 @@ afterEach(async () => {
 });
 
 it.each(personalContactCapabilityDefinitions.map((definition) => definition.id))(
-  'allows a personal owner to explicitly configure %s without an enterprise',
+  'resolves the personal owner scope for %s independently of old settings',
   async (capability) => {
     const before = (await permissions.snapshot(owner.userId)).capabilities.find(
       (row) => row.id === capability
@@ -56,25 +56,10 @@ it.each(personalContactCapabilityDefinitions.map((definition) => definition.id))
     expect(before).toMatchObject({
       configured: false,
       enabled: false,
-      canAuthorize: true,
+      canAuthorize: false,
       enterpriseProvided: false
     });
     expect(before.contexts.map((context) => context.kind)).toEqual(['personal']);
-    expect(await permissions.setEnabled(owner.userId, capability, true, 0)).toEqual({
-      enabled: true,
-      revision: 1
-    });
-    const enabled = (await permissions.snapshot(owner.userId)).capabilities.find(
-      (row) => row.id === capability
-    )!;
-    expect(enabled).toMatchObject({ enabled: true, authorizationContextIds: [owner.userId] });
-    expect(await permissions.setEnabled(owner.userId, capability, false, 1)).toEqual({
-      enabled: false,
-      revision: 2
-    });
-    expect(
-      (await permissions.snapshot(owner.userId)).capabilities.find((row) => row.id === capability)
-    ).toMatchObject({ enabled: false, mode: 'deny' });
   }
 );
 
@@ -85,9 +70,6 @@ it.each(directoryCapabilityDefinitions.map((definition) => definition.id))(
       (row) => row.id === capability
     )!;
     expect(view).toMatchObject({ enabled: false, canAuthorize: false, contexts: [] });
-    await expect(permissions.setEnabled(owner.userId, capability, true, 0)).rejects.toThrow(
-      'capability_authorization_unavailable'
-    );
   }
 );
 

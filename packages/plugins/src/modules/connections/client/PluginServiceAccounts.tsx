@@ -304,7 +304,9 @@ export function PluginServiceAccounts({
                           browseRepositories(connection.connectionId)}
                         {hasResourceBrowser && canManage && (
                           <Button
-                            type={connection.status === 'active' ? 'text' : 'primary'}
+                            {...(connection.status === 'active'
+                              ? { variant: 'outlined' as const }
+                              : { type: 'primary' as const })}
                             disabled={!service}
                             onClick={() => {
                               setTarget({
@@ -364,7 +366,7 @@ export function PluginServiceAccounts({
           )}
           {!readOnly && !hasConnectionMethods && (
             <Button
-              type={hasResourceBrowser && !hasAccounts ? 'primary' : 'text'}
+              {...(!hasAccounts ? { type: 'primary' as const } : { variant: 'outlined' as const })}
               icon={hasResourceBrowser && <Plus size={16} aria-hidden />}
               disabled={!service || accounts.isPending || accounts.isError}
               onClick={() => {

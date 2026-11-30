@@ -333,7 +333,7 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   {
     id: 'browser.act',
     description:
-      '执行单个语义动作，action 按 kind 判别（activate/set_text/select/scroll/key/pointer/drag/switch_page/respond_dialog），其完整形状见 action 参数的 schema。target 三字段（observationId/targetRef/revision）逐字引用最近一次观察结果；页面变化后需重新观察。',
+      '在网页中点击、填写表单和选择选项，完成浏览器页面自动化。Browser automation and web form filling (RPA): click, type and select on the observed page. 执行单个语义动作，action 按 kind 判别（activate/set_text/select/scroll/key/pointer/drag/switch_page/respond_dialog），其完整形状见 action 参数的 schema。target 三字段（observationId/targetRef/revision）逐字引用最近一次观察结果；页面变化后需重新观察。',
     sideEffect: 'write',
     schema: {
       type: 'object',

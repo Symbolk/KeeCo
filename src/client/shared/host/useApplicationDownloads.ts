@@ -7,7 +7,7 @@ import {
 } from '@keeco/contracts/download-publisher';
 import { parseDesktopDownloads, type DesktopDownload } from './desktopDownloads';
 
-export function useApplicationDownloads(includeDesktop: boolean) {
+export function useApplicationDownloads() {
   const [publisher, setPublisher] = useState<DownloadPublisher | null>(null);
   const [downloads, setDownloads] = useState<DesktopDownload[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,7 +34,6 @@ export function useApplicationDownloads(includeDesktop: boolean) {
       if (value === null || abort.signal.aborted) return [];
       const configured = downloadPublisherSchema.parse(value);
       setPublisher(configured);
-      if (!includeDesktop) return [];
       const response = await fetch(desktopCatalogUrl(configured), options);
       if (!response.ok) throw new Error('download_catalog_unavailable');
       const raw = await response.text();
@@ -57,7 +56,7 @@ export function useApplicationDownloads(includeDesktop: boolean) {
       clearTimeout(timeout);
       abort.abort();
     };
-  }, [attempt, includeDesktop]);
+  }, [attempt]);
 
   return { publisher, downloads, loading, failed, retry: () => setAttempt((value) => value + 1) };
 }

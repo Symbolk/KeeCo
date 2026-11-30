@@ -714,7 +714,7 @@ describe('normal execution remains pinned when debug is enabled', () => {
     expect(stale.ok).toBe(false);
   });
 
-  // Plan §6.2 (T3): 既有固定绑定保持固定 — an upgraded package never
+  // Plan §6.2: 既有固定绑定保持固定 — an upgraded package never
   // silently rewrites a sealed binding; 新任务在接纳时解析有效版本 — a fresh
   // admission from the same sealed snapshot follows the now-live version
   // without any re-selection (升级或配置更新不要求删除后重新选择).
@@ -2103,7 +2103,7 @@ describe('execution binding: T4 workflow.task tool sealing', () => {
     });
     if (!first.ok) throw Error('expected sealed binding');
     // The snapshot re-resolves to a DIFFERENT revision than the sealed one —
-    // a sealed binding is never rewritten by a republication (§6.2), so the
+    // a sealed binding is never rewritten by a republication, so the
     // continuation is refused instead of re-bound.
     current = republication;
     const drifted = await authority.resolveForSubmission({

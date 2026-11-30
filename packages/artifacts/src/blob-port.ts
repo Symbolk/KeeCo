@@ -5,7 +5,7 @@
  * (rename) so interrupted uploads never appear as complete objects; staging
  * leftovers are garbage-collected via `listStaging`.
  */
-/** Cancellation context for byte reads (E01 round-7). */
+/** Cancellation context for byte reads. */
 export interface ByteReadContext {
   /**
    * Aborting destroys the UNDERLYING byte source: a pending next() settles

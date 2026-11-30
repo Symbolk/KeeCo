@@ -1690,9 +1690,8 @@ public final class KeeTrustedRuntime {
           self.recordLifecycleFailure(failure.code)
           self.reconcileSharedLifecycle()
         case .success:
-          // Resume settled, but the chain stays BUSY through revalidation —
-          // the shared onResume clears the cached session token and still
-          // returns success, so readiness must be re-derived first.
+          // Resume can renew the same owner or find no usable session.
+          // Keep admission closed until owner.current proves readiness.
           self.revalidateIdentityAfterResume()
         }
       }

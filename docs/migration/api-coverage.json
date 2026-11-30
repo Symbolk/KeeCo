@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-29T17:22:17.860Z",
+  "updatedAt": "2026-11-29T01:53:23.905Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -2444,7 +2444,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/external-agents/client/CodingAgentPage.tsx",
-          "line": 76,
+          "line": 75,
           "group": "literal:variable"
         }
       ],
@@ -6392,7 +6392,7 @@
       "frontendCallers": [
         {
           "file": "src/client/components/advanced/resourceDocument/HtmlArtifactPreview.tsx",
-          "line": 71,
+          "line": 70,
           "group": "literal:other"
         }
       ],
@@ -9908,153 +9908,6 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/v1/account/capability-authorizations",
-      "method": "GET",
-      "path": "/api/v1/account/capability-authorizations",
-      "matchPath": "/api/v1/account/capability-authorizations",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "packages/plugins/src/modules/connections/client/LocalPeerConnections.tsx",
-          "line": 136,
-          "group": "taskCapabilities",
-          "anchor": "/api/v1/account/capability-authorizations"
-        },
-        {
-          "file": "packages/plugins/src/modules/permission-control/client/PermissionActivity.tsx",
-          "line": 295,
-          "group": "access",
-          "anchor": "/api/v1/account/capability-authorizations"
-        }
-      ],
-      "node": {
-        "locator": "apps/api/src/capability-permissions.ts:32",
-        "route": "GET /api/v1/account/capability-authorizations"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/agenda-application-permissions.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/app-store-agenda-default.local.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/automation-execution.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/capability-authorizations-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/capability-grant-authority.sqlite.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/account/capability-settings/batch",
-      "method": "GET",
-      "path": "/api/v1/account/capability-settings/batch",
-      "matchPath": "/api/v1/account/capability-settings/batch",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/shared/api/mobileNativeControl.ts",
-          "line": 90,
-          "group": "literal:comparison"
-        }
-      ],
-      "node": null,
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/capability-authorizations-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/capability-grant-authority.sqlite.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/helpers/native-peer-tool.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/local-model-media.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/local-workflow-authoring.test.ts"
-        }
-      ],
-      "status": "pending-migration",
-      "statusReason": null,
-      "gaps": ["node registers POST but frontend uses GET"],
-      "needsReview": ["literal-context", "node-method-mismatch"],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
-      "key": "GET /api/v1/account/capability-settings/mode",
-      "method": "GET",
-      "path": "/api/v1/account/capability-settings/mode",
-      "matchPath": "/api/v1/account/capability-settings/mode",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account",
-      "queryTemplate": null,
-      "frontendCallers": [
-        {
-          "file": "src/client/shared/api/mobileNativeControl.ts",
-          "line": 87,
-          "group": "literal:comparison"
-        }
-      ],
-      "node": null,
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/capability-grant-authority.sqlite.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/personal-local-approval-projection.test.ts"
-        }
-      ],
-      "status": "pending-migration",
-      "statusReason": null,
-      "gaps": ["node registers POST but frontend uses GET"],
-      "needsReview": ["literal-context", "node-method-mismatch"],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null
-    },
-    {
       "key": "GET /api/v1/account/connection",
       "method": "GET",
       "path": "/api/v1/account/connection",
@@ -10072,7 +9925,7 @@
         },
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 87,
+          "line": 88,
           "group": "accounts",
           "anchor": "/api/v1/account/connection"
         },
@@ -10207,7 +10060,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 442,
+          "line": 443,
           "group": "ConnectionConfirmation",
           "anchor": "/api/v1/account/connection/connect"
         }
@@ -10262,7 +10115,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-          "line": 112,
+          "line": 113,
           "group": "value",
           "anchor": "/api/v1/account/connection/preview"
         }
@@ -10478,14 +10331,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/device-resource-usage-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/peer-connectivity-cloud.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/peer-relay-cloud.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -10586,13 +10431,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 193,
+          "line": 273,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/revoke-session-grant"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:396",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:402",
         "route": "POST /api/v1/account/device-access/revoke-session-grant"
       },
       "evidence": [
@@ -10625,13 +10470,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 156,
+          "line": 196,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/session-grant"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:368",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:374",
         "route": "POST /api/v1/account/device-access/session-grant"
       },
       "evidence": [
@@ -10664,13 +10509,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 53,
+          "line": 71,
           "group": "grants",
           "anchor": "/api/v1/account/device-access/session-grants"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:387",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:393",
         "route": "POST /api/v1/account/device-access/session-grants"
       },
       "evidence": [],
@@ -10873,7 +10718,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12400",
+        "locator": "apps/api/src/app.ts:12425",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -11077,6 +10922,67 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/account/permission-activity",
+      "method": "GET",
+      "path": "/api/v1/account/permission-activity",
+      "matchPath": "/api/v1/account/permission-activity",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/connections/client/LocalPeerConnections.tsx",
+          "line": 137,
+          "group": "taskCapabilities",
+          "anchor": "/api/v1/account/permission-activity"
+        },
+        {
+          "file": "packages/plugins/src/modules/permission-control/client/PermissionActivity.tsx",
+          "line": 287,
+          "group": "access",
+          "anchor": "/api/v1/account/permission-activity"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/capability-permissions.ts:28",
+        "route": "GET /api/v1/account/permission-activity"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/agenda-application-permissions.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/app-store-agenda-default.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/automation-execution.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/capability-authorizations-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/cordis-business-acceptance.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/data-plugin-chat.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "GET /api/v1/account/permission-decisions",
       "method": "GET",
       "path": "/api/v1/account/permission-decisions",
@@ -11088,13 +10994,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/permission-control/client/PermissionActivity.tsx",
-          "line": 306,
+          "line": 298,
           "group": "journal",
           "anchor": "/api/v1/account/permission-decisions"
         }
       ],
       "node": {
-        "locator": "apps/api/src/capability-permissions.ts:26",
+        "locator": "apps/api/src/capability-permissions.ts:22",
         "route": "GET /api/v1/account/permission-decisions"
       },
       "evidence": [],
@@ -14561,7 +14467,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/capability-permissions.ts:232",
+        "locator": "apps/api/src/capability-permissions.ts:99",
         "route": "GET /api/v1/capability-permission-policies"
       },
       "evidence": [
@@ -14604,7 +14510,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/capability-permissions.ts:249",
+        "locator": "apps/api/src/capability-permissions.ts:116",
         "route": "POST /api/v1/capability-permission-policies"
       },
       "evidence": [
@@ -15445,6 +15351,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/connections-legacy-migration-api.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/connections-personal-app-flow.test.ts"
         }
       ],
@@ -16120,7 +16030,7 @@
         },
         {
           "file": "packages/plugins/src/modules/connections/client/usePeerSessionDirectory.ts",
-          "line": 56,
+          "line": 57,
           "group": "index",
           "anchor": "/api/v1/connectors/devices/lan/sessions-list"
         }
@@ -17594,7 +17504,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 737,
+          "line": 741,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -17612,7 +17522,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsNavigation.tsx",
-          "line": 106,
+          "line": 105,
           "group": "entry",
           "anchor": "/api/v1/files/entry"
         },
@@ -17923,10 +17833,6 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/mobile-peer-approval.test.ts"
-        },
-        {
-          "kind": "test-locator",
           "ref": "tests/peer-execution-real.test.ts"
         },
         {
@@ -17968,10 +17874,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/fixtures/expected-tool-approvals.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/mobile-peer-approval.test.ts"
         },
         {
           "kind": "test-locator",
@@ -28678,40 +28580,45 @@
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/v1/runs/{}/approvals/{}/persistent-offer",
+      "key": "GET /api/v1/runs/{}/approvals/{}/task-authorization",
       "method": "GET",
-      "path": "/api/v1/runs/{param}/approvals/{param}/persistent-offer",
-      "matchPath": "/api/v1/runs/{}/approvals/{}/persistent-offer",
+      "path": "/api/v1/runs/{param}/approvals/{param}/task-authorization",
+      "matchPath": "/api/v1/runs/{}/approvals/{}/task-authorization",
       "protocol": "http",
       "surface": "tenant",
       "domain": "runs",
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "packages/plugins/src/modules/permission-control/client/PersistentPermissionAction.tsx",
-          "line": 64,
-          "group": "PersistentPermissionAction",
-          "anchor": "/persistent-offer"
+          "file": "packages/plugins/src/modules/permission-control/client/TaskPermissionAction.tsx",
+          "line": 47,
+          "group": "TaskPermissionAction",
+          "anchor": "/task-authorization"
         }
       ],
       "node": {
         "locator": "apps/api/src/runs.ts:573",
-        "route": "GET /api/v1/runs/:runId/approvals/:callId/persistent-offer"
+        "route": "GET /api/v1/runs/:runId/approvals/:callId/task-authorization"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/personal-local-approval-projection.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [],
       "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
     {
-      "key": "POST /api/v1/runs/{}/approvals/{}/remember",
+      "key": "POST /api/v1/runs/{}/approvals/{}/task-authorization",
       "method": "POST",
-      "path": "/api/v1/runs/{param}/approvals/{param}/remember",
-      "matchPath": "/api/v1/runs/{}/approvals/{}/remember",
+      "path": "/api/v1/runs/{param}/approvals/{param}/task-authorization",
+      "matchPath": "/api/v1/runs/{}/approvals/{}/task-authorization",
       "protocol": "http",
       "surface": "tenant",
       "domain": "runs",
@@ -28721,17 +28628,22 @@
           "file": "src/client/app/genui/api.ts",
           "line": 91,
           "group": "result",
-          "anchor": "/api/v1/runs/"
+          "anchor": "/task-authorization"
         }
       ],
       "node": {
-        "locator": "apps/api/src/runs.ts:623",
-        "route": "POST /api/v1/runs/:runId/approvals/:callId/remember"
+        "locator": "apps/api/src/runs.ts:621",
+        "route": "POST /api/v1/runs/:runId/approvals/:callId/task-authorization"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/personal-local-approval-projection.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [],
       "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
@@ -29768,18 +29680,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/data-plugin-chat.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -29823,18 +29723,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/data-plugin-chat.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -29957,14 +29845,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/cordis-business-acceptance.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/data-plugin-chat.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -30012,14 +29892,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/cordis-business-acceptance.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/data-plugin-chat.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/harness-capacity-real.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30431,10 +30303,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/connected-peer-session-authority.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30492,10 +30360,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/connected-peer-session-authority.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30559,10 +30423,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/connected-peer-session-authority.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31773,10 +31633,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/human-decisions-isolated.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -42763,52 +42619,6 @@
       ]
     },
     {
-      "key": "POST /api/v1/account/capability-settings",
-      "method": "POST",
-      "path": "/api/v1/account/capability-settings",
-      "matchPath": "/api/v1/account/capability-settings",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account",
-      "queryTemplate": null,
-      "frontendCallers": [],
-      "node": {
-        "route": "POST /api/v1/account/capability-settings",
-        "locator": "apps/api/src/capability-permissions.ts:105"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/automation-execution.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/capability-authorizations-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/person-document-execution.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/personal-local-project-tools.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/work-management-isolated.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null,
-      "origin": "docs/migration/api-coverage.json",
-      "note": "原客户端调用点不再被静态扫描发现。保留历史契约及证据，兼容性待当前实现验收。"
-    },
-    {
       "key": "POST /api/v1/plugin-installations/{}/runtime/{}",
       "method": "POST",
       "path": "/api/v1/plugin-installations/{param}/runtime/{action}",
@@ -46054,6 +45864,222 @@
       "unsupportedDecision": null,
       "origin": "apps/api/src/external-projects.ts",
       "note": "路由已注册。当前浏览器调用点使用动态路径或命令封装，由台账直接跟踪。"
+    },
+    {
+      "key": "POST /api/v1/account/capability-settings",
+      "method": "POST",
+      "path": "/api/v1/account/capability-settings",
+      "matchPath": "/api/v1/account/capability-settings",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "POST /api/v1/account/capability-settings",
+        "locator": "apps/api/src/capability-permissions.ts:80"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "POST /api/v1/account/capability-settings/mode",
+      "method": "POST",
+      "path": "/api/v1/account/capability-settings/mode",
+      "matchPath": "/api/v1/account/capability-settings/mode",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "POST /api/v1/account/capability-settings/mode",
+        "locator": "apps/api/src/capability-permissions.ts:80"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "POST /api/v1/account/capability-settings/batch",
+      "method": "POST",
+      "path": "/api/v1/account/capability-settings/batch",
+      "matchPath": "/api/v1/account/capability-settings/batch",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "POST /api/v1/account/capability-settings/batch",
+        "locator": "apps/api/src/capability-permissions.ts:80"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "POST /api/v1/account/capability-authorizations",
+      "method": "POST",
+      "path": "/api/v1/account/capability-authorizations",
+      "matchPath": "/api/v1/account/capability-authorizations",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "POST /api/v1/account/capability-authorizations",
+        "locator": "apps/api/src/capability-permissions.ts:80"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "POST /api/v1/account/capability-authorizations/{}/revoke",
+      "method": "POST",
+      "path": "/api/v1/account/capability-authorizations/:id/revoke",
+      "matchPath": "/api/v1/account/capability-authorizations/{}/revoke",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "POST /api/v1/account/capability-authorizations/:id/revoke",
+        "locator": "apps/api/src/capability-permissions.ts:80"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "GET /api/v1/runs/{}/approvals/{}/persistent-offer",
+      "method": "GET",
+      "path": "/api/v1/runs/:runId/approvals/:callId/persistent-offer",
+      "matchPath": "/api/v1/runs/{}/approvals/{}/persistent-offer",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "runs",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "GET /api/v1/runs/:runId/approvals/:callId/persistent-offer",
+        "locator": "apps/api/src/runs.ts:660"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "POST /api/v1/runs/{}/approvals/{}/remember",
+      "method": "POST",
+      "path": "/api/v1/runs/:runId/approvals/:callId/remember",
+      "matchPath": "/api/v1/runs/{}/approvals/{}/remember",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "runs",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "POST /api/v1/runs/:runId/approvals/:callId/remember",
+        "locator": "apps/api/src/runs.ts:661"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
+    },
+    {
+      "key": "GET /api/v1/account/capability-authorizations",
+      "method": "GET",
+      "path": "/api/v1/account/capability-authorizations",
+      "matchPath": "/api/v1/account/capability-authorizations",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": {
+        "route": "GET /api/v1/account/capability-authorizations",
+        "locator": "apps/api/src/capability-permissions.ts:85"
+      },
+      "evidence": [],
+      "status": "explicitly-unsupported",
+      "statusReason": "The former capability authorization endpoint responds with HTTP 410.",
+      "gaps": [],
+      "needsReview": [],
+      "origin": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+      "note": "Retained retirement response for stale clients. Current permission activity and task approvals have their own routes.",
+      "unsupportedDecision": {
+        "source": "docs/migration/retired-apis.md#Independent capability authorization APIs",
+        "approvedBy": "KeeCo product owner",
+        "scope": "Retired independent capability settings, authorization records endpoint name, and legacy run offer and submit routes"
+      }
     }
   ],
   "nodeOnlyRoutes": [
@@ -46247,19 +46273,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7292"
+      "locator": "apps/api/src/app.ts:7341"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7303"
+      "locator": "apps/api/src/app.ts:7352"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12789"
+      "locator": "apps/api/src/app.ts:12931"
     },
     {
       "method": "POST",
@@ -46349,43 +46375,13 @@
       "method": "POST",
       "path": "/api/v1/account/task-delegations/:id/revoke",
       "matchPath": "/api/v1/account/task-delegations/{}/revoke",
-      "locator": "apps/api/src/capability-permissions.ts:53"
+      "locator": "apps/api/src/capability-permissions.ts:49"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/office-task-authorizations/:id/revoke",
       "matchPath": "/api/v1/account/office-task-authorizations/{}/revoke",
-      "locator": "apps/api/src/capability-permissions.ts:69"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/account/capability-settings/mode",
-      "matchPath": "/api/v1/account/capability-settings/mode",
-      "locator": "apps/api/src/capability-permissions.ts:77"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/account/capability-settings",
-      "matchPath": "/api/v1/account/capability-settings",
-      "locator": "apps/api/src/capability-permissions.ts:105"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/account/capability-settings/batch",
-      "matchPath": "/api/v1/account/capability-settings/batch",
-      "locator": "apps/api/src/capability-permissions.ts:133"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/account/capability-authorizations",
-      "matchPath": "/api/v1/account/capability-authorizations",
-      "locator": "apps/api/src/capability-permissions.ts:179"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/account/capability-authorizations/:id/revoke",
-      "matchPath": "/api/v1/account/capability-authorizations/{}/revoke",
-      "locator": "apps/api/src/capability-permissions.ts:208"
+      "locator": "apps/api/src/capability-permissions.ts:65"
     },
     {
       "method": "POST",
@@ -47603,13 +47599,13 @@
       "method": "POST",
       "path": "/api/v1/runs/:runId/cancel",
       "matchPath": "/api/v1/runs/{}/cancel",
-      "locator": "apps/api/src/runs.ts:757"
+      "locator": "apps/api/src/runs.ts:765"
     },
     {
       "method": "POST",
       "path": "/api/v1/runs/:runId/rewind",
       "matchPath": "/api/v1/runs/{}/rewind",
-      "locator": "apps/api/src/runs.ts:800"
+      "locator": "apps/api/src/runs.ts:808"
     },
     {
       "method": "POST",
@@ -47789,19 +47785,19 @@
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/context/compact",
       "matchPath": "/api/v1/sessions/{}/context/compact",
-      "locator": "apps/api/src/sessions.ts:441"
+      "locator": "apps/api/src/sessions.ts:442"
     },
     {
       "method": "POST",
       "path": "/api/v1/session-scenarios/prepare",
       "matchPath": "/api/v1/session-scenarios/prepare",
-      "locator": "apps/api/src/sessions.ts:499"
+      "locator": "apps/api/src/sessions.ts:500"
     },
     {
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/recovery",
       "matchPath": "/api/v1/sessions/{}/recovery",
-      "locator": "apps/api/src/sessions.ts:974"
+      "locator": "apps/api/src/sessions.ts:975"
     },
     {
       "method": "POST",
@@ -48198,6 +48194,54 @@
       "path": "/api/v1/workflows/revisions/pin",
       "matchPath": "/api/v1/workflows/revisions/pin",
       "locator": "apps/api/src/workflows.ts:621"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/account/capability-settings",
+      "matchPath": "/api/v1/account/capability-settings",
+      "locator": "apps/api/src/capability-permissions.ts:80"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/account/capability-settings/mode",
+      "matchPath": "/api/v1/account/capability-settings/mode",
+      "locator": "apps/api/src/capability-permissions.ts:80"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/account/capability-settings/batch",
+      "matchPath": "/api/v1/account/capability-settings/batch",
+      "locator": "apps/api/src/capability-permissions.ts:80"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/account/capability-authorizations",
+      "matchPath": "/api/v1/account/capability-authorizations",
+      "locator": "apps/api/src/capability-permissions.ts:80"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/account/capability-authorizations/:id/revoke",
+      "matchPath": "/api/v1/account/capability-authorizations/{}/revoke",
+      "locator": "apps/api/src/capability-permissions.ts:80"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/runs/:runId/approvals/:callId/persistent-offer",
+      "matchPath": "/api/v1/runs/{}/approvals/{}/persistent-offer",
+      "locator": "apps/api/src/runs.ts:660"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/runs/:runId/approvals/:callId/remember",
+      "matchPath": "/api/v1/runs/{}/approvals/{}/remember",
+      "locator": "apps/api/src/runs.ts:661"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/account/capability-authorizations",
+      "matchPath": "/api/v1/account/capability-authorizations",
+      "locator": "apps/api/src/capability-permissions.ts:85"
     }
   ],
   "review": {
@@ -48297,6 +48341,12 @@
         "line": 389,
         "group": "providers",
         "kind": "apiGet"
+      },
+      {
+        "file": "src/client/app/pages/DeviceSessionGrants.tsx",
+        "line": 253,
+        "group": "DeviceSessionGrants",
+        "kind": "apiCommand"
       },
       {
         "file": "src/client/app/pages/FrameworkSkills.tsx",

@@ -1,5 +1,9 @@
 import { PeerSessionAttachments } from './peer-session-attachments.js';
-import { sessionApplicationFailureOf } from './session-application-policy.js';
+import {
+  sessionApplicationFailureOf,
+  SessionApplicationUnavailable
+} from './session-application-policy.js';
+import { peerSessionActions } from './peer-session-permissions.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
 import type { PeerSessionAttachmentOperation } from '@keeco/contracts';
 import { registerSessionQuestionRoutes } from './session-members.js';
@@ -112,10 +116,59 @@ export async function localPeerSessions(deps: {
       throw new PeerTrustError('peer_local_auth_required', 401);
     return value;
   };
+  const accountActions = async (
+    owner: Awaited<ReturnType<typeof actor>>,
+    id: string,
+    native: boolean
+  ) => {
+    const role = effectiveRole(
+      await routes.store.listMemberships(owner, id),
+      'human',
+      owner.userId
+    );
+    return role ? peerSessionActions(role, native, Boolean(attachments)) : [];
+  };
   const peer = new PeerSessions(
     deps.peer,
     {
       attachmentsAvailable: Boolean(attachments),
+      account: {
+        async list(cursor) {
+          const owner = await actor();
+          if (!routes.application) throw new SessionApplicationUnavailable();
+          return routes.application.withPermissions(owner, ['sessions.read'], async () => {
+            const page = await routes.store.listSessions(
+              { tenantId: owner.tenantId, workspaceId: routes.workspaceId },
+              owner.userId,
+              { limit: 64, ...(cursor ? { cursor } : {}) }
+            );
+            const ids = page.sessions.map((session) => session.id);
+            const native = ids.length
+              ? await routes.nativeSources?.sources(owner, 'session', ids)
+              : undefined;
+            const sessions = await Promise.all(
+              page.sessions.map(async (session) => ({
+                id: session.id,
+                title: session.title,
+                lifecycle: session.lifecycle,
+                updatedAt: session.updatedAt.toISOString(),
+                actions: await accountActions(owner, session.id, Boolean(native?.[session.id]))
+              }))
+            );
+            return {
+              sessions: sessions.filter((session) => session.actions.includes('read')),
+              nextCursor: page.nextCursor
+            };
+          });
+        },
+        async actions(id) {
+          const owner = await actor();
+          const session = await routes.store.getSession(owner, id);
+          if (!session || session.lifecycle === 'tombstoned') return [];
+          const native = await routes.nativeSources?.sources(owner, 'session', [id]);
+          return accountActions(owner, id, Boolean(native?.[id]));
+        }
+      },
       async validate(ids, actions) {
         const owner = await actor();
         if (actions?.includes('input.submit') && routes.nativeSources) {
@@ -151,6 +204,7 @@ export async function localPeerSessions(deps: {
       async request(request, binding) {
         return drafts.guard(binding, peerSessionOperation(request), async () => {
           const owner = await actor();
+          const accountAccess = binding.grantId === binding.pairingId;
           if (request.method === 'POST')
             await deps.db.query(
               `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
@@ -170,6 +224,7 @@ export async function localPeerSessions(deps: {
               ]
             );
           if (
+            !accountAccess &&
             request.path === `/api/v1/sessions/${request.sessionId}/controls` &&
             (request.body as { action?: string })?.action === 'cancel_queued'
           ) {
@@ -273,17 +328,22 @@ export async function localPeerSessions(deps: {
             const ownInputs = new Set(
               (
                 await deps.db.query(
-                  `SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
-          AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
-          AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
-          AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
-                  [
-                    request.sessionId,
-                    owner.tenantId,
-                    binding.deviceId,
-                    binding.pairingId,
-                    binding.grantId
-                  ]
+                  accountAccess
+                    ? `SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
+                       AND actor_type='human' AND actor_id=?`
+                    : `SELECT id FROM session_inputs WHERE session_id=? AND tenant_id=?
+                       AND json_extract(authority_ceiling,'$.peerAccess.deviceId')=?
+                       AND json_extract(authority_ceiling,'$.peerAccess.pairingId')=?
+                       AND json_extract(authority_ceiling,'$.peerAccess.grantId')=?`,
+                  accountAccess
+                    ? [request.sessionId, owner.tenantId, owner.userId]
+                    : [
+                        request.sessionId,
+                        owner.tenantId,
+                        binding.deviceId,
+                        binding.pairingId,
+                        binding.grantId
+                      ]
                 )
               ).rows.map((row) => String(row.id))
             );

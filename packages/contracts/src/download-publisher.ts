@@ -15,6 +15,16 @@ export const downloadPublisherSchema = z.strictObject({
     }
   }, 'Expected a canonical HTTPS origin without a path, credentials, query or fragment'),
   channel: z.enum(['stable', 'beta']),
+  androidApkPath: z
+    .string()
+    .max(512)
+    .regex(/^\/downloads\/mobile\/android\/(?:[\w-][\w.+-]*\/)*[\w-][\w.+-]*\.apk$/)
+    .optional(),
+  iosTestFlightUrl: z
+    .string()
+    .max(128)
+    .regex(/^https:\/\/testflight\.apple\.com\/join\/[a-zA-Z0-9]+$/)
+    .optional(),
   mobilePlatforms: z
     .array(z.enum(['android', 'ios']))
     .max(2)

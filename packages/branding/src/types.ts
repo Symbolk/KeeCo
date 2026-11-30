@@ -1,5 +1,5 @@
 /**
- * Branding domain types (P21a), ported from the legacy Go
+ * Branding domain types, ported from the legacy Go
  * `branding/domain/branding.go`. Branding is host-scoped, not a single
  * tenant-global row: every profile row and asset row belongs to a login host.
  */

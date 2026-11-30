@@ -6,7 +6,7 @@
  *   POST   /api/v1/interactions/enterprise-devices       tenant admin registers
  *   DELETE /api/v1/interactions/enterprise-devices/:nodeId tenant admin revokes
  *
- * Paired nodes pair to ONE account (WP10); this registry is how an enterprise
+ * Paired nodes pair to ONE account; this registry is how an enterprise
  * makes company-provided nodes usable by every LIVE member without pairing
  * per member. Membership is the sole entitlement and it is LIVE: discovery
  * joins the caller's current account memberships, so leaving a tenant or

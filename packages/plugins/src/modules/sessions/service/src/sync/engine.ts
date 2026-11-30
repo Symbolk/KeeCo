@@ -167,7 +167,7 @@ export class SyncEngine {
     // Deletions older than the tombstone retention have already been swept, so
     // a checkpoint that has not advanced within that window cannot be repaired
     // incrementally: it would silently miss those deletions. Rebuild instead
-    // of serving an incomplete stream (S06).
+    // of serving an incomplete stream.
     if (
       lastCommitted !== null &&
       this.now().getTime() - lastCommitted.getTime() >= SYNC_TOMBSTONE_TTL_MS
@@ -234,7 +234,7 @@ export class SyncEngine {
 
   /**
    * Fetch → apply → commit. Authorization/projection changes become an
-   * explicit `rebuild` outcome instead of a silent empty stream (S05/S15/S17).
+   * explicit `rebuild` outcome instead of a silent empty stream.
    */
   async pull<T>(
     scope: SyncScope,
@@ -324,7 +324,7 @@ export class SyncEngine {
         throw new SyncError('sync_conflict', 409, 'requestKey already used with another payload');
       // A queued write carries the grant it was authorized under. After a
       // revocation that grant no longer holds, so the write is superseded and
-      // refused — never applied silently under the new generation (S05).
+      // refused — never applied silently under the new generation.
       if (
         !existing.settled &&
         existing.authorizationGeneration !== undefined &&
@@ -383,7 +383,7 @@ export class SyncEngine {
   /**
    * A reconnecting client asks whether its queued write is still valid. A
    * `stale` decision means the grant changed since it was queued; submitting
-   * it will be refused (S05).
+   * it will be refused.
    */
   async reconnect(
     scope: SyncScope,

@@ -8,6 +8,9 @@ import type { ReactNode } from 'react';
 export interface PluginDetailSection {
   key: string;
   label?: ReactNode;
+  action?: ReactNode;
+  /** Supplementary reading can be opened in place below the task controls. */
+  collapsible?: boolean;
   children: ReactNode;
 }
 

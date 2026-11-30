@@ -1,5 +1,5 @@
 /**
- * Fake knowledge engine (P16 batch 4), a verbatim port of the legacy Go
+ * Fake knowledge engine, a verbatim port of the legacy Go
  * `knowledge/integration/fake/engine.go`: a deterministic in-memory
  * EngineAdapter for tests and for deployments that run without an external
  * retrieval engine. Retrieval returns a single synthetic chunk whose text

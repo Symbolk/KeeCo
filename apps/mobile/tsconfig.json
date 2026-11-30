@@ -11,6 +11,9 @@
       "path": "../../packages/execution-plane"
     },
     {
+      "path": "../../packages/files"
+    },
+    {
       "path": "../../packages/connections"
     },
     {

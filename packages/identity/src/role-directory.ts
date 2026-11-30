@@ -1,5 +1,5 @@
 /**
- * Role / permission directory domain (P01b), ported from the legacy
+ * Role / permission directory domain, ported from the legacy
  * TongminLAIC identity module:
  *
  * - Role classification (platform vs tenant scope), the `employee → member`
@@ -148,7 +148,7 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
  *
  * Replay/divergence history: 0002 granted every seeded permission; 0184
  * removed instance.*, 0154 removed agent_package.* (0159 re-added
- * agent.manage); the legacy DB path has no wildcard. 0052 (D2) stopped the
+ * agent.manage); the legacy DB path has no wildcard. 0052 stopped the
  * pure replay: member += workspace.access; system_admin/tenant_admin +=
  * workflow.author; L1 roles += the B0 codes they lacked; model_admin +=
  * workspace.content.manage. After seeding, the database rows are
@@ -284,7 +284,7 @@ export function isTenantRoleTemplate(value: string): boolean {
 export type PermissionDomain = 'collaboration' | 'administration' | 'resource' | 'infrastructure';
 
 /**
- * Infrastructure tier (D3): sandbox.*, agent.runtime.*, platform.* — visible
+ * Infrastructure tier: sandbox.*, agent.runtime.*, platform.* — visible
  * to platform principals only. These are the codes whose tenant-side admin
  * surfaces have not landed; the judgment authority is unchanged.
  */
@@ -463,7 +463,7 @@ export interface RoleDirectoryStore {
   effectivePermissions(tenantId: string, userId: string, tx?: DirectoryTx): Promise<string[]>;
   getTenantStatus(tenantId: string): Promise<TenantStatusView>;
   /**
-   * Tenant kind for GOVERNANCE-WRITE guards only (D7): personal spaces reject
+   * Tenant kind for GOVERNANCE-WRITE guards only: personal spaces reject
    * member/role administration because those concepts do not exist there —
    * the authorize() decision pipeline itself never branches on kind. Null
    * when no tenant row exists (same unknown-tenant semantics as status).

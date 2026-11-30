@@ -1,5 +1,5 @@
 /**
- * Model runtime (C08): adapter registry, provider/model metadata resolution,
+ * Model runtime: adapter registry, provider/model metadata resolution,
  * prepared one-generation calls, and the waterfall-interceptable streaming
  * model-call API.
  *

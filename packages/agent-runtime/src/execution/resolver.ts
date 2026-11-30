@@ -167,7 +167,7 @@ export interface DispatchRevalidator {
 }
 
 /**
- * Verified skill-instruction assembly (E01 round-5): the run service asks the
+ * Verified skill-instruction assembly: the run service asks the
  * binding authority for the pinned skills' verified entry documents right
  * before it creates a model call. A refusal means the call is never created —
  * missing bytes, corrupt bytes and revoked revisions all cost zero model

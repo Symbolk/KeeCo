@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sessionProcessSchema } from './session-process.js';
+import { truncateText } from './utf8.js';
 import {
   productSessionIdSchema,
   sessionPolicyRevisionSchema,
@@ -75,6 +76,17 @@ export const sessionModelRetrySchema = z
   })
   .refine(({ attempt, maxRetries }) => attempt <= maxRetries);
 export type SessionModelRetry = z.infer<typeof sessionModelRetrySchema>;
+
+export const SESSION_PREVIEW_FRAME_BYTES = 16 * 1024;
+
+export function* splitSessionPreviewText(text: string): IterableIterator<string> {
+  // JSON can expand a code unit to six bytes. Leave room for frame metadata.
+  for (let offset = 0; offset < text.length;) {
+    const chunk = truncateText(text.slice(offset), 2048);
+    offset += chunk.length;
+    yield chunk;
+  }
+}
 
 /**
  * Transient preview frame: droppable, deduplicated by

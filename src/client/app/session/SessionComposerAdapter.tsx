@@ -3124,8 +3124,14 @@ export default function SessionComposerAdapter({
             }
             inputRef={composerInput}
             usageMeter={
-              existingSession && !preparingFresh && !draftAdvice ? (
-                <SessionContextStatistics key={existingSession.id} sessionId={existingSession.id} />
+              signedIn &&
+              !preparingFresh &&
+              !draftAdvice &&
+              (!scope.startsWith('session:') || scope === 'session:' + existingSession?.id) ? (
+                <SessionContextStatistics
+                  key={existingSession?.id}
+                  sessionId={existingSession?.id}
+                />
               ) : undefined
             }
             alert={

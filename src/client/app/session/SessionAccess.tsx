@@ -114,7 +114,7 @@ export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClie
         { method: 'POST', body: input }
       ),
     decideRunApproval: (runId, callId, input) =>
-      input.decision === 'remember'
+      input.decision === 'task'
         ? denied()
         : request(
             `/api/v1/genui/runs/${encodeURIComponent(runId)}/permissions/${encodeURIComponent(callId)}`,

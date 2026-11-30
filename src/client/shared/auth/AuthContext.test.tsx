@@ -98,14 +98,15 @@ describe('AuthProvider', () => {
     client.clear();
   });
 
-  it('offers a retry after a native bootstrap failure and then opens the application', async () => {
+  it('recovers when the native bridge rejects before its first readiness report', async () => {
     vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
-    const mode = vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-host' });
-    const bootstrap = vi
-      .spyOn(authApi, 'localHost')
+    vi.useFakeTimers();
+    const mode = vi
+      .mocked(authApi.getAuthMode)
       .mockRejectedValueOnce(
         new ApiError(503, 'Transport failed', { error: { code: 'mobile_native_transport_failed' } })
-      );
+      )
+      .mockResolvedValue({ mode: 'local-host' });
     const owner = {
       kind: 'local-owner' as const,
       ownerId: 'owner',
@@ -113,7 +114,7 @@ describe('AuthProvider', () => {
       deviceName: 'KeeCo',
       accountLinks: []
     };
-    bootstrap.mockResolvedValue(owner);
+    vi.spyOn(authApi, 'localHost').mockResolvedValue(owner);
     vi.spyOn(authApi, 'meCenter').mockResolvedValue({
       ...owner,
       scope: { userId: 'user', tenantId: 'tenant' },
@@ -123,18 +124,23 @@ describe('AuthProvider', () => {
       unavailableFeatures: []
     });
     const client = new QueryClient();
-    render(
-      <QueryClientProvider client={client}>
-        <AuthProvider>
-          <AuthStateProbe />
-        </AuthProvider>
-      </QueryClientProvider>
-    );
-    expect((await screen.findByRole('alert')).textContent).toContain('本机服务启动失败');
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await screen.findByText('authenticated:');
-    expect(mode).toHaveBeenCalledTimes(2);
-    client.clear();
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(25));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText('authenticated:')).toBeTruthy();
+      expect(mode).toHaveBeenCalledTimes(2);
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
   });
 
   it('stops the loading screen when the native host never becomes ready', async () => {

@@ -1,5 +1,5 @@
 /**
- * R07.1/R07.2/R07.5 (§27.2): the harness package store's full-graph closure,
+ * R07.1/R07.2/R07.5: the harness package store's full-graph closure,
  * immutable content identity, and native addon classification.
  *
  * buildClosure must resolve the COMPLETE dependency graph over installed
@@ -7,7 +7,7 @@
  * pinClosure/readClosure make content non-reclaimable and detect tampering;
  * ModuleResolver classifies native addons (OS/arch/ABI) and restart
  * requirements without fabricating them. WRITTEN, NOT RUN — the unified
- * verification phase (§20) executes these.
+ * verification phase executes these.
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

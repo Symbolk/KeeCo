@@ -7,7 +7,7 @@ import {
 } from '@keeco/plugins/notifications';
 
 /**
- * Notification REST surface (P15 batch 1), ported from the legacy Go
+ * Notification REST surface, ported from the legacy Go
  * `notifications/transport/http`. Session-guarded owner scope only; there is
  * deliberately no public create route — Create is an internal module port.
  * Wire shape matches the legacy frontend contract: list answers

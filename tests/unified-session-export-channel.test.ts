@@ -13,7 +13,7 @@
  * - the channel reads and uploads strictly as the manifest's tenant — an
  *   external effect never crosses the tenant boundary.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

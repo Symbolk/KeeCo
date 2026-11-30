@@ -70,7 +70,11 @@ export function ManagedPluginServicePanel({
                 {copy('重试启动')}
               </Button>
             ) : !server.isPending ? (
-              <Button disabled={server.isFetching} onClick={() => void server.refetch()}>
+              <Button
+                variant="outlined"
+                disabled={server.isFetching}
+                onClick={() => void server.refetch()}
+              >
                 {copy(server.isError || !view ? '重试' : '刷新状态')}
               </Button>
             ) : null}

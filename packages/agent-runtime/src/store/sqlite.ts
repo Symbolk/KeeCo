@@ -380,7 +380,7 @@ export type SqliteStoreSchemaDatabase = Pick<
 >;
 
 /**
- * SQLite RunStore: the local single-owner ledger for the personal runtime (T08).
+ * SQLite RunStore: the local single-owner ledger for the personal runtime.
  *
  * Concurrency model — PG holds row locks inside callback transactions; the
  * SQLite owner forbids those. Equivalence here rests on two layers:
@@ -494,7 +494,7 @@ export class SqliteRunStore implements RunStore {
     };
   }
 
-  /** In-transaction re-verification of the fenced publication owner (T10). */
+  /** In-transaction re-verification of the fenced publication owner. */
   private ownerGuardStatements(allowDraining: boolean): SqliteStatement[] {
     const admission = this.compositionAdmission;
     if (!admission || admission.localPublicationId === null) return [];
@@ -2878,7 +2878,7 @@ export class SqliteRunStore implements RunStore {
     const runId = (attempt.rows[0] as { run_id: string } | undefined)?.run_id;
     if (!runId || !(await this.revalidateSessionRun(runId)).ok) return false;
     const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
-    // Generation-fenced renewal (O05): an expired lease belongs to the recovery
+    // Generation-fenced renewal: an expired lease belongs to the recovery
     // scan — renewal never revives it.
     try {
       await this.database.transaction([
@@ -3448,7 +3448,7 @@ export class SqliteRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'checkpoint-foreign' } satisfies RewindResult;
       const nextGeneration = row.lease_generation + 1;
       // Old in-flight attempts stay open: their late receipts must be archived
-      // as facts (F2), not silently discarded as duplicates.
+      // as facts, not silently discarded as duplicates.
       try {
         await this.database.transaction([
           ...this.ownerGuardStatements(false),

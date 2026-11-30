@@ -115,9 +115,10 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
                     review: 'review.D.result'
                   }
                 }
-              }
+              },
+              read('E')
             ],
-            return: ['message', 'version', 'review']
+            return: ['message', 'version', 'review', 'E.text']
           })
         };
       }
@@ -192,20 +193,10 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
       'sessions.manage'
     ]);
     await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'files', ['files.read']);
-    const grants = (await api('/api/v1/account/capability-authorizations')).capabilities.filter(
+    const grants = (await api('/api/v1/account/permission-activity')).capabilities.filter(
       (c: { id: string }) => ['session.resource.read', 'session.member.result'].includes(c.id)
     );
     expect(grants).toHaveLength(2);
-    await api('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: grants.map(
-        (g: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: g.id,
-          revision: g.settingsRevision,
-          definitionDigest: g.definitionDigest
-        })
-      )
-    });
     const provider = await api('/api/v1/model-providers?scope=own', {
       providerKey: 'plan-test',
       name: 'plan-test',
@@ -341,6 +332,8 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
       'approved evidence 873'
     );
     const receipt = JSON.stringify(toolResults?.find((m) => m.tool_call_id === 'submit-plan'));
+    expect(receipt).toContain('E_text');
+    expect(receipt).not.toContain('invalid output');
     expect(receipt).toContain('独立结论 47');
     expect(receipt).toContain(memberRun!);
     const items = await api('/api/v1/sessions/' + task.sessionId + '/items?conversation=1');
@@ -358,7 +351,7 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
     expect(group?.summary).toContain('分支 content');
     const child = task.runs.at(-1)!;
     expect((await host.runs!.store.listCalls(String(child.id))).map((c) => c.status)).toEqual(
-      Array(4).fill('succeeded')
+      Array(5).fill('succeeded')
     );
     const privateRead = await turn(added.json().id);
     expect(privateRead.runs.find((r) => r.run_role === 'child')?.status).toBe('failed');

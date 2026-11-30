@@ -122,7 +122,7 @@ export class DeterministicProvider implements Provider {
     this.actCalls += 1;
     this.observedActions.push(validated.action);
     // Node-side fencing: stale control epochs are refused exactly like the
-    // real node refuses them (§9.2), with a contract error code.
+    // real node refuses them, with a contract error code.
     if (BigInt(envelope.fence) < this.nodeFence) {
       const error = new Error('stale control fence rejected by node') as Error & {
         code: string;

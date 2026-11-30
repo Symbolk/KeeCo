@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 /**
- * Channel identity binding plane (P19 batch 40) — a fidelity port of the
+ * Channel identity binding plane — a fidelity port of the
  * legacy identity module's channel_binding.go + channel_access.go. This is
  * the P01 surface the channel host has been failing bounded against: the
  * channel-only providers (WeChat Official Account, Telegram) bind an

@@ -241,7 +241,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     ['files', '/files'],
     ['capabilities', '/market/plugins'],
     ['automations', '/automations'],
-    ['authorizations', '/authorizations'],
+    ['permissions', '/permission-control'],
     ['general-settings', '/settings'],
     ['conversation-preferences', '/settings?section=preferences'],
     ['voice', '/settings?section=voice'],

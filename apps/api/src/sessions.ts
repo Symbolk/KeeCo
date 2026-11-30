@@ -427,6 +427,18 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
           message: error.message
         });
       request.log.warn({ err: error, sessionId }, 'session_context.compaction_failed');
+      if (error instanceof Error && error.message === 'session_maintenance_source_denied')
+        return sendError(request, reply, {
+          status: 403,
+          code: 'session_maintenance_source_denied',
+          message: '当前无法验证全部历史工具结果的读取权限。请核对原资源的访问授权后重试。原始会话已保留。'
+        });
+      if (error instanceof Error && error.message === 'session_compaction_history_too_large')
+        return sendError(request, reply, {
+          status: 409,
+          code: 'session_compaction_history_too_large',
+          message: '会话历史超过一次压缩可处理的上限。原始会话已保留，可以在新会话中继续。'
+        });
       return sendError(request, reply, {
         status: 502,
         code: 'compaction_failed',

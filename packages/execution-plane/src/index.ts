@@ -70,7 +70,7 @@ export * from './session-attachment-reader.js';
 
 export * from './budget-plugin.js';
 
-// Unified session integration (US04): convergence pass + pump lane over the
+// Unified session integration: convergence pass + pump lane over the
 // existing ledgers — no new authority.
 export * from './session-advance.js';
 export * from './session-decisions.js';
@@ -106,7 +106,7 @@ export * from './session-run-port.js';
 export * from './session-scheduler.js';
 export * from './session-title-generation.js';
 
-// Unified DSH harness bridges (C04-C10): governed LLM adapter, native tool
+// Unified DSH harness bridges: governed LLM adapter, native tool
 // definitions, trusted invocation binding, prompt contributors, agent loop.
 export { sanitizeSnapshot } from '@keeco/harness';
 export * from './harness/index.js';

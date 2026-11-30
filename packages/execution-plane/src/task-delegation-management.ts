@@ -45,7 +45,8 @@ export class TaskDelegationManagement {
       );
       for (const row of rows) {
         const scope = typeof row.scope === 'string' ? JSON.parse(row.scope) : row.scope;
-        if (scope.officeTask) continue;
+        if (scope.officeTask || !(scope.taskRead || scope.recipient || scope.officeThemePreview))
+          continue;
         result.push({
           id: String(row.id),
           capability: String(row.capability),
@@ -59,11 +60,7 @@ export class TaskDelegationManagement {
           sourceCallId: String(row.source_call_id),
           status: String(row.status),
           revokedAt: scope.revokedAt ?? null,
-          expiresAt:
-            scope.taskRead?.expiresAt ??
-            scope.recipient?.expiresAt ??
-            scope.browserPublicOpen?.expiresAt ??
-            null
+          expiresAt: scope.taskRead?.expiresAt ?? scope.recipient?.expiresAt ?? null
         });
       }
     }

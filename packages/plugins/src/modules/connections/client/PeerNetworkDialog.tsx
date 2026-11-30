@@ -92,7 +92,7 @@ export function PeerNetworkDialog({
               type="error"
               title={interfaceCopy('连接服务读取失败')}
               action={
-                <Button type="text" onClick={() => void services.refetch()}>
+                <Button variant="outlined" onClick={() => void services.refetch()}>
                   {interfaceCopy('重试')}
                 </Button>
               }
@@ -143,14 +143,13 @@ export function PeerNetworkDialog({
           <StatusNotice as="p" tone={mode === 'direct-preferred' ? 'warning' : 'info'}>
             {interfaceCopy(
               mode === 'direct-preferred'
-                ? '双方都需允许。对方和连接服务可看到你的网络地址；无法直连时通过服务连接，内容始终加密。'
-                : '双方都需允许。服务可看到设备的连接时间，传输内容保持加密。'
+                ? '双方同意后尝试直连，失败时改用连接服务。对方和服务可见网络地址，内容保持加密。'
+                : '双方同意后通过连接服务。服务可见连接时间，内容保持加密。'
             )}
           </StatusNotice>
           {pair.networkExpiresAt && (
             <p>
-              {interfaceCopy('当前许可到期：')}
-              {new Date(pair.networkExpiresAt).toLocaleString()}
+              {interfaceCopy('有效至')} {new Date(pair.networkExpiresAt).toLocaleString()}
             </p>
           )}
           <Button

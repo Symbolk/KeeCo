@@ -1417,8 +1417,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
 
   func testDescribeAnswersActualProtocolCapabilitiesAndPlatform() throws {
     let (container, root) = try makeContainer(label: "describe")
-    let owned = adoptRuntime(
-      container: container, root: root, keychain: makeKeychain(label: "describe"))
+    let owned = registerOwnedRuntime(
+      RuntimeFixture(runtime: KeeCoAppHost.assembleRuntime(
+        container: container, keychainStore: makeKeychain(label: "describe"))), root: root)
     try startAndWait(owned)
     let box = try makeLoadedController(runtime: owned)
     let web = try XCTUnwrap(box.webView)
@@ -2671,36 +2672,47 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     try shutdownAndWait(owned)
   }
 
-  // MARK: - Expiry: describe served with false readiness, domains refused
-
-  func testExpiredIdentityServesDescribeWithFalseReadinessAndRefusesDomains() throws {
-    // The AUTHORITATIVE unready state (4C2R2), from the accepted runtime
-    // pattern (`testExpiredSessionStaysHonestlyUnavailable…`): the runtime
-    // uses the Keychain only for a GET availability probe and the identity
-    // lives in SQLite, so a Keychain write failure would NOT make the
-    // identity unready. Instead the injected identity clock advances past
-    // the session TTL and the REAL suspend → resume chain revalidates the
-    // account to an honest absence: identityReady false, admission
-    // suspended, reason `identity_absent` — no fake identity view.
+  func testForegroundRenewsExpiredLocalSessionAndRestoresWorkspaceReads() throws {
     let (container, root) = try makeContainer(label: "expiry")
     let clock = InjectableEpochClock()
+    let keychain = makeKeychain(label: "expiry")
     let owned = adoptRuntime(
-      container: container, root: root,
-      keychain: makeKeychain(label: "expiry"), engineClock: { clock.now })
+      container: container, root: root, keychain: keychain,
+      nativeVault: KeeCredentialVault(keychainStore: keychain), engineClock: { clock.now })
     try startAndWait(owned)
-    let box = try makeLoadedController(runtime: owned)
+    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
     let web = try XCTUnwrap(box.webView)
 
-    // Baseline: the live identity answers over the bridge before expiry.
-    let before = try bridgeRequest(web, envelope: envelope(operation: "owner.current"))
-    guard case .result = before else {
-      XCTFail("owner.current must succeed before expiry, got \(before)")
-      return
+    func read(_ operation: String, _ payload: [String: Any]? = nil) throws -> [String: Any] {
+      let outcome = try bridgeRequest(web, envelope: envelope(operation: operation, payload: payload, minor: 22))
+      guard case .result(let envelope) = outcome else {
+        let facts = owned.runtime.facts()
+        XCTFail("\(operation) failed: \(outcome) (\(facts.admission), \(facts.engineReason))")
+        throw PreparationError.observationTimedOut
+      }
+      let result = try XCTUnwrap(envelope["result"] as? [String: Any])
+      XCTAssertNotEqual(result["ok"] as? Bool, false, "\(operation): \(result["code"] ?? "unknown")")
+      return result
     }
+    guard observeAuthenticatedWorkspace(web).authPersistent else {
+      return XCTFail("The mobile workspace must be authenticated before entering the background")
+    }
+    let before = try read("owner.current")
+    let created = try read("project.create", ["name": "前台恢复验收", "commandKey": "expiry-project"])
+    let projectId = try XCTUnwrap((created["project"] as? [String: Any])?["id"] as? String)
+    let attachment = Data("手机本机文件验收".utf8)
+    let upload = try read("attachment.begin", [
+      "name": "前台恢复验收.txt", "mediaType": "text/plain", "sizeBytes": attachment.count
+    ])
+    let uploadId = try XCTUnwrap(upload["uploadId"] as? String)
+    _ = try read("attachment.append", ["uploadId": uploadId, "offset": 0, "data": attachment.base64EncodedString()])
+    let artifact = try read("attachment.commit", ["uploadId": uploadId])
+    let fileId = try XCTUnwrap(artifact["id"] as? String)
 
-    // Advance past the 12-hour session TTL, then run the REAL shared
-    // suspend + resume chain: revalidation finds no usable identity.
     clock.advance(by: 43_200_000 + 1_000)
+    let expired = try bridgeRequest(web, envelope: envelope(operation: "owner.current"))
+    guard case .result(let expiredEnvelope) = expired else { return XCTFail("owner.current failed") }
+    XCTAssertTrue(expiredEnvelope["result"] is NSNull)
     let drained = XCTestExpectation(description: "expired suspend drain")
     var drainOutcome: KeeTrustedRuntime.DrainOutcome?
     owned.runtime.suspendForBackground(deadline: 5) { outcome in
@@ -2709,36 +2721,58 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
     XCTAssertEqual(XCTWaiter.wait(for: [drained], timeout: 25), .completed)
     XCTAssertEqual(drainOutcome, .drained, "the expired session still drains for real")
+    let gated = try bridgeRequest(web, envelope: envelope(operation: "project.list"))
+    XCTAssertEqual(failureCode(gated), "mobile_bridge_operation_unavailable")
     owned.runtime.resumeFromBackground()
     XCTAssertTrue(
       spinMainLoop(
         until: {
           let facts = owned.runtime.facts()
-          return !facts.identityReady && facts.admission == "suspended"
+          return facts.identityReady && facts.admission == "active"
         }, timeout: 30),
-      "the expired session must settle to honestly-unavailable after the real resume")
-    let expiredFacts = owned.runtime.facts()
-    XCTAssertFalse(expiredFacts.identityReady, "the expired session is not identity-ready")
-    XCTAssertEqual(expiredFacts.engineReason, "identity_absent", "the honest absence reason")
-    XCTAssertEqual(expiredFacts.admission, "suspended", "readiness must not reopen")
+      "foreground renewal must restore verified identity")
+    let capabilities = try read("host.describe")["capabilities"] as? [String: Bool]
+    XCTAssertEqual(capabilities?["verified_mobile_runtime"], true)
+    let renewed = try read("owner.current")
+    XCTAssertEqual(renewed["ownerId"] as? String, before["ownerId"] as? String)
+    XCTAssertEqual(renewed["deviceId"] as? String, before["deviceId"] as? String)
+    let projects = try read("project.list")["projects"] as? [[String: Any]]
+    XCTAssertTrue(projects?.contains(where: { $0["id"] as? String == projectId }) == true)
+    XCTAssertNotNil(try read("session.list")["sessions"] as? [[String: Any]])
+    XCTAssertNotNil(try read("model.default.get")["defaultModelId"] as? String)
+    let peers = try read("peer.command", ["action": "sessions-list", "input": ["devicesOnly": true]])
+    XCTAssertNotNil(peers["groups"] as? [[String: Any]])
+    let directory = try read("files.list", ["query": "前台恢复验收", "type": "attachment"])
+    let entries = try XCTUnwrap(directory["data"] as? [[String: Any]])
+    XCTAssertEqual(entries.map { $0["id"] as? String }, [fileId])
+    XCTAssertEqual((directory["access"] as? [String: Bool])?["manage"], false)
+    let entry = try read("files.get", ["kind": "attachment", "id": fileId])
+    XCTAssertEqual(entry["name"] as? String, "前台恢复验收.txt")
 
-    // Over the WK bridge: the handshake still answers with the truthful
-    // false capability, and every DOMAIN operation is honestly refused.
-    let describe = try bridgeRequest(web, envelope: envelope(operation: "host.describe"))
-    guard case .result(let describeEnvelope) = describe else {
-      XCTFail("host.describe must answer after identity expiry, got \(describe)")
-      return
+    func open(_ path: String, showing predicate: String) {
+      let clicked = spinMainLoop(until: {
+        self.evaluateJSONObject(web, """
+          (() => {
+            if (!document.querySelector('.sess-root[data-history-open="true"]')) {
+              const button = [...document.querySelectorAll('button[aria-label="展开导航"]')]
+                .find(e => e.getClientRects().length);
+              button?.click();
+              return '{}';
+            }
+            const link = [...document.querySelectorAll('.mobile-menu-links a')]
+              .find(e => e.getAttribute('href') === \(jsLiteral(path)));
+            link?.click();
+            return JSON.stringify({ clicked: !!link });
+          })()
+          """)?["clicked"] as? Bool == true
+      }, timeout: 10)
+      XCTAssertTrue(clicked, "The mobile navigation must open \(path)")
+      XCTAssertTrue(spinMainLoop(until: {
+        self.evaluateJSONObject(web, "JSON.stringify({visible: Boolean(\(predicate))})")?["visible"] as? Bool == true
+      }, timeout: 15), "The mobile page must show data for \(path)")
     }
-    let capabilities = try XCTUnwrap(
-      (describeEnvelope["result"] as? [String: Any])?["capabilities"] as? [String: Any])
-    XCTAssertEqual(
-      capabilities["verified_mobile_runtime"] as? Bool, false,
-      "an expired identity must publish verified_mobile_runtime = false")
-
-    XCTAssertEqual(
-      failureCode(try bridgeRequest(web, envelope: envelope(operation: "session.list"))),
-      "mobile_bridge_operation_unavailable",
-      "a gated domain operation must answer operation_unavailable after expiry")
+    open("/projects", showing: "document.querySelector('.project-management-project')?.textContent.includes('前台恢复验收')")
+    open("/files", showing: "document.querySelector('.files-page')?.innerText.includes('前台恢复验收.txt')")
     box.revokeAndStop(self)
     try shutdownAndWait(owned)
   }
@@ -3135,8 +3169,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
   /** Waits ≤20 s for the real home to mount (#root children + readable
    *  text + an actually VISIBLE account surface — the compact account tab
    *  or the wide authenticated rail link — not a loading render), opens
-   *  the EXISTING account sheet from the real compact tab via its normal
-   *  DOM click handler exactly once (wide UI keeps the rail link instead),
+   *  the existing account sheet from the real compact tab after onboarding,
    *  then requires the authenticated rendered state to settle and survive
    *  a bounded persistence window (4 consecutive throttled re-polls over
    *  ~2 s). Run-loop spins only — nothing blocks inside a JSC callback. */
@@ -3146,17 +3179,6 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     var observation = AuthenticatedWorkspaceObservation()
     observation.homeMounted = spinMainLoop(
       until: {
-        // Use the real first-use dismissal before opening navigation. The
-        // phone now uses the shared sidebar, not the retired bottom My tab.
-        _ = self.evaluateJSONObject(web, """
-          (function () {
-            var skip = Array.from(document.querySelectorAll('button')).find(function (button) {
-              return button.getClientRects().length && button.textContent.trim().startsWith('先看看工作台');
-            });
-            if (skip) { skip.scrollIntoView({ block: 'center' }); skip.click(); }
-            return JSON.stringify({ dismissed: !!skip });
-          })()
-          """)
         let facts = self.uiStartupFacts(web)
         // EVERY read updates the final facts — including nil/unreadable
         // reads — so the exact failure/blank state at the last poll is
@@ -3176,29 +3198,27 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       }, timeout: 20)
     guard observation.homeMounted else { return observation }
 
-    // Open the real account sheet through the compact tab's OWN click
-    // handler, exactly once — no React internals, no injected auth.
-    if observation.finalFacts?["compactAccountTab"] as? Bool == true {
-      let clicked = XCTestExpectation(description: "account tab clicked")
-      var clickError: Error?
-      web.evaluateJavaScript(
-        "(document.getElementById('workspace-mobile-tab-account') || document.querySelector('.home-mobile-header button[aria-label=\"展开导航\"]')).click()"
-      ) { _, error in
-        clickError = error
-        clicked.fulfill()
-      }
-      XCTAssertEqual(
-        XCTWaiter.wait(for: [clicked], timeout: 10), .completed,
-        "the account tab click must complete")
-      XCTAssertNil(clickError, "the account tab click must not throw")
-      observation.accountTabClicked = true
-    }
-
     observation.authSettled = spinMainLoop(
       until: {
         let facts = self.uiStartupFacts(web)
         observation.finalFacts = facts
-        return authenticatedProof(facts)
+        if self.authenticatedProof(facts) { return true }
+        let action = self.evaluateJSONObject(web, """
+          (() => {
+            const welcome = document.querySelector('.personal-welcome')?.closest('[role=dialog]');
+            const sheet = document.querySelector('#workspace-mobile-account-sheet, .workspace-mobile-sidebar[aria-hidden="false"]');
+            const tab = document.getElementById('workspace-mobile-tab-account')
+              || document.querySelector('.home-mobile-header button[aria-label="展开导航"]');
+            const button = welcome?.querySelector('button[aria-label]') || (!sheet ? tab : null);
+            const rect = button?.getBoundingClientRect();
+            if (!rect || !button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)))
+              return '{}';
+            button.click();
+            return JSON.stringify({ opened: button === tab });
+          })()
+          """)
+        observation.accountTabClicked = observation.accountTabClicked || action?["opened"] as? Bool == true
+        return false
       }, timeout: 20)
     guard observation.authSettled else { return observation }
 
@@ -4396,8 +4416,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
 
   func testColdStartAsyncRuntimeReachesAuthenticatedWorkspace() throws {
     let (container, root) = try makeContainer(label: "ui-cold-start")
-    let owned = adoptRuntime(
-      container: container, root: root, keychain: makeKeychain(label: "ui-cold-start"))
+    let owned = registerOwnedRuntime(
+      RuntimeFixture(runtime: KeeCoAppHost.assembleRuntime(
+        container: container, keychainStore: makeKeychain(label: "ui-cold-start"))), root: root)
     // ASYNC start — NO wait before the controller exists (production shape).
     var startFacts: KeeTrustedRuntime.Facts?
     owned.runtime.start { facts in startFacts = facts }

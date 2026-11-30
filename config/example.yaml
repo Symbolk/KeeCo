@@ -1,11 +1,16 @@
 # Generic Web/server template. Use npm run setup for local desktop development.
 # Application settings are YAML-only; real environment files stay outside Git.
-# Optional self-hosted releases. Omit to disable downloads. List only published mobile pages.
+# Optional self-hosted releases. Add mobile targets as their builds become available.
+# Use a dedicated release host and mobile targets for each deployment.
 # downloadPublisher:
-#   origin: https://downloads.example.com
+#   origin: https://app.example.com
 #   channel: beta
 #   mobilePlatforms: [android, ios]
+#   androidApkPath: /downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk
+#   iosTestFlightUrl: https://testflight.apple.com/join/EXAMPLE1
 server:
+  # When downloads use a dedicated CDN, bind it to this deployment's public Web origin.
+  # downloadWebOrigin: https://app.example.com
   host: 127.0.0.1
   port: 4310
   # Forwarded client IPs are accepted only from these exact proxy addresses.

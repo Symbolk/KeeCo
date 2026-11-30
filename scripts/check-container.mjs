@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { glob } from 'node:fs/promises';
 
 /**
- * D01 static container-delivery checks (P20). Plain .mjs so it can run
+ * D01 static container-delivery checks. Plain .mjs so it can run
  * directly with `node scripts/check-container.mjs` — it is NOT wired into the
  * root package scripts. These checks encode the delivery invariants over the
  * repository text and synthetic fixtures:

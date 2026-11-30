@@ -18,7 +18,7 @@
  * - a response that does not match the frozen schema is not rendered at all
  *   (no guessed numbers).
  *
- * The request declares `protocolVersion` explicitly (§9.9): a mixed-version
+ * The request declares `protocolVersion` explicitly: a mixed-version
  * deployment can then see the client's version instead of mistaking it for a
  * v1-absent caller.
  */

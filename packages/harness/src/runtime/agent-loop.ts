@@ -1,6 +1,6 @@
 import { discardLegacyOutputContinuations } from './output-continuation.js';
 /**
- * Agent loop (C10): the concrete driver factory — creates scoped loop agents,
+ * Agent loop: the concrete driver factory — creates scoped loop agents,
  * publishes them through the agent/session registries, and owns their ordered
  * teardown; plus the loop machine itself (turn/step driving, durable inbox,
  * tool-call scheduling, assistant stream attempts, and the two loop-owned

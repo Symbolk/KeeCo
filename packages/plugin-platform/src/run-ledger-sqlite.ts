@@ -1124,7 +1124,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     });
   }
 
-  /** Existing intents/receipts (with payload) for recovery (C10.6, R04.3). */
+  /** Existing intents/receipts (with payload) for recovery. */
   async loadCorrelations(
     runId: string,
     callIds?: readonly string[]
@@ -1365,7 +1365,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           },
           {
             // The dead holder's unsettled intents are unknowable, not
-            // retryable: demote them so settlement blocks (F02.6).
+            // retryable: demote them so settlement blocks.
             sql: "UPDATE agent_call_correlations SET dispatch_state = 'external-unknown' WHERE run_id = ? AND dispatch_state = 'in-flight' AND writer_fence IS NOT ?",
             params: [record.runId, fence]
           }
@@ -1416,7 +1416,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
   }
 
   /**
-   * The conditional-upsert writer claim (R04.5) as one SQLite transaction, so
+   * The conditional-upsert writer claim as one SQLite transaction, so
    * claimWriter and claimQueuedRun share the exact same atomic semantics.
    * Two statements in one transaction with the owner-process clock: INSERT for a fresh row, or
    * steal only when the current lease is absent/released/expired; the
@@ -1931,7 +1931,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     });
   }
 
-  /** Read one run's inputs in inputSeq order (P05), with all three states. */
+  /** Read one run's inputs in inputSeq order, with all three states. */
   async loadRunInputs(runId: string): Promise<readonly RunInputRecord[]> {
     const rows = (
       await this.database.query(
@@ -2084,7 +2084,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           })
         : undefined;
       // No durable receipts at all → the loop never produced a settled
-      // external result; idle quiescence is NOT success (R01.4, R04.8).
+      // external result; idle quiescence is NOT success.
       const finalization = last
         ? readNativeFinalization({
             kind: last.kind,
@@ -2331,7 +2331,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
   }
 
   /**
-   * Envelope validation before any accept write (P05): the event must be a
+   * Envelope validation before any accept write: the event must be a
    * `user/message` at exactly `expectedSessionEventCount` whose user source
    * carries THIS input's durable inputId. A malformed envelope is a caller
    * bug (not an operational refusal), so it fails as a plain invariant error.

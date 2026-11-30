@@ -75,7 +75,11 @@ import {
   replayBlocks,
   type StreamResult
 } from './native-model-receipt.js';
-import { toolReviewApprovalPrefix, type SessionModelRetry } from '@keeco/contracts';
+import {
+  splitSessionPreviewText,
+  toolReviewApprovalPrefix,
+  type SessionModelRetry
+} from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
@@ -897,11 +901,15 @@ export class AgentRunBridge {
               ])
             : undefined;
         if (visibility) {
-          if (resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
+          if (resume)
+            visibility.restore(
+              await this.ledger.loadCorrelations(ownership.runId),
+              ownership.runtimeSessionId
+            );
           agentCtx.on('tools/commit', async (exec, result) => {
             if (!result.isError) {
               const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
-              visibility.observe(pin?.capability, pin?.operation, result.value, exec.callId);
+              visibility.observe(pin?.capability, pin?.operation, result.value);
             }
           });
         }
@@ -1008,21 +1016,11 @@ export class AgentRunBridge {
         };
         const projectTools = (
           schemas: ToolSchema[],
-          surface?: Awaited<ReturnType<typeof readSurface>>
+          surface: Awaited<ReturnType<typeof readSurface>> | undefined,
+          record = true
         ): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
-          const last =
-            visibility &&
-            agent.session
-              .workingEvents()
-              .findLast(
-                (event) =>
-                  event.type === 'turn/start' ||
-                  event.type === 'assistant/message' ||
-                  event.type === 'tool/result' ||
-                  (event.type === 'user/message' && event.data.source.kind === 'user')
-              );
           const eligible = schemas.filter((schema) => {
             if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
               return false;
@@ -1045,13 +1043,7 @@ export class AgentRunBridge {
             );
           });
           const visible = visibility
-            ? visibility.project(
-                eligible,
-                surface?.visible,
-                last?.type === 'tool/result' && !last.data.message.isError
-                  ? last.data.message.toolCallId
-                  : undefined
-              )
+            ? visibility.project(eligible, surface?.visible, record)
             : eligible;
           return visible.map((schema) => {
             const pin = scopedTools?.get(schema.name, agent)?.executionPin;
@@ -1166,7 +1158,6 @@ export class AgentRunBridge {
                       ? 'Choose how to divide the work yourself. Handle direct questions, summaries and simple comparisons in this turn. When a decision requires independently solving multiple alternatives under different constraints, delegate the independent analyses as your first action, before calculating an answer. This applies to advice as well as actions. Start local members with session.delegate even if the agent catalog is empty. Use tools.load only for a missing definition. Put independent calls in one response. Give each member a short context.role, the necessary facts from the user or supplied attachments, and a concrete question. Use sources for project files or Office documents. Retrieve settled results with session.delegations, reconcile discrepancies, then decide.'
                       : '',
                     'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',
-                    'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Record verified changes in agent.plan as work progresses. A new request has its own plan; historical plans belong to their original requests.',
                     SESSION_RESPONSE_GUIDANCE
                   ]
                     .filter(Boolean)
@@ -1308,7 +1299,8 @@ export class AgentRunBridge {
                     snapshot,
                     tools: projectTools(
                       (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? [],
-                      await surfaceFor(assembly)
+                      await surfaceFor(assembly),
+                      false
                     ).map((tool) => ({
                       id: tool.name,
                       description: tool.description,
@@ -3533,10 +3525,20 @@ function attachDurableDispatch(
                   ? chunk.reason.failure.message
                   : `dispatch ${callId} failed (${chunk.reason.kind})`;
               const cause = adapterFailureCause(chunk);
-              const failure =
-                cause instanceof ModelAuthorityError
-                  ? { ...chunk.reason.failure, code: cause.code }
-                  : chunk.reason.failure;
+              const provider = isProviderHttpError(cause) ? cause : undefined;
+              const status = provider?.status;
+              const failure = {
+                ...chunk.reason.failure,
+                code:
+                  provider?.code ??
+                  (cause instanceof ModelAuthorityError ? cause.code : chunk.reason.failure.code),
+                ...(status !== undefined &&
+                Number.isInteger(status) &&
+                status >= 100 &&
+                status <= 599
+                  ? { status }
+                  : {})
+              };
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
@@ -3544,13 +3546,12 @@ function attachDurableDispatch(
                 !modelOutputObserved &&
                 !options.signal?.aborted &&
                 !hold.lost &&
-                isProviderHttpError(cause) &&
-                cause.code === 'provider_context_exceeded' &&
-                (cause.status === 400 || cause.status === 403)
+                provider?.code === 'provider_context_exceeded' &&
+                (provider.status === 400 || provider.status === 403)
                   ? {
                       version: 'native-context-overflow-v1',
                       requestDigest: modelInput.requestDigest,
-                      status: cause.status
+                      status: provider.status
                     }
                   : undefined;
               const failedResult = {
@@ -3566,7 +3567,7 @@ function attachDurableDispatch(
                   chunk.reason.kind === 'aborted' ? 'cancelled' : 'failed',
                   failedResult,
                   reason,
-                  usage !== undefined ? usageChunkToUsage(usage) : undefined,
+                  usage !== undefined ? usageChunkToUsage(usage) : provider?.usage,
                   assembler.receiptBlocks()
                 )
               );
@@ -3632,7 +3633,7 @@ function attachDurableDispatch(
               deferLookupText && chunk.type === 'text-delta'
                 ? lookupPreview.text(chunk.text)
                 : chunk.text;
-            for (let offset = 0; offset < text.length; offset += 8192) {
+            for (const delta of splitSessionPreviewText(text)) {
               try {
                 preview.publish({
                   runId: ownership.runId,
@@ -3642,7 +3643,7 @@ function attachDurableDispatch(
                   streamEpoch: previewEpoch,
                   chunkIndex: previewChunkIndex++,
                   contentKind: chunk.type === 'text-delta' ? 'text' : 'reasoning_summary',
-                  delta: text.slice(offset, offset + 8192)
+                  delta
                 });
               } catch {
                 // Preview is droppable by contract — keep the dispatch alive.
@@ -3666,7 +3667,7 @@ function attachDurableDispatch(
             if (!draft.name && chunk.name) draft.name = chunk.name;
             draft.pendingSummary += draft.summary.push(chunk.argumentsDelta);
             if (draft.id && draft.name === 'agent.finish' && draft.pendingSummary) {
-              for (let offset = 0; offset < draft.pendingSummary.length; offset += 8192) {
+              for (const delta of splitSessionPreviewText(draft.pendingSummary)) {
                 try {
                   preview.publish({
                     runId: ownership.runId,
@@ -3676,7 +3677,7 @@ function attachDurableDispatch(
                     streamEpoch: previewEpoch,
                     chunkIndex: draft.summaryChunkIndex++,
                     contentKind: 'text',
-                    delta: draft.pendingSummary.slice(offset, offset + 8192)
+                    delta
                   });
                 } catch {
                   /* The committed finalization corrects droppable previews. */
@@ -3873,7 +3874,7 @@ class StreamAssembler {
     number,
     {
       kind: 'text' | 'reasoning' | 'tool-call' | 'image' | 'file';
-      publicSummary?: true;
+      publicSummary?: boolean;
       media?: Extract<ReceiptBlock, { type: 'image' | 'file' }>;
       text: string;
       toolCall: { id: string; name: string; arguments: string };
@@ -3902,7 +3903,12 @@ class StreamAssembler {
         return;
       }
       case 'reasoning-delta': {
-        this.open(chunk.index, 'reasoning').text += chunk.text;
+        const block = this.open(chunk.index, 'reasoning');
+        if (chunk.text) {
+          // An interrupted block is public only if every fragment was designated public.
+          block.publicSummary = block.publicSummary !== false && chunk.publicSummary === true;
+          block.text += chunk.text;
+        }
         return;
       }
       case 'tool-call-delta': {
@@ -3918,8 +3924,8 @@ class StreamAssembler {
         if (chunk.block.type === 'text' || chunk.block.type === 'reasoning') {
           const block = this.open(chunk.index, chunk.block.type);
           block.text = chunk.block.text;
-          if (chunk.block.type === 'reasoning' && chunk.block.publicSummary)
-            block.publicSummary = true;
+          if (chunk.block.type === 'reasoning')
+            block.publicSummary = chunk.block.publicSummary === true;
         } else if (chunk.block.type === 'tool-call') {
           const block = this.open(chunk.index, 'tool-call');
           block.toolCall = {

@@ -304,7 +304,7 @@ export interface SqliteBackupHostFacts {
   diskType?: string;
 }
 
-/** Verified backup manifest produced inside the owner worker (T13). */
+/** Verified backup manifest produced inside the owner worker. */
 export interface SqliteBackupManifest {
   path: string;
   createdAt: string;

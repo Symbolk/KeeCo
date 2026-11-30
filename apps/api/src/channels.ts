@@ -12,7 +12,7 @@ import {
 } from '@keeco/channels';
 
 /**
- * Channel webhook surface (P15 batch 3), ported from the legacy Go
+ * Channel webhook surface, ported from the legacy Go
  * `messaging/transport/http/handler.go`.
  *
  * - POST /integrations/:provider/tenants/:tenantId/events — scoped ingress.
@@ -45,7 +45,7 @@ export interface ChannelRouteOptions {
    *  the authorization plane judges 'model.manage'; no local role set). */
   requireAdmin: (user: { id: string; tenantId: string }) => Promise<boolean>;
   /**
-   * Legacy HostBinder (P01 batch 42): the channel identity binding plane.
+   * Legacy HostBinder: the channel identity binding plane.
    * Null keeps the binding branch's legacy bounded 503
    * channel_binding_unavailable — the surface reports the gap, never fakes
    * an ack.

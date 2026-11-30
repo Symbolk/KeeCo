@@ -1,11 +1,11 @@
 /**
- * B09/R10: unified harness lifecycle status surface (handoff C12, B09).
+ * B09/R10: unified harness lifecycle status surface.
  * Read-only projection over the 0146/0150 tables plus the installation
  * rows: desired/observed per installation, unsettled operations (pending),
  * instance association states (draining/releasing via generation state),
  * cleanup tasks (release failures), restart-required outcomes, and the
  * desired-vs-effective configuration revision difference. Diagnostics
- * never activate anything (C12.8).
+ * never activate anything.
  *
  * R10.1: every projected field carries its fact source and observation
  * time — desired configuration is not effective configuration, and a
@@ -117,7 +117,7 @@ export interface HarnessLifecycleStatusOptions {
   /**
    * C12: sanitized host diagnostics — generation snapshots, metrics, and
    * pending-route/native-tool counts from the process's harness bootstrap.
-   * Read-only; never activates anything (C12.8).
+   * Read-only; never activates anything.
    */
   diagnostics?: () => unknown;
   /**
@@ -336,7 +336,7 @@ export function registerHarnessLifecycleStatusRoutes(
                   effective: revision.effective_at !== null,
                   differs: revision.desired_at !== null && revision.effective_at === null,
                   // R10.1: the fact timestamps behind desired/effective —
-                  // desired-at is not effective-at (C02.9).
+                  // desired-at is not effective-at.
                   desiredAt: revision.desired_at?.toISOString() ?? null,
                   validatedAt: revision.validated_at?.toISOString() ?? null,
                   effectiveAt: revision.effective_at?.toISOString() ?? null

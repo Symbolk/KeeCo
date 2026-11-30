@@ -10,11 +10,11 @@ import {
   resolveAppearanceFontStack
 } from '@keeco/shared/appearanceTypography';
 import { coerceThemePackageId, deriveSemanticScale, getThemeHalf } from '@keeco/shared/theme-core';
+import { readStoredThemePackageId } from '@keeco/shared/themePackagePreference';
 import DocsExperience, { DocsSearch } from '../components/DocsExperience';
 
 const PLATFORM_ORIGIN_TOKEN = '{{PLATFORM_ORIGIN}}';
 const GLOBAL_THEME_STORAGE_KEY = 'tlaic.app.themeMode';
-const GLOBAL_THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
 const GLOBAL_FONT_STORAGE_KEY = 'tlaic.app.fontId';
 const GLOBAL_FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
 const GLOBAL_LANGUAGE_STORAGE_KEY = 'tlaic.language';
@@ -87,10 +87,7 @@ export default function Root({ children }) {
 function applyGlobalAppearance(resolvedTheme) {
   const root = document.documentElement;
   root.dataset.theme = resolvedTheme;
-  const packageId = coerceThemePackageId(
-    readLocalStorage(GLOBAL_THEME_PACKAGE_STORAGE_KEY),
-    resolvedTheme
-  );
+  const packageId = coerceThemePackageId(readStoredThemePackageId(), resolvedTheme);
   const half = getThemeHalf(packageId, resolvedTheme);
   const primary = deriveSemanticScale(half.semanticBases.primary, resolvedTheme, half.surfaces);
   const fontId =

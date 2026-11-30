@@ -1,6 +1,6 @@
 /**
- * F01 (§28.2): the production session-persistence backend on REAL PostgreSQL.
- * WRITTEN, NOT RUN — the unified verification phase (§28.10) executes these
+ * F01: the production session-persistence backend on REAL PostgreSQL.
+ * WRITTEN, NOT RUN — the unified verification phase executes these
  * against `.local/test-database.yaml` (skips silently without it, the repo
  * convention for *.pg.test.ts).
  *

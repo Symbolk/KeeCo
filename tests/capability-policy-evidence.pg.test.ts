@@ -17,13 +17,12 @@ import {
 } from '@keeco/identity';
 import {
   CapabilityPermissions,
-  permissionDigest,
   readEnterpriseCapabilityPolicyEvidence
 } from '@keeco/execution-plane';
 import { registerCapabilityPermissionRoutes } from '../apps/api/src/capability-permissions.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
-async function world() {
+async function world(capability = 'knowledge.search') {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('Independent test database required');
   const schema = `policy_evidence_${randomBytes(6).toString('hex')}`;
@@ -80,8 +79,8 @@ async function world() {
     );
     const catalog = [
       {
-        id: 'knowledge.search',
-        capability: 'knowledge.search',
+        id: capability,
+        capability,
         title: 'Search',
         domain: '知识',
         registered: true,
@@ -106,7 +105,7 @@ async function world() {
     });
     const command = {
       tenantId,
-      capability: 'knowledge.search',
+      capability,
       allowUse: true,
       allowDelegation: true,
       allowPersistent: true,
@@ -410,46 +409,26 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         await w.close();
       }
     });
-    it('binds both original grant writers to the exact enterprise policy event', async () => {
-      const w = await world();
+    it('binds a resource switch to the exact enterprise policy event', async () => {
+      const w = await world('computer.open');
       try {
         const issued = await w.permissions.setEnterprisePolicy(w.auth, w.command);
-        await w.permissions.setEnabled(w.auth, w.command.capability, true, 0);
+        await w.permissions.setResourceAccess(w.auth, w.command.capability, true, 0);
         expect(
           (await w.pool.query('SELECT * FROM account_capability_setting_events')).rows[0]
             .policy_basis
-        ).toEqual([issued.basis]);
-        const saved = await w.permissions.save(w.auth, {
-          capability: w.command.capability,
-          executorKey: 'builtin:assistant',
-          title: 'Search',
-          scopeLabel: '',
-          canRemember: true,
-          scope: {
-            kind: 'resources',
-            contextIds: [w.memberId],
-            definitionDigest: permissionDigest({ type: 'object' })
-          }
-        });
-        expect(
-          (
-            await w.pool.query(
-              'SELECT e.* FROM capability_authorizations g JOIN account_capability_setting_events e ON e.id=g.setting_event_id WHERE g.id=$1',
-              [saved.id]
-            )
-          ).rows[0].policy_basis
         ).toEqual([issued.basis]);
       } finally {
         await w.close();
       }
     });
     it('refuses a new enterprise grant if the original policy event is missing', async () => {
-      const w = await world();
+      const w = await world('computer.open');
       try {
         await w.permissions.setEnterprisePolicy(w.auth, w.command);
         await w.pool.query('DELETE FROM capability_enterprise_policy_events');
         await expect(
-          w.permissions.setEnabled(w.auth, w.command.capability, true, 0)
+          w.permissions.setResourceAccess(w.auth, w.command.capability, true, 0)
         ).rejects.toThrow('policy_evidence_required');
         expect(
           (await w.pool.query('SELECT * FROM account_capability_setting_events')).rows
@@ -485,9 +464,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       }
     });
     it.each(['source', 'reference'] as const)(
-      'rolls back both grant writers when %s evidence changes before commit',
+      'rolls back the resource switch when %s evidence changes before commit',
       async (target) => {
-        const w = await world();
+        const w = await world('computer.open');
         try {
           await w.permissions.setEnterprisePolicy(w.auth, w.command);
           await w.pool
@@ -502,21 +481,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
             'CREATE TRIGGER change_grant_basis AFTER INSERT ON account_capability_setting_events FOR EACH ROW EXECUTE FUNCTION change_grant_basis()'
           );
           await expect(
-            w.permissions.setEnabled(w.auth, w.command.capability, true, 0)
-          ).rejects.toThrow('policy_evidence_changed');
-          await expect(
-            w.permissions.save(w.auth, {
-              capability: w.command.capability,
-              executorKey: 'builtin:assistant',
-              title: 'Search',
-              scopeLabel: '',
-              canRemember: true,
-              scope: {
-                kind: 'resources',
-                contextIds: [w.memberId],
-                definitionDigest: permissionDigest({ type: 'object' })
-              }
-            })
+            w.permissions.setResourceAccess(w.auth, w.command.capability, true, 0)
           ).rejects.toThrow('policy_evidence_changed');
           expect(
             (await w.pool.query('SELECT * FROM account_capability_settings')).rows
@@ -590,18 +555,6 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         expect(
           (await w.pool.query('SELECT * FROM capability_enterprise_policies')).rows
         ).toHaveLength(0);
-        const offer = (contextId: string) => ({
-          capability: w.command.capability,
-          title: 'Search',
-          executorKey: 'builtin:assistant',
-          scope: {
-            kind: 'resources' as const,
-            contextIds: [contextId],
-            definitionDigest: permissionDigest({ type: 'object' })
-          },
-          scopeLabel: '',
-          canRemember: true
-        });
         const personal = (await w.permissions.identity(w.auth)).contexts.find(
           (context) => context.kind === 'personal'
         )!;
@@ -609,20 +562,16 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           (context) => context.kind === 'personal'
         )!;
         const issued = await w.permissions.setEnterprisePolicy(w.auth, w.command);
-        await w.permissions.setEnabled(w.auth, w.command.capability, true, 0);
-        await w.permissions.setEnabled(restricted, w.command.capability, true, 0);
         expect(
-          (await w.permissions.contexts(w.auth, w.command.capability)).authorizationScope
-            ?.contextIds
+          (await w.permissions.contexts(w.auth, w.command.capability)).contexts
+            .map((context) => context.id)
+            .sort()
         ).toEqual([personal.id, w.memberId].sort());
         expect(
-          (await w.permissions.contexts(restricted, w.command.capability)).authorizationScope
-            ?.contextIds
+          (await w.permissions.contexts(restricted, w.command.capability)).contexts
+            .map((context) => context.id)
+            .sort()
         ).toEqual([restrictedPersonal.id, restrictedMember].sort());
-        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(true);
-        expect(await w.permissions.allows(w.auth, offer(personal.id))).toBe(true);
-        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(true);
-        expect(await w.permissions.allows(restricted, offer(w.memberId))).toBe(false);
         const confirmed = await w.permissions.setEnterprisePolicy(w.auth, {
           ...w.command,
           requireConfirmation: true,
@@ -642,8 +591,6 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           requiresConfirmation: true,
           canRemember: true
         });
-        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(true);
-        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(true);
         const persistent = await w.permissions.setEnterprisePolicy(w.auth, {
           ...w.command,
           allowPersistent: false,
@@ -655,10 +602,6 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
             (context) => context.id === w.memberId
           )
         ).toMatchObject({ canRemember: false, requiresConfirmation: true });
-        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(false);
-        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(false);
-        expect(await w.permissions.allows(w.auth, offer(personal.id))).toBe(true);
-        expect(await w.permissions.allows(restricted, offer(restrictedPersonal.id))).toBe(true);
         await w.permissions.setEnterprisePolicy(w.auth, {
           ...w.command,
           allowUse: false,
@@ -676,9 +619,6 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
             (context) => context.id === restrictedMember
           )
         ).toBe(false);
-        expect(await w.permissions.allows(w.auth, offer(w.memberId))).toBe(false);
-        expect(await w.permissions.allows(restricted, offer(restrictedMember))).toBe(false);
-        expect(await w.permissions.allows(w.auth, offer(personal.id))).toBe(true);
       } finally {
         await denied.close();
         accounts.close();

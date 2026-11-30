@@ -4,7 +4,7 @@
  * (its own scan comment: "run and delegation liveness are asked of A04").
  * Replaces the A1 UnavailableSessionAdmissionRunPort stub in the
  * personal-local composition: with a real ledger under it, admission can
- * finally schedule instead of honestly refusing (L10).
+ * finally schedule instead of honestly refusing.
  *
  * Every query is the PG twin (admission-pg.ts / pg.ts) statement for
  * statement, parameter-for-parameter, over the same tables the sessions and

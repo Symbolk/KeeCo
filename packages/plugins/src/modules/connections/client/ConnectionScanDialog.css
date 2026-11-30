@@ -36,11 +36,10 @@
 }
 .connection-scan-notes {
   margin: 0;
-  padding-inline-start: var(--keeco-space-5);
   line-height: var(--keeco-leading-caption);
   overflow-wrap: anywhere;
 }
-.connection-scan-notes li + li {
+.connection-scan-notes > p + p {
   margin-block-start: var(--keeco-space-1);
 }
 .connection-scan-qr {

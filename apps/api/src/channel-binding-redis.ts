@@ -9,7 +9,7 @@ import {
 import { RedisError, type RedisConnection, type RedisNamespace } from '@keeco/redis';
 
 /**
- * Redis-backed channel binding code store (P19 batch 41) — a fidelity port
+ * Redis-backed channel binding code store — a fidelity port
  * of the legacy `repository/redis/channel_binding.go`: the issue/claim Lua
  * scripts are ported verbatim, and the brute-force bound of record is the
  * same per-identity failure counter (threshold 5, exponential lockout base

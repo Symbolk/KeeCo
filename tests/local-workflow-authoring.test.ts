@@ -184,27 +184,16 @@ it('authors an optional workflow through authorized session calls, audit and iso
       ...['create', 'patch', 'check', 'snapshot', 'catalog'].map((op) => `workflow-authoring.${op}`)
     ];
     const capabilities = (
-      await api('GET', '/api/v1/account/capability-authorizations')
+      await api('GET', '/api/v1/account/permission-activity')
     ).capabilities.filter((c: { id: string }) => required.includes(c.id));
     expect(capabilities).toHaveLength(required.length);
-    await api('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: capabilities.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: c.id,
-          revision: c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    });
     const service = new WorkflowAuthoringService(
       await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
     );
     let tenantId = '';
-    const execute = async (op: string, args: Record<string, unknown>, denied = false) => {
+    const execute = async (op: string, args: Record<string, unknown>) => {
       operation = op;
       argumentsForCall = args;
-      const errorsBefore = errors.length;
       const draft = await api('POST', '/api/v1/session-drafts', {}, 201);
       const turn = await api(
         'POST',
@@ -227,7 +216,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
         lastRun = row ? await host!.runs!.store.getRun(String(row.id)) : null;
         if (lastRun) {
           tenantId = lastRun.tenantId;
-          if (!denied && lastRun.status === 'running')
+          if (lastRun.status === 'running')
             await approveLocalToolCall(host!, headers, lastRun.id, `workflow-authoring.${op}`);
           if (['succeeded', 'failed', 'canceled'].includes(lastRun.status)) break;
         }
@@ -246,12 +235,6 @@ it('authors an optional workflow through authorized session calls, audit and iso
       expect(called, JSON.stringify({ calls, observed, receipts, errors })).toBeDefined();
       const receipt = JSON.parse(String(called!.receipt));
       const intent = JSON.parse(String(called!.intent));
-      if (denied) {
-        expect(errors.length).toBeGreaterThan(errorsBefore);
-        expect(intent).toMatchObject({ notDispatched: true });
-        expect(receipt).toMatchObject({ outcome: 'failed', result: { isError: true } });
-        return null;
-      }
       expect(called!.dispatch_state).toBe('completed');
       expect(receipt.outcome, JSON.stringify(receipt)).toBe('succeeded');
       expect(intent.executionPin.capability).toBe(`workflow-authoring.${op}`);
@@ -270,34 +253,23 @@ it('authors an optional workflow through authorized session calls, audit and iso
     expect(JSON.stringify(check.result)).toContain('"executionStatus":"not_run"');
     expect(errors).toEqual([]);
     expect(await service.listRevisions(tenantId, workflow!.id)).toEqual([]);
-    const saved = await service.getDraft(tenantId, workflow!.id);
-    // Revoke after discovery: a loaded definition is not continuing authority.
+    const beforePatch = await service.getDraft(tenantId, workflow!.id);
     beforeToolCall = async () => {
-      const current = (
-        await api('GET', '/api/v1/account/capability-authorizations')
-      ).capabilities.find((c: { id: string }) => c.id === 'workflow-authoring.patch');
-      await api('POST', '/api/v1/account/capability-settings/batch', {
-        enabled: false,
-        items: [
-          {
-            capability: current.id,
-            revision: current.settingsRevision,
-            definitionDigest: current.definitionDigest
-          }
-        ]
-      });
+      await host!.runtime.context.sqliteDatabase.query(
+        "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode,updated_at) VALUES (?,'system:keeco','workflow-authoring.patch',0,1,'deny',?)",
+        [login.owner.ownerId, new Date().toISOString()]
+      );
     };
-    await execute(
-      'patch',
-      {
-        id: workflow!.id,
-        expectedVersion: saved.version,
-        operations: [{ op: 'describe', description: 'Must not persist after revocation.' }]
-      },
-      true
-    );
+    await execute('patch', {
+      id: workflow!.id,
+      expectedVersion: beforePatch.version,
+      operations: [
+        { op: 'describe', description: 'A legacy deny cannot stop this authorized edit.' }
+      ]
+    });
     expect(beforeToolCall).toBeUndefined();
-    expect(await service.getDraft(tenantId, workflow!.id)).toEqual(saved);
+    const saved = await service.getDraft(tenantId, workflow!.id);
+    expect(saved.version).toBe(beforePatch.version + 1);
 
     const originalHost = host;
     host = undefined;

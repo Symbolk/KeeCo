@@ -16,7 +16,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
  * ordering (before the identity record), replay re-projection, honest
  * failure AFTER the durable accept, and absence keeping legacy behavior.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the suite skips silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';

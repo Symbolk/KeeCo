@@ -1,7 +1,7 @@
 /**
- * 统一 Session — SessionViewStore discipline (US10).
+ * 统一 Session — SessionViewStore discipline.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these
+ * WRITTEN, NOT RUN — the unified verification phase executes these
  * (npm run test:client). What is asserted:
  * - the authoritative page folds once and never mixes sessions;
  * - durable events update semantic items IN PLACE (shallow merge, event

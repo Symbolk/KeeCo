@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Tooltip } from '@keeco/components/basic';
+import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import type { CallFile } from '../callFilePresentation';
@@ -31,14 +32,11 @@ export default function ToolFileLink({
   if (file.reportId)
     return (
       <span className="sess-tool-report-links">
-        <a
+        <DocumentPreviewLink
           className="sess-tool-file-link"
           href={`/api/v1/reports/${file.reportId}/preview`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {file.name}
-        </a>
+          title={file.name}
+        />
         <a className="sess-tool-file-link" href={`/api/v1/reports/${file.reportId}/download`}>
           下载 HTML
         </a>

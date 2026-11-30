@@ -370,7 +370,7 @@ describePg('collaboration observations from production execution ledgers', () =>
       expect(await reader.usage(owner, collaborationId)).toMatchObject({ tokens: 0, runsCount: 0 });
       expect((await reader.runView(runId))?.usage.tokens).toBe(5);
       await pool.query("UPDATE collaboration_runs SET status='succeeded' WHERE id=$1", [runId]);
-      // US14 seed fixture (A9): slice (c) retired context capture on the
+      // US14 seed fixture: slice (c) retired context capture on the
       // transitional lane, so the immutable collaboration context the
       // reader's historical context-identity arm folds is seeded here in the
       // pre-retirement shape (kind+id — exactly what that arm reads). The

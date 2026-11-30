@@ -5,6 +5,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useAgentExecutionResult } from '@keeco/plugins/sessions/client/hooks/executions';
 import { Button, ContentState } from '@keeco/components/basic';
 import { QueryState } from '@keeco/components/basic';
+import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
 import { formatScheduleCondition, type AutomationRunRecord } from './automationTaskModel';
 import { executionTime, occurrenceTime, RunStatus } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
@@ -132,9 +133,7 @@ export function AutomationResult({ run }: { run: AutomationRunRecord }) {
               <ul className="automation-result-reports" aria-label={interfaceCopy('已保存的报告')}>
                 {data.reports.map((report) => (
                   <li key={report.artifactId}>
-                    <a href={report.previewUrl} target="_blank" rel="noopener noreferrer">
-                      {report.title}
-                    </a>
+                    <DocumentPreviewLink href={report.previewUrl} title={report.title} />
                     <a href={report.downloadUrl}>{interfaceCopy('下载报告')}</a>
                   </li>
                 ))}

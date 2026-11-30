@@ -58,7 +58,7 @@ export interface McpCall {
   /** A synchronous notification consumer; throwing or exceeding the cap fails the call closed. */
   readonly onProgress?: (progress: Json) => void;
   /**
-   * Observed-catalog notification (R08.6): invoked once per call with the
+   * Observed-catalog notification: invoked once per call with the
    * server's freshly listed catalog BEFORE the tool lookup, so the
    * projection authority (InstalledMcpOwner) reconciles the served tool set
    * from what the server actually exposes right now. May be async; awaited
@@ -84,11 +84,11 @@ export interface McpStatefulCall extends Pick<McpCall, 'hostMetadata'> {
   readonly signal?: AbortSignal;
   /** A synchronous notification consumer; throwing or exceeding the cap fails the call closed. */
   readonly onProgress?: (progress: Json) => void;
-  /** Observed-catalog notification (R08.6), identical to the per-call hook. */
+  /** Observed-catalog notification, identical to the per-call hook. */
   readonly onCatalog?: (tools: readonly McpTool[]) => void | Promise<void>;
 }
 /**
- * A stateful MCP connection held by a resource owner (WP09, design §18): one
+ * A stateful MCP connection held by a resource owner: one
  * transport (and, for stdio, one host-owned child) stays open across calls.
  * Authority re-checks run on EVERY message through the transport seam, each
  * call keeps its per-call intent idempotency, and close() confirms cleanup
@@ -1247,7 +1247,7 @@ export class McpClientRuntime {
     }
   }
   /**
-   * WP09 stateful owner session (design §18): open ONE connection for a
+   * WP09 stateful owner session: open ONE connection for a
    * resource owner and hand back a handle whose calls reuse it. The default
    * per-call path is untouched; this seam exists for owners that must keep a
    * driver process alive across calls (the browser-use MCP provider). The
@@ -1450,7 +1450,7 @@ export interface McpFeatureSupport {
 }
 
 /**
- * Structured runtime capability statement (R08.6). The authority for what
+ * Structured runtime capability statement. The authority for what
  * this process serves is the set of protocol operations McpClientRuntime
  * actually implements — the statement DERIVES from that surface, so a
  * feature is declared supported only when its operation family exists in

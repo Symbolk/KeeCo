@@ -421,7 +421,7 @@ beforeAll(async () => {
     pluginInstallationIds.add(row.installation.id);
     if (key === 'projects') projectsItemId = row.installation.id;
   }
-  const generic = (await get('/api/v1/account/capability-authorizations')).json()
+  const generic = (await get('/api/v1/account/permission-activity')).json()
     .capabilities as Permission[];
   const discovery = generic.find((item) => item.id === 'tools.load');
   expect(discovery).toBeDefined();

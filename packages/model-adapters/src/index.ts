@@ -14,8 +14,8 @@ export {
  * reasoning/file state stays on native routes. Historical ModelClient bindings
  * retain their sealed provider and route identity.
  *
- * Failures stay public-safe (R02): no raw bodies, credentials, or redirect
- * targets. Truncated/refused completions are errors (R06). Transcript replay
+ * Failures stay public-safe: no raw bodies, credentials, or redirect
+ * targets. Truncated/refused completions are errors. Transcript replay
  * consumes P02 v2 `toolCalls[]` verbatim.
  */
 

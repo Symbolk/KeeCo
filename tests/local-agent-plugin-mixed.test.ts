@@ -312,7 +312,7 @@ server.setRequestHandler('tools/call',async(request)=>{appendFileSync(join(proce
       )
     ).data;
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity'))
       .capabilities;
     expect(capabilities).toContainEqual(
       expect.objectContaining({

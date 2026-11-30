@@ -5,7 +5,7 @@ import type {
 } from './channel-binding.js';
 
 /**
- * PostgreSQL-backed enterprise tenant reader (P19 batch 44) — the
+ * PostgreSQL-backed enterprise tenant reader — the
  * EnabledEnterpriseTenantReader half of the enterprise org-auth channel
  * plane, over the existing enterprise_auth_settings table (0059; no new
  * migration).

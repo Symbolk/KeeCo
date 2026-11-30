@@ -368,7 +368,7 @@ describe('personal-local run store (SQLite owner)', () => {
       // waiver the canonical contract suite uses); the default on_demand
       // policy would otherwise hold the call pending and consume its outbox
       // row instead of dispatching it.
-      approvalWaiver: 'persistent-grant',
+      approvalWaiver: 'resource-authorized',
       now: T0
     });
     if (created.outcome !== 'created') throw new Error(created.reason);
@@ -422,7 +422,7 @@ describe('personal-local run store (SQLite owner)', () => {
       deadlineAt: null,
       // Same pre-authorized waiver as call_unknown above (canonical
       // tests/agent-runtime.test.ts recovery case).
-      approvalWaiver: 'persistent-grant',
+      approvalWaiver: 'resource-authorized',
       now: T0
     });
     if (created.outcome !== 'created') throw new Error(created.reason);

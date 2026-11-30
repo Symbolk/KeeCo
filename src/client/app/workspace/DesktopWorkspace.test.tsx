@@ -331,6 +331,20 @@ it('keeps the sending conversation visible while the new session opens in the ba
 });
 
 describe('unified application shell', () => {
+  it.each(['web', 'application'] as const)('uses the shared home layout on %s', async (surface) => {
+    state.user.productSurface = surface;
+    setup();
+    const home = await screen.findByText('统一首页');
+    const shell = home.closest('.unified-workspace.sess-root');
+    expect(shell?.querySelector('.workspace-rail')).toBe(
+      screen.getByRole('navigation', { name: '主导航' })
+    );
+    expect(shell?.querySelector('.sess-history')).toBe(
+      await screen.findByRole('navigation', { name: '会话历史' })
+    );
+    expect(shell?.querySelector('.sess-main .unified-surface-content')?.contains(home)).toBe(true);
+  });
+
   it('opens capability management directly from the rail', async () => {
     const router = setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
@@ -360,14 +374,14 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
     for (const name of ['记忆', '智能体中心', '系统设置', '授权'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
-    expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();
+    expect(within(rail).getByRole('button', { name: '应用菜单' })).toBeTruthy();
   });
 
   it('opens settings from the account menu and closes the menu after navigation', async () => {
     const router = setup();
-    const trigger = screen.getByRole('button', { name: '账户菜单' });
+    const trigger = screen.getByRole('button', { name: '应用菜单' });
     fireEvent.click(trigger);
-    const menu = await screen.findByRole('menu', { name: '账户菜单' });
+    const menu = await screen.findByRole('menu', { name: '应用菜单' });
     fireEvent.click(within(menu).getByRole('menuitem', { name: '设置' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -406,10 +420,10 @@ describe('unified application shell', () => {
 
   it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {
     setup();
-    const trigger = screen.getByRole('button', { name: '账户菜单' });
+    const trigger = screen.getByRole('button', { name: '应用菜单' });
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    const menu = await screen.findByRole('menu', { name: '账户菜单' });
+    const menu = await screen.findByRole('menu', { name: '应用菜单' });
     const items = within(menu).getAllByRole('menuitem');
     await waitFor(() => expect(document.activeElement).toBe(items[0]));
     fireEvent.keyDown(items[0], { key: 'ArrowDown' });
@@ -639,7 +653,8 @@ describe('unified application shell', () => {
       fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
       return screen.getByRole('complementary', { name: '主导航' });
     };
-    fireEvent.click(within(open()).getByRole('link', { name: '设置' }));
+    fireEvent.click(within(open()).getByRole('button', { name: '应用菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
     fireEvent.click(within(open()).getByRole('link', { name: '资料' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
@@ -831,7 +846,8 @@ describe('unified application shell', () => {
     const sidebar = screen.getByRole('complementary', { name: '主导航' });
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(true);
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(sidebar).getByRole('link', { name: '设置' }));
+    fireEvent.click(within(sidebar).getByRole('button', { name: '应用菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });

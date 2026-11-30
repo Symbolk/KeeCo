@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteRunStore } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  SqliteRunStore,
+  type ExecutionPrincipal
+} from '@keeco/agent-runtime';
 import { SqliteLocalOwnerStore } from '@keeco/identity';
 import { SecretsAccess } from '@keeco/secrets';
 import { DOCUMENT_TASK_OPERATIONS } from '@keeco/office/task-policy';
@@ -50,6 +54,14 @@ it('retains independent document decisions across SQLite close and reopen and se
     }));
     const runId = newEntityId(),
       sessionId = newEntityId();
+    const principal: ExecutionPrincipal = {
+      tenantId: owner.tenantId,
+      workspaceId: 'default',
+      subject: { kind: 'user', id: owner.userId },
+      source: 'http-session',
+      delegatedBy: null
+    };
+    const budget = { maxCalls: 30, maxAttemptsPerCall: 1, runDeadlineMs: 600000 };
     let runs = await SqliteRunStore.open(db);
     await runs.submitRun({
       runId,
@@ -60,16 +72,21 @@ it('retains independent document decisions across SQLite close and reopen and se
       idempotencyKey: runId,
       idempotencyDigest: runId,
       prompt: 'Permission transaction test without a model',
-      tools: [],
-      budget: { maxCalls: 30, maxAttemptsPerCall: 1, runDeadlineMs: 600000 },
-      binding: null,
-      principal: {
-        tenantId: owner.tenantId,
-        workspaceId: 'default',
-        subject: { kind: 'user', id: owner.userId },
-        source: 'http-session',
-        delegatedBy: null
-      },
+      tools: ['office.create'],
+      budget,
+      binding: buildExecutionBinding({
+        principal,
+        agent: null,
+        model: null,
+        tools: [
+          { capability: 'office.create', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+        ],
+        skills: [],
+        budget,
+        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+        compilerVersion: '1'
+      }),
+      principal,
       history: null,
       now: new Date()
     });
@@ -156,28 +173,37 @@ it('retains independent document decisions across SQLite close and reopen and se
         expiresAt: new Date(Date.now() + 600000)
       });
       await expect(
-        permissions.remember(
+        permissions.approveTask(
           run,
           callId,
           'a'.repeat(64),
           run.input.principal!,
-          'b'.repeat(64),
-          true
+          'b'.repeat(64)
         )
       ).rejects.toThrow();
       const decisions = await Promise.all(
         [1, 2, 3].map(() =>
-          permissions.remember(
+          permissions.approveTask(
             run,
             callId,
             'a'.repeat(64),
             run.input.principal!,
-            permissionDigest(offer),
-            true
+            permissionDigest(offer)
           )
         )
       );
       expect(decisions.every((decision) => decision.id === decisions[0]!.id)).toBe(true);
+      await expect(
+        permissions.assertCall(run, 'office.create', args, callId)
+      ).resolves.toBeDefined();
+      await expect(
+        permissions.assertCall(
+          run,
+          'office.create',
+          { arguments: { format, title: 'Changed' } },
+          callId
+        )
+      ).rejects.toThrow('capability_permission_denied');
       saved.push({ id: decisions[0]!.id, callId, offerDigest: permissionDigest(offer), args });
     }
     expect(new Set(saved.map((decision) => decision.id)).size).toBe(6);
@@ -199,26 +225,24 @@ it('retains independent document decisions across SQLite close and reopen and se
     for (const decision of saved) {
       expect(
         (
-          await permissions.remember(
+          await permissions.approveTask(
             run,
             decision.callId,
             'a'.repeat(64),
             run.input.principal!,
-            decision.offerDigest,
-            true
+            decision.offerDigest
           )
         ).id
       ).toBe(decision.id);
     }
     const first = saved[0]!;
     await storage.officeTasks.revoke(first.id, (await permissions.identity(owner.userId)).contexts);
-    await permissions.remember(
+    await permissions.approveTask(
       run,
       first.callId,
       'a'.repeat(64),
       run.input.principal!,
-      first.offerDigest,
-      true
+      first.offerDigest
     );
     const remaining = await storage.officeTasks.grants(runId, 'builtin:assistant');
     expect(

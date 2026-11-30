@@ -148,7 +148,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
         // Serialized on purpose: the statement must carry no caller `Date`
         // object. `updated_at` is the sync watermark and is stamped by
         // `now()`; keeping the application clock out of the parameter list
-        // makes that the only clock value bound to the row (S16).
+        // makes that the only clock value bound to the row.
         record.createdAt.toISOString(),
         record.deletedAt,
         record.recoveryPolicy ?? null,
@@ -247,7 +247,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       deletedAt?: Date | null;
     },
     // Kept for the shared store port; this host stamps `updated_at` from the
-    // database clock (S16).
+    // database clock.
     _now: Date
   ): Promise<boolean> {
     const current = await this.get(tenantId, id);

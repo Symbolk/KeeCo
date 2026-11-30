@@ -9,7 +9,7 @@ import {
 } from '@keeco/document/portable';
 
 /**
- * Human review scopes (P14-5b), ported from runtime/review_scope.go. A scope
+ * Human review scopes, ported from runtime/review_scope.go. A scope
  * is supplied by the trusted host from its sealed user request — never from a
  * model's tool arguments — and can only narrow normal actor access.
  */

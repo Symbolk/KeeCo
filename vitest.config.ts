@@ -142,7 +142,6 @@ const SERIAL_FILES = [
   'tests/whiteboard-native-declarations.test.ts',
   'tests/whiteboard-native-model-consumption.test.ts',
   'tests/whiteboard-publication-lifecycle.test.ts',
-  'tests/zz-sse-diag.test.ts',
   // local/isolated suite names that overlap the host-boot set
   'tests/**/*local*.test.ts',
   'tests/**/*isolated*.test.ts',

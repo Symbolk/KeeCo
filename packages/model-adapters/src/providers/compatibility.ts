@@ -9,6 +9,30 @@ const SOPHNET_CLAUDE_CHAT = new Set([
   'claude-sonnet-4-6'
 ]);
 
+const DEEPSEEK_THINKING_MODELS = new Set([
+  'deepseek-reasoner',
+  'deepseek-flash',
+  'deepseek-flash-1017',
+  'deepseek-v4-flash',
+  'deepseek-v4-flash-0731',
+  'deepseek-v4-pro',
+  'deepseek-v4-pro-0813'
+]);
+
+/** Compatible servers may use the same field for replay-only data. Trust the actual endpoint. */
+export function publishesChatReasoning(url: URL, model: string): boolean {
+  if (url.username || url.password) return false;
+  const id = model.toLowerCase();
+  const endpoint = url.origin + url.pathname;
+  if (endpoint === 'https://api.deepseek.com/v1/chat/completions')
+    return DEEPSEEK_THINKING_MODELS.has(id);
+  return (
+    (endpoint === 'https://api.sophnet.com/v1/chat/completions' ||
+      endpoint === 'https://www.sophnet.com/api/open-apis/v1/chat/completions') &&
+    DEEPSEEK_THINKING_MODELS.has(id.replace(/^sophnet\//, ''))
+  );
+}
+
 /** Supplier-specific wire encoding, after protocol validation and model resolution.
  * Sophnet's Claude Chat shim accepts tools but drops OpenAI tool history. Its
  * content-block form preserves tool identity and results (live verified 2026-10-13).

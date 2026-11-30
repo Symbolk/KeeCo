@@ -218,11 +218,21 @@ export function StandardPluginManagement({
           </h2>
         )}
       {state.isError && (
-        <StatusNotice as="p" tone="warning" role="alert">
-          {interfaceCopy('无法确认最新安装状态。已有内容已保留，请刷新后继续。')}{' '}
-          <Button type="text" onClick={() => void state.refetch()}>
-            {interfaceCopy('刷新')}
-          </Button>
+        <StatusNotice
+          as="div"
+          tone="warning"
+          role="alert"
+          actions={
+            <Button
+              variant="outlined"
+              icon={<RotateCw size={16} />}
+              onClick={() => void state.refetch()}
+            >
+              {interfaceCopy('刷新')}
+            </Button>
+          }
+        >
+          {interfaceCopy('无法确认最新安装状态。已有内容已保留，请刷新后继续。')}
         </StatusNotice>
       )}
       {state.data.installations
@@ -314,8 +324,7 @@ export function StandardPluginManagement({
           );
           const remove = !hideRemove && removablePlugin(row) && (
             <ConfirmActionButton
-              type={connectionOnly && !registrySettings ? 'primary' : inHeader ? 'default' : 'text'}
-              variant={registrySettings || inHeader ? 'outlined' : undefined}
+              variant="outlined"
               icon={inHeader ? <Trash2 size={16} aria-hidden /> : undefined}
               aria-label={inHeader ? removeLabel : undefined}
               className={connectionOnly ? 'mcp-remove-connector-button' : undefined}

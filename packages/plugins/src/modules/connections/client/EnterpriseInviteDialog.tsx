@@ -122,12 +122,12 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
             ) : (
               <p>{interfaceCopy('请使用 HTTPS 地址打开企业邀请。')}</p>
             )}
-            <p>{interfaceCopy('使用自己的账号加入，等待企业审核。')}</p>
+            <p>{interfaceCopy('对方申请加入后，由企业审核。')}</p>
             <p>
               {interfaceCopy('有效至')} {new Date(invitation.expiresAt).toLocaleString()}
             </p>
             <Button
-              type="text"
+              variant="outlined"
               disabled={!link}
               onClick={async () => {
                 const ok = await copyTextToClipboard(link);
@@ -140,10 +140,12 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
           </>
         ) : (
           <>
-            <StatusNotice as="p" tone={expired ? 'warning' : 'info'} role="status">
-              {interfaceCopy(expired ? '邀请已过期' : '')}
-            </StatusNotice>
-            <Button type="text" onClick={() => void issue()}>
+            {expired && (
+              <StatusNotice as="p" tone="warning" role="status">
+                {interfaceCopy('邀请已过期')}
+              </StatusNotice>
+            )}
+            <Button type="primary" onClick={() => void issue()}>
               {interfaceCopy('重新生成')}
             </Button>
           </>

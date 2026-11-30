@@ -310,7 +310,7 @@ function DeferredModalFallback({
 }
 
 /**
- * Legacy display-only fallback (T1): avatars picked before server-side
+ * Legacy display-only fallback: avatars picked before server-side
  * identity landed live in localStorage as data URLs. The server value
  * always wins; the legacy value shows only while the server row is empty.
  * Nothing writes these keys anymore — new picks persist through the
@@ -328,7 +328,7 @@ function readStoredAvatar(agentId?: string) {
 }
 
 /**
- * Resolves a server-side avatar reference to a display URL (T1). Static
+ * Resolves a server-side avatar reference to a display URL. Static
  * library paths render directly; `attachment:<id>` refs must go through the
  * authenticated blob transport — pointing <img src> at the download URL
  * drops the auth headers, so it never loads.
@@ -417,7 +417,7 @@ type AuthoringSurface = 'conversation' | 'canvas';
 export type WorkbenchKind = 'studio' | 'workflow';
 type RuntimeAction = 'debug' | 'release';
 type AuthoringSpec = AgentSpec | WorkflowSpec;
-/** Post-save agent projection (T1) rides along on the agent draft path only. */
+/** Post-save agent projection rides along on the agent draft path only. */
 type SavedDraft = { spec: AuthoringSpec; digest: string; version: number; agent?: Agent };
 type WorkbenchTarget =
   { kind: 'agent'; agentId: string } | { kind: 'workflow'; workflowId: string };
@@ -2822,7 +2822,7 @@ function AuthoringWorkbench({
   }
 
   /**
-   * Debug-snapshot plugin selections (T2): the same live-catalog picker output
+   * Debug-snapshot plugin selections: the same live-catalog picker output
    * publish uses, rebuilt at snapshot time so a stale catalog never seals a
    * superseded provider. Publish-only drafts without plugin bindings skip it.
    */

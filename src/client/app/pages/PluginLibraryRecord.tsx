@@ -23,6 +23,7 @@ import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
+  PluginDetailSectionView,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -209,10 +210,25 @@ export function PluginLibraryRecord({
     !detail.handlesDeclaredAccess && !hasOperationGrants && declaredAccess.length === 0
       ? (pkg.declaredPermissions ?? [])
       : [];
-  const connectionAndAccess = (accounts ||
-    hasOperationGrants ||
-    declaredAccess.length > 0 ||
-    declaredPermissionList.length > 0) && (
+  const permissionOperations = [
+    ...declaredAccess,
+    ...declaredPermissionList,
+    ...(hasOperationGrants
+      ? protectedTools.map((capability) => ({
+          id: capability.id,
+          title: capability.title,
+          content: (
+            <DeclaredOperationGrant
+              key={enabled.installation.id + pkg.digest + capability.id}
+              pkg={pkg}
+              installationId={enabled.installation.id}
+              capability={capability}
+            />
+          )
+        }))
+      : [])
+  ];
+  const connectionAndAccess = (accounts || permissionOperations.length > 0) && (
     <div
       className="plugin-access-section"
       key={JSON.stringify([
@@ -223,28 +239,20 @@ export function PluginLibraryRecord({
       ])}
     >
       {accounts}
-      {(hasOperationGrants || declaredAccess.length > 0 || declaredPermissionList.length > 0) && (
+      {permissionOperations.length > 0 && (
         <PluginAccessPanel
           title={detail.accessTitle ?? copy('操作授权')}
           action={copy(hasOperationGrants ? '管理权限' : '查看权限')}
         >
-          {declaredAccess.length > 0 && <PluginOperationList operations={declaredAccess} />}
-          {declaredPermissionList.length > 0 && (
-            <PluginOperationList operations={declaredPermissionList} />
-          )}
-          {hasOperationGrants &&
-            protectedTools.map((cap) => (
-              <DeclaredOperationGrant
-                key={enabled.installation.id + pkg.digest + cap.id}
-                pkg={pkg}
-                installationId={enabled.installation.id}
-                capability={cap}
-              />
-            ))}
+          <PluginOperationList operations={permissionOperations} />
         </PluginAccessPanel>
       )}
     </div>
   );
+  const accessAfterEntry = !management && !accountPage && !!detail.leadingSections?.length;
+  if (accessAfterEntry && connectionAndAccess) {
+    sections.push({ key: 'access', children: connectionAndAccess });
+  }
   const setupNotice = pkg.hostRequirement && (
     <p>{copy('请在具备此插件运行能力的 KeeCo 桌面端启用。')}</p>
   );
@@ -402,6 +410,7 @@ export function PluginLibraryRecord({
   const featureRows = features.filter(
     (f) => localText(f.name, language) !== name || localText(f.summary, language) !== summary
   );
+  if (!detail.accountLayout) sections.push(...(detail.sections ?? []));
   const packageDocs = pluginUsageFiles(pkg.documentationFiles ?? []).filter(
     (file) =>
       !/^(?:en\/)?(?:skills|agents|workflows)\//.test(file.path) &&
@@ -412,6 +421,7 @@ export function PluginLibraryRecord({
     sections.push({
       key: 'documentation',
       label: copy('插件文档'),
+      collapsible: true,
       children: (
         <PluginDocumentation presentation="reading" files={packageDocs} documentTitle={name} />
       )
@@ -432,7 +442,6 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (!detail.accountLayout) sections.push(...(detail.sections ?? []));
   if (pkg.contents?.templateLibrary && !sections.some((section) => section.key === 'templates')) {
     sections.push({
       key: 'templates',
@@ -469,12 +478,11 @@ export function PluginLibraryRecord({
         requestAnimationFrame(() => moreButton.current?.focus({ preventScroll: true }));
       }}
     >
-      {secondarySections.map((section) => (
-        <section key={section.key} className="plugin-detail-section">
-          {section.label && <h2>{section.label}</h2>}
-          {section.children}
-        </section>
-      ))}
+      <div className="plugin-detail-supplementary">
+        {secondarySections.map((section) => (
+          <PluginDetailSectionView key={section.key} section={section} />
+        ))}
+      </div>
     </Modal>
   );
   const openDetails = () =>
@@ -560,7 +568,7 @@ export function PluginLibraryRecord({
           }
           sections={primarySections}
         >
-          {connectionAndAccess}
+          {!accessAfterEntry && connectionAndAccess}
           {showDetails && hasSupplementarySections && detailSections}
           {installControls}
           {detail.body}

@@ -259,6 +259,10 @@ async function checkBackend(report, resources) {
 }
 
 async function checkClient(report, resources) {
+  for (const page of ['app.html', 'app/changelog.html']) {
+    const present = await exists(join(resources, 'dist', 'documentation', page));
+    record(report, 'documentation-' + page, present ? 'pass' : 'fail', page);
+  }
   const index = join(resources, 'dist', 'client', 'index.html');
   if (!(await exists(index))) {
     record(report, 'client', 'fail', `missing built client at ${index}`);

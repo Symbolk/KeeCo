@@ -26,11 +26,11 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { activateAction, makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP06 live lanes (design §12.1) — the transport-neutral session + frame hub
+ * WP06 live lanes — the transport-neutral session + frame hub
  * behind the WSS route: watch admission from an HTTP-negotiated ticket, the
  * A27 resume marker, ack/backpressure with keep-latest drops, the control
  * lane's CAS boundary as requestKey-correlated results, proactive fence-move
- * disconnect (§13.4), and protocol-violation closes.
+ * disconnect, and protocol-violation closes.
  */
 
 const ACCOUNT_A = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8293';
@@ -109,7 +109,7 @@ async function setup() {
   const control = new ControlChannel(store, executor, transforms);
   const provisioned = await resources.provision({
     scope: testScope(),
-    // The client-port tests bind ACCOUNT_A (A11): the resource must be theirs.
+    // The client-port tests bind ACCOUNT_A: the resource must be theirs.
     ownerSubjectId: ACCOUNT_A,
     spec: makeSpec(),
     exclusivityKey: null

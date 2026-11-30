@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+// eslint-disable-next-line no-restricted-imports -- The suffix fits the input line box, which is smaller than a shared action.
 import { Button, Input, type InputProps, type InputRef } from 'antd';
 import { Search } from 'lucide-react';
 import { createContext, useContext, type Ref } from 'react';

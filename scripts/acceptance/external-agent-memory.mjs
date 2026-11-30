@@ -135,13 +135,9 @@ try {
       (await request(`/api/v1/external-agents/${provider}/setup/check`, {})).authentication,
       provider === 'claude-code' ? 'configured' : 'signed-in'
     );
-    const capabilities = await request('/api/v1/account/capability-authorizations');
-    const cap = capabilities.capabilities.find((x) => x.id === `external.${provider}.run`);
-    await request('/api/v1/account/capability-settings', {
-      capability: cap.id,
-      enabled: true,
-      revision: cap.settingsRevision
-    });
+    const access = `/api/v1/external-agents/${provider}/enabled`;
+    const { revision } = await request(access);
+    await request(access, { enabled: true, revision });
   }
   const page = await context.newPage();
   page.setDefaultTimeout(15000);

@@ -3,10 +3,10 @@ import type { LoginDeviceMetadata } from './login-devices.js';
 /**
  * Device trust port (B batch, EC-03b/EC-04 identity side).
  *
- * The thin connection plugin and the /api/v1 pairing routes (A01) call this
+ * The thin connection plugin and the /api/v1 pairing routes call this
  * port; identity owns the trust decisions. Every method derives the acting
  * account from PRESENTED proof — a session token, an invitation code, or a
- * device key — never from a caller-supplied accountId (I07). An invitation
+ * device key — never from a caller-supplied accountId. An invitation
  * only ever binds a device row to the INVITING account: it grants no session,
  * no credential copy, and no management right over the issuer's other devices
  * (I12), and binding a new device never touches other devices' sessions
@@ -88,7 +88,7 @@ export interface PairingInvitationIssued {
 }
 
 export interface PairingConsumed {
-  /** The inviting account — the new device joins THIS accountId (I03). */
+  /** The inviting account — the new device joins THIS accountId. */
   accountId: string;
   deviceId: string;
   generation: number;
@@ -168,7 +168,7 @@ export interface DeviceTrustPort {
    * Consume an invitation with a device key the NEW device generated locally.
    * Burns one attempt first (committed independently), then binds the device
    * atomically — a failed bind leaves the invitation unconsumed but one
-   * attempt poorer, so repeated hostile confirmations exhaust it (H07).
+   * attempt poorer, so repeated hostile confirmations exhaust it.
    */
   consumePairingInvitation(input: {
     code: string;
@@ -176,7 +176,7 @@ export interface DeviceTrustPort {
     metadata: LoginDeviceMetadata;
     /**
      * Self-reported base URL of the CONSUMING device (batch 8 ruling (b)):
-     * validated before the attempt burn (H07) and learned as
+     * validated before the attempt burn and learned as
      * source='pairing' exactly once with the identity it creates — the
      * issuer's endpoint registry learns where the new device lives.
      */
@@ -184,7 +184,7 @@ export interface DeviceTrustPort {
   }): Promise<PairingConsumed>;
 
   /** Retire the authenticated device's active credential and issue the next
-   * generation. Sessions and other devices are untouched (I15). */
+   * generation. Sessions and other devices are untouched. */
   rotateDeviceCredential(input: {
     token: string;
     nextDeviceKey: string;
@@ -207,7 +207,7 @@ export interface DeviceTrustPort {
   }): Promise<DeviceCredentialRotated>;
 
   /** Credential facts for gates: eligibility, offline hard deadline, binding.
-   * Unknown keys resolve to null — no existence leak (I07). */
+   * Unknown keys resolve to null — no existence leak. */
   deviceCredentialStatus(input: { deviceKey: string }): Promise<DeviceCredentialStatus | null>;
 
   /** Short connection lease for the thin transport plugin (PG 0242 parity). */
@@ -229,7 +229,7 @@ export interface DeviceTrustPort {
   /**
    * Operator-facing learn/clear of a device's endpoint (the setDeviceEndpoint
    * half of the registry). The acting account comes from the presented token
-   * and the device must belong to it (I07) — a foreign device is
+   * and the device must belong to it — a foreign device is
    * indistinguishable from a missing one. `baseUrl: null` forgets. Credential
    * rotation deliberately never touches endpoints: rotating is the SAME
    * device continuing, not a new identity.
@@ -256,7 +256,7 @@ export interface DeviceEndpoint {
 /**
  * Composition-side read of the device endpoint registry (A04 initiator's
  * `device:<id>` scope). Deliberately NOT on DeviceTrustPort: that port's
- * contract derives every decision from PRESENTED proof (I07), while this is
+ * contract derives every decision from PRESENTED proof, while this is
  * a trusted-directory lookup by id — the same split as the catalog account
  * resolver. The null contract is total: unpaired device, blocked (revoked),
  * every credential generation past its offline hard deadline, or nothing
@@ -315,7 +315,7 @@ export interface OutboundTargetCredential {
  * hard deadline has passed (the row stays on disk — a rotation can still
  * recover it), and null means nothing is registered toward that target at
  * all. Expiry is judged against floored effective time HERE, so a rolled
- * -back clock can never revive a deadline (H14) and no adapter re-derives
+ * -back clock can never revive a deadline and no adapter re-derives
  * it inconsistently.
  */
 export type OutboundCredentialLookup =

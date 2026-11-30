@@ -404,14 +404,6 @@ const personalApplications: DesktopMenuApplication[] = [
         path: '/profile/devices',
         accountOnly: true,
         aliases: ['设备管理', '主设备', '在线设备']
-      },
-      {
-        id: 'downloads',
-        get label() {
-          return interfaceCopy('下载应用');
-        },
-        path: '/profile/downloads',
-        aliases: ['客户端', '安装包', 'Windows', 'macOS']
       }
     ]
   }

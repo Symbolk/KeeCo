@@ -5,7 +5,7 @@
  * exposes. Same discipline as the browser family: authority facts from the
  * ledger-backed source, facts re-checked at dequeue and publish, actions
  * through the operation ledger, media through the owner-scoped attachment
- * port. Form-factor independent by construction (design §3.1).
+ * port. Form-factor independent by construction.
  *
  * Minimal-slice scope (honest boundaries, recorded 2026-10-16):
  * - No attach/enterprise overlay: every computer resource is an isolated

@@ -8,14 +8,14 @@ import {
 } from '@keeco/plugins/knowledge';
 
 /**
- * Knowledge REST surface (P16 batch 4), ported from the legacy Go
+ * Knowledge REST surface, ported from the legacy Go
  * `knowledge/transport/http/handler.go`. Both roots expose the full endpoint
  * set; they differ only in list scope (legacy ListTenant/ListSelf):
  * - `POST /api/v1/knowledge/query`      — shared bases (scope tenant)
  * - `POST /api/self/v1/knowledge/query` — the caller's own bases (scope self)
  * Documents and chunks live in the retrieval engine; the platform proxies
  * editor operations over these endpoints. The legacy requirePerm
- * resource-operation port is not published yet (P01); the actor's permission
+ * resource-operation port is not published yet; the actor's permission
  * set comes from the interim catalog-admin mapping in app.ts.
  */
 

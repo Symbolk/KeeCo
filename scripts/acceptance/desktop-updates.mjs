@@ -122,15 +122,14 @@ try {
       });
     });
     await web.goto(`${status.backend.origin}/download`);
-    await web.getByRole('button', { name: 'macOS 客户端', exact: true }).waitFor();
+    await web.getByRole('heading', { name: 'macOS 客户端', exact: true }).waitFor();
     const setup = web.getByRole('dialog');
     await setup.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
     if (await setup.isVisible()) await setup.getByRole('button', { name: /关闭|close/i }).click();
-    await web.getByRole('button', { name: 'macOS 客户端', exact: true }).click();
-    await web.getByRole('link', { name: 'Apple 芯片', exact: true }).waitFor();
+    await web.getByRole('link', { name: '下载 macOS Apple 芯片', exact: true }).waitFor();
     const links = await web
       .locator('.desktop-downloads-card')
-      .filter({ has: web.getByRole('button', { name: 'macOS 客户端', exact: true }) })
+      .filter({ has: web.getByRole('heading', { name: 'macOS 客户端', exact: true }) })
       .locator('a.desktop-downloads-link')
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('href')));
     assert.ok(links.length >= 1);
@@ -210,10 +209,9 @@ try {
     await webSetup.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
     if (await webSetup.isVisible())
       await webSetup.getByRole('button', { name: /关闭|close/i }).click();
-    await web.getByRole('button', { name: 'macOS 客户端', exact: true }).click();
     await web
       .getByRole('link', {
-        name: process.arch === 'arm64' ? 'Apple 芯片' : 'Intel 芯片',
+        name: process.arch === 'arm64' ? '下载 macOS Apple 芯片' : '下载 macOS Intel 芯片',
         exact: true
       })
       .waitFor();

@@ -14,7 +14,7 @@ import {
 } from '@keeco/plugins/agents';
 
 /**
- * Agent authoring REST surface (P12a batch 3). Path/method/body shapes follow
+ * Agent authoring REST surface. Path/method/body shapes follow
  * the legacy frontend contract (`agentLifecycle.ts`): queries are GET with
  * `?agentId=`, mutations are POST (…/update, …/pin). Session-guarded and
  * tenant-scoped — authoring is a member capability, no admin role. Digests

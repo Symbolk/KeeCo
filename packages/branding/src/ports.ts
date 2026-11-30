@@ -1,7 +1,7 @@
 import type { Asset, AssetMetadata, AssetSlot, Profile } from './types.js';
 
 /**
- * Consumer-owned ports for the Branding service (P21a), ported from the
+ * Consumer-owned ports for the Branding service, ported from the
  * legacy `branding/service/ports.go`. All mutation ports are optional at
  * construction, but a missing dependency is never treated as success: manage
  * paths answer unavailable instead of silently saving.

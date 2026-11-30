@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import type { ModelProtocol, ProviderProtocolCheckEvidence, ProviderView } from '@keeco/shared/api';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  providersApi,
+  type ModelProtocol,
+  type ProviderProtocolCheckEvidence,
+  type ProviderView
+} from '@keeco/shared/api';
 import { buildProviderMutation, latestProtocolCheck, protocolCheckState } from './EndpointsPage';
 import {
   providerCreateSchema,
@@ -40,6 +45,38 @@ const check = (
 });
 
 describe('supplier page boundaries', () => {
+  it('uses the saved provider ID from the create and update responses for batch enablement', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: provider }, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ data: { ...provider, name: 'Updated' } }))
+      .mockResolvedValueOnce(Response.json({ results: [] }));
+    try {
+      const saved = await providersApi.create({
+        name: provider.name,
+        baseUrl: provider.baseUrl,
+        apiKey: 'fixture'
+      });
+      expect(saved.id).toBe(provider.id);
+      const edited = await providersApi.update(saved.id, { name: 'Updated' });
+      expect(edited.name).toBe('Updated');
+      const body = {
+        providerId: edited.id,
+        protocol: 'openai.chat' as const,
+        teamId: 'team-a',
+        upstreamModelIds: ['model-a']
+      };
+      await providersApi.enableModels(provider.tenantId, body);
+      const [url, init] = fetch.mock.calls[2]!;
+      expect(new URL(String(url), 'http://localhost').searchParams.get('enterpriseId')).toBe(
+        provider.tenantId
+      );
+      expect(JSON.parse(String(init?.body))).toEqual(body);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it.each([undefined, 0])('submits unlimited limits accepted by the API (%s)', (limit) => {
     const payload = buildProviderMutation({
       providerKey: 'deepseek',

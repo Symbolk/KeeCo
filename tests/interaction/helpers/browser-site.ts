@@ -216,7 +216,7 @@ export class FakeAuthoritySource implements AuthoritySource {
 
   async currentEpoch(_runId: string): Promise<string> {
     // Ledger discipline: a revocation always moves the epoch — the cache is
-    // only valid while the epoch stands (§13.1).
+    // only valid while the epoch stands.
     return this.revoked ? `${this.epoch}:revoked` : this.epoch;
   }
 }

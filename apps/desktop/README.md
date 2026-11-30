@@ -22,16 +22,18 @@ the desktop product. No separate companion host or Mac TestFlight release is pla
 The retained `mas-dev`/`mas` paths are experimental signing research, not supported
 release channels.
 
-Web users can open **我的 → 应用程序** and choose an operating system and installer,
-or go directly to `/download`. The desktop account menu offers Android and iOS releases. To enable
+Web and desktop users can open **我的 → 应用程序** and choose an operating system and installer,
+or go directly to `/download`. To enable
 downloads, set the optional `downloadPublisher` section in the API's YAML
 configuration and restart the service. This example uses a reserved domain:
 
 ```yaml
 downloadPublisher:
-  origin: https://downloads.example.com
+  origin: https://app.example.com
   channel: beta
   mobilePlatforms: [android, ios]
+  androidApkPath: /downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk
+  iosTestFlightUrl: https://testflight.apple.com/join/EXAMPLE1
 ```
 
 Supply a canonical HTTPS origin with no trailing slash, credentials, path, query
@@ -45,11 +47,23 @@ desktop directory in its `connect-src` directive as well (including the
 optional Nginx or Caddy edge templates). A catalog request failure offers retry and the download
 directory. Without a configured publisher, the page shows downloads as unavailable.
 
-Serve the Android release page at `/downloads/mobile/android/` and the iPhone/iPad
-TestFlight information at `/downloads/mobile/ios/` on that origin. List only
-platforms with an actual published page in `mobilePlatforms`. Omit the field for
-desktop-only distribution. Each enabled mobile card opens its release page and
-includes a QR code for that exact URL. The **应用程序** menu uses the same release pages and QR codes.
+For Android, set `androidApkPath` to the published APK under `/downloads/mobile/android/`
+on the configured origin. Serve the file with `Content-Type: application/vnd.android.package-archive`
+and `Content-Disposition: attachment`. For iPhone and iPad, set `iosTestFlightUrl` to the
+public TestFlight invitation once it opens. The **应用程序** menu and `/download` show these
+mobile targets as QR codes. Desktop installers have direct download buttons for each
+published architecture. A listed platform with no target displays
+**暂未提供**. Omit `mobilePlatforms` for desktop-only distribution.
+
+Configure production and test independently. Each deployment publishes its own installers
+and TestFlight invitation. The Web API advertises the publisher only on its configured
+hostname and port. By default these come from `downloadPublisher.origin`. For a dedicated
+release CDN, set `server.downloadWebOrigin` to the public HTTPS origin of the Web app and
+preserve its `Host` header at the reverse proxy. For example, a test app at
+`https://test.example.com` can use `https://test-downloads.example.com`, while production
+uses `https://app.example.com` and its own files. Leave a platform's target unset until
+that environment has published its build. The personal desktop host uses its local
+`downloadPublisher` configuration.
 
 Update-enabled installed hosts check after startup and every four hours. Only a
 new version shows **下载更新** at the lower left; a click starts differential
@@ -350,11 +364,12 @@ failure, never a silent fallback.
 
 ## Security invariants
 
-- `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`,
-  `webviewTag: false`; the web client is served from one loopback origin.
-- Preload exposes five operations only: status read, status subscription,
-  data-root picker, reveal data root, file-selection tokens. No generic IPC, no
-  shell, no paths, no fetch proxy.
+- `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`; the web
+  client is served from one loopback origin. The main window enables
+  `webviewTag` for the native browser pool; other windows keep it off.
+- Preload exposes one frozen object, `keecoHost`, whose members are an
+  allow-list defined in `apps/desktop/src/preload.cjs`. Nothing else crosses
+  the bridge: no generic IPC, no shell, no paths, no fetch proxy.
 - Every IPC handler checks `event.sender === mainWindow.webContents` and
   `senderFrame.parent === null` and the frame URL's origin.
 - Navigation to another origin is blocked (https links open in the system
@@ -558,13 +573,13 @@ rules are in `MANUAL-ACCEPTANCE.md`; `manual` and `blocked` never count as passe
 
 ## Runtime versions
 
-| Component        | Version                                                     | Verification                                                                  |
-| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Electron         | `44.5.1` (exact)                                            | `electron --version` in the staged app; mismatch is a startup/package failure |
-| electron-builder | `26.17.0` (dev)                                             | build step version, recorded in the release manifest                          |
-| Bundled Node     | official Node 24.x matching `.nvmrc`/`engines` (`>=24 <25`) | `node --version` on the bundled binary; `verify-package.mjs` refuses non-24   |
-| SQLite           | `node:sqlite` from the bundled Node                         | create + `VACUUM INTO` restore drill in `verify-package.mjs`                  |
-| Client build     | existing `src/client` toolchain, unchanged                  | `dist/client/index.html` asset check                                          |
+| Component        | Version                                                     | Verification                                                                                  |
+| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Electron         | exact pin in `apps/desktop/package.json`                    | `electron --version` in the staged app must equal it; a mismatch is a startup/package failure |
+| electron-builder | `26.17.0` (dev)                                             | build step version, recorded in the release manifest                                          |
+| Bundled Node     | official Node 24.x matching `.nvmrc`/`engines` (`>=24 <25`) | `node --version` on the bundled binary; `verify-package.mjs` refuses non-24                   |
+| SQLite           | `node:sqlite` from the bundled Node                         | create + `VACUUM INTO` restore drill in `verify-package.mjs`                                  |
+| Client build     | existing `src/client` toolchain, unchanged                  | `dist/client/index.html` asset check                                                          |
 
 The package manifests and lockfile are authoritative. A version that cannot be
 verified on a platform stays unverified in that platform's acceptance results.

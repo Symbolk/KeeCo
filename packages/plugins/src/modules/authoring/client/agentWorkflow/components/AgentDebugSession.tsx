@@ -29,7 +29,7 @@ export interface AgentDebugSessionProps {
   onReloadModels?: () => void;
   inputState?: SessionAgentDebugConversationProps['inputState'];
   onModelChange?: (modelCatalogId?: string) => Promise<void> | void;
-  /** Live-catalog plugin selections for drafts with plugin bindings (T2). */
+  /** Live-catalog plugin selections for drafts with plugin bindings. */
   resolvePluginSelections?: () => Promise<PluginProviderSelection[]>;
   onClose?: () => void;
   showEvidence?: boolean;

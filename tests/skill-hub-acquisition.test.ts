@@ -18,7 +18,7 @@
  * - use facts: 'applied' requires the pinned revision, duplicate dedupe keys
  *   replay, and acquisitionOfSkill decides hub ownership (null = local).
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {

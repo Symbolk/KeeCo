@@ -6,7 +6,7 @@ import {
 import type { BranchPluginBinding, PublishedAgentResolver } from './retired-collaboration/index.js';
 
 /**
- * Published-agent resolver for the collaboration fan-out (O04) — the
+ * Published-agent resolver for the collaboration fan-out — the
  * transitional test authority's copy (US11 slice (d): moved from
  * `apps/api/src/collaboration-agents.ts` when the API dropped its
  * `@keeco/collaboration` dependency; the in-repo package remains the six

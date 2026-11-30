@@ -25,7 +25,6 @@ export function ConfirmActionButton({
   renderTrigger,
   describeError,
   children,
-  type = 'text',
   disabled,
   loading,
   danger = true,
@@ -48,7 +47,6 @@ export function ConfirmActionButton({
         <Button
           autoInsertSpace={false}
           {...props}
-          type={type}
           danger={danger}
           disabled={disabled}
           loading={loading || pending}

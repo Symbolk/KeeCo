@@ -18,7 +18,7 @@ import {
 } from './types.js';
 
 /**
- * Channel outbound outbox (P15 batch 2), ported from the legacy Go
+ * Channel outbound outbox, ported from the legacy Go
  * `messaging/service/outbound.go`. Sender adapters NEVER retry: the outbox
  * state machine (pending → delivering → sent/dead) owns retry policy and
  * dead-lettering. Payloads are sealed against a row-bound AAD scope so

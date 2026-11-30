@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -11,6 +11,8 @@ import { parseDesktopDownloads as parse } from '../../shared/host/desktopDownloa
 const publisher = {
   origin: 'https://publisher.invalid',
   channel: 'beta' as const,
+  androidApkPath: '/downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk',
+  iosTestFlightUrl: 'https://testflight.apple.com/join/Test1234',
   mobilePlatforms: ['android', 'ios'] as ('android' | 'ios')[]
 };
 const desktopDownloadRoot = rootFor(publisher);
@@ -35,7 +37,7 @@ it('keeps the download route and catalog available inside desktop', async () => 
       </Routes>
     </MemoryRouter>
   );
-  expect(await screen.findByRole('button', { name: 'macOS 客户端' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'macOS 客户端' })).toBeTruthy();
   expect(screen.queryByText('更新设置')).toBeNull();
   expect(fetcher).toHaveBeenCalledOnce();
 });
@@ -62,10 +64,9 @@ it('shows platform titles and direct installer links', async () => {
   }));
   stubCatalog(fetcher);
   render(<DesktopDownloadsPage />);
-  fireEvent.click(await screen.findByRole('button', { name: 'macOS 客户端' }));
-  expect(screen.getByRole('link', { name: 'Apple 芯片' }).getAttribute('href')).toBe(
-    catalog.downloads[0]!.url
-  );
+  expect(
+    (await screen.findByRole('link', { name: '下载 macOS Apple 芯片' })).getAttribute('href')
+  ).toBe(catalog.downloads[0]!.url);
   expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ credentials: 'omit', cache: 'no-store' });
 });
 
@@ -96,7 +97,7 @@ it.each([
   stubCatalog(vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) })));
   render(<DesktopDownloadsPage />);
 
-  await screen.findByRole('button', { name: 'macOS 客户端' });
+  await screen.findByRole('heading', { name: 'macOS 客户端' });
   expect(Boolean(screen.queryByText('当前平台'))).toBe(entry.isDesktopMac);
 });
 
@@ -112,8 +113,7 @@ it('shows a retry and stable download directory on network failure', async () =>
     desktopDownloadRoot
   );
   fireEvent.click(await screen.findByRole('button', { name: '重试' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'macOS 客户端' }));
-  await waitFor(() => expect(screen.getByRole('link', { name: 'Apple 芯片' })).toBeTruthy());
+  expect(await screen.findByRole('link', { name: '下载 macOS Apple 芯片' })).toBeTruthy();
 });
 
 it('rejects executable links outside the public release host and duplicate targets', () => {
@@ -130,40 +130,49 @@ it('rejects executable links outside the public release host and duplicate targe
   expect(() => parseDesktopDownloads({ ...catalog, downloads: [entry, entry] })).toThrow();
 });
 
-it('keeps mobile QR publication pages available when the desktop catalog fails', async () => {
+it('keeps direct APK and TestFlight QR links available when the desktop catalog fails', async () => {
   vi.stubGlobal('keecoHost', undefined);
   stubCatalog(vi.fn().mockRejectedValue(new Error('offline')));
   render(<DesktopDownloadsPage />);
   await screen.findByRole('alert');
-  expect(screen.getAllByText('测试版与安装说明')).toHaveLength(2);
-  for (const [platform, title] of [
-    ['android', 'Android'],
-    ['ios', 'iOS']
-  ]) {
-    const link = screen.getByRole('link', { name: `${title} 发布页` });
-    expect(link.getAttribute('href')).toBe(`${publisher.origin}/downloads/mobile/${platform}/`);
-    expect(link.querySelector('svg, canvas')).toBeTruthy();
+  for (const platform of ['Android', 'iOS']) {
+    const code = screen.getByRole('group', { name: platform + ' 下载二维码' });
+    expect(code.querySelector('.keeco-qr')).toBeTruthy();
+    expect(code.closest('a')).toBeNull();
+    expect(code.textContent).toBe('');
   }
+  expect(within(screen.getByLabelText('手机客户端下载')).queryByRole('link')).toBeNull();
 });
 
-it('opens architecture choices with hover or keyboard and exposes unavailable platforms honestly', async () => {
+it('shows unavailable platforms without a QR code when a publisher only lists release pages', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url) =>
+      url === downloadPublisherPath
+        ? Response.json({
+            publisher: {
+              origin: publisher.origin,
+              channel: 'beta',
+              mobilePlatforms: ['android', 'ios']
+            }
+          })
+        : Response.json(catalog)
+    )
+  );
+  render(<DesktopDownloadsPage />);
+  const mobile = within(await screen.findByLabelText('手机客户端下载'));
+  expect(mobile.getAllByText('暂未提供')).toHaveLength(2);
+  expect(mobile.queryByRole('link')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'macOS 客户端' })).toBeTruthy();
+});
+
+it('shows unavailable desktop platforms without a download action', async () => {
   stubCatalog(vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) })));
   render(<DesktopDownloadsPage />);
-  const mac = await screen.findByRole('button', { name: 'macOS 客户端' });
-  const card = mac.closest('.desktop-downloads-card')!;
-  fireEvent.mouseEnter(card);
-  expect(screen.getByRole('link', { name: 'Apple 芯片' })).toBeTruthy();
-  fireEvent.mouseLeave(card);
-  expect(screen.queryByRole('link', { name: 'Apple 芯片' })).toBeNull();
-  fireEvent.focus(mac);
-  expect(screen.getByRole('link', { name: 'Apple 芯片' })).toBeTruthy();
-  fireEvent.keyDown(mac, { key: 'Escape' });
-  expect(mac.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(screen.getByRole('button', { name: 'Linux 客户端' }));
-  expect(
-    screen.getByRole('button', { name: 'Linux 客户端' }).closest('.desktop-downloads-card')
-      ?.textContent
-  ).toContain('暂未提供');
+  const linux = (await screen.findByRole('heading', { name: 'Linux 客户端' })).closest('article')!;
+  expect(within(linux).getByText('暂未提供')).toBeTruthy();
+  expect(within(linux).queryByRole('link')).toBeNull();
+  expect(within(linux).queryByRole('button')).toBeNull();
 });
 
 it('shows an unavailable state without requesting a catalog or rendering links when unconfigured', async () => {

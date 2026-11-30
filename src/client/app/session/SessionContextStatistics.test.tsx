@@ -73,11 +73,22 @@ describe('session context panel', () => {
     expect(screen.queryByText('0%')).toBeNull();
   });
 
+  it('explains when statistics become available on a new draft without fetching', async () => {
+    const view = render(<SessionContextStatistics sessionId={undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: '上下文统计' }));
+    expect(await screen.findByText('完成一次模型请求后，即可查看上下文构成。')).toBeTruthy();
+    expect(api.getSessionContextStatistics).not.toHaveBeenCalled();
+    view.rerender(<SessionContextStatistics sessionId="s1" />);
+    expect(await screen.findByText('60%')).toBeTruthy();
+    expect(api.getSessionContextStatistics).toHaveBeenCalledWith('s1', expect.any(AbortSignal));
+  });
+
   it('loads only when opened, retries failures, closes with Escape and returns focus', async () => {
     api.getSessionContextStatistics.mockRejectedValueOnce(new Error('offline'));
     render(<SessionContextStatistics sessionId="s1" />);
     expect(api.getSessionContextStatistics).not.toHaveBeenCalled();
     const trigger = screen.getByRole('button', { name: '上下文统计' });
+    expect(trigger.classList.contains('ant-btn-icon-only')).toBe(true);
     fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: '上下文统计' });
     expect(await within(dialog).findByRole('alert')).toBeTruthy();

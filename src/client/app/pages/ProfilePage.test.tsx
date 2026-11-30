@@ -790,22 +790,18 @@ describe('ProfilePage', () => {
       expect(screen.queryByRole('link', { name })).toBeNull();
   });
 
-  it('keeps downloads available for local and connected accounts on Web and desktop', () => {
+  it('omits downloads from local and connected account settings on Web and desktop', () => {
     try {
       vi.stubGlobal('keecoHost', undefined);
       for (const mode of ['cloud', 'local']) {
         connectionMock.mockReturnValue({ data: { mode, connections: [] } });
         const view = renderProfile('/profile');
-        expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
-          '/profile/downloads'
-        );
+        expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
         view.unmount();
       }
       vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
       renderProfile();
-      expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
-        '/profile/downloads'
-      );
+      expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -22,6 +23,8 @@ import { newEntityId } from '@keeco/ids';
 const publisher = {
   origin: 'https://publisher.invalid',
   channel: 'beta',
+  androidApkPath: '/downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk',
+  iosTestFlightUrl: 'https://testflight.apple.com/join/Test1234',
   mobilePlatforms: ['android', 'ios']
 };
 const client = resolve('src/client');
@@ -115,12 +118,8 @@ try {
   ];
   report.realIssuer = true;
   report.legacyBytes = Buffer.byteLength(peer);
-  const swift = join(fixture, 'decode.swift');
+  const swift = fileURLToPath(new URL('../lib/decode-qr.swift', import.meta.url));
   const decoder = join(fixture, 'decode');
-  await writeFile(
-    swift,
-    `import Foundation\nimport Vision\nlet request = VNDetectBarcodesRequest()\nrequest.symbologies = [.qr]\ntry VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.arguments[1])).perform([request])\nlet values = (request.results ?? []).compactMap { $0.payloadStringValue }\nFileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: values))\n`
-  );
   execFileSync('swiftc', [swift, '-o', decoder]);
   const entry = join(fixture, 'entry.tsx');
   await writeFile(
@@ -238,10 +237,7 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
           view === 'peer'
             ? [displayedPeerCode]
             : view === 'downloads'
-              ? [
-                  `${publisher.origin}/downloads/mobile/android/`,
-                  `${publisher.origin}/downloads/mobile/ios/`
-                ]
+              ? [publisher.origin + publisher.androidApkPath, publisher.iosTestFlightUrl]
               : view === 'account'
                 ? [accountValue]
                 : view === 'enterprise'

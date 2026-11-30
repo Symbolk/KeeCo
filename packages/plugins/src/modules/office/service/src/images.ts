@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 
 /**
- * Approved image validation (P14-5b). Production budgets: PNG/JPEG only,
+ * Approved image validation. Production budgets: PNG/JPEG only,
  * side length <= 16384, pixels <= 16,000,000, and a FULL decode (PNG includes
  * IDAT CRC checking via pngjs; jpeg-js runs with tolerant:false) so a lying
  * header cannot smuggle undecodable bytes. Dimension pre-checks run before

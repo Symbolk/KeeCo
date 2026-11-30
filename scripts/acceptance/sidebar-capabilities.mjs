@@ -83,8 +83,7 @@ try {
   const entries = [
     ['插件', '/market/plugins'],
     ['技能', '/market/skills'],
-    ['连接器', '/profile/connections'],
-    ['能力与授权', '/authorizations']
+    ['连接器', '/profile/connections']
   ];
   await page.goto(origin + '/');
   for (const [name, path] of entries) {
@@ -95,8 +94,8 @@ try {
     await page.waitForURL(origin + path);
     await page
       .getByRole('heading', {
-        name: name === '能力与授权' ? /授权/ : name,
-        exact: name !== '能力与授权',
+        name,
+        exact: true,
         level: 1
       })
       .waitFor();
@@ -105,19 +104,14 @@ try {
     report.checks.push(`desktop direct ${name}`);
     await page.screenshot({ path: join(evidence, `desktop-${path.split('/').at(-1)}.png`) });
   }
-  // Retained authorization filters survive a trip to connectors.
-  const search = page.getByRole('textbox').first();
-  await search.fill('browser');
-  await page
-    .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('link', { name: '连接器', exact: true })
-    .click();
-  await page
-    .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('link', { name: '能力与授权', exact: true })
-    .click();
-  assert.equal(await search.inputValue(), 'browser');
-  report.checks.push('authorization filter retained');
+  await page.goto(origin + '/session');
+  await page.getByRole('button', { name: '选择执行权限' }).click();
+  await page.getByRole('link', { name: '查看授权记录' }).click();
+  await page.waitForURL(origin + '/permission-control');
+  await page.getByRole('tab', { name: '生效中的授权', exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await page.waitForURL(origin + '/session');
+  report.checks.push('session permission menu opens records and returns to the session');
   await page.goto(origin + '/settings');
   const settings = page.getByRole('navigation', { name: '设置分类' });
   await settings.waitFor();
@@ -129,14 +123,14 @@ try {
     await page.getByRole('button', { name: '展开导航', exact: true }).click();
     const link = page
       .getByRole('navigation', { name: '应用', exact: true })
-      .getByRole('link', { name: name === '能力与授权' ? '授权' : name, exact: true });
+      .getByRole('link', { name, exact: true });
     await link.focus();
     await page.keyboard.press('Enter');
     await page.waitForURL(origin + path);
     await page
       .getByRole('heading', {
-        name: name === '能力与授权' ? /授权/ : name,
-        exact: name !== '能力与授权',
+        name,
+        exact: true,
         level: 1
       })
       .waitFor();

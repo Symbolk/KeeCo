@@ -73,7 +73,7 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     case 'data_project_files_unavailable':
       return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');
     case 'capability_permission_denied':
-      return interfaceCopy('当前授权不允许此操作。请检查对应能力及资源的授权设置。');
+      return interfaceCopy('此操作未通过权限检查。请核对资源访问权限和会话审批设置。');
     case '此文档或来源文件权限已关闭。':
       return interfaceCopy(
         '文档或来源文件的授权校验未通过。请先查看文档当前状态，避免重复创建或重复写入。'

@@ -262,11 +262,13 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
 export interface ProviderJsonResult {
   kind: 'json';
   body: Record<string, unknown>;
+  publishedChatReasoning?: true;
 }
 
 export interface ProviderStreamResult {
   kind: 'stream';
   liveToolDeclarations: boolean;
+  publishedChatReasoning?: true;
   response: Response;
   signal: AbortSignal;
   /** Call only after the protocol parser emits valid content. */
@@ -316,6 +318,7 @@ async function send(
   const { signal, timeout } = deadline;
   let response: Response;
   let liveToolDeclarations = !input.dispatch;
+  let publishedChatReasoning: true | undefined;
   try {
     if (input.dispatch) {
       if (!input.protocol) throw new Error('model_protocol_required');
@@ -331,6 +334,7 @@ async function send(
         { headers: input.headers, query: Object.fromEntries(new URL(input.url).searchParams) }
       );
       liveToolDeclarations = result.liveToolDeclarations === true;
+      publishedChatReasoning = result.publishedChatReasoning;
       response = new Response(result.body, { status: result.status, headers: result.headers });
     } else
       response = await fetch(input.url, {
@@ -376,6 +380,7 @@ async function send(
       response,
       signal,
       liveToolDeclarations,
+      ...(publishedChatReasoning ? { publishedChatReasoning } : {}),
       touch: deadline.touch,
       done: deadline.clear
     };
@@ -390,7 +395,11 @@ async function send(
         response.status,
         'model provider returned an illegal JSON body'
       );
-    return { kind: 'json', body: parsed as Record<string, unknown> };
+    return {
+      kind: 'json',
+      body: parsed as Record<string, unknown>,
+      ...(publishedChatReasoning ? { publishedChatReasoning } : {})
+    };
   } catch (error) {
     if (error instanceof ProviderHttpError) throw error;
     if (timeout.aborted || input.request.signal?.aborted)

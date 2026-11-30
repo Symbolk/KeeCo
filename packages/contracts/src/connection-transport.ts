@@ -11,7 +11,7 @@
  *   device-trust management routes come from the host's token reader
  *   (Authorization header or session cookie) — never from a body field.
  * - The transport never persists any of these values; the identity domain
- *   stores only hashes (I07/H07).
+ *   stores only hashes.
  */
 import { z } from 'zod';
 
@@ -28,7 +28,7 @@ export const SUPPORTED_CONNECTION_TRANSPORT_PROTOCOL_VERSIONS: readonly [1, ...n
 // ---- Pairing invitations (DeviceTrustPort.createPairingInvitation) --------
 
 /** Mirrors identity's PAIRING_PURPOSES; collaboration invites ride another
- * surface (I12) and must never be added here. */
+ * surface and must never be added here. */
 export const pairingPurposeSchema = z.enum(['device-connect']);
 export type PairingPurposeDto = z.infer<typeof pairingPurposeSchema>;
 
@@ -90,7 +90,7 @@ export const pairingConsumeRequestSchema = z
     metadata: loginDeviceMetadataSchema,
     /**
      * Self-reported base URL of the CONSUMING device (A02 batch 8 ruling (b),
-     * 03b wiring): identity validates it BEFORE the attempt burn (H07) and
+     * 03b wiring): identity validates it BEFORE the attempt burn and
      * learns it as source='pairing' exactly once with the identity it
      * creates. Optional and shape-thin here — the port's ENDPOINT_INVALID
      * five-gate validation is the authority; an old client simply teaches no
@@ -101,7 +101,7 @@ export const pairingConsumeRequestSchema = z
   .strict();
 export type PairingConsumeRequest = z.infer<typeof pairingConsumeRequestSchema>;
 
-/** The inviting account — the device joins THIS account (I03). */
+/** The inviting account — the device joins THIS account. */
 export const pairingConsumedSchema = z
   .object({
     accountId: z.string().min(1),
@@ -140,7 +140,7 @@ export const deviceCredentialStatusRequestSchema = z
   .strict();
 export type DeviceCredentialStatusRequest = z.infer<typeof deviceCredentialStatusRequestSchema>;
 
-/** Unknown keys answer null — no existence leak (I07); the route returns
+/** Unknown keys answer null — no existence leak; the route returns
  * `null` in the 200 body rather than a distinguishable 404. */
 export const deviceCredentialStatusSchema = z.discriminatedUnion('state', [
   z

@@ -3,7 +3,7 @@ import type { SkillImportedSource } from './imported-source.js';
 import type { SkillCreationEvidence, SkillNativeBuild } from './native-authoring.js';
 import type { AssetLocalization, AssetText } from '@keeco/contracts';
 /**
- * Skills domain records (P11 batch 2): mirrors the legacy skills domain
+ * Skills domain records: mirrors the legacy skills domain
  * essentials — skill catalog rows with latest-revision pointers, immutable
  * content-addressed revisions, revocation tombstones (rows never deleted),
  * private authoring drafts, and content-addressed asset metadata. Asset bytes

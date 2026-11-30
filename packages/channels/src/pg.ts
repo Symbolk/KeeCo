@@ -12,7 +12,7 @@ import type { OutboundStore } from './outbound.js';
 import type { RunCompletionRouteStore } from './completion.js';
 
 /**
- * PostgreSQL channel stores (P15 batch 2), ported from the legacy Go
+ * PostgreSQL channel stores, ported from the legacy Go
  * `messaging/repository/postgres` (outbound.go + run_route.go). ClaimDue uses
  * FOR UPDATE SKIP LOCKED so concurrent dispatchers never deliver the same
  * message twice; route completion is fenced by fence_token.

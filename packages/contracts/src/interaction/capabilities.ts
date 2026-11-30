@@ -4,7 +4,7 @@ import { externalTokenSchema, providerAliasSchema, providerVersionSchema } from 
 import { protocolVersionSchema } from './version.js';
 
 /**
- * Capability discovery and routing — plugin-system design §3.3 (WP02).
+ * Capability discovery and routing — plugin-system design §3.3.
  *
  * Effective capability = provider static support ∩ runtime probe ∩ current
  * OS permission ∩ current resource grant ∩ model input capability. Client
@@ -127,7 +127,7 @@ export const effectiveCapabilitiesSchema = z.strictObject({
 export type EffectiveCapabilities = z.infer<typeof effectiveCapabilitiesSchema>;
 
 /**
- * Pure intersection used by routing (§3.3). Deliberately takes no client
+ * Pure intersection used by routing. Deliberately takes no client
  * information: client form cannot widen or narrow authority. Presentation
  * negotiation lives in `protocol.ts` and consumes this result read-only.
  */

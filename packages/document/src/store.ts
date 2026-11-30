@@ -10,7 +10,7 @@ import type {
 } from './types.js';
 
 /**
- * Document store contract (P14 batch 1), ported from the legacy Go
+ * Document store contract, ported from the legacy Go
  * `document/domain.Store` + `Transaction`. The legacy `Transact` (in-process
  * kernel path) is included so the human Invoker endpoint can mount it later;
  * the external Host API uses the explicit read/commit methods.

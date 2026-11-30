@@ -1,6 +1,6 @@
 /**
  * P06 (dev-plan §P06; verification S01): the durable input handoff on the
- * REAL loop path. WRITTEN, NOT RUN — the unified verification phase (K07/F08)
+ * REAL loop path. WRITTEN, NOT RUN — the unified verification phase
  * executes these.
  *
  * What this proves through the real AgentRunOrchestrator → AgentRunBridge →

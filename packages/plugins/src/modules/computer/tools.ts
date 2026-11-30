@@ -2,7 +2,7 @@
  * Fixed computer tool whitelist (WP08 minimal vertical, design §8.1) —
  * exactly these tools exist, exactly these schemas accept input. The model
  * submits business parameters (appRef, targets, actions, budgets); the
- * service injects all authority context (§8). Anything else is structurally
+ * service injects all authority context. Anything else is structurally
  * rejected. Same shape discipline as the browser family so a model that
  * learned one family reads the other without retraining.
  *

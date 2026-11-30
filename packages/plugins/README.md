@@ -72,7 +72,7 @@ src/composition/
 - `tests/builtin-service-ownership.test.ts`：同一实例、卸载、旧引用、独立模块和晚绑定工具。
 - `tests/published-code-recovery.test.ts`：多层子路径、嵌套编译单元和新旧归档恢复。
 - `tests/boundaries.test.ts`：嵌套 workspace 与中立记忆引擎的边界。
-- `scripts/acceptance/capability-authorizations.mjs --inventory`：独立 TEST 库中的真实 API；逐项对照内置目录，不接受仅台账完整而运行时缺项。
+- `scripts/acceptance/permission-activity-api.mjs --inventory` 查询独立测试库中的实际能力目录。权限许可、历史记录和会话审批默认值通过 `scripts/acceptance/permission-unification-ui.mjs` 验收。
 
 测试数据库必须与日常库分离，临时 schema、附件和 cookie 用后清理。
 

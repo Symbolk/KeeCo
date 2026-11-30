@@ -6,6 +6,7 @@ import {
 } from '@keeco/contracts/download-publisher';
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { registerHtmlRenderer } from './html-renderer.js';
+import { registerDocumentation } from './documentation.js';
 import { isServicePath } from './ui.js';
 import { hasLocalWebsocketRoute } from './local-websocket.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
@@ -20,6 +21,7 @@ import { registerLocalHostAuth, type LocalBootstrapProofs } from './local-host-a
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
 import { registerSessionRoutes, type SessionAuthorityCeilingProvider } from './sessions.js';
 import { registerArtifactRoutes } from './artifacts.js';
+import { registerReportRoutes, type ReportReadPolicy } from './reports.js';
 import {
   SessionService,
   type SessionAdmissionStore,
@@ -79,6 +81,7 @@ export interface LocalHttpAppOptions {
    * a host without a built client reports honestly instead of guessing paths.
    */
   readonly staticRoot?: string;
+  readonly documentationDirectory?: string;
   readonly devUi?: { upstream: string; additionalOrigins: readonly string[] };
 }
 
@@ -296,11 +299,11 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   });
   app.setNotFoundHandler((request, reply) => {
     // SPA fallback (A05 desktop protocol): a GET that matched no route and is
-    // not an API path serves index.html when a static root is configured —
+    // not a service path serves index.html when a static root is configured —
     // everything else keeps the honest JSON 404.
     if (staticRoot !== null && request.method === 'GET') {
       const pathname = safeDecodePath(request.url);
-      if (pathname !== null && !pathname.startsWith('/api/')) {
+      if (pathname !== null && !isServicePath(pathname)) {
         return serveStatic(reply, pathname, true);
       }
     }
@@ -341,6 +344,12 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   // ---- UI static serving (zero-dependency: fs + an extension map) ----------
   let staticRoot: string | null = null;
   let indexHtml: string | null = null;
+  if (options.documentationDirectory) {
+    const directory = options.documentationDirectory;
+    app.register(async (docs) => {
+      await registerDocumentation(docs, directory, (request) => Boolean(request.localActor));
+    });
+  }
   if (options.staticRoot && !options.devUi) {
     staticRoot = resolve(options.staticRoot);
     indexHtml = existsSync(join(staticRoot, 'index.html')) ? join(staticRoot, 'index.html') : null;
@@ -430,9 +439,8 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
   if (staticRoot !== null) {
     app.get('/*', (request, reply) => {
       const pathname = safeDecodePath(request.url);
-      // Registered routes (all /api/*) outrank the wildcard in the radix tree;
-      // unmatched /api paths keep the JSON 404 envelope, never index.html.
-      if (pathname === null || pathname.startsWith('/api/')) {
+      // Unknown service paths, including documentation assets, keep their 404.
+      if (pathname === null || isServicePath(pathname)) {
         return reply.code(404).send({
           error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id }
         });
@@ -534,19 +542,25 @@ export function mountLocalSessionRoutes(
 export interface LocalArtifactRouteOptions {
   readonly service: import('@keeco/artifacts').ArtifactService;
   readonly forRequest?: import('./artifacts.js').ArtifactRouteOptions['forRequest'];
+  readonly withReportRead: ReportReadPolicy;
 }
 
 export function mountLocalArtifactRoutes(
   app: FastifyInstance,
   options: LocalArtifactRouteOptions
 ): void {
+  const resolveActor: import('./artifacts.js').ArtifactRouteOptions['resolveActor'] = (request) => {
+    if (!request.localActor) throw new Error('Artifact route reached without a local session');
+    return request.localActor;
+  };
+  registerReportRoutes(app, {
+    service: options.service,
+    resolveActor,
+    withRead: options.withReportRead
+  });
   registerArtifactRoutes(app, {
     service: options.service,
-    ...(options.forRequest ? { forRequest: options.forRequest } : {}),
-    resolveActor: (request) => {
-      const actor = request.localActor;
-      if (!actor) throw new Error('Artifact route reached without a local session');
-      return actor;
-    }
+    resolveActor,
+    ...(options.forRequest ? { forRequest: options.forRequest } : {})
   });
 }

@@ -297,7 +297,7 @@ export const deliveryManifestSchema = z.strictObject({
     'completed',
     'failed'
   ]),
-  /** Per-target receipts; unknown stays unknown — never bulk-failed (B07). */
+  /** Per-target receipts; unknown stays unknown — never bulk-failed. */
   receipts: z
     .array(
       z.strictObject({

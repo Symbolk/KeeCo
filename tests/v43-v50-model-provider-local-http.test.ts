@@ -2,7 +2,7 @@
  * V43/V45–V50 verification cases: model provider adapter behavior against a
  * LOCAL HTTP/SSE fixture (handoff §21.3; §27 R11 item 8: 模型本地 HTTP/SSE
  * 夹具覆盖实时流、usage、tool calls、取消、绑定/鉴权). WRITTEN, NOT RUN —
- * the unified verification phase executes these (§20.1).
+ * the unified verification phase executes these.
  *
  * What is real here: the OpenAIChatModelAdapter under test is the production
  * adapter — real fetch, real SSE framing, real abort/timeout signal plumbing,
@@ -36,7 +36,7 @@
  *   the response finished (server-side cancellation evidence).
  *
  * V44 (ctx.llm 权限/配额/计费) is carried by the governed llm.stream probe in
- * tests/v35-v60-tools-models-context-agent.test.ts (V60) and the
+ * tests/v35-v60-tools-models-context-agent.test.ts and the
  * model-gateway metering suites; the mapping ledger records the pointer.
  */
 import { describe, expect, it } from 'vitest';

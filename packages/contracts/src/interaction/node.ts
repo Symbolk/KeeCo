@@ -15,7 +15,7 @@ import {
 } from './identity.js';
 
 /**
- * Remote node protocol vocabulary — design §14 (WP10).
+ * Remote node protocol vocabulary — design §14.
  *
  * The node initiates an authenticated outbound connection; everything on that
  * connection is one of the messages below. Commands carry the full §14
@@ -28,7 +28,7 @@ import {
 
 export const NODE_PROTOCOL_VERSION = 1;
 
-/** Pairing-confirmed capability scope a node credential is good for (§14). */
+/** Pairing-confirmed capability scope a node credential is good for. */
 export const nodeCredentialClaimsSchema = z.strictObject({
   nodeId: entityIdSchema,
   accountId: entityIdSchema,
@@ -70,7 +70,7 @@ export type NodeCommandEnvelope = z.infer<typeof nodeCommandEnvelopeSchema>;
 
 /** A settled operation effect, journaled node-side and retransmitted as-is. */
 export const nodeEffectRecordSchema = z.strictObject({
-  /** Minted once at first accept; every retransmission reuses it (§14). */
+  /** Minted once at first accept; every retransmission reuses it. */
   operationId: entityIdSchema,
   key: operationKeySchema,
   argsDigest: sha256HexSchema,

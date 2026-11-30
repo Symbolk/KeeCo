@@ -6,7 +6,7 @@ import {
 } from './role-directory.js';
 
 /**
- * Identity domain schema for the local SQLite authority (T04).
+ * Identity domain schema for the local SQLite authority.
  *
  * The statement list is DETERMINISTIC: role/permission catalog seed ids are
  * fixed UUID-v7-shaped constants derived from the catalog index, so the
@@ -235,7 +235,7 @@ CREATE TABLE identity_audit_log (
  *   scoped device pairing invitations. Only the hash of the random invitation
  *   value is stored — a relay/rendezvous that sees traffic never holds a
  *   usable credential, and consuming one only ever binds a device row to the
- *   INVITING account; it transfers no other right (H07/I03/I12).
+ *   INVITING account; it transfers no other right.
  * - `identity_trust_clock`: monotonic floor of committed trust writes and
  *   observed peer expiry checkpoints. Trust decisions compare against
  *   the latest of wall time, the persisted floor, and this handle's observed
@@ -292,13 +292,13 @@ CREATE TABLE identity_trust_clock (
 /**
  * Identity domain v3 (B batch, EC-03b account merge) — additive tables only.
  *
- * The merge protocol (I04/I14/I15): a plan records TWO account proofs, changes
+ * The merge protocol: a plan records TWO account proofs, changes
  * nothing until confirmed, then executes in receipted steps a caller can
  * resume (forward recovery). Executing a merge NEVER combines permissions: the
  * surviving account keeps exactly its own bindings; the replaced account's
  * sessions are revoked and its credential made unusable (清理被替代入口), and
  * its device credential generations are retired so no old eligibility
- * survives into the survivor (I05). Old account ids keep resolving through
+ * survives into the survivor. Old account ids keep resolving through
  * `identity_account_id_history` — historical references never dangle.
  */
 export function identitySqliteSchemaV3(): IdentitySqliteStatement[] {
@@ -437,7 +437,7 @@ CREATE TABLE identity_device_endpoints (
  * in transit — the roles reverse here). Writes mirror remote successes:
  * record after a remote consume, rotate after the target's rotate,
  * forget after revocation. Read side judges `expires_at` against floored
- * effective time (H14) and keeps the row when it answers unavailable — a
+ * effective time and keeps the row when it answers unavailable — a
  * later rotation recovers it. PG twin deliberately absent (same ruling as
  * the v6 endpoint registry): the only consumer is the SQLite owner-side
  * initiator; a cloud executor-mode consumer gets built when it exists.
@@ -462,7 +462,7 @@ CREATE TABLE identity_outbound_target_credentials (
 }
 
 /**
- * v8 (2026-10-18, P1 repair): outbound credentials move from plaintext at
+ * v8: outbound credentials move from plaintext at
  * rest to host-keyring sealing. `device_key` keeps the same column but now
  * stores base64(nonce||ciphertext||tag) under the AES-256-GCM envelope
  * `SecretsBox` defines; `key_key_id` records which keyring slot sealed the

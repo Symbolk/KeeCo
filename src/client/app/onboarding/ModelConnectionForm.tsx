@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { catalogOperations } from '@keeco/shared/modelConfiguration';
@@ -33,10 +34,6 @@ import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { omniRouteProviderModelIds } from '@keeco/contracts/omniroute/model-declarations';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
-import {
-  recommendedModelFields,
-  recommendedModelConfig
-} from '@keeco/shared/selfModelRecommendation';
 import {
   selfMaasProvidersApi,
   type SelfMaasCatalogView,
@@ -322,16 +319,15 @@ export function ModelSetupWizard({
         const selected = catalogOperations.find((item) => item.protocol === operation);
         if (selected) {
           const name = values.upstreamModelId.trim();
-          await selfMaasCatalogApi.create({
-            providerId,
-            modelId: progress.providerKey,
-            upstreamModelId: name,
-            name,
-            protocol: selected.protocol,
-            modelTypes: [selected.type],
-            modelFeatures:
-              selected.protocol === 'dashscope.asr.realtime' ? ['realtime-transcription'] : []
-          });
+          await selfMaasCatalogApi.create(
+            providerCatalogModel({
+              providerId,
+              providerKey: progress.providerKey,
+              upstreamModelId: name,
+              protocol: selected.protocol,
+              type: selected.type
+            })
+          );
         } else if (panel) {
           const savedByUpstream = new Map(
             (existingModels ?? []).map((model) => [model.upstreamModelId, model])
@@ -347,22 +343,17 @@ export function ModelSetupWizard({
             if (registeredModels.current.has(upstreamModelId)) continue;
             setStage('添加模型…');
             const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
-            await selfMaasCatalogApi.create({
-              providerId,
-              modelId: `model-${createClientCorrelationToken().slice('client:'.length)}`,
-              upstreamModelId,
-              name: metadata?.displayName || upstreamModelId,
-              protocol: values.protocol,
-              modelTypes: ['text'],
-              ...recommendedModelFields(
-                recommendedModelConfig({
-                  baseUrl: values.baseUrl,
-                  upstreamModelId,
-                  discovered: metadata
-                }),
-                values.protocol
-              )
-            });
+            await selfMaasCatalogApi.create(
+              providerCatalogModel({
+                providerId,
+                providerKey: progress.providerKey,
+                upstreamModelId,
+                displayName: metadata?.displayName,
+                protocol: values.protocol,
+                contextLength: metadata?.contextLength,
+                maxOutputTokens: metadata?.maxOutputTokens
+              })
+            );
             registeredModels.current.add(upstreamModelId);
           }
           for (const saved of existingModels ?? []) {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Interaction error taxonomy — plugin-system design §17 (WP02).
+ * Interaction error taxonomy — plugin-system design §17.
  *
  * Every failure surfaces a precise code instead of a generic "tool failed",
  * and every code maps to exactly one recovery action so neither model nor
@@ -41,7 +41,7 @@ export const interactionErrorCodeSchema = z.enum([
 ]);
 export type InteractionErrorCode = z.infer<typeof interactionErrorCodeSchema>;
 
-/** The single recovery lane an error code prescribes (§17). */
+/** The single recovery lane an error code prescribes. */
 export const recoveryActionSchema = z.enum([
   'retry',
   'reobserve',

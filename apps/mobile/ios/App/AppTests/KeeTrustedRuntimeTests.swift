@@ -1418,17 +1418,17 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       "sqliteOpen must mirror the actual raw handle state, never a constant")
   }
 
-  func testExpiredSessionStaysHonestlyUnavailableAfterRealSuspendAndResume() throws {
-    // Phase 4C1R1 finding 3: the shared onResume CLEARS the cached session
-    // token when its authority resolves null and still returns success —
-    // so expiry is observed through the ACTUAL suspend → resume path: the
-    // runtime revalidates owner.current, clears identityReady, keeps
-    // admission CLOSED with an honest reason, and invents no refresh or
-    // automatic rebootstrap.
-    let (container, directory) = try makeRealContainer("runtime-4c1r1-expiry")
+  func testRevokedSessionStaysUnavailableAfterRealSuspendAndResume() throws {
+    let (container, directory) = try makeRealContainer("runtime-revoked-session")
     let clock = RuntimeFakeClock()
-    let runtime = makeRuntime(
-      "runtime-4c1r1-expiry", container: container, engineClock: { clock.now })
+    let keychain = makeTestKeychain(label: "runtime-revoked-session")
+    var ownedDatabase: KeeSqliteDatabase?
+    let runtime = KeeTrustedRuntime(
+      container: container, keychainStore: keychain,
+      edgeFactory: { database in
+        ownedDatabase = database
+        return KeeSqliteDatabaseEdge(database: database)
+      }, nativeVault: KeeCredentialVault(keychainStore: keychain), engineClock: { clock.now })
     addTeardownBlock { self.shutdownAndCleanup(runtime, directory: directory) }
     let facts = startAndWait(runtime, expecting: .running)
     XCTAssertTrue(facts.identityReady)
@@ -1441,12 +1441,16 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       return
     }
 
-    // Advance the injected identity clock past the session TTL, then go
-    // through the REAL shared suspend + resume chain.
+    let database = try XCTUnwrap(ownedDatabase)
+    guard case .success = performAndWait(runtime, {
+      _ = try database.execute("UPDATE host_access_sessions SET revoked_at=created_at")
+    }) else {
+      return XCTFail("could not revoke the isolated fixture session")
+    }
     clock.advance(by: 43_200_000 + 1_000)
     XCTAssertEqual(
       suspendAndWait(runtime, deadline: 5.0), .drained,
-      "the expired session still suspends and drains for real")
+      "the revoked session still suspends and drains for real")
     runtime.resumeFromBackground()
     // The resume succeeds; revalidation finds no usable identity: the facts
     // must settle to honestly-unavailable (never a reopen).
@@ -1456,30 +1460,26 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     }
     wait(
       for: [XCTNSPredicateExpectation(predicate: unavailable, object: nil)], timeout: 15)
-    let expiredFacts = runtime.facts()
-    XCTAssertFalse(expiredFacts.identityReady, "the expired session is not identity-ready")
-    XCTAssertEqual(expiredFacts.engineStatus, "unavailable")
-    // EXACT honest reason (4C1R4 finding 1): the actual shared engine
-    // returns the valid JSON fragment `null` for the expired session — a
-    // misclassification like identity_view_invalid is a parsing bug, not an
-    // acceptable alternative here.
+    let revokedFacts = runtime.facts()
+    XCTAssertFalse(revokedFacts.identityReady)
+    XCTAssertEqual(revokedFacts.engineStatus, "unavailable")
     XCTAssertEqual(
-      expiredFacts.engineReason, "identity_absent",
+      revokedFacts.engineReason, "identity_absent",
       "the honest sanitized absence reason for an actual `null` account view")
-    XCTAssertNil(expiredFacts.lifecycleFailureCode, "expiry is not a lifecycle failure")
-    XCTAssertEqual(expiredFacts.admission, "suspended", "readiness must not reopen")
+    XCTAssertNil(revokedFacts.lifecycleFailureCode)
+    XCTAssertEqual(revokedFacts.admission, "suspended")
 
     // Identity operations stay honestly unavailable — including bootstrap
     // (no automatic rebootstrap, ever).
     switch invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null") {
     case .success:
-      XCTFail("identity operations stay closed with the expired session")
+      XCTFail("identity operations stay closed with the revoked session")
     case .failure(let error):
       XCTAssertEqual(hostErrorCode(error), .hostSuspended)
     }
     switch invokeAndWait(runtime, entry: "owner.bootstrap", payloadJSON: "null") {
     case .success:
-      XCTFail("the runtime must not rebootstrap an expired identity")
+      XCTFail("the runtime must not rebootstrap a revoked identity")
     case .failure(let error):
       XCTAssertEqual(hostErrorCode(error), .hostSuspended)
     }

@@ -8,7 +8,7 @@
  *
  * Authorization generations are per tenant and bump whenever a grant or
  * revocation lands; every cursor minted under the old generation then fails
- * its binding check and the engine rebuilds explicitly (S05/S15).
+ * its binding check and the engine rebuilds explicitly.
  */
 
 import type { SessionSqlStatement, SessionSqliteDatabase, SessionSqlValue } from '../sqlite.js';
@@ -369,7 +369,7 @@ export class SqliteSyncStateStore implements SyncStateStore {
 
   /**
    * Insert-once. A different digest under the same key is never overwritten;
-   * the CALLER re-reads and enforces digest equality (S03).
+   * the CALLER re-reads and enforces digest equality.
    */
   async saveIntent(tenantId: string, intent: SyncPendingIntent): Promise<'saved' | 'conflict'> {
     const result = await this.database.transaction([

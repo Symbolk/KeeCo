@@ -2,7 +2,7 @@ import type { ProviderUsage } from './types.js';
 
 /**
  * Public, log-safe provider failures. Messages never include credentials,
- * request URLs with secrets, or raw upstream bodies (R02).
+ * request URLs with secrets, or raw upstream bodies.
  */
 export type ProviderErrorCode =
   | 'model_dlp_input_denied'

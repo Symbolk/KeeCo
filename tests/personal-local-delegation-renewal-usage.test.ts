@@ -192,7 +192,7 @@ describe('remote delegation renewal and usage reconciliation (SQLite)', () => {
     expect((await target.readReceipt('tenant-a', 'delegation:del_b1'))?.hardDeadline).toBe(
       extended
     );
-    // The renewal moved the AUTHORIZATION window, and — since 十四轮 (R08) —
+    // The renewal moved the AUTHORIZATION window, and — since 十四轮 —
     // the facade's best-effort extendBudget mirrors it into the ACCEPTED
     // run's enforced deadline budget (same order-anchored derivation as
     // submit: 600s), without touching the idempotency-digest-covered input.

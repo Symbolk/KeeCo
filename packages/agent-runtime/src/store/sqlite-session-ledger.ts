@@ -29,7 +29,7 @@ export type SessionRunRevalidation = Pick<
  * T08 neutral port: the session-side facts the RunStore's SQLite submit and
  * revalidate paths need, expressed as statements the store executes on its own
  * owner file so admission reads, guarded claims and the Run insert commit (or
- * roll back) together. The session domain (A03) owns those tables and may
+ * roll back) together. The session domain owns those tables and may
  * supply its own implementation; the queries here only rely on the shared
  * column contract already mirrored from PG (sessions, session_inputs,
  * session_questions, session_memberships, session_aliases, session_delegations).

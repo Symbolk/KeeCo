@@ -1,5 +1,6 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { Suspense, useContext, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Cable, ChevronRight, Radar, Server } from 'lucide-react';
 import { Button, ContentState, Input, Modal } from '@keeco/components/basic';
@@ -32,6 +33,7 @@ export function MemoryManagementDialog({
   );
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(true);
+  const [connectionFooter, setConnectionFooter] = useState<HTMLDivElement | null>(null);
   const Editor = useContext(McpManagementContentContext);
   const sharing = target.kind === 'sharing';
   const { libraries } = useMemoryLibraries(!!connection);
@@ -48,7 +50,7 @@ export function MemoryManagementDialog({
       afterClose={onClose}
       overlaySize="form"
       title={title}
-      footer={null}
+      footer={sharing || connection ? null : <div ref={setConnectionFooter} />}
       rootClassName="memory-management-dialog"
       closable={!busy}
       keyboard={!busy}
@@ -99,6 +101,7 @@ export function MemoryManagementDialog({
       ) : (
         <MemoryConnectionList
           discoverInitially={target.kind === 'connections' && !!target.discover}
+          footer={connectionFooter}
           onSelect={setConnection}
           onBusy={setBusy}
         />
@@ -109,10 +112,12 @@ export function MemoryManagementDialog({
 
 function MemoryConnectionList({
   discoverInitially,
+  footer,
   onSelect,
   onBusy
 }: {
   discoverInitially: boolean;
+  footer: HTMLDivElement | null;
   onSelect(row: Connection): void;
   onBusy(busy: boolean): void;
 }) {
@@ -125,6 +130,7 @@ function MemoryConnectionList({
   const [address, setAddress] = useState('');
   const [validation, setValidation] = useState('');
   const inputId = useId();
+  const formId = inputId + '-form';
   const receipt = useRef<{ url: string; key: string } | null>(null);
   const client = useQueryClient();
   const scan = useQuery({
@@ -193,6 +199,7 @@ function MemoryConnectionList({
   return (
     <div className="memory-connection-picker">
       <form
+        id={formId}
         className="memory-address-form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -223,14 +230,6 @@ function MemoryConnectionList({
             {validation || copy('无法配置连接。请检查地址和权限，远程服务须使用 HTTPS。')}
           </StatusNotice>
         )}
-        <Button
-          htmlType="submit"
-          type="primary"
-          loading={register.isPending}
-          disabled={!address.trim()}
-        >
-          {copy('保存并配置授权')} <ArrowRight size={14} aria-hidden />
-        </Button>
       </form>
       {local && (
         <section className="memory-dialog-section">
@@ -306,6 +305,19 @@ function MemoryConnectionList({
           )}
         </section>
       )}
+      {footer &&
+        createPortal(
+          <Button
+            form={formId}
+            htmlType="submit"
+            type="primary"
+            loading={register.isPending}
+            disabled={!address.trim()}
+          >
+            {copy('保存并配置授权')} <ArrowRight size={14} aria-hidden />
+          </Button>,
+          footer
+        )}
     </div>
   );
 }

@@ -25,6 +25,9 @@ import { createUserMessage, createAssistantMessage } from '@keeco/harness/runtim
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
 import { AgentRunOrchestrator, HarnessBootstrap, dispatchCallId } from '@keeco/execution-plane';
+import type { SessionPreviewFrame } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
+import { SessionPreviewHub } from '@keeco/session';
 import type {
   ModelClient,
   ModelGenerateRequest,
@@ -81,13 +84,17 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   const ledger = new MemoryRunLedger({ table });
   const client = new ScriptedStreamClient(ledger.events);
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f04-owner' });
-  const previews: Parameters<import('@keeco/execution-plane').SessionPreviewPort['publish']>[0][] =
-    [];
+  const previews: SessionPreviewFrame[] = [];
+  const previewHub = new SessionPreviewHub();
+  const previewSessionId = newEntityId();
+  const unsubscribePreviews = previewHub.subscribe(previewSessionId, (frame) =>
+    previews.push(frame)
+  );
   let projection: ((runId: string, callId: string) => Promise<boolean | void>) | undefined;
   const orchestrator = new AgentRunOrchestrator({
     bootstrap,
     ledger,
-    preview: { publish: (frame) => previews.push(frame) },
+    preview: { publish: (frame) => previewHub.publish({ ...frame, sessionId: previewSessionId }) },
     committedModel: async (runId, callId) => projection?.(runId, callId)
   });
   const backends: MemorySessionPersistence[] = [];
@@ -255,16 +262,17 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     ]);
   });
 
-  it('publishes reasoning summaries before settlement when lookup text is deferred', async () => {
+  it('delivers a large Unicode reasoning summary before settlement when lookup text is deferred', async () => {
     const suffix = 'lookup-reasoning-preview';
     await bridgeRun(suffix);
     previews.length = 0;
+    const summary = '查'.repeat(2047) + '📄' + '正在核对可用能力。'.repeat(700);
     client.script = {
       kind: 'stream',
-      deltas: [{ reasoningSummary: '正在核对可用能力。' }],
+      deltas: [{ reasoningSummary: summary }],
       response: {
         content: '已核对。',
-        reasoningSummary: '正在核对可用能力。',
+        reasoningSummary: summary,
         toolCalls: []
       }
     };
@@ -284,12 +292,10 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     try {
       await until(() => previews.some((frame) => frame.contentKind === 'reasoning_summary'));
       expect(rowOf(suffix, dispatchCallId(options))?.receipt).toBeFalsy();
-      expect(
-        previews
-          .filter((frame) => frame.contentKind === 'reasoning_summary')
-          .map((frame) => frame.delta)
-          .join('')
-      ).toBe('正在核对可用能力。');
+      const received = previews.filter((frame) => frame.contentKind === 'reasoning_summary');
+      expect(received.map((frame) => frame.chunkIndex)).toEqual(received.map((_, index) => index));
+      expect(received.every((frame) => frame.delta.isWellFormed())).toBe(true);
+      expect(received.map((frame) => frame.delta).join('')).toBe(summary);
     } finally {
       gate.resolve();
       client.waitBeforeResponse = undefined;
@@ -476,6 +482,7 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   });
 
   afterAll(async () => {
+    unsubscribePreviews();
     await orchestrator.dispose().then(
       () => undefined,
       () => undefined

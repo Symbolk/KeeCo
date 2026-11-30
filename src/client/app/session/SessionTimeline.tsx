@@ -801,11 +801,11 @@ function AgentMessageItem({
     return <></>;
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
-      {reasoning && !compactFailure ? (
+      {reasoning && (!compactFailure || (payload.interrupted && payload.reasoningSummary)) ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
           title={interfaceCopy('思考')}
-          running={false}
+          running={streaming && !String(text ?? '').trim()}
           settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
           onToggle={() => setReasoningOpen(!reasoningOpen)}

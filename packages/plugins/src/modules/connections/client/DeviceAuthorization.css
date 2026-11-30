@@ -96,8 +96,7 @@
   align-items: baseline;
   gap: 20px;
 }
-.device-authorization-facts dt,
-.device-authorization-details {
+.device-authorization-facts dt {
   color: var(--app-muted, #64748b);
   font-size: 12px;
 }
@@ -109,17 +108,14 @@
   font-weight: 550;
 }
 .device-authorization-scope {
-  padding-left: 20px;
-  margin-block: 22px;
-  font-size: 13px;
-  line-height: 2;
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin-block: var(--keeco-space-5);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
 }
-.device-authorization-details > .keeco-disclosure-summary {
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-md);
-}
-.device-authorization-details code {
-  overflow-wrap: anywhere;
+.device-authorization-scope p {
+  margin: 0;
 }
 .device-authorization-success {
   line-height: 1.8;

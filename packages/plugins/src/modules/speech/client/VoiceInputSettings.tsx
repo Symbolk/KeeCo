@@ -1,3 +1,4 @@
+import { AudioLines } from 'lucide-react';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -16,10 +17,13 @@ export function VoiceInputSettings({
   return (
     <div className="voice-settings">
       {showIntro && <h3>{interfaceCopy('语音与录制')}</h3>}
-      <p className="voice-settings-help">
-        {interfaceCopy('语音输入与会议转写共用此默认模型。模型及服务配置由模型服务统一管理。')}
-        {purpose === 'meeting' && interfaceCopy('AI 整理使用会话模型。')}
-      </p>
+      <div className="voice-settings-intro">
+        <AudioLines size={24} aria-hidden />
+        <p className="voice-settings-help">
+          {interfaceCopy('语音输入与会议转写共用此默认模型。模型及服务配置由模型服务统一管理。')}
+          {purpose === 'meeting' && interfaceCopy('AI 整理使用会话模型。')}
+        </p>
+      </div>
       <SlotOutlet
         name="plugin.model"
         entryKey="speech-transcription"

@@ -22,11 +22,9 @@
   max-width: 18rem;
   gap: var(--keeco-space-1);
 }
-.workspace-account-submenu:where(:has(> .workspace-download-package)) {
-  width: 15rem;
-}
-.workspace-account-submenu:where(:has(> .workspace-mobile-release)) {
-  width: 17.5rem;
+.workspace-account-submenu:where(:has(> .mobile-download-code)) {
+  width: max-content;
+  min-width: 0;
 }
 .workspace-submenu-chevron {
   flex: none;
@@ -41,47 +39,18 @@
   height: var(--keeco-space-5);
   font-size: var(--keeco-font-title);
 }
-.workspace-download-package {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-2) var(--keeco-space-3);
-  color: var(--keeco-color-text-body);
+.workspace-download-action-icon,
+.workspace-download-unavailable {
+  margin-inline-start: auto;
 }
-.workspace-download-package small,
-.workspace-download-status,
-.workspace-mobile-release-copy small {
+.workspace-download-unavailable,
+.workspace-download-status {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
 }
-.workspace-download-package small {
-  display: block;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
 .workspace-download-status {
   margin: var(--keeco-space-2) var(--keeco-space-3);
-}
-.workspace-mobile-release.keeco-sidebar-link--menu {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(50%, 128px);
-  align-items: center;
-  gap: var(--keeco-space-2);
-}
-.workspace-mobile-release-copy {
-  display: grid;
-  gap: var(--keeco-space-1);
-  overflow-wrap: anywhere;
-}
-.workspace-mobile-release strong {
-  font-weight: var(--keeco-weight-medium);
-  color: var(--keeco-color-primary-on-soft);
-}
-.workspace-mobile-release strong svg {
-  display: inline-block;
-  vertical-align: text-bottom;
 }
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {

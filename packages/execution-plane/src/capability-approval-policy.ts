@@ -6,7 +6,7 @@ import {
   type CapabilityPermissions
 } from './capability-permissions-core.js';
 
-/** Both local and server run drivers consume the same current account grants. */
+/** Both local and server run drivers enforce the current resource and session policy. */
 export function withCapabilityApprovalPolicy(
   base: ToolApprovalPolicy,
   store: Pick<RunStore, 'getRun'>,
@@ -61,32 +61,23 @@ export function withCapabilityApprovalPolicy(
           input.arguments
         ))
       )
-        return offer.providerEnabled
-          ? 'authorization-denied'
-          : confirmation === 'confirmation-required'
+        return offer.scope.kind === 'resources' && offer.scope.recipient
+          ? confirmation === 'confirmation-required'
             ? confirmation
-            : 'authorization-required';
+            : 'authorization-required'
+          : 'authorization-denied';
       if (offer.requiresConfirmation) return 'confirmation-required';
       if (
         confirmation !== 'confirmation-required' &&
         (await permissions.taskCoversOperation(run, offer, input.arguments))
       )
         return 'session-owned';
-      // Installation grants access to the provider. The run mode still decides
-      // whether this particular registered operation needs confirmation.
-      if (offer.providerEnabled) {
-        if (confirmation) return confirmation;
-        // Preserve the authority check at dispatch even when this mode permits
-        // the operation without a human answer.
-        const effect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
-        if (
-          !offer.confirmationRequired &&
-          toolPermissionRule({ mode: input.mode, sideEffect: effect }) === 'allow'
-        )
-          return 'persistent-grant';
-        return null;
-      }
-      return confirmation;
+      if (confirmation) return confirmation;
+      // Recheck resource authority at dispatch even when the operation needs no confirmation.
+      const effect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
+      return toolPermissionRule({ mode: input.mode, sideEffect: effect }) === 'allow'
+        ? 'resource-authorized'
+        : null;
     }
   };
 }

@@ -54,6 +54,38 @@ function resourceGroups(resources: Catalog | undefined, enterpriseId?: string) {
     });
 }
 
+export function EnterpriseUsageLinks({ baseUrl, name }: { baseUrl: string; name: string }) {
+  const serviceUrl = baseUrl.replace(/\/+$/, '');
+  return (
+    <>
+      <Button
+        size="small"
+        variant="outlined"
+        href={serviceUrl + '/profile/token'}
+        target="_blank"
+        rel="noopener noreferrer"
+        icon={<LineChart size={15} />}
+        aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', { v0: name })}
+      >
+        {interfaceCopy('Token 用量')}
+        <ExternalLink size={12} aria-hidden />
+      </Button>
+      <Button
+        size="small"
+        variant="outlined"
+        href={serviceUrl + '/profile/billing'}
+        target="_blank"
+        rel="noopener noreferrer"
+        icon={<ReceiptText size={15} />}
+        aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', { v0: name })}
+      >
+        {interfaceCopy('费用账单')}
+        <ExternalLink size={12} aria-hidden />
+      </Button>
+    </>
+  );
+}
+
 /** Enterprise resources are a read-only projection of this service's grants. */
 export function ConnectedEnterpriseCards({
   connection,
@@ -93,7 +125,6 @@ export function ConnectedEnterpriseCards({
       .toLowerCase()
       .includes(search.trim().toLowerCase())
   );
-  const serviceUrl = connection.baseUrl.replace(/\/+$/, '');
   return (
     <div className="connected-enterprise-directory cap-page">
       {headerChrome && (
@@ -112,8 +143,8 @@ export function ConnectedEnterpriseCards({
       {!enterprise ? (
         <CapabilityEmpty title={interfaceCopy('暂无连接的企业')}>
           {connected
-            ? interfaceCopy('账号已连接，暂无企业成员关系。个人使用不受影响。')
-            : interfaceCopy('连接恢复后可重新核验企业资源。')}
+            ? interfaceCopy('此账号尚未加入企业。')
+            : interfaceCopy('连接恢复后可查看企业资源。')}
         </CapabilityEmpty>
       ) : (
         <div className="enterprise-resource-board">
@@ -131,6 +162,7 @@ export function ConnectedEnterpriseCards({
                   <Button
                     htmlType="button"
                     key={item.id}
+                    variant="outlined"
                     aria-pressed={enterprise.id === item.id}
                     onClick={() => {
                       setSelected(item.id);
@@ -177,36 +209,7 @@ export function ConnectedEnterpriseCards({
               </div>
               <div className="enterprise-service-actions">
                 {headerChrome && connected && (
-                  <>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      href={`${serviceUrl}/profile/token`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      icon={<LineChart size={15} />}
-                      aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', {
-                        v0: enterprise.name
-                      })}
-                    >
-                      {interfaceCopy('Token 用量')}
-                      <ExternalLink size={12} aria-hidden />
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      href={`${serviceUrl}/profile/billing`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      icon={<ReceiptText size={15} />}
-                      aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', {
-                        v0: enterprise.name
-                      })}
-                    >
-                      {interfaceCopy('费用账单')}
-                      <ExternalLink size={12} aria-hidden />
-                    </Button>
-                  </>
+                  <EnterpriseUsageLinks baseUrl={connection.baseUrl} name={enterprise.name} />
                 )}
                 <Button
                   size="small"
@@ -220,14 +223,14 @@ export function ConnectedEnterpriseCards({
               </div>
             </div>
             {!connected ? (
-              <Alert type="warning" title={interfaceCopy('连接恢复后才能核验和使用企业资源')} />
+              <Alert type="warning" title={interfaceCopy('连接恢复后可查看企业资源。')} />
             ) : catalog.isError ? (
               <Alert
                 type="warning"
                 title={interfaceCopy('授权资源暂时无法读取')}
                 action={
-                  <Button type="text" onClick={() => void catalog.refetch()}>
-                    {interfaceCopy('重新读取')}
+                  <Button variant="outlined" onClick={() => void catalog.refetch()}>
+                    {interfaceCopy('重试')}
                   </Button>
                 }
               />

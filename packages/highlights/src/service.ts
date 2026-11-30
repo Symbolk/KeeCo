@@ -491,7 +491,7 @@ export class PgHighlights {
     }
   }
 
-  /** Restore re-activates the same entity — the ID never changes (design §5). */
+  /** Restore re-activates the same entity — the ID never changes. */
   async restore(actor: HighlightActor, id: string): Promise<HighlightView> {
     const db = await this.pool.connect();
     try {
@@ -535,7 +535,7 @@ export class PgHighlights {
     try {
       await db.query('BEGIN');
       const row = await this.lockRow(db, id);
-      // Humans may curate any row's title/note (design §4); the system itself
+      // Humans may curate any row's title/note; the system itself
       // never calls this method.
       if (row.redacted || !(await this.canManage(db, actor, row)))
         throw new HighlightsError('highlight_denied');

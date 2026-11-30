@@ -109,7 +109,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
     });
     // The default order seals budgetReference 'resv-1'; the initiator side
     // reserves it under the DETERMINISTIC identity before the wire, so the
-    // target fixture seeds exactly that funded reservation (R16/R24).
+    // target fixture seeds exactly that funded reservation.
     budget = new MemoryBudgetReservations();
     expect(
       await budget.reserve({
@@ -538,7 +538,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
       budget,
       now: () => new Date(nowMs)
     });
-    // Barrier before submit: no run ever exists (R17).
+    // Barrier before submit: no run ever exists.
     await inbox.receiveOrder('tenant-a', identity(), order(), new Date(nowMs));
     expect(await facade.receiveCancel('tenant-a', 'delegation:del_e1')).toMatchObject({
       outcome: 'barred',

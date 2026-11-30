@@ -1,14 +1,14 @@
 /**
- * View gateway (WP06, design §12.1/§13.4) — watch admission and fan-out.
+ * View gateway — watch admission and fan-out.
  *
  * The gateway sits between the frame SOURCE (the runner owning the browser;
  * its CDP session is never exposed past this point) and authorized viewers.
- * Watching is admission-scoped per audience (A19): a chat share never
+ * Watching is admission-scoped per audience: a chat share never
  * implies a desktop stream — each ticket names its audience, resource,
  * account and fence, and a watch ticket grants FRAMES ONLY. Input authority
  * is the control channel's controller lease; evidence/files are separate
  * checks elsewhere. A ticket dies with its fence (any control transfer) and
- * with its expiry — the short-lived bound is deliberate (§13.4).
+ * with its expiry — the short-lived bound is deliberate.
  */
 
 import { newEntityId } from '@keeco/ids';

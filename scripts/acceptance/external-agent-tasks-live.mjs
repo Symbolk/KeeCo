@@ -108,14 +108,9 @@ try {
       }, 20 * 60_000);
     const traceStartedAt = Date.now();
     const capability = `external.${providerId}.run`;
-    const capabilities = await request('/api/v1/account/capability-authorizations');
-    const item = capabilities.capabilities.find((c) => c.id === capability);
-    assert.ok(item?.registered);
-    await request('/api/v1/account/capability-settings', {
-      capability,
-      enabled: true,
-      revision: item.settingsRevision
-    });
+    const access = `/api/v1/external-agents/${providerId}/enabled`;
+    const { revision } = await request(access);
+    await request(access, { enabled: true, revision });
     const marker =
       providerId === 'claude-code' ? 'KEECO_CLAUDE_OK' : `KEECO_${providerId.toUpperCase()}_OK`;
     let prompt =

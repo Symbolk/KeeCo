@@ -26,7 +26,7 @@ import type { FastifyInstance } from 'fastify';
 
 /**
  * EC-06a delegation transport routes + initiator wire (interfaces.md §9.6) —
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  *
  * The route layer is tested over A04's REAL RemoteDelegationService and the
  * REAL durable SqliteDelegationInboxStore ('delegations' domain v1); only the
@@ -293,7 +293,7 @@ describe('delegation transport routes (target side)', () => {
     const body = response.json();
     expect(body.kind).toBe('rejected');
     expect(body.receipt.rejectReason).toBe('window_closed');
-    // Watermark rejections have no durable row (R18) — the receipt answers.
+    // Watermark rejections have no durable row — the receipt answers.
     const missing = await app.inject({
       method: 'GET',
       url: '/api/v1/delegation-orders/order-stale/receipt',
@@ -376,7 +376,7 @@ describe('delegation transport routes (target side)', () => {
     expect(inside.json()).toEqual({ status: 'loaded', value: { summary: 'done' } });
 
     // Past the retention window the receipt expires lazily and the payload
-    // is gone — the digest remains as the honest record (R20).
+    // is gone — the digest remains as the honest record.
     currentTime += 2_000;
     const expired = await app.inject({
       method: 'GET',

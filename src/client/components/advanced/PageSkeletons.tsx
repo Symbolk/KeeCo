@@ -1,4 +1,5 @@
 import { useId, type HTMLAttributes, type ReactNode } from 'react';
+import { ButtonDefaultType } from '../basic/Controls';
 import './PageSkeletons.css';
 
 export function PageHeader({
@@ -83,7 +84,7 @@ export function ListRow({
       {children}
       {actions && (
         <div className="keeco-list-row-actions" onClick={(event) => event.stopPropagation()}>
-          {actions}
+          <ButtonDefaultType.Provider value="text">{actions}</ButtonDefaultType.Provider>
         </div>
       )}
     </div>

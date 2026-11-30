@@ -1,4 +1,4 @@
-import { ArrowUpRight, FileText } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, FileText } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -107,7 +107,7 @@ export function PluginDocumentation({
           </pre>
         ) : (
           <ResourceDocument
-            showContents={presentation !== 'reading'}
+            className={presentation === 'reading' ? 'plugin-documentation-prose' : undefined}
             markdown={markdownBody}
             remarkPlugins={presentation === 'reading' ? usagePlugins : undefined}
             documentTitle={documentTitle}
@@ -177,11 +177,17 @@ export function PluginDocumentation({
               {documents.map((file) => (
                 <li key={file.path}>
                   <ControlButton
+                    className="plugin-documentation-file"
                     htmlType="button"
                     aria-current={file.path === current?.path ? 'page' : undefined}
                     onClick={() => openDocument(file.path)}
                   >
-                    {localizedAssetField(file, 'title', i18n.language) || interfaceCopy('插件说明')}
+                    <FileText size={16} aria-hidden />
+                    <span>
+                      {localizedAssetField(file, 'title', i18n.language) ||
+                        interfaceCopy('插件说明')}
+                    </span>
+                    <ChevronRight size={16} aria-hidden />
                   </ControlButton>
                 </li>
               ))}

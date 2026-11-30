@@ -80,6 +80,8 @@
   inline-size: var(--workspace-rail-item-size);
   block-size: var(--workspace-rail-item-size);
   min-height: var(--workspace-rail-item-size);
+  padding: 0;
+  border-radius: var(--keeco-radius-md);
 }
 .workspace-rail-sidebar-slot {
   display: grid;
@@ -422,9 +424,6 @@
     --sess-project-label-start: var(--keeco-space-8);
     background: color-mix(in srgb, var(--sess-accent) 3%, var(--sess-surface));
   }
-  .unified-workspace > .sess-history .sess-companion-session {
-    margin-bottom: var(--keeco-space-1);
-  }
   .unified-workspace > .sess-history .sess-history-scroll {
     padding-top: 0;
   }
@@ -445,9 +444,16 @@
     gap: 0;
     padding: 0;
   }
+  /* Keep the text controls and session links on the same label column. */
+  .unified-workspace > .sess-history .sess-project-tree-name,
+  .unified-workspace > .sess-history .sess-history-pagination.keeco-button {
+    --ant-btn-border-width: 0;
+  }
   .unified-workspace > .sess-history .sess-project-tree-name {
     min-height: var(--keeco-space-8);
     gap: var(--keeco-space-2);
+    padding-inline-start: var(--keeco-space-2);
+    font-weight: var(--keeco-weight-medium);
   }
   .unified-workspace > .sess-history .sess-project-tree-mark {
     inline-size: var(--keeco-space-4);
@@ -461,9 +467,26 @@
   }
   .unified-workspace > .sess-history .sess-history-entry {
     min-height: var(--keeco-space-8);
+    padding-block: var(--keeco-space-1);
+  }
+  .unified-workspace > .sess-history .sess-history-entry:not([aria-current='page']) {
+    color: var(--keeco-color-text-secondary);
+  }
+  .unified-workspace > .sess-history .sess-history-entry:is(:hover, :focus-visible) {
+    color: var(--keeco-color-text-body);
+  }
+  .unified-workspace > .sess-history .sess-project-children .sess-history-entry {
+    padding-inline-start: var(--sess-project-label-start);
   }
   .unified-workspace > .sess-history .sess-history-pagination.keeco-button {
     min-height: var(--keeco-space-8);
+    padding: var(--keeco-space-1) var(--keeco-space-2);
+    color: var(--keeco-color-text-tertiary);
+    font-size: var(--keeco-font-label);
+    font-weight: var(--keeco-weight-regular);
+  }
+  .unified-workspace > .sess-history .sess-history-pagination.keeco-button:not(:disabled):hover {
+    color: var(--keeco-color-text-body);
   }
   .unified-workspace > .sess-history .sess-project-nav .sess-history-pagination {
     margin-inline-start: calc(var(--sess-project-label-start) - var(--keeco-space-2));

@@ -26,6 +26,10 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
   };
 });
 
+vi.mock('@keeco/shared/auth/useManagementScopes', () => ({
+  useManagementScopes: () => ({ scopes: [{ tenantId: 'tenant' }, { tenantId: '' }] })
+}));
+
 afterEach(cleanup);
 
 describe('ProfileLayout', () => {

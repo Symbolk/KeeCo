@@ -262,7 +262,7 @@ export function CreatorPluginEditor({
       keyboard={!busy}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button type="text" onClick={onClose} disabled={busy}>
             {copy('取消')}
           </Button>
           {picked && (
@@ -334,6 +334,7 @@ export function CreatorPluginEditor({
             <div>
               <strong>{copy('插件目录')}</strong>
               <FilePicker
+                buttonProps={{ type: 'primary' }}
                 multiple
                 showSelection={false}
                 aria-label={copy('插件目录')}

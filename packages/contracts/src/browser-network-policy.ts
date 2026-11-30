@@ -1,5 +1,5 @@
 /**
- * Network egress policy (WP05, design §10.1/A14) — the URL-level boundary a
+ * Network egress policy — the URL-level boundary a
  * launched browser context enforces on every request, including main-frame
  * navigations, subresources, redirects and WebSocket handshakes.
  *
@@ -31,7 +31,7 @@ export interface DevServiceMapping {
 export interface EgressPolicyOptions {
   /** Authoring fixtures can prohibit every public destination. */
   readonly allowPublicNetwork?: boolean;
-  /** Loopback/private services allowed per project binding (§10.1). */
+  /** Loopback/private services allowed per project binding. */
   readonly devServices?: readonly DevServiceMapping[];
   /** Extra public hosts always allowed regardless of other rules. */
   readonly allowedPublicHosts?: readonly string[];

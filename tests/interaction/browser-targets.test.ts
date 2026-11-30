@@ -147,7 +147,7 @@ describe.skipIf(!chromiumReady)('WP05 target registry revisions (real browser)',
     // Observation step 4: a poll loop (the session page or the model) that
     // re-observes a settled page must get the SAME refs back, so an
     // `unchanged` receipt stays quotable and repeated observations mint
-    // nothing new. A revision bump always mints fresh (A06).
+    // nothing new. A revision bump always mints fresh.
     registry.snapshotFrames();
     const surface = registry.listSurfaces()[0]!;
     const descriptor = { frameToken: surface.frameToken, role: 'textbox', name: '复用' };

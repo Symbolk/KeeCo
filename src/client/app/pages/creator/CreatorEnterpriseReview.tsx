@@ -182,10 +182,12 @@ export function CreatorEnterpriseReview({
         {(history.data?.nextCursor || beforeId) && (
           <Space>
             {beforeId && (
-              <Button onClick={() => setBeforeId(undefined)}>{copy('查看最新记录')}</Button>
+              <Button type="text" onClick={() => setBeforeId(undefined)}>
+                {copy('查看最新记录')}
+              </Button>
             )}
             {history.data?.nextCursor && (
-              <Button onClick={() => setBeforeId(history.data!.nextCursor!)}>
+              <Button type="text" onClick={() => setBeforeId(history.data!.nextCursor!)}>
                 {copy('更早的记录')}
               </Button>
             )}

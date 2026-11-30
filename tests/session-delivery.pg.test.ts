@@ -11,7 +11,7 @@
  * it is an in-test authority holding REAL content bytes and sha256 digests
  * so the manifest protocol's honesty is what gets asserted.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { createHash } from 'node:crypto';

@@ -17,6 +17,7 @@ export { createSessionSteerDelivery } from './session-steer.js';
 
 export {
   CapabilityPermissions,
+  SYSTEM_PERMISSION_KEY,
   permissionDigest,
   permissionSource
 } from './capability-permissions-core.js';

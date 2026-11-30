@@ -239,23 +239,12 @@ try {
     .getByRole('region', { name: '局域网设备' })
     .getByText('已撤销', { exact: true })
     .waitFor();
-  const capReply = await pa.request.get(`${a.origin}/api/v1/account/capability-authorizations`);
+  const capReply = await pa.request.get(`${a.origin}/api/v1/account/permission-activity`);
   assert.equal(capReply.status(), 200);
-  const taskCapability = (await capReply.json()).capabilities.find((c) => c.id === 'tools.load');
-  const enabled = await pa.request.post(`${a.origin}/api/v1/account/capability-settings/batch`, {
-    headers: { origin: a.origin },
-    data: {
-      enabled: true,
-      items: [
-        {
-          capability: taskCapability.id,
-          revision: taskCapability.settingsRevision,
-          definitionDigest: taskCapability.definitionDigest
-        }
-      ]
-    }
-  });
-  assert.equal(enabled.status(), 200);
+  const taskCapability = (await capReply.json()).capabilities.find(
+    (c) => c.registered && c.id === 'tools.load'
+  );
+  assert.ok(taskCapability, 'tool directory must be available for the device grant');
   await regionA.getByRole('button', { name: '授权', exact: true }).click();
   await pa.getByRole('dialog').getByRole('combobox', { name: '授权范围' }).click();
   await pa.getByText('任务执行', { exact: true }).last().click();
@@ -454,7 +443,7 @@ try {
     'independent-accounts',
     'pair-confirmation',
     'content-scope-authorization',
-    'persistent-grant',
+    'device-grant-persists',
     'no-human-transfer-actions',
     'no-human-data-plane-routes',
     'narrow-viewport',

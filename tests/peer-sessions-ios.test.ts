@@ -171,7 +171,7 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
         const capabilities = (
           await b.runtime.app.inject({
             method: 'GET',
-            url: '/api/v1/account/capability-authorizations',
+            url: '/api/v1/account/permission-activity',
             headers: b.headers
           })
         ).json().capabilities;
@@ -186,22 +186,6 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
         ];
         const selected = capabilities.filter((item: { id: string }) => ids.includes(item.id));
         expect(selected).toHaveLength(ids.length);
-        expect(
-          (
-            await b.post('/api/v1/account/capability-settings/batch', {
-              enabled: true,
-              items: selected
-                .filter((item: { defaultAllowed: boolean }) => !item.defaultAllowed)
-                .map(
-                  (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-                    capability: item.id,
-                    revision: item.settingsRevision,
-                    definitionDigest: item.definitionDigest
-                  })
-                )
-            })
-          ).statusCode
-        ).toBe(200);
         const draft = await b.post('/api/v1/session-drafts', {});
         const source = await b.post('/api/v1/session-inputs', {
           submissionToken: draft.json().submissionToken,

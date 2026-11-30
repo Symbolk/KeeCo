@@ -259,9 +259,7 @@ try {
     if (await approval.isVisible()) {
       await approval.scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(evidence, `approval-${report.approvals}.png`) });
-      const allow = approval
-        .getByRole('button', { name: /^(允许本轮任务|允许本任务|仅本次允许)$/ })
-        .last();
+      const allow = approval.getByRole('button', { name: /^(允许本任务|仅本次允许)$/ }).last();
       if ((await allow.count()) && (await allow.isEnabled())) {
         await allow.click();
         report.approvals++;

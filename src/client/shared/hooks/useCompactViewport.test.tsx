@@ -80,7 +80,7 @@ function stubViewportGeometry(matchesByQuery: Record<string, boolean>) {
 const [narrowQuery, shortCoarseQuery] = COMPACT_MEDIA_QUERIES;
 
 it('keeps short coarse-pointer viewports compact while tablets and fine pointers stay wide', () => {
-  // The rotated-phone regression (phase 5c R5): landscape width alone used to
+  // The rotated-phone regression: landscape width alone used to
   // select the desktop rail even though the phone had almost no height left.
   const cases: [name: string, expected: 'mobile' | 'desktop', matches: Record<string, boolean>][] =
     [

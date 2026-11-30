@@ -1152,7 +1152,7 @@
         "name": "蓝色"
       },
       "deepsea": {
-        "name": "深蓝色（默认）"
+        "name": "深蓝色"
       },
       "sunshine": {
         "name": "橙色"
@@ -1185,7 +1185,16 @@
         "name": "灰蓝色"
       },
       "black": {
-        "name": "黑色"
+        "name": "黑色（默认）"
+      },
+      "red": {
+        "name": "红色"
+      },
+      "yellow": {
+        "name": "黄色"
+      },
+      "purple": {
+        "name": "紫色"
       }
     }
   },

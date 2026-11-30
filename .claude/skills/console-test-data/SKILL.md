@@ -9,7 +9,7 @@ description: 为 KeeCo 本机个人主机构造 console/models 等管理台的�
 
 ## 本机环境事实
 
-- API `http://127.0.0.1:9900`，vite dev `:9901`；配置 `.local/personal/config.yaml`；SQLite `.local/personal/data/keeco.sqlite3`（WAL 模式，可与运行中的服务并发写）
+- API `http://127.0.0.1:9900`，vite dev `:9901`。默认 profile 是仓库同级的 `.<仓库名>-keeco-host/`（规则见 `scripts/checkout-profile.ts`，本机为 `../.KeeCo-keeco-host/`）：配置 `<dataRoot>/config.yaml`，SQLite `<dataRoot>/data/keeco.sqlite3`（WAL 模式，可与运行中的服务并发写）
 - 控制台 API 需要两级会话（cookie 15 分钟过期，脚本每次重建）：
 
 ```js
@@ -32,7 +32,6 @@ const mgmt = await fetch(`${BASE}/api/v1/auth/management-session`, {
 - **测试供应商**：控制台的供应商下拉/名称解析来自 `/api/v1/model-providers`（同样 platform 过滤），需要专门的平台测试供应商（本机为 `test-gateway-seed`，`credentialRef` 留空 = 无凭据，仅展示）。
 - **命名约定**：`modelId` 一律 `test-` 前缀（清理与识别的唯一依据）；无效用例把用途写进名称，如 `无效路由示例 · 上游无通道`。
 - 表结构：`model_catalog_entries` 是实体表（entity ∈ provider/model/route/grant/protocol_check），`record` JSON 为准，列仅用于索引；ID 用 UUIDv7。模型创建走 `POST /api/v1/models`（自动建 catalog_default 路由），路由协议随创建默认 `openai.chat`。
-- 本机已就绪的种子脚本（`.local/`，gitignore）：`seed-test-models.mjs`（50 条模型 + 测试供应商）、`seed-protocol-graphs.mjs`（协议路由图 + 无效用例）。两者都支持 `--clean`。
 
 ## 协议路由图规则（`model_protocol_graphs`）
 

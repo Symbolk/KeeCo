@@ -16,7 +16,7 @@ import type {
 export interface PreparedCompositionOwner {
   readonly claim: CompositionOwnerClaim;
   readonly composition: Composition;
-  /** Mounted fibers by entry id — the single instances consumers read services from (B01). */
+  /** Mounted fibers by entry id — the single instances consumers read services from. */
   readonly fibers: ReadonlyMap<string, import('@keeco/cordis').Fiber>;
   /** A lost lease is fenced by the store and cannot be revived in this session. */
   readonly leaseLost: boolean;

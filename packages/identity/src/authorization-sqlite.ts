@@ -18,7 +18,7 @@ import {
 import type { SqliteOwnerDatabase, SqliteOwnerStatement } from './account-store-sqlite.js';
 
 /**
- * SQLite role/permission directory (T04) — the same authority contract as
+ * SQLite role/permission directory — the same authority contract as
  * PgRoleDirectoryStore, expressed in the single-owner batch model:
  *
  * - PG's interactive `BEGIN … FOR UPDATE … COMMIT` becomes a STAGED batch:

@@ -1,14 +1,14 @@
 /**
- * Human input mapping (WP06, design §8.4/§12.1/§12.2) — client side, pure.
+ * Human input mapping — client side, pure.
  *
  * Client input events (pointer, wheel, keys, IME composition, touch) map to
  * the SAME SemanticAction union the model uses — one admission path, one
- * receipt vocabulary (A25). Coordinates are only valid against the exact
+ * receipt vocabulary. Coordinates are only valid against the exact
  * coordinate transform they were read from: rotation, zoom/DPI, or viewport
  * change invalidates them and the mapping refuses precisely instead of
- * sending likely-wrong pixels (A27).
+ * sending likely-wrong pixels.
  *
- * Chinese input (A07) goes through composition events: keys during an active
+ * Chinese input goes through composition events: keys during an active
  * composition are IME-internal and are never forwarded; the committed text
  * lands as one set_text append — no per-keystroke pinyin garbage reaches the
  * page and no password-like intermediate buffer is retained.

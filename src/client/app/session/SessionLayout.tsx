@@ -19,7 +19,7 @@ import { isDesktopHome } from '../desktop/isDesktopHome';
 import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
 import '../workspace/MobileNavigation.css';
 /**
- * 统一 Session — layout shell (US10): history sidebar + the session surface.
+ * 统一 Session — layout shell: history sidebar + the session surface.
  * The application host retains one history sidebar, shown within the home area.
  * Nested session routes reuse its context. History and conversation share the
  * same Session authority.

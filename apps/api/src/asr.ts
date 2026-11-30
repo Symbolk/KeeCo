@@ -13,7 +13,7 @@ import {
 } from '@keeco/asr';
 
 /**
- * ASR HTTP + WebSocket surfaces (P15 batch 4), ported from the legacy Go
+ * ASR HTTP + WebSocket surfaces, ported from the legacy Go
  * `asr/transport/http`: tenant settings management, self-service preference,
  * and the browser-to-upstream streaming WebSocket relay. Error codes,
  * messages, frame shapes, and limits are byte-identical to the legacy

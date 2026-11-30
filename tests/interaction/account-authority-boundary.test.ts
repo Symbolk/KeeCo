@@ -402,7 +402,7 @@ describe('human takeover and agent admission agree on the authoritative account'
     expect(state.controller?.subjectId).toBe(agentFacts?.subjectId);
     expect(authority).toBeDefined();
 
-    // A foreign account's port sees nothing of this resource (A11).
+    // A foreign account's port sees nothing of this resource.
     const foreignPort = new ClientPortService({
       store,
       leases,

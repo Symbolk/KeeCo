@@ -6,7 +6,7 @@
  *
  *   - the resources in scope, with their authority and governance, from the
  *     owner of those facts (A02 for account/enterprise policy);
- *   - running work per resource from the execution ledger (A04) — `null` when
+ *   - running work per resource from the execution ledger — `null` when
  *     the ledger cannot answer, which blocks the exit instead of being read as
  *     "zero running work";
  *   - handoff records per resource from the EC-05c store;
@@ -27,7 +27,7 @@ export interface CloudExitFactsPort {
   /** Every resource the caller may exit. Never widened by this module. */
   listResources(tenantId: string): Promise<readonly ExitResourceInput[]>;
   /**
-   * Running executions for one resource (A04). `null` means the ledger could
+   * Running executions for one resource. `null` means the ledger could
    * not be read; the plan then blocks instead of assuming no work is running.
    */
   runningWork(

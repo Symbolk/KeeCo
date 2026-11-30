@@ -6,7 +6,7 @@ import { ArtifactError, type ArtifactRecord, type ArtifactService } from '@keeco
 import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
 
 /**
- * Artifact REST surface (P13 batch 2). Session-guarded, tenant-scoped: any
+ * Artifact REST surface. Session-guarded, tenant-scoped: any
  * authenticated principal may upload/read within their own tenant; the tenant
  * boundary is the isolation. Server-side blob keys/paths NEVER appear in
  * responses. Uploads stream the raw body (application/octet-stream passthrough)

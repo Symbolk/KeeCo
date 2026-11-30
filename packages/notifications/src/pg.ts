@@ -11,7 +11,7 @@ import type { NotificationStore } from './store.js';
 import { newNotificationId } from './memory.js';
 
 /**
- * PostgreSQL notification store (P15 batch 1), ported from the legacy Go
+ * PostgreSQL notification store, ported from the legacy Go
  * `notifications/repository/postgres`. IDs are allocated in the application
  * as UUID v7, while historical short IDs remain readable. Create keeps the
  * active-owner guard via

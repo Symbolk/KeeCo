@@ -997,7 +997,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         }
       }
 
-      // 5. Disposition: a live mainline run queues the input (F03); steer
+      // 5. Disposition: a live mainline run queues the input; steer
       //    binds pending; context attaches directly.
       let disposition: 'scheduled' | 'queued' | 'steer_pending' | 'attached';
       const source = answerContinuationOf(input.actor, input.content);

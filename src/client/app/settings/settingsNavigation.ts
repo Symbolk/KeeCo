@@ -134,7 +134,6 @@ export function translatedSettingsGroups(options?: {
 /** The compact shell and settings content share one route-derived title. */
 export function settingsPageTitle(path: string, search = '', hash = ''): string {
   const id = settingsSectionFor(path, search, hash);
-  if (id === 'downloads') return interfaceCopy('下载应用');
   const detail = new URLSearchParams(search).get('section');
   const details: Record<string, string> = {
     appearance: '语言与字体',

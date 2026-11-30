@@ -35,11 +35,6 @@ it.each(['web', 'desktop'])(
           ['token', 'billing'].includes(page.id)
         )
       ).toBe(false);
-      expect(
-        visiblePages(application, { ...access, localOwner: true }).find(
-          (page) => page.id === 'downloads'
-        )?.path
-      ).toBe('/profile/downloads');
       expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(
         false
       );
@@ -80,15 +75,14 @@ describe('application use surface', () => {
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(48);
+    expect(countRegistryPages()).toBe(47);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
       'billing',
       'model-access',
       'api-keys',
-      'devices',
-      'downloads'
+      'devices'
     ]);
     expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
       'memory'

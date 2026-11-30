@@ -120,6 +120,20 @@ it('maps meeting creation to the native owner with project and retry identity in
   expect(invalid?.status).toBe(400);
 });
 
+it('keeps the first plugin catalog read open while the native host provisions its bundles', async () => {
+  vi.useFakeTimers();
+  installCarrier((call, key) =>
+    call.operation === 'host.describe'
+      ? describeResult(key)
+      : new Promise((resolve) =>
+          setTimeout(() => resolve(resultEnvelope(key, { packages: [] })), 20_000)
+        )
+  );
+  const catalog = handleMobileNativeApiRequest('GET', '/api/v1/standard-plugins/packages');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect((await catalog)?.status).toBe(200);
+});
+
 beforeEach(() => {
   resetMobileNativeTransportForTest();
 });
@@ -499,15 +513,18 @@ describe('unbacked paths and carrier misbehavior', () => {
   });
 
   it('a carrier speaking a foreign protocol major is a typed transport failure, not not-ready', async () => {
-    installCarrier((_call, key) => ({
+    const { calls } = installCarrier((_call, key) => ({
       kind: 'result',
       protocol: { major: 2, minor: 0 },
       key,
       result: ownerView
     }));
-    const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
-    expect(response?.status).toBe(503);
-    expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
+    for (const path of ['/api/center/v1/me', '/api/public/v1/auth-mode']) {
+      const response = await handleMobileNativeApiRequest('GET', path);
+      expect(response?.status).toBe(503);
+      expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
+    }
+    expect(calls).toHaveLength(1);
   });
 
   it('a carrier that never answers fails typed at the deadline, never hangs', async () => {
@@ -558,6 +575,27 @@ describe('unbacked paths and carrier misbehavior', () => {
     setTimeout(() => controller.abort(), 100);
     await vi.advanceTimersByTimeAsync(150);
     await observed;
+  });
+
+  it('shares a pending handshake without tying it to the first caller’s signal', async () => {
+    let completeHandshake!: () => void;
+    const handshake = new Promise<void>((resolve) => {
+      completeHandshake = resolve;
+    });
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? handshake.then(() => describeResult(key))
+        : resultEnvelope(key, ownerView)
+    );
+    const controller = new AbortController();
+    const cancelled = handleMobileNativeApiRequest('GET', '/api/center/v1/me', controller.signal);
+    const surviving = handleMobileNativeApiRequest('GET', '/api/center/v1/me');
+    const observed = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await observed;
+    completeHandshake();
+    expect((await surviving)?.status).toBe(200);
+    expect(calls.map((call) => call.operation)).toEqual(['host.describe', 'owner.current']);
   });
 });
 
@@ -1467,6 +1505,29 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
 });
 
 describe('mobile native transport account-connection lane (phase 5d enterprise)', () => {
+  it('reads a connected resource catalog through the native authority', async () => {
+    const catalog = { models: [{ id: 'enterprise-model' }], agents: [] };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, { status: 200, body: catalog })
+    );
+    const response = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/resources/catalog',
+      undefined,
+      {
+        connectionId: 'conn-1'
+      }
+    );
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual(catalog);
+    expect(calls.at(-1)).toEqual({
+      operation: 'account.resources',
+      payload: { action: 'catalog', connectionId: 'conn-1', input: {} }
+    });
+  });
+
   const CONNECTION_VIEW = {
     mode: 'local',
     connections: [

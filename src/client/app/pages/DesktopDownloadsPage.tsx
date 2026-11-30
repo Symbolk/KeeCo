@@ -1,7 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useId, useState } from 'react';
-import { ArrowDown, ChevronDown } from 'lucide-react';
-import { Button, ContentState, QRCode } from '@keeco/components/basic';
+import { ArrowDownToLine } from 'lucide-react';
+import { Button, ContentState } from '@keeco/components/basic';
 import { desktopDownloadRoot } from '@keeco/contracts/download-publisher';
 import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
 import { mobileReleaseUrl, type DesktopDownload } from '../../shared/host/desktopDownloads';
@@ -10,7 +9,7 @@ import {
   DownloadPlatformIcon,
   downloadPlatformNames
 } from '../components/DownloadPlatformIcon';
-import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
+import { MobileDownloadCode } from '../components/MobileDownloadCode';
 import './DesktopDownloadsPage.css';
 
 function formatInstallerSize(bytes: number) {
@@ -20,7 +19,7 @@ function formatInstallerSize(bytes: number) {
   })} ${unit}`;
 }
 
-/** Badges the visitor's own platform; the badge repeats the card title, so it stays aria-hidden. */
+/** iPadOS can report a desktop Mac user agent. */
 function detectDesktopPlatform(): 'win32' | 'darwin' | 'linux' | null {
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod/i.test(ua)) return null;
@@ -31,19 +30,15 @@ function detectDesktopPlatform(): 'win32' | 'darwin' | 'linux' | null {
 }
 
 export default function DesktopDownloadsPage() {
-  const settingsLayout = useSettingsLayout();
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
   const { publisher, downloads, loading, failed, retry } = useApplicationDownloads(true);
   const currentPlatform = detectDesktopPlatform();
 
   return (
     <section className="desktop-downloads" aria-label={interfaceCopy('下载应用')}>
-      {!settingsLayout && (
-        <header>
-          <h1>{interfaceCopy('下载应用')}</h1>
-        </header>
-      )}
+      <header>
+        <h1>{interfaceCopy('下载应用')}</h1>
+      </header>
       {loading ? (
         <ContentState busy title={interfaceCopy('正在获取可用版本…')} />
       ) : failed ? (
@@ -104,21 +99,7 @@ export default function DesktopDownloadsPage() {
                   {title}
                   {interfaceCopy(' 客户端')}
                 </h2>
-                <span className="desktop-downloads-unavailable">
-                  {interfaceCopy('测试版与安装说明')}
-                </span>
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={interfaceCopy('{{v0}} 发布页', { v0: title })}
-                >
-                  <QRCode value={url} size={132} />
-                </a>
-                <p>{interfaceCopy('扫码查看发布状态')}</p>
-                <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">
-                  {interfaceCopy('在手机上查看')}
-                </a>
+                <MobileDownloadCode platform={platform} url={url} size={148} />
               </article>
             );
           })}
@@ -137,84 +118,44 @@ function PlatformDownloadCard({
   downloads: DesktopDownload[];
   current: boolean;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const [open, setOpen] = useState(false);
-  const optionsId = useId();
   const title = downloadPlatformNames[platform];
-  const latest = downloads.reduce<DesktopDownload | null>(
-    (newest, item) => (!newest || item.version > newest.version ? item : newest),
-    null
-  );
   return (
-    <div
-      className={`desktop-downloads-card${open ? ' is-open' : ''}${current ? ' is-current' : ''}`}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={(event) => {
-        if (!event.currentTarget.contains(document.activeElement)) setOpen(false);
-      }}
-      onFocusCapture={() => setOpen(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.currentTarget.querySelector('button')?.focus();
-          setOpen(false);
-        }
-      }}
-    >
-      <Button
-        className="desktop-downloads-face"
-        htmlType="button"
-        aria-expanded={open}
-        aria-controls={optionsId}
-        onClick={() => setOpen(true)}
-      >
-        <span className="desktop-downloads-face-icon">
-          <DownloadPlatformIcon platform={platform} className="desktop-downloads-icon" />
-        </span>
-        <span className="desktop-downloads-face-title">
-          {title}
-          {interfaceCopy(' 客户端')}
-        </span>
-        {current && (
-          <span className="desktop-downloads-current" aria-hidden="true">
-            {interfaceCopy('当前平台')}
-          </span>
-        )}
-        {latest && (
-          <span className="desktop-downloads-face-version" aria-hidden="true">
-            v{latest.version}
-          </span>
-        )}
-        <ChevronDown size={14} aria-hidden="true" className="desktop-downloads-face-chevron" />
-      </Button>
-      <div className="desktop-downloads-options" id={optionsId} hidden={!open}>
-        <span className="desktop-downloads-platform">{title}</span>
-        {downloads.length ? (
-          downloads.map((item) => (
+    <article className={`desktop-downloads-card${current ? ' is-current' : ''}`}>
+      <span className="desktop-downloads-face-icon" aria-hidden="true">
+        <DownloadPlatformIcon platform={platform} className="desktop-downloads-icon" />
+      </span>
+      <h2>
+        {title}
+        {interfaceCopy(' 客户端')}
+      </h2>
+      {current && <span className="desktop-downloads-current">{interfaceCopy('当前平台')}</span>}
+      {downloads.length ? (
+        downloads.map((item) => {
+          const arch = downloadArchLabel(item);
+          return (
             <div className="desktop-downloads-option" key={item.arch}>
-              <a
+              <Button
                 className="desktop-downloads-link"
                 href={item.url}
+                download
                 target="_blank"
                 rel="noreferrer"
+                color="primary"
+                variant="outlined"
+                icon={<ArrowDownToLine size={14} aria-hidden />}
+                aria-label={interfaceCopy('下载 {{v0}}', { v0: `${title} ${arch}` })}
               >
-                {platform === 'win32' ? `${title} ` : ''}
-                {downloadArchLabel(item)}
-                <ArrowDown size={14} aria-hidden />
-              </a>
-              {/* Supplementary metadata; the arch label above stays the link's name. */}
-              <span className="desktop-downloads-option-meta" aria-hidden="true">
+                {arch}
+              </Button>
+              <small className="desktop-downloads-option-meta">
                 v{item.version} · {formatInstallerSize(item.bytes)}
-              </span>
+              </small>
             </div>
-          ))
-        ) : (
-          <span className="desktop-downloads-unavailable">{interfaceCopy('暂未提供')}</span>
-        )}
-      </div>
-    </div>
+          );
+        })
+      ) : (
+        <span className="desktop-downloads-unavailable">{interfaceCopy('暂未提供')}</span>
+      )}
+    </article>
   );
 }

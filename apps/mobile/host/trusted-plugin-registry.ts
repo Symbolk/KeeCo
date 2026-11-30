@@ -21,7 +21,8 @@ import {
   releasePluginReferences,
   pluginComponentPresentation,
   localizedAssetField,
-  pluginDeclarationDisplay
+  pluginDeclarationDisplay,
+  storedBuiltinPackageName
 } from '@keeco/contracts';
 import { mobilePluginPayloads } from '@keeco/contracts/mobile-native-bridge';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
@@ -206,13 +207,28 @@ export async function openTrustedPluginRegistry(input: {
       }
     }
   });
-  let restored: Promise<void> | undefined;
-  const restore = async () => {
-    restored ??= service
-      .restoreProcessResources(['bundle-host'], hostBundleRestoreFilter(bundles))
-      .then(() => {});
-    await restored;
-  };
+  const eligibleForRestore = hostBundleRestoreFilter(bundles);
+  const restorations = new Map<Domain, Promise<void>>();
+  function restore(domain: Domain) {
+    let pending = restorations.get(domain);
+    if (!pending) {
+      const packageKey = available.get(domain)!.supply.packageKey;
+      pending = service
+        .restoreProcessResources(
+          ['bundle-host'],
+          (row, revision) =>
+            storedBuiltinPackageName(revision.packageKey) === packageKey &&
+            eligibleForRestore(row, revision)
+        )
+        .then(() => {})
+        .catch((error: unknown) => {
+          restorations.delete(domain);
+          throw error;
+        });
+      restorations.set(domain, pending);
+    }
+    return pending;
+  }
   // Remember installation identity only. Every use reads the live admission row, so
   // disabling, replacing or revoking a component takes effect on the next check.
   const installations = new Map<string, Promise<string>>();
@@ -231,12 +247,25 @@ export async function openTrustedPluginRegistry(input: {
     }
     return pending;
   };
-  const ensureProfile = async () => {
-    const { actor } = await identities();
-    await restore();
+  const initializeProfile = async (actor: StandardActor) => {
     for (const [domain, implementation] of hosts) {
-      if (implementation.active()) await ensureInstallation(actor, domain);
+      if (!implementation.active()) continue;
+      // Native SQLite work resolves within the same JavaScript turn. Give other
+      // requests a chance to run between bundles while the catalog is assembled.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await restore(domain);
+      await ensureInstallation(actor, domain);
     }
+  };
+  const pendingProfiles = new Map<string, Promise<void>>();
+  const ensureProfile = async () => {
+    const { actor, live } = await identities();
+    let pending = pendingProfiles.get(live.ownerId);
+    if (!pending) {
+      pending = initializeProfile(actor).finally(() => pendingProfiles.delete(live.ownerId));
+      pendingProfiles.set(live.ownerId, pending);
+    }
+    await pending;
     return actor;
   };
   const policies: { ownerId: string; itemId: string; domain: PolicyDomain }[] = [];
@@ -251,7 +280,7 @@ export async function openTrustedPluginRegistry(input: {
     )
       throw new Error('plugin_host_unavailable');
     const identity = await identities();
-    await restore();
+    await restore(domain);
     const bundle = available.get(domain)!;
     const installationId = await ensureInstallation(identity.actor, domain);
     const admitted = await store.resolveUserComponent(
@@ -512,7 +541,7 @@ export async function openTrustedPluginRegistry(input: {
     async initialize(domain: Domain) {
       if (!hosts.get(domain)?.active()) return;
       const { actor } = await identities();
-      await restore();
+      await restore(domain);
       await ensureInstallation(actor, domain);
     },
     async retain(domain: Domain) {

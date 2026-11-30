@@ -38,6 +38,7 @@ import {
   type PluginPackage
 } from '../pages/pluginLibraryPresentation';
 import { loadStandardPluginPackages } from '../pages/standardPluginPackages';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import {
   agentMentionNavigationState,
   type AgentMentionNavigationState
@@ -94,6 +95,8 @@ export function HomeWelcome({
     )
   ];
   const hasRecentPlugins = recent.some((item) => item.kind === 'plugin');
+  // Mobile recents already resolve through the live session plugin catalog.
+  const usePluginDirectory = !hasMobileNativeCarrier();
   const hasRecentSessionPlugins = recent.some(
     (item) => item.kind === 'plugin' && !isMemoryWorkspace(item)
   );
@@ -105,6 +108,7 @@ export function HomeWelcome({
     queryFn: ({ signal }) => loadStandardPluginPackages(signal),
     enabled:
       active &&
+      usePluginDirectory &&
       status === 'authenticated' &&
       !!subjectId &&
       (recent.length === 0 || hasRecentPlugins),
@@ -214,7 +218,7 @@ export function HomeWelcome({
     }
   }
   const shortcuts = loadingRecent ? [] : recent.map(recentShortcut).filter((card) => card !== null);
-  const recommended = !loadingRecent && shortcuts.length === 0;
+  const recommended = usePluginDirectory && !loadingRecent && shortcuts.length === 0;
   const cards = recommended
     ? recommendedPlugins.flatMap(({ packageKey, icon }) => {
         const pkg = packages.get(packageKey);

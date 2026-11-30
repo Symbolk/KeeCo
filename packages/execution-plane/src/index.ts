@@ -196,6 +196,7 @@ export {
   applicationDomain,
   applicationDomains,
   applicationPolicyCapability,
+  supportsPeerProjectFileCall,
   type ApplicationDependencyParent,
   type ApplicationDependencyResolution,
   type ApplicationDependencyResolver,

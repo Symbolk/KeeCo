@@ -85,6 +85,7 @@ export {
   App,
   Drawer,
   Modal,
+  OverlayLifecycleContext,
   type DrawerProps,
   type ModalProps,
   type ModalFuncProps,

@@ -221,6 +221,6 @@ it('takes mobile owners straight to settings for an unconfigured service', async
   );
   await screen.findByText('流式语音识别未配置');
   expect(screen.queryByText(/在系统设置的隐私权限/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '打开语音插件' }));
+  fireEvent.click(screen.getByRole('button', { name: '语音设置' }));
   expect(settings).toHaveBeenCalledOnce();
 });

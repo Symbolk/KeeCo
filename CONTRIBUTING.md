@@ -27,13 +27,14 @@ Open a [contributor request](https://github.com/TongmingLAIC/KeeCo/issues/new?te
 
 Maintainers verify the contribution and update [.all-contributorsrc](.all-contributorsrc), which generates the same contributor table in both README languages. The initial entries come from verified repository contributions; they are a starting point for recognizing work outside Git as well. Respect requests to correct or remove a public credit, and do not merge different accounts without confirmation from the contributor.
 
-Keep `contributorsSortAlphabetically` set to `false` so the generator preserves the configured order. Sort entries by the GitHub contributors API's `contributions` count, descending; break ties by case-insensitive account name. Contributors without a commit count remain in the list after counted entries, also ordered by account name. This is a display rule, not a minimum contribution threshold or a measure of non-code work. When refreshing the order, regenerate both README tables and preserve each person's profile and contribution types. Read the current counts with:
+Keep `contributorsSortAlphabetically` set to `false` so the generator preserves the configured order. Place `zhpeng24-tsinghua` first and `zjp-CN` (displayed as `zh-JP`) second. Sort the remaining entries by the total added and deleted lines reported by GitHub's contributor statistics, descending; break ties by case-insensitive account name. Contributors without line statistics remain after counted entries, ordered by account name. This is a display rule, not a minimum contribution threshold or a measure of contribution quality or non-code work. When refreshing the list, verify new credits, preserve existing profiles and contribution types, and regenerate both README tables. Read the current contributors and line totals with:
 
 ```sh
 gh api repos/TongmingLAIC/KeeCo/contributors --paginate --jq '.[] | [.login, .contributions] | @tsv'
+gh api repos/TongmingLAIC/KeeCo/stats/contributors --jq '.[] | [.author.login, ([.weeks[] | .a + .d] | add)] | @tsv'
 ```
 
-贡献者按 GitHub 返回的提交贡献计数降序排列，同量按账号名排序；没有提交计数的贡献者保留在名单后方。更新时同步调整配置数组并重新生成两份 README 的贡献者表格，保留已登记的非代码贡献，不按代码行数估算或合并不同账号。
+`zhpeng24-tsinghua` 固定第一，`zjp-CN`（展示名 `zh-JP`）固定第二；其余按 GitHub 贡献统计中的新增与删除行数之和降序排列，同量按账号名排序，没有行数统计的贡献者保留在名单后方。该统计按 GitHub 返回的文件变更口径，不用于评价贡献质量或非代码工作。更新时核实新增署名，保留既有资料和贡献类型，同步调整配置数组并重新生成两份 README 的贡献者表格，不合并不同账号。已确认属于 AI 工具的提交身份沿用下方工具致谢，不作为个人贡献者加入名单。
 
 For a GitHub account, replace `USERNAME` and select the actual contribution types:
 
@@ -146,6 +147,10 @@ Direct browser requests, login and WebSockets use the selected Web API. Desktop 
 - Follow [SECURITY.md](SECURITY.md) for vulnerabilities. Do not post secrets or private data in issues or pull requests.
 
 New original contributions to AGPL-covered KeeCo core code and KeeCo-developed plugins are submitted under `AGPL-3.0-only`; preserve the applicable terms when modifying separately licensed components. Independent third-party plugin developers retain their rights and declare their own licenses, subject to the licenses of incorporated code and any covered combined work. A catalog contribution alone does not relicense the plugin implementation. Only submit work you have the right to contribute. Contributors retain their copyright. Submission alone does not grant commercial relicensing permission or transfer ownership; any additional rights needed for a commercial agreement must be obtained separately. See [LICENSE](LICENSE) and [the licensing guide](LICENSING.md).
+
+Contributors retain the warranty exclusions and liability limitations available under the applicable licenses. Contributing, reviewing or answering questions does not by itself create additional contractual support or warranty obligations, or authorize commitments on another contributor's behalf. See the [safety and disclaimer notice](SAFETY.md#english).
+
+贡献者保留适用许可证中的担保排除与责任限制保护。提交贡献、评审或答疑，本身不产生额外的支持或担保合同义务，也不授予代表其他贡献者作出承诺的权限，详见[安全与免责声明](SAFETY.md#中文说明)。
 
 ## Application storage boundary
 

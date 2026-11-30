@@ -2,8 +2,10 @@
 
 项目介绍见 [中文 README](../README.zh-CN.md) 与 [English README](../README.md)。
 项目的[核心探索方向](../README.zh-CN.md#核心探索)包括个人智能体、能力组合、协作与群体智能；协议与商业使用边界见[授权指南](../LICENSING.md)。
+贡献者的担保与责任限制保护及一般使用注意事项见[安全与免责声明](../SAFETY.md#中文说明)，漏洞报告渠道见[安全政策](../SECURITY.md)。
 
 公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
+[标准契约与格式总览](standards/README.md) 集中介绍契约层次、文件格式、资源身份、组合依赖、操作权限、发行版本与离线校验，包含可复制的最小组合包。
 [KeeCo 资源清单标准 v1alpha1](standards/keeco-manifest/v1alpha1/README.md) 定义五类资源、包内与跨包引用、权限声明及一致性检查。
 运行时的设计沿革见 [Runtime 契约设计基线](runtime/KEECO-CONTRACTS.md)。开发插件从[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)进入。迁入代码的来源见[第三方声明](runtime/THIRD-PARTY-NOTICES.md)。
 部署形态、数据库引擎与前端交互的总览见[架构总览](architecture-deployment.md)。

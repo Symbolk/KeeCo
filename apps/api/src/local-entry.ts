@@ -138,6 +138,7 @@ import {
 import {
   PluginLifecycleWriter,
   SqliteDelegationCommands,
+  SqliteSessionPeerAccess,
   SqliteSessionHandoff,
   SqliteSyncReplicas,
   readingPositionOf,
@@ -295,6 +296,7 @@ import {
   applicationDomain,
   applicationDomains,
   applicationPolicyCapability,
+  supportsPeerProjectFileCall,
   automaticCodingContextStrategy,
   boundModelToAgentOptions,
   catalogInvocationResolver,
@@ -2918,16 +2920,10 @@ export async function startPersonalLocal(
   }
   const connections = runtime.context.connections.service;
   const connectorRuns = runtime.context.personalLocalRuns;
-  const connectionActorActive = async (
+  const localExecutionOwnerActive = async (
     principal: import('@keeco/agent-runtime').ExecutionPrincipal
   ) => {
-    // Peer delegations require their own live grant check before this path can admit them.
-    if (
-      !principal.localOwnerAuthentication ||
-      principal.accountAuthentication ||
-      principal.peerAccess
-    )
-      return false;
+    if (!principal.localOwnerAuthentication || principal.accountAuthentication) return false;
     const current = await owners.current().catch(() => null);
     return (
       !!current &&
@@ -2937,6 +2933,9 @@ export async function startPersonalLocal(
       current.userId === principal.subject.id
     );
   };
+  const connectionActorActive = async (
+    principal: import('@keeco/agent-runtime').ExecutionPrincipal
+  ) => !principal.peerAccess && (await localExecutionOwnerActive(principal));
   if (connectorRuns) {
     const authority = createConnectorRunAuthorityPlugin({
       store: connectorRuns.store,
@@ -5995,7 +5994,7 @@ export async function startPersonalLocal(
       retained?: ApplicationPermissionScope,
       exact = false
     ) => {
-      if (!(await connectionActorActive(principal))) return null;
+      if (!(await localExecutionOwnerActive(principal))) return null;
       const domain = applicationDomain(capability);
       const ownerId = principal.localOwnerAuthentication?.ownerId;
       if (!ownerId || !domain || !(domain in pluginScopes)) return null;
@@ -6006,13 +6005,21 @@ export async function startPersonalLocal(
         exact
       );
     };
+    const runApplicationScope = async (
+      run: import('@keeco/agent-runtime').RunRecord,
+      capability: string,
+      retained?: ApplicationPermissionScope,
+      exact = false
+    ) => {
+      const principal = run.binding?.principal;
+      if (!principal || (principal.peerAccess && !supportsPeerProjectFileCall(capability)))
+        return null;
+      return currentApplicationScope(principal, capability, retained, exact);
+    };
     const applicationDeclarations = await SqliteApplicationPermissionDeclarations.open(
       database,
       runs.store,
-      async (run, capability, retained) => {
-        if (!run.binding) return null;
-        return currentApplicationScope(run.binding.principal, capability, retained);
-      },
+      runApplicationScope,
       Object.keys(pluginScopes).map((domain) => ({
         ownerId: applicationOwner.ownerId,
         get itemId() {
@@ -6024,17 +6031,17 @@ export async function startPersonalLocal(
       })),
       resolveDataSourceDependencies,
       async (request, capability, retained) =>
-        currentApplicationScope(request.principal, capability, retained)
+        request.principal.peerAccess
+          ? null
+          : currentApplicationScope(request.principal, capability, retained)
     );
     applicationDeclarations.bindInstallationPredicates(async (capability, scope) => {
       const domain = applicationDomain(capability);
       if (!domain || !(domain in pluginScopes)) throw new Error('plugin_contribution_unavailable');
       return pluginScopes[domain as keyof typeof pluginScopes]!.predicates(capability, scope);
     });
-    applicationDeclarations.bindReadRecovery(async (run, capability, original) =>
-      run.binding
-        ? currentApplicationScope(run.binding.principal, capability, original, true)
-        : null
+    applicationDeclarations.bindReadRecovery((run, capability, original) =>
+      runApplicationScope(run, capability, original, true)
     );
     localPermissions.attachApplications(applicationDeclarations);
     localPermissions.bindSessionOwnership(
@@ -10244,6 +10251,12 @@ export async function startPersonalLocal(
           async (evidence) => {
             const result = PeerSessionBindingSchema.safeParse(evidence);
             return result.success && peer.authorization.permitsSession(result.data);
+          },
+          (evidence) => {
+            const result = PeerSessionBindingSchema.safeParse(evidence);
+            return result.success
+              ? SqliteSessionPeerAccess.commitGuard(result.data, 'input.submit')
+              : null;
           }
         );
         ctx.effect(() => unbind);

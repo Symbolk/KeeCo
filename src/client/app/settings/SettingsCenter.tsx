@@ -64,7 +64,6 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       mobileDirectory
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
-      panelTitle={activeId === 'downloads' ? settingsPageTitle(location.pathname) : undefined}
       navigationLabel={interfaceCopy('设置分类')}
       sidebar={sidebar}
       searchLabel={interfaceCopy('搜索设置')}

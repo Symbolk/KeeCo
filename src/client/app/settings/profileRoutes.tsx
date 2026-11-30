@@ -15,7 +15,7 @@ export const profileRoutes: RouteObject[] = [
     element: <SettingsProfileLayout />,
     children: [
       { index: true, element: <ProfilePage /> },
-      { path: 'downloads', element: <ProfilePage /> },
+      { path: 'downloads', element: <Navigate to="/settings?section=about" replace /> },
       { path: 'token', element: <ProfilePage /> },
       { path: 'billing', element: <ProfilePage /> },
       { path: 'model-access', element: <ModelAccessRedirect /> },

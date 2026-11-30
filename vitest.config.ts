@@ -53,6 +53,7 @@ const SERIAL_FILES = [
   'tests/api-agent-candidate-evidence.test.ts',
   'tests/api-notifications.test.ts',
   'tests/api-tags-app.test.ts',
+  'tests/api-knowledge.test.ts',
   'tests/api-asr.test.ts',
   'tests/api-workflow-production.test.ts',
   'tests/api-agent-candidate-configuration.test.ts',

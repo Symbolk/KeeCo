@@ -101,6 +101,7 @@ import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
 import { ComputerTabStart } from './ComputerTabStart';
 import { BrowserTabStart } from './BrowserTabStart';
 import { interactionsApi } from '@keeco/shared/api/interactions';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import {
   useSessionTabs,
   documentTabKey,
@@ -1879,6 +1880,8 @@ function SessionPageContent() {
   return (
     <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
       {user &&
+        !remoteSession &&
+        !hasMobileNativeCarrier() &&
         state.connection !== 'revoked' &&
         [
           ...new Set([

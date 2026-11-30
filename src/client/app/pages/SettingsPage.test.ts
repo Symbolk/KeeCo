@@ -9,7 +9,8 @@ describe('migratedSettingsHref', () => {
     ['?section=model-access', '/settings/models'],
     ['?section=api-keys', '/profile/api-keys'],
     ['?section=notifications', '/notifications'],
-    ['?section=memory', '/memory']
+    ['?section=memory', '/memory'],
+    ['?section=downloads', '/settings?section=about']
   ])('moves the retired settings section %s to %s', (search, expected) => {
     expect(migratedSettingsHref(search)).toBe(expected);
   });

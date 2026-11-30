@@ -2948,6 +2948,7 @@ export default function SessionComposerAdapter({
                 ? [
                     {
                       id: entry.key,
+                      contributionKey: entry.contributionKey,
                       label: entry.action.label,
                       icon: entry.action.icon,
                       disabledReason:

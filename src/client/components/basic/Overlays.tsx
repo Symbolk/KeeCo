@@ -1,6 +1,6 @@
 import { LoadFailureScope } from './LoadFailure';
 import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
-import { forwardRef, useMemo } from 'react';
+import { createContext, forwardRef, useContext, useMemo } from 'react';
 import {
   App as AntApp,
   type AppProps,
@@ -114,6 +114,11 @@ export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'sty
   mobileFullscreen?: boolean;
   headerHidden?: boolean;
 }
+
+// A dialog's focus and motion belong to one visible workspace entry. The
+// owning workspace can keep its page state while starting a new dialog cycle.
+export const OverlayLifecycleContext = createContext(0);
+
 function ResponsiveModal({
   overlaySize = 'compact',
   mobileFullscreen = overlaySize === 'form',
@@ -137,9 +142,11 @@ function ResponsiveModal({
   // The press drives the SAME onCancel its cancel affordances use — or is
   // consumed without closing while confirmLoading/nondismissible.
   useNativeOverlayBackClaim(open === true, modalBackClosePath(onCancel, confirmLoading, keyboard));
+  const lifecycle = useContext(OverlayLifecycleContext);
   return (
     <AntModal
       {...props}
+      key={lifecycle}
       open={open}
       keyboard={keyboard}
       confirmLoading={confirmLoading}

@@ -273,9 +273,21 @@ public final class KeeCoHostPlugin: CAPPlugin, CAPBridgedPlugin {
       let generation = self.documentGeneration
       var cleanup: KeeTrustedRuntime.ResultTransferRelease?
       let operation = envelopeObject["operation"] as? String
-      let deadline = operation == "model.check" || operation == "model.provider.discover"
-        ? 35_000 : KeeTrustedRuntime.invokeDeadlineMs
-      owner.submitNativeBridgeEnvelope(envelope, deadlineMs: deadline, resultTransferCleanup: { cleanup = $0 }) { result in
+      // A first catalog read provisions durable bundles. Use the same bounded
+      // preparation budget as the client while other operations keep their deadline.
+      let deadline: Int
+      switch operation {
+      case "model.check", "model.provider.discover", "plugin.packages.list", "plugin.installations.list":
+        deadline = 35_000
+      case "account.resources":
+        deadline = 130_000
+      default:
+        deadline = KeeTrustedRuntime.invokeDeadlineMs
+      }
+      owner.submitNativeBridgeEnvelope(
+        envelope, deadlineMs: deadline, waitForStartup: operation == "host.describe",
+        resultTransferCleanup: { cleanup = $0 }
+      ) { result in
         // Delivered on the main queue (runtime contract) — resolve here.
         switch result {
         case .success(let responseJSON):

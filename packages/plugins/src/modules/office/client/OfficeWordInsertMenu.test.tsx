@@ -197,6 +197,32 @@ it('puts outline under Page and limits compact Reference to the observed five co
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
 });
 
+it('opens header and footer text from the compact Page menu', async () => {
+  const header = vi.fn();
+  const footer = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      headerTool={<button onClick={header}>插入页眉</button>}
+      footerTool={<button onClick={footer}>插入页脚</button>}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页眉页脚/ }));
+  const submenu = (await screen.findByRole('button', { name: '插入页脚' })).closest(
+    '[role="menu"]'
+  ) as HTMLElement;
+  expect(
+    within(submenu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  ).toEqual(['插入页眉', '插入页脚']);
+  fireEvent.click(within(submenu).getByRole('button', { name: '插入页眉' }));
+  expect(header).toHaveBeenCalledTimes(1);
+});
+
 it('enables the divider entry only when a divider tool is supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(

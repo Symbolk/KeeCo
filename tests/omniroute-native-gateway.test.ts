@@ -616,6 +616,90 @@ describe('portable protocol codecs', () => {
     });
   });
 
+  // #649：跨协议翻译必须保留工具失败语义，不能把失败降级成成功结果。
+  it('carries a failed tool receipt into the native failure field of each translated protocol', () => {
+    const error = 'Selected resource is unavailable';
+    // Canonical (OpenAI chat) failed receipt: leading marker + original text.
+    const chatBody = {
+      messages: [
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'inspect-1', type: 'function', function: { name: 'inspect', arguments: '{}' } }
+          ]
+        },
+        { role: 'tool', tool_call_id: 'inspect-1', content: `[tool_error: true]\n${error}` }
+      ]
+    };
+    const toAnthropic = translateProtocolRequest(
+      { protocol: 'openai.chat', body: chatBody },
+      'anthropic.messages',
+      'm'
+    );
+    expect(
+      (toAnthropic.body as { messages: { content: unknown }[] }).messages.at(-1)!.content
+    ).toEqual([{ type: 'tool_result', tool_use_id: 'inspect-1', is_error: true, content: error }]);
+
+    const toGemini = translateProtocolRequest(
+      { protocol: 'openai.chat', body: chatBody },
+      'gemini.generate_content',
+      'm'
+    );
+    expect((toGemini.body as { contents: { parts: unknown[] }[] }).contents.at(-1)!.parts).toEqual([
+      { functionResponse: { name: 'inspect', response: { error } } }
+    ]);
+
+    // The success path is unchanged: no marker, native success field.
+    const okBody = {
+      messages: [
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'inspect-2', type: 'function', function: { name: 'inspect', arguments: '{}' } }
+          ]
+        },
+        { role: 'tool', tool_call_id: 'inspect-2', content: 'ok' }
+      ]
+    };
+    const okAnthropic = translateProtocolRequest(
+      { protocol: 'openai.chat', body: okBody },
+      'anthropic.messages',
+      'm'
+    );
+    expect(
+      (okAnthropic.body as { messages: { content: unknown }[] }).messages.at(-1)!.content
+    ).toEqual([{ type: 'tool_result', tool_use_id: 'inspect-2', content: 'ok' }]);
+  });
+
+  it('restores the canonical failure marker when translating a Gemini error response back to Chat', () => {
+    const request = translateProtocolRequest(
+      {
+        protocol: 'gemini.generate_content',
+        body: {
+          contents: [
+            {
+              role: 'model',
+              parts: [{ functionCall: { name: 'inspect', args: {} } }]
+            },
+            {
+              role: 'user',
+              parts: [{ functionResponse: { name: 'inspect', response: { error: 'denied' } } }]
+            }
+          ]
+        }
+      },
+      'openai.chat',
+      'm'
+    );
+    const messages = (request.body as { messages: { role: string; content: string }[] }).messages;
+    expect(messages.at(-1)).toMatchObject({
+      role: 'tool',
+      content: '[tool_error: true]\ndenied'
+    });
+  });
+
   it('converts Anthropic streaming tool arguments back to Chat', async () => {
     const events = [
       { type: 'message_start', message: { usage: { input_tokens: 5, output_tokens: 0 } } },

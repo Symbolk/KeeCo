@@ -149,6 +149,7 @@ import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
+import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -332,7 +333,9 @@ export function OfficeTextEditor({
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -2605,6 +2608,29 @@ export function OfficeTextEditor({
       {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
     </TextButton>
   );
+  const storyTool = (target: 'header' | 'footer') => (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可编辑{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+          : interfaceCopy('追加一行文字到默认{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        if (!pageNumberUnavailable) setStoryDialog(target);
+      }}
+    >
+      {target === 'header' ? interfaceCopy('插入页眉') : interfaceCopy('插入页脚')}
+    </TextButton>
+  );
+  const headerTool = storyTool('header');
+  const footerTool = storyTool('footer');
   const columnBreakTool = (
     <TextButton
       type="text"
@@ -2723,7 +2749,9 @@ export function OfficeTextEditor({
         dividerTool,
         tocTool,
         pageNumberTool,
-        pageNumberHeaderTool
+        pageNumberHeaderTool,
+        headerTool,
+        footerTool
       })}
     />
   );
@@ -2898,6 +2926,8 @@ export function OfficeTextEditor({
         tocTool={tocTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        headerTool={headerTool}
+        footerTool={footerTool}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3297,6 +3327,14 @@ export function OfficeTextEditor({
             setSettingsDialog(undefined);
             returnToText();
           }}
+        />
+      ) : null}
+      {storyDialog && active ? (
+        <OfficeWordHeaderFooterDialog
+          session={session}
+          target={storyDialog}
+          locked={Boolean(pageNumberUnavailable)}
+          onClose={() => setStoryDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

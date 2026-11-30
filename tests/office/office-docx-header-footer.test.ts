@@ -1,0 +1,140 @@
+import Ajv from 'ajv';
+import { describe, expect, it } from 'vitest';
+import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+
+const engine = new DocxFormatEngine();
+const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const blank = () => engine.create('页眉页脚', 'blank').document;
+
+type Header = { kind: string; type: string; text: string };
+const templateHeaders = (content: Uint8Array) =>
+  (engine.inspect(content).metadata.templateProfile as { headers: Header[] }).headers;
+
+describe('insertHeaderFooter', () => {
+  it.each(['header', 'footer'] as const)('writes and registers a default %s story', (target) => {
+    const result = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target, text: '机密文件' }
+    ]).document;
+    const archive = new OoxmlPackage(result);
+    const part = `word/${target}1.xml`;
+    const story = decode(archive.part(part));
+    expect(story.startsWith('<?xml')).toBe(true);
+    expect(story).toContain(`<w:${target === 'header' ? 'hdr' : 'ftr'} xmlns:w=`);
+    expect(story).toContain('<w:jc w:val="center"/>');
+    expect(story).toContain('>机密文件</w:t>');
+    expect(decode(archive.part('[Content_Types].xml'))).toContain(
+      `<Override PartName="/${part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${target}+xml"/>`
+    );
+    expect(decode(archive.part('word/_rels/document.xml.rels'))).toContain(
+      `Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${target}"`
+    );
+    const document = decode(archive.part('word/document.xml'));
+    const sectPr = document.slice(document.indexOf('<w:sectPr'));
+    expect(sectPr.indexOf(`${target}Reference`)).toBeGreaterThan(-1);
+    expect(sectPr.indexOf(`${target}Reference`)).toBeLessThan(sectPr.indexOf('pgSz'));
+    expect(templateHeaders(result)).toContainEqual({
+      kind: target,
+      type: 'default',
+      text: '机密文件',
+      align: 'center'
+    });
+    expect(engine.inspect(result).metadata['pageStories']).toEqual([
+      { [target]: [{ align: 'center', runs: [{ text: '机密文件' }] }] }
+    ]);
+  });
+
+  it('appends a new line to an existing story and keeps other parts intact', () => {
+    const inserted = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target: 'header', text: '第一行' }
+    ]).document;
+    const before = new OoxmlPackage(inserted);
+    const twice = engine.apply(inserted, [
+      { type: 'insertHeaderFooter', target: 'header', text: '第二行' }
+    ]).document;
+    const after = new OoxmlPackage(twice);
+    expect(decode(after.part('word/header1.xml'))).toContain('>第一行</w:t>');
+    expect(decode(after.part('word/header1.xml'))).toContain('>第二行</w:t>');
+    expect(after.names()).toEqual(before.names());
+    for (const name of before.names())
+      if (name !== 'word/header1.xml') expect(after.part(name)).toEqual(before.part(name));
+    expect(engine.inspect(twice).metadata['pageStories']).toEqual([
+      {
+        header: [
+          { align: 'center', runs: [{ text: '第一行' }] },
+          { align: 'center', runs: [{ text: '第二行' }] }
+        ]
+      }
+    ]);
+  });
+
+  it('escapes markup in the text', () => {
+    const result = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target: 'footer', text: 'A & B <C>' }
+    ]).document;
+    const footer = decode(new OoxmlPackage(result).part('word/footer1.xml'));
+    expect(footer).toContain('A &amp; B &lt;C&gt;');
+    expect(footer).not.toContain('<C>');
+  });
+
+  it('adds a header and a footer without colliding on part names or ids', () => {
+    const both = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target: 'header', text: '页眉文字' },
+      { type: 'insertHeaderFooter', target: 'footer', text: '页脚文字' }
+    ]).document;
+    const archive = new OoxmlPackage(both);
+    expect(archive.has('word/header1.xml')).toBe(true);
+    expect(archive.has('word/footer1.xml')).toBe(true);
+    const rels = decode(archive.part('word/_rels/document.xml.rels'));
+    expect(rels).toContain('Id="rIdOfficePageNumber1"');
+    expect(rels).toContain('Id="rIdOfficePageNumber2"');
+    const document = decode(archive.part('word/document.xml'));
+    const sectPr = document.slice(document.indexOf('<w:sectPr'));
+    expect(sectPr.indexOf('headerReference')).toBeLessThan(sectPr.indexOf('footerReference'));
+  });
+
+  it('coexists with a page number in the same story', () => {
+    const result = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target: 'footer', text: '公司名称' },
+      { type: 'insertPageNumber', target: 'footer' }
+    ]).document;
+    const footer = decode(new OoxmlPackage(result).part('word/footer1.xml'));
+    expect(footer).toContain('>公司名称</w:t>');
+    expect(footer).toContain('> PAGE <');
+    expect(engine.inspect(result).metadata['pageStories']).toEqual([
+      {
+        footer: [
+          { align: 'center', runs: [{ text: '公司名称' }] },
+          { align: 'center', runs: [{ field: 'page' }] }
+        ]
+      }
+    ]);
+  });
+
+  it('rejects an invalid command shape', () => {
+    const document = blank();
+    for (const command of [
+      { type: 'insertHeaderFooter', target: 'current', text: 'x' },
+      { type: 'insertHeaderFooter', target: 'header' },
+      { type: 'insertHeaderFooter', target: 'header', text: '' },
+      { type: 'insertHeaderFooter', target: 'header', text: 'x'.repeat(1025) },
+      { type: 'insertHeaderFooter', target: 'header', text: 'x', blockId: 'p1' },
+      { type: 'insertHeaderFooter', target: 'header', text: 42 }
+    ])
+      expect(() => engine.apply(document, [command])).toThrow(/header\/footer text|invalid/i);
+  });
+
+  it('exposes a matching JSON schema', () => {
+    const schemas = engine.capabilities()['commandSchemas'] as Record<string, object>;
+    expect(schemas['insertHeaderFooter']).toBeDefined();
+    const validate = new Ajv().compile(schemas['insertHeaderFooter']!);
+    expect(validate({ type: 'insertHeaderFooter', target: 'header', text: '页眉' })).toBe(true);
+    expect(validate({ type: 'insertHeaderFooter', target: 'footer', text: '页脚' })).toBe(true);
+    expect(validate({ type: 'insertHeaderFooter', target: 'header' })).toBe(false);
+    expect(validate({ type: 'insertHeaderFooter', target: 'header', text: '' })).toBe(false);
+    expect(validate({ type: 'insertHeaderFooter', target: 'current', text: 'x' })).toBe(false);
+    expect(
+      validate({ type: 'insertHeaderFooter', target: 'header', text: 'x', blockId: 'p1' })
+    ).toBe(false);
+  });
+});

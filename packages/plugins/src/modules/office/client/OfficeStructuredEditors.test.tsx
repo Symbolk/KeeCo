@@ -5038,6 +5038,59 @@ it.each(['header', 'footer'] as const)(
   }
 );
 
+it.each(['header', 'footer'] as const)(
+  'appends free text to the %s story through the compact Insert menu',
+  async (target) => {
+    vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+      if (operation === 'transact') {
+        const command = (input.commands as { type: string; text?: string }[])[0];
+        if (command?.type === 'insertHeaderFooter') {
+          view = {
+            ...view,
+            version: view.version + 1,
+            digest: `word-${view.version + 1}`,
+            result: {
+              inspect: {
+                ...view.result?.inspect,
+                pageStories: [{ [target]: [{ align: 'center', runs: [{ text: command.text! }] }] }]
+              }
+            }
+          };
+        }
+      }
+      return view;
+    });
+    render(<OfficeDocumentEditor documentId="word" name="页眉.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页眉页脚/ }));
+    const label = target === 'header' ? '插入页眉' : '插入页脚';
+    const entry = (await screen.findByRole('button', { name: label })) as HTMLButtonElement;
+    expect(entry.disabled).toBe(false);
+    fireEvent.click(entry);
+    const input = (await screen.findByRole('textbox', { name: '文字内容' })) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '机密文件' } });
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '插入', exact: true }));
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [{ type: 'insertHeaderFooter', target, text: '机密文件' }]
+        }),
+        expect.anything()
+      )
+    );
+    const story = await waitFor(() => {
+      const node = document.querySelector(`.office-word-story.is-${target}`);
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(story.textContent).toBe('机密文件');
+  }
+);
+
 it('focuses the normal paragraph after a terminal divider and never queues another divider on Enter', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
     if (operation !== 'transact') return view;

@@ -36,7 +36,7 @@ function command(runId = 'run-1', capabilityId = 'sandbox.exec'): ExecutionComma
   };
 }
 
-function fixture(override: Partial<OpenSandboxOptions> = {}) {
+function fixture(override: Partial<OpenSandboxOptions> = {}, stdoutText = 'hello') {
   const sandboxes: ReturnType<typeof mock>[] = [];
   function mock() {
     return {
@@ -51,7 +51,7 @@ function fixture(override: Partial<OpenSandboxOptions> = {}) {
           void,
           unknown
         > {
-          yield { type: 'stdout', text: 'hello' };
+          yield { type: 'stdout', text: stdoutText };
           yield { type: 'execution_complete' };
           throw new Error('consumer must stop at completion instead of waiting for EOF');
         })
@@ -179,14 +179,21 @@ describe('OpenSandbox execution target', () => {
     expect(f.create.mock.calls[1]?.[0]).not.toHaveProperty('env');
     await f.target.close();
   });
-  it('bounds command output without accumulating the whole stream', async () => {
-    const f = fixture({ maxOutputBytes: 3 });
-    await f.target.initialize();
-    const result = await f.target.execute(command());
-    expect(result.output).toMatchObject({ stdout: 'hel', truncated: true });
-    expect(f.sandboxes[1]!.commands.runStream.mock.calls[1]?.[2]).toBeInstanceOf(AbortSignal);
-    await f.target.close();
-  });
+  it.each([
+    { text: 'hello', maxOutputBytes: 3, stdout: 'hel', truncated: true },
+    { text: '😀', maxOutputBytes: 3, stdout: '', truncated: true },
+    { text: '😀', maxOutputBytes: 4, stdout: '😀', truncated: false }
+  ])(
+    'bounds command output at a UTF-8 character boundary ($text / $maxOutputBytes bytes)',
+    async ({ text, maxOutputBytes, stdout, truncated }) => {
+      const f = fixture({ maxOutputBytes }, text);
+      await f.target.initialize();
+      const result = await f.target.execute(command());
+      expect(result.output).toMatchObject({ stdout, truncated });
+      expect(f.sandboxes[1]!.commands.runStream.mock.calls[1]?.[2]).toBeInstanceOf(AbortSignal);
+      await f.target.close();
+    }
+  );
   it('fails closed and redacts upstream credential-bearing errors', async () => {
     const f = fixture();
     await f.target.initialize();

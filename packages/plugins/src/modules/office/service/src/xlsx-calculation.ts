@@ -413,11 +413,22 @@ function quoteLiteralText(format: string): string {
   let literal = '';
   let quote = false;
   let bracket = false;
+  let escape: '\\' | '_' | undefined;
   for (const character of format) {
+    if (escape) {
+      if (character.length === 1) output += escape + character;
+      else output += escape === '\\' ? `"${character}"` : '_ ';
+      escape = undefined;
+      continue;
+    }
     if (quote || bracket || character.charCodeAt(0) < 0x80) {
       if (literal) {
         output += `"${literal}"`;
         literal = '';
+      }
+      if (!quote && !bracket && (character === '\\' || character === '_')) {
+        escape = character;
+        continue;
       }
       output += character;
       if (bracket) bracket = character !== ']';
@@ -426,7 +437,8 @@ function quoteLiteralText(format: string): string {
       else if (character === '"') quote = true;
     } else literal += character;
   }
-  return literal ? `${output}"${literal}"` : output;
+  if (literal) output += `"${literal}"`;
+  return output + (escape ?? '');
 }
 
 export function displaySheetValue(

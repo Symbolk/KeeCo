@@ -173,6 +173,27 @@ describe('XLSX native formatting', () => {
     });
   });
 
+  test.each([
+    ['\\¥#,##0.00', '1234.5', '¥1,234.50'],
+    ['yyyy\\年m\\月d\\日', '45000', '2023年3月15日'],
+    ['_¥#,##0', '1234', ' 1,234'],
+    ['0\\"元', '5', '5"元'],
+    ['"¥"#,##0.00', '1234.5', '¥1,234.50']
+  ])(
+    'displays the stored number format %s after reopening',
+    (numberFormat, value, displayValue) => {
+      const source = fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>${value}</v></c></row></sheetData></worksheet>`
+      );
+      const saved = engine.apply(source, [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:A1', style: { numberFormat } }
+      ]);
+      expect(engine.inspect(saved.document).metadata).toMatchObject({
+        sheets: [{ cells: [{ cell: 'A1', value, displayValue, format: { numberFormat } }] }]
+      });
+    }
+  );
+
   test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
     const original = fixture();
     const saved = engine.apply(original, [

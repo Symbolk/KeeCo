@@ -6,7 +6,8 @@ import {
   BrowserActivityProvider,
   BrowserActivityRow,
   nextDelay,
-  notifyBrowserPagesChanged
+  notifyBrowserPagesChanged,
+  useBrowserActivityLocations
 } from './BrowserActivityIndicator';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
@@ -341,4 +342,43 @@ it('caps failed polls at the first idle step instead of the deepest back-off', a
     await vi.advanceTimersByTimeAsync(5000);
   });
   expect(activity.mock.calls.length).toBe(before + 1);
+});
+
+it('does not publish unchanged poll results to context consumers', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [resource] });
+  let renders = 0;
+  function Probe() {
+    useBrowserActivityLocations();
+    renders += 1;
+    return null;
+  }
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <Probe />
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  const settled = renders;
+  expect(settled).toBeGreaterThan(0);
+  // Two polls returning the identical resource must not reach consumers again.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(renders).toBe(settled);
+  // A real change publishes immediately.
+  activity.mockResolvedValue({
+    resources: [resource, { ...resource, resourceId: 'browser-two', sessionIds: [] }]
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(renders).toBe(settled + 1);
 });

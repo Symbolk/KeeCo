@@ -68,6 +68,8 @@ export function BrowserActivityProvider({
     // Set when a launch signal lands while a poll is in flight, so the next
     // schedule runs immediately instead of waiting out the back-off step.
     let demanded = false;
+    // Canonical form of the locations currently published to the context.
+    let published = '[]';
     const refresh = async () => {
       clearTimeout(timer);
       if (disposed || controller || document.hidden) return;
@@ -92,22 +94,28 @@ export function BrowserActivityProvider({
           })
         );
         if (disposed || current.signal.aborted) return;
-        setLocations(
-          resources.flatMap((resource) =>
-            !resource.sessionIds.length
-              ? resource.pages.map((page) => ({ resourceId: resource.resourceId, page }))
-              : resource.sessionIds.flatMap((id) => {
-                  const session = sessions.get(id)?.value;
-                  return session
-                    ? resource.pages.map((page) => ({
-                        resourceId: resource.resourceId,
-                        page,
-                        session
-                      }))
-                    : [];
-                })
-          )
+        // Poll responses always carry fresh object identities. Publish only
+        // real changes so an idle tick does not re-render every session row
+        // through the context.
+        const next = resources.flatMap((resource) =>
+          !resource.sessionIds.length
+            ? resource.pages.map((page) => ({ resourceId: resource.resourceId, page }))
+            : resource.sessionIds.flatMap((id) => {
+                const session = sessions.get(id)?.value;
+                return session
+                  ? resource.pages.map((page) => ({
+                      resourceId: resource.resourceId,
+                      page,
+                      session
+                    }))
+                  : [];
+              })
         );
+        const canonical = JSON.stringify(next);
+        if (canonical !== published) {
+          published = canonical;
+          setLocations(next);
+        }
       } catch {
         // An abort comes from hiding the tab or unmounting; visibility or a
         // fresh provider owns the next cadence, so an aborted poll is not a
@@ -155,6 +163,11 @@ export function BrowserActivityProvider({
   return <Context.Provider value={enabled ? locations : []}>{children}</Context.Provider>;
 }
 
+/** The locator list shared across the sidebar; changes only on real activity. */
+export function useBrowserActivityLocations() {
+  return useContext(Context);
+}
+
 function status(page: BrowserPageTab) {
   return [
     page.media?.audio && interfaceCopy('音频播放中'),
@@ -180,7 +193,7 @@ export function BrowserActivityIndicator({
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
-  const all = useContext(Context);
+  const all = useBrowserActivityLocations();
   const locations = [
     ...new Map(
       all
@@ -266,7 +279,7 @@ export function BrowserActivityRow({
   sessionId: string;
   children: ReactNode;
 }) {
-  const locations = useContext(Context);
+  const locations = useBrowserActivityLocations();
   if (!locations.some((entry) => entry.session?.id === sessionId)) return children;
   return (
     <div className="sess-browser-activity-row">

@@ -17,6 +17,25 @@ interface Location {
 }
 const Context = createContext<readonly Location[]>([]);
 
+/**
+ * Poll cadence while background pages exist: the locator has to react to
+ * playback and agent activity as it happens.
+ */
+const ACTIVE_INTERVAL_MS = 2_000;
+/**
+ * Idle back-off. Most sessions never open a background page, and the idle
+ * response is an empty list, so polling it every 2s only burns requests and
+ * battery for a locator that stays hidden. Idle polls step through these
+ * intervals and reset to `ACTIVE_INTERVAL_MS` as soon as a resource appears.
+ */
+const IDLE_INTERVAL_MS = [5_000, 15_000] as const;
+
+/** First idle poll keeps the active cadence, then each miss steps down once. */
+export function nextDelay(idlePolls: number): number {
+  if (idlePolls <= 1) return ACTIVE_INTERVAL_MS;
+  return IDLE_INTERVAL_MS[Math.min(idlePolls - 2, IDLE_INTERVAL_MS.length - 1)]!;
+}
+
 /** One owner-authorized poll for the whole sidebar, independent of mounted tabs. */
 export function BrowserActivityProvider({
   enabled,
@@ -32,6 +51,8 @@ export function BrowserActivityProvider({
     let disposed = false;
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // How many consecutive idle polls we have taken; drives the back-off step.
+    let idlePolls = 0;
     const refresh = async () => {
       clearTimeout(timer);
       if (disposed || controller || document.hidden) return;
@@ -39,6 +60,9 @@ export function BrowserActivityProvider({
       controller = current;
       try {
         const { resources } = await interactionsApi.browserActivity(current.signal);
+        // A resource means the locator is about to show something, so return
+        // to the fast cadence; an empty list only grows the idle back-off.
+        idlePolls = resources.length ? 0 : idlePolls + 1;
         const ids = new Set(resources.flatMap((resource) => resource.sessionIds));
         for (const id of sessions.keys()) if (!ids.has(id)) sessions.delete(id);
         await Promise.all(
@@ -70,16 +94,25 @@ export function BrowserActivityProvider({
           )
         );
       } catch {
+        // A failed poll is treated as idle: the locator is hidden anyway, and
+        // backing off keeps a broken provider from being retried every 2s.
+        idlePolls += 1;
         if (!disposed && !current.signal.aborted) setLocations([]);
       } finally {
         controller = undefined;
-        if (!disposed && !document.hidden) timer = setTimeout(() => void refresh(), 2000);
+        if (!disposed && !document.hidden)
+          timer = setTimeout(() => void refresh(), nextDelay(idlePolls));
       }
     };
     const visibility = () => {
       clearTimeout(timer);
       if (document.hidden) controller?.abort();
-      else void refresh();
+      else {
+        // Coming back to the tab is a fresh look: drop any back-off so the
+        // locator is not stuck waiting out an idle interval the user never saw.
+        idlePolls = 0;
+        void refresh();
+      }
     };
     document.addEventListener('visibilitychange', visibility);
     void refresh();

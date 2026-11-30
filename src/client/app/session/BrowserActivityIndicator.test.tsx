@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   BrowserActivityIndicator,
   BrowserActivityProvider,
-  BrowserActivityRow
+  BrowserActivityRow,
+  nextDelay
 } from './BrowserActivityIndicator';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
@@ -171,4 +172,86 @@ it('opens only a resource authorized for the requested session and does not acqu
   );
   expect(takeover).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
+});
+
+it('backs off while nothing is playing and returns to the fast cadence on a hit', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [] });
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  // First poll runs immediately, then each miss steps the interval down.
+  expect(activity).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(activity).toHaveBeenCalledTimes(3);
+  // 15s is the cap: a 2s tick must no longer wake it.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(13000);
+  });
+  expect(activity).toHaveBeenCalledTimes(4);
+  // A resource resets the cadence, so the locator shows up without waiting.
+  activity.mockResolvedValue({ resources: [resource] });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  expect(screen.getByRole('link', { name: /视频播放中/ })).toBeTruthy();
+  const before = activity.mock.calls.length;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity.mock.calls.length).toBe(before + 1);
+});
+
+it('drops the idle back-off when the tab becomes visible again', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [] });
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  // Reach the slowest step.
+  for (const step of [2000, 5000, 15000]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(step);
+    });
+  }
+  const before = activity.mock.calls.length;
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(activity.mock.calls.length).toBe(before + 1);
+  // The cadence restarted at 2s rather than the 15s idle cap.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity.mock.calls.length).toBe(before + 2);
+});
+
+it('schedules the idle cadence from the miss count', () => {
+  expect(nextDelay(0)).toBe(2000);
+  expect(nextDelay(1)).toBe(2000);
+  expect(nextDelay(2)).toBe(5000);
+  expect(nextDelay(3)).toBe(15000);
+  expect(nextDelay(99)).toBe(15000);
 });

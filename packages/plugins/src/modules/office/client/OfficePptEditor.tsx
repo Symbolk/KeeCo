@@ -377,6 +377,9 @@ const DRAG_PREVIEW_INTERVAL_MS = 1000 / 60;
 
 const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
 const emptySelectedObjects: string[] = [];
+// Guides are reading aids: centre lines over the canvas that never edit the file.
+const pptViewSchema = z.object({ guides: z.boolean().optional() });
+const emptyPptView: z.infer<typeof pptViewSchema> = {};
 
 export function OfficePptEditor({
   session,
@@ -410,6 +413,13 @@ export function OfficePptEditor({
     emptySelectedObjects,
     selectedObjectsSchema
   );
+  const [pptView, setPptView] = useOfficeViewState(
+    session.document?.documentId,
+    'ppt-view',
+    emptyPptView,
+    pptViewSchema
+  );
+  const guidesVisible = pptView.guides === true;
   const active = useContext(OfficeViewActive);
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
@@ -1995,6 +2005,10 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        guides={guidesVisible}
+        onToggleGuides={() =>
+          setPptView((current) => ({ ...current, guides: current.guides !== true }))
+        }
         leadingActions={
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }
@@ -2263,7 +2277,7 @@ export function OfficePptEditor({
           ) : null}
         </div>
         <div
-          className="office-ppt-board"
+          className={`office-ppt-board${guidesVisible ? ' is-guides' : ''}`}
           data-office-slide={slide.slideId}
           style={{
             width: width || '100%',

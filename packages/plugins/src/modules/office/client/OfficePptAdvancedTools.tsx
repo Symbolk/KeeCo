@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  guides,
+  onToggleGuides,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -188,6 +190,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -345,6 +350,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                guides={guides}
+                onToggleGuides={onToggleGuides}
               />
             ) : null}
           </OfficeToolbarTabs>

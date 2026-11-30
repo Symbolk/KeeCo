@@ -189,9 +189,7 @@ export async function openLocalStandardPlugins(options: {
     async installHostedMemory(actor: StandardActor) {
       const standard = requireService();
       const { supply, packageKey } = customMcpSupply(actor, {
-        name: 'LinkeeMem',
-        transport: 'streamable-http',
-        url: hostedMemoryDeclaration,
+        mcpServers: { LinkeeMem: { type: 'streamable-http', url: hostedMemoryDeclaration } },
         integration: 'linkeemem',
         idempotencyKey: 'hosted-linkeemem-v1'
       });

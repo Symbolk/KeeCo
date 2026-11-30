@@ -5,6 +5,7 @@ import {
   documentAssetLocalization,
   localizedAssetField,
   mcpFrameworks,
+  mcpRegistrationDocumentSchema,
   pluginAccessChangeSchema,
   releasePluginDeclaration,
   storedBuiltinPackageName,
@@ -26,7 +27,11 @@ import {
   type StandardPluginService
 } from '@keeco/plugin-platform';
 import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
-import { platformCatalogBundles, type Composition } from '@keeco/plugins/composition';
+import {
+  platformCatalogBundles,
+  type Composition,
+  type RuntimePluginControls
+} from '@keeco/plugins/composition';
 import {
   installedPreviousLinkeeMem,
   isShippedLinkeeMemDigest,
@@ -36,6 +41,7 @@ import { memoryRegistryProjection } from '@keeco/plugins/memory/host/registry';
 import {
   hostedMemoryDeclaration,
   linkeeMemConnection,
+  memoryManagement,
   type MemoryLibraryRegistration,
   type MemoryServerStatus
 } from '@keeco/plugins/memory/public';
@@ -48,7 +54,7 @@ import {
 } from './builtin-bundles.js';
 import {
   customMcpSchema,
-  customMcpSupply,
+  customMcpSupplies,
   isStandaloneMcpInstallation
 } from './custom-mcp-connector.js';
 import { resolvePluginProvider } from './declared-bundle-access.js';
@@ -87,6 +93,7 @@ export interface StandardPluginRoutesOptions {
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
   platformEntries?(actor: StandardActor): ReturnType<Composition['snapshot']>;
+  runtimeControls?: Pick<RuntimePluginControls, 'view'>;
   cordisInventory?(
     actor: StandardActor
   ): Promise<import('@keeco/contracts').CordisInventoryEntry[]>;
@@ -267,40 +274,30 @@ export function registerStandardPluginRoutes(
   }
   async function registerMcp(
     actor: StandardActor,
-    input: z.infer<typeof customMcpSchema>,
+    { supply, packageKey, name, server, library }: ReturnType<typeof customMcpSupplies>[number],
     personalOwner?: NonNullable<ReturnType<typeof personalCatalogOwner>>
   ) {
-    if (
-      coreOffer &&
-      input.transport === 'streamable-http' &&
-      URL.canParse(input.url) &&
-      /^(127(?:\.\d+){3}|\[::1\])$/.test(new URL(input.url).hostname)
-    ) {
+    const target = 'url' in server && server.type !== 'sse' ? new URL(server.url) : undefined;
+    if (coreOffer && target && /^(127(?:\.\d+){3}|\[::1\])$/.test(target.hostname)) {
       const state = await options.memoryServer?.status(actor);
-      if (state?.endpoint === new URL(input.url).href && state.installationId) {
+      if (state?.endpoint === target.href && state.installationId) {
         const { installation, revision } = await options.service.inspect(
           actor,
           state.installationId
         );
         return {
-          plugin: {
-            installationId: installation.id,
-            packageId: revision.packageId,
-            packageKey: revision.packageKey,
-            name: 'LinkeeMem',
-            status: installation.observedState
-          }
+          installationId: installation.id,
+          packageId: revision.packageId,
+          packageKey: revision.packageKey,
+          name,
+          status: installation.observedState
         };
       }
-      if (
-        !input.integration &&
-        options.memoryServer?.detect &&
-        (await options.memoryServer.detect().catch(() => undefined))?.url ===
-          new URL(input.url).href
-      )
-        return null;
+      if (!library && options.memoryServer?.detect) {
+        const detected = await options.memoryServer.detect().catch(() => undefined);
+        if (detected?.url === target.href) return null;
+      }
     }
-    const { supply, packageKey } = customMcpSupply(actor, input);
     const revision = await options.service.importPackage(
       actor,
       supply,
@@ -316,13 +313,11 @@ export function registerStandardPluginRoutes(
       scopeId: actor.subjectId
     });
     return {
-      plugin: {
-        installationId: installation.id,
-        packageId: revision.packageId,
-        packageKey,
-        name: input.name,
-        status: installation.observedState
-      }
+      installationId: installation.id,
+      packageId: revision.packageId,
+      packageKey,
+      name,
+      status: installation.observedState
     };
   }
   const handler =
@@ -388,6 +383,23 @@ export function registerStandardPluginRoutes(
       );
       const previousMemory =
         coreOffer && (await installedPreviousLinkeeMem(options.service, actor, revisions));
+      const mounted = options.platformEntries?.(actor) ?? [];
+      const runtimeControl = async (key: string) => {
+        const control = await options.runtimeControls?.view(key);
+        if (control?.available)
+          return {
+            key: control.key,
+            revision: control.revision,
+            active: control.active,
+            status: control.status
+          };
+      };
+      const memoryControl =
+        coreOffer &&
+        mounted.some((row) => row.registered && row.runtime?.key === memoryManagement.key)
+          ? await runtimeControl(memoryManagement.key)
+          : undefined;
+      const memoryLifecycle = memoryControl ? { runtimeControl: memoryControl } : {};
       // Developing a package is a fact about the package: a release imported plainly later keeps it.
       const authored = new Set(
         revisions
@@ -430,6 +442,7 @@ export function registerStandardPluginRoutes(
             ...(host
               ? {
                   ...host.managedService?.catalog,
+                  ...(host === coreOffer ? memoryLifecycle : {}),
                   builtin: host.key,
                   ...(await host.presentation?.(actor))
                 }
@@ -438,19 +451,31 @@ export function registerStandardPluginRoutes(
           };
         })
       );
-      const mounted = options.platformEntries?.(actor) ?? [];
-      const platformPlugins = platformProducts.flatMap(({ entries, inactiveState, product }) => {
-        const roots = entries.map((entry) =>
-          mounted.find((row) => row.id === entry.id && row.name === entry.name)
-        );
-        if (!roots.every((root) => root?.registered)) return [];
-        return [
-          {
-            ...product,
-            platformState: roots.every((root) => root?.active) ? 'active' : inactiveState
-          }
-        ];
-      });
+      const platformPlugins = (
+        await Promise.all(
+          platformProducts.map(async ({ entries, inactiveState, product }) => {
+            const roots = entries.map((entry) =>
+              mounted.find((row) => row.id === entry.id && row.name === entry.name)
+            );
+            if (!roots.every((root) => root?.registered)) return null;
+            const runtime = roots.length === 1 ? roots[0]?.runtime : undefined;
+            const control = runtime?.management ? await runtimeControl(runtime.key) : undefined;
+            const platformState =
+              control?.status === 'disabled'
+                ? 'installed_disabled'
+                : control?.status === 'failed'
+                  ? 'failed'
+                  : (control?.active ?? roots.every((root) => root?.active))
+                    ? 'active'
+                    : inactiveState;
+            return {
+              ...product,
+              platformState,
+              ...(control ? { runtimeControl: control } : {})
+            };
+          })
+        )
+      ).filter((product) => product !== null);
       // Which connection plugins run for this user decides which sources the catalog offers.
       const connections = capabilityConnections(await options.service.listInstallations(actor));
       return {
@@ -464,6 +489,7 @@ export function registerStandardPluginRoutes(
                 return {
                   ...standardPluginCatalogEntry(revision, bundles, supply),
                   ...managedService?.catalog,
+                  ...(key === coreOffer?.key ? memoryLifecycle : {}),
                   key,
                   packageKey: revision.packageKey,
                   digest: revision.digest,
@@ -626,15 +652,41 @@ export function registerStandardPluginRoutes(
             throw new StandardPluginError('unauthorized', 'A personal owner is required');
           const {
             idempotencyKey = newEntityId(),
-            endpoint,
+            mcpServers,
             mode
           } = z
-            .object({
+            .strictObject({
               idempotencyKey: installSchema.shape.idempotencyKey.optional(),
               mode: z.literal('server').optional(),
-              endpoint: z.string().max(2048).optional()
+              $schema: mcpRegistrationDocumentSchema.shape.$schema,
+              mcpServers: mcpRegistrationDocumentSchema.shape.mcpServers.optional()
             })
             .parse(request.body ?? {});
+          let endpoint: string | undefined;
+          if (mcpServers) {
+            const servers = Object.values(mcpServers);
+            const server = servers[0];
+            if (
+              host !== coreOffer ||
+              mode ||
+              servers.length !== 1 ||
+              !server ||
+              !('url' in server) ||
+              server.type === 'sse' ||
+              Object.keys(server.headers ?? {}).length
+            )
+              return error(reply, 'invalid_package', 400);
+            const target = new URL(server.url);
+            if (
+              !['http:', 'https:'].includes(target.protocol) ||
+              target.username ||
+              target.password ||
+              target.hash ||
+              target.search
+            )
+              return error(reply, 'invalid_package', 400);
+            endpoint = target.href;
+          }
           let installation;
           try {
             // The install click selects the current shipped revision. Keep
@@ -846,21 +898,10 @@ export function registerStandardPluginRoutes(
       const input = z
         .strictObject({
           framework: z.enum(mcpFrameworks),
-          consent: z.literal(true),
-          sync: z.literal(true).optional()
+          consent: z.literal(true)
         })
         .safeParse(request.body);
       if (!input.success) return error(reply, 'framework_consent_required', 400);
-      if (input.data.sync) {
-        if (!options.mcpRegistry.syncFramework || actor.subjectKind !== 'user')
-          return error(reply, 'personal_host_required', 403);
-        await options.service.assertAction(actor, 'import');
-        return options.mcpRegistry.syncFramework(
-          request.localActor.ownerId,
-          input.data.framework,
-          async (registration) => (await registerMcp(actor, registration))?.plugin.installationId
-        );
-      }
       try {
         return await options.mcpRegistry.framework(input.data.framework);
       } catch {
@@ -976,22 +1017,24 @@ export function registerStandardPluginRoutes(
       if (own && (!personalOwner || !(await options.service.isCatalogOwner(actor, personalOwner))))
         return error(reply, 'personal_plugin_catalog_required', 403);
       const input = customMcpSchema.parse(request.body);
-      if (input.transport === 'streamable-http' && input.integration && new URL(input.url).search)
-        return error(reply, 'invalid_package', 400);
-      if (
-        input.transport === 'streamable-http' &&
-        input.integration &&
-        input.includeSkill &&
-        coreOffer
-      )
+      if (input.integration && input.includeSkill && coreOffer)
         return error(reply, 'linkeemem_managed_by_plugin', 409);
-      if (input.transport === 'stdio' && !options.customMcpPrograms?.().includes(input.command))
+      const programs = options.customMcpPrograms?.() ?? [];
+      if (
+        Object.values(input.mcpServers).some(
+          (server) => 'command' in server && !programs.includes(server.command)
+        )
+      )
         return error(reply, 'mcp_program_unavailable', 400);
-      // Reuse import/install authority and receipts; no credentials or automatic activation here.
-      return (
-        (await registerMcp(actor, input, personalOwner ?? undefined)) ??
-        error(reply, 'linkeemem_managed_by_plugin', 409)
-      );
+      await options.service.assertAction(actor, 'import');
+      const registrations = customMcpSupplies(actor, input);
+      const plugins = [];
+      for (const registration of registrations) {
+        const plugin = await registerMcp(actor, registration, personalOwner ?? undefined);
+        if (!plugin) return error(reply, 'linkeemem_managed_by_plugin', 409);
+        plugins.push(plugin);
+      }
+      return { plugins, ...(plugins.length === 1 ? { plugin: plugins[0] } : {}) };
     })
   );
   app.post(

@@ -2268,9 +2268,9 @@ function SessionPageContent() {
                                         : { skillReferences: launchSkills }),
                                       oncePerNavigation: true
                                     }
-                                  : launchPrompt
+                                  : launchPrompt || launchPlugins?.length
                                     ? {
-                                        text: launchPrompt,
+                                        text: launchPrompt ?? '',
                                         key: location.key,
                                         plugins: launchPlugins,
                                         materialDraft: remoteSession

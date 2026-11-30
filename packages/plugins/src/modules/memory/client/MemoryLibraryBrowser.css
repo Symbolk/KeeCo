@@ -13,6 +13,10 @@
 .library-content-panel {
   min-width: 0;
 }
+.library-content-panel[data-document] {
+  inline-size: 100%;
+  max-inline-size: var(--keeco-width-reading);
+}
 .library-location {
   display: flex;
   align-items: center;
@@ -20,7 +24,6 @@
   gap: var(--keeco-space-3);
   margin-bottom: var(--keeco-space-3);
 }
-.library-location > span,
 .library-reading-meta {
   display: flex;
   align-items: center;
@@ -28,6 +31,138 @@
   font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
   overflow-wrap: anywhere;
+}
+.library-document-directory {
+  display: grid;
+  max-inline-size: var(--keeco-width-reading);
+  gap: var(--keeco-space-6);
+}
+.library-document-directory h2 {
+  margin: 0 0 var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+}
+.library-document-directory ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.library-document-directory li {
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.library-document-directory .library-document-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  width: 100%;
+  padding: var(--keeco-space-3) var(--keeco-space-2);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.library-document-row small,
+.library-document-header small {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.library-document-row small {
+  grid-column: 3;
+  font-variant-numeric: tabular-nums;
+}
+.library-document-row > svg:last-child {
+  grid-column: 4;
+  color: var(--keeco-color-text-secondary);
+}
+.library-document-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  padding-bottom: var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.library-document-identity {
+  display: flex;
+  flex: 1 1 19rem;
+  min-width: 0;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.library-document-identity > :not(:last-child) {
+  flex: none;
+}
+.library-document-identity > div {
+  min-width: 0;
+}
+.library-document-header .library-document-identity h2 {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  color: var(--keeco-color-text-heading);
+  overflow-wrap: anywhere;
+}
+.library-document-search {
+  flex: 0 1 var(--keeco-width-side);
+  min-width: 0;
+}
+.library-document-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+.library-document-label {
+  margin: 0;
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-secondary);
+}
+.library-document-reading {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.library-document-fragments {
+  display: grid;
+  gap: var(--keeco-space-4);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.library-document-fragments > li + li {
+  border-top: 1px solid var(--keeco-color-split);
+  padding-top: var(--keeco-space-4);
+}
+.library-document-reading .resource-document {
+  max-inline-size: var(--keeco-width-reading);
+}
+.library-document-reading .markdown,
+.library-document-text {
+  max-inline-size: 72ch;
+  line-height: var(--keeco-leading-content);
+}
+.library-document-reading .markdown > h2 {
+  margin-block: var(--keeco-space-6) var(--keeco-space-3);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+.library-document-reading .markdown ol {
+  list-style-type: decimal;
+}
+.library-document-reading .markdown ul:not(.contains-task-list) {
+  list-style-type: disc;
+}
+.library-document-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-content);
+  color: var(--keeco-color-text-body);
+}
+.library-document-reading > button {
+  justify-self: start;
 }
 .library-distributions {
   display: grid;
@@ -400,6 +535,9 @@
 }
 @container (max-width:620px) {
   .library-toolbar .keeco-page-actions {
+    flex-basis: 100%;
+  }
+  .library-document-search {
     flex-basis: 100%;
   }
   .library-distributions {

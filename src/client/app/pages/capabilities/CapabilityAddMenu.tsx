@@ -52,7 +52,7 @@ export function CapabilityAddMenu({
   onAgentAdded(): void;
   onImport(): void;
   onMarket(): void;
-  onMcpConnect(transport: 'streamable-http' | 'stdio'): void;
+  onMcpConnect(): void;
   onDiscover?: () => void;
   onDiscoverSkills?: () => void;
   communityAction?: { label: string; run: () => void };
@@ -132,12 +132,7 @@ export function CapabilityAddMenu({
     case 'mcp':
       items = [
         canImport
-          ? menuItem('http', '连接服务地址', Globe, () =>
-              launch(() => onMcpConnect('streamable-http'))
-            )
-          : null,
-        canImport
-          ? menuItem('stdio', '连接本机程序', Terminal, () => launch(() => onMcpConnect('stdio')))
+          ? menuItem('mcp-json', '导入 MCP JSON', FolderInput, () => launch(onMcpConnect))
           : null,
         onDiscover ? menuItem('discover', '从本机客户端发现', ScanSearch, onDiscover) : null
       ];

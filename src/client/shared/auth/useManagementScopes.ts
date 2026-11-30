@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
 import { MANAGEMENT_SESSION_EXPIRED } from '../api/credentialAudience';
 import type { AuthUser } from './AuthContext';
-import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
+import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 
 export type ManagementScope = {
   tenantId: string;
@@ -14,7 +14,7 @@ export type ManagementScope = {
 
 /** Menu discovery uses the same live grants as management entry, never /me roles. */
 export function useManagementScopes(user: AuthUser | null) {
-  const enabled = hasManagementSurface(user);
+  const enabled = hasManagementEntry(user);
   const accountKey = user?.accountId ?? user?.id;
   const [result, setResult] = useState<{
     accountKey: string | undefined;

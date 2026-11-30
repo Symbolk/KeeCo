@@ -14,6 +14,7 @@ import {
   isToolRecoveryExhausted,
   knownFailureText,
   modelFailureText,
+  sessionCapabilityRefusalText,
   toolFailureText
 } from './executionFailure';
 import { callFamily, record, savedPageMessages } from './callPresentation';
@@ -573,7 +574,7 @@ function UserMessageItem({
             ? '原发言或参与方已变化，请重新选择核对内容。'
             : payload.reason === 'steer_not_supported'
               ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-              : interfaceCopy('该输入未被接纳')}
+              : (sessionCapabilityRefusalText(payload.reason) ?? interfaceCopy('该输入未被接纳'))}
         </StatusNotice>
       ) : null}
       {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
@@ -1162,28 +1163,24 @@ function AgentTurn({
     ) : (
       renderEntry(entry, entry === turn.answer ? fileAction : undefined)
     );
+  const showProcess = !compact || turn.process?.attention;
+  const live = turn.live ?? ({ kind: 'running' } as const);
   const liveStatus = turn.running && (
     <TurnLiveStatus
       compact
       showProgress={showInlineProgress}
-      live={turn.live ?? { kind: 'thinking' }}
+      live={live}
       startedAt={turn.runStartedAt ?? turn.startedAt}
       runIds={turn.runIds}
       state={state}
       items={items}
     />
   );
-  const activeToolId =
-    turn.live?.kind === 'draft'
-      ? turn.live.itemId
-      : turn.live?.kind === 'call'
-        ? turn.live.item.itemId
-        : undefined;
   const groupActivity =
-    liveStatus && activeToolId && (!compact || turn.process?.attention)
+    liveStatus && showInlineProgress && turn.live?.kind === 'tool' && showProcess
       ? {
-          itemId: activeToolId,
-          indicator: showInlineProgress && (
+          itemId: turn.live.itemId,
+          indicator: (
             <>
               <span className="sess-live-dot" aria-hidden />
               <LiveElapsed startedAt={turn.runStartedAt ?? turn.startedAt} />
@@ -1197,6 +1194,9 @@ function AgentTurn({
       className="sess-turn"
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
+      data-reply-pending={
+        (turn.running && live.kind === 'running' && !showInlineProgress && !background) || undefined
+      }
     >
       {incomplete ? (
         <ConversationProcessFlow
@@ -1208,7 +1208,7 @@ function AgentTurn({
           parallelGroup={() => undefined}
           renderEntry={renderStep}
         />
-      ) : compact && !turn.process?.attention ? (
+      ) : !showProcess ? (
         <>
           <QuestionResultSequence
             entries={turn.process?.entries ?? turn.inline}
@@ -2768,7 +2768,7 @@ export default function SessionTimeline({
         files: [],
         notices: [],
         running: true,
-        live: { kind: state.liveRun ? 'thinking' : 'starting' },
+        live: { kind: state.liveRun ? 'running' : 'starting' },
         ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
       }
     : undefined;
@@ -2787,7 +2787,7 @@ export default function SessionTimeline({
   const runningTurn =
     activeTurn &&
     activeTurn.live?.kind !== 'model-retry' &&
-    liveTaskStatus(activeTurn.live ?? { kind: 'thinking' }) === 'running'
+    liveTaskStatus(activeTurn.live ?? { kind: 'running' }) === 'running'
       ? activeTurn
       : undefined;
   // A question asked in one round splits into rounds of its own.

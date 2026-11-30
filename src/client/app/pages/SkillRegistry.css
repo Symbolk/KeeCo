@@ -1,0 +1,156 @@
+.installed-skill-card-source {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.installed-skill-record .plugin-detail-header {
+  padding-block-end: var(--keeco-space-4);
+}
+
+.installed-skill-meta,
+.installed-skill-source {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.installed-skill-meta {
+  align-items: flex-start;
+  gap: 0 var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+.installed-skill-source {
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  min-block-size: var(--keeco-space-8);
+}
+
+.installed-skill-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-height: inherit;
+  min-width: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.installed-skill-source-link:hover {
+  color: var(--keeco-color-primary);
+}
+
+.installed-skill-source-link svg {
+  flex: none;
+}
+
+.installed-skill-version,
+.installed-skill-versions > .keeco-disclosure-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-block-size: var(--keeco-space-8);
+}
+
+.installed-skill-versions {
+  max-inline-size: 100%;
+}
+
+.installed-skill-versions > .keeco-disclosure-summary {
+  padding-block: var(--keeco-space-1);
+}
+
+.installed-skill-meta code {
+  font-family: var(--keeco-font-mono, monospace);
+  color: var(--keeco-color-text-body);
+}
+
+.installed-skill-version-details {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-1);
+  padding: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+}
+
+.installed-skill-version-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+}
+
+.installed-skill-version-details .installed-skill-version-full {
+  max-inline-size: 100%;
+  font-size: inherit;
+  font-family: var(--keeco-font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.installed-skill-record .markdown ul {
+  list-style-type: disc;
+}
+
+.installed-skill-record .markdown ol {
+  list-style-type: decimal;
+}
+
+.installed-skill-record .resource-document .markdown h1:first-child {
+  --ifm-h1-font-size: var(--keeco-font-title);
+}
+
+@media (min-width: 768px) {
+  .installed-skill-record .plugin-detail-header:has(> .plugin-detail-return) {
+    grid-template-columns: auto var(--keeco-space-12) minmax(0, 1fr) auto;
+    grid-template-areas: 'back icon title actions' 'summary summary summary summary';
+    align-items: center;
+    gap: var(--keeco-space-3) var(--keeco-space-4);
+  }
+
+  .installed-skill-record .plugin-detail-return {
+    grid-area: back;
+  }
+
+  .installed-skill-record .plugin-detail-icon {
+    grid-area: icon;
+    width: var(--keeco-space-12);
+    height: var(--keeco-space-12);
+  }
+
+  .installed-skill-record .plugin-detail-identity {
+    display: contents;
+  }
+
+  .installed-skill-record .plugin-detail-title {
+    grid-area: title;
+    margin: 0;
+  }
+
+  .installed-skill-record .plugin-detail-summary {
+    grid-area: summary;
+  }
+
+  .installed-skill-record .plugin-detail-description {
+    margin-block-start: 0;
+  }
+
+  .installed-skill-record .plugin-detail-actions {
+    grid-area: actions;
+  }
+}
+
+@media (max-width: 767px) {
+  .installed-skill-record .plugin-detail-header .plugin-detail-title h1 {
+    font-size: var(--keeco-font-title);
+  }
+}
+
+@media (pointer: coarse) {
+  .installed-skill-source,
+  .installed-skill-versions > .keeco-disclosure-summary,
+  .installed-skill-version-options label {
+    min-block-size: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  }
+}

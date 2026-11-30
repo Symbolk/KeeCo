@@ -1,4 +1,4 @@
-import { App as ComponentsApp } from '@keeco/components/basic';
+import { App as ComponentsApp, ContentState } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { workspaceNavEntries } from './workspaceNavEntries';
@@ -28,6 +28,7 @@ import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContex
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { CapabilitiesWorkspace } from './CapabilitiesWorkspace';
+import { ResourcesCenter } from './ResourcesCenter';
 
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
@@ -745,6 +746,49 @@ describe('unified application shell', () => {
     });
     expect(screen.getByLabelText('商店地址').textContent).toBe('/market/plugins');
     expect((input as HTMLInputElement).value).toBe('筛选条件');
+  });
+
+  it('keeps the materials navigation and heading available during module and document loading', async () => {
+    let finishRead!: () => void;
+    function Documents() {
+      const [ready, setReady] = useState(false);
+      finishRead = () => setReady(true);
+      return (
+        <>
+          <input aria-label="搜索文档" />
+          {ready ? <p>样例文档</p> : <ContentState busy title="正在读取文档" />}
+        </>
+      );
+    }
+    let finishModule!: (module: { default: typeof Documents }) => void;
+    const pending = new Promise<{ default: typeof Documents }>((resolve) => {
+      finishModule = resolve;
+    });
+    const LazyDocuments = lazy(() => pending);
+    setup('/files', [
+      { path: '/files', element: <Editor name="文件" /> },
+      {
+        path: '/knowledge',
+        element: (
+          <ResourcesCenter>
+            <LazyDocuments />
+          </ResourcesCenter>
+        )
+      }
+    ]);
+    const nav = screen.getByRole('navigation', { name: '资料分类' });
+    fireEvent.click(within(nav).getByRole('link', { name: '知识库' }));
+    expect(await screen.findByText('正在读取资料…')).toBeTruthy();
+    const heading = screen.getByRole('heading', { name: '知识库' });
+
+    await act(async () => finishModule({ default: Documents }));
+    expect(screen.getByText('正在读取文档')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '搜索文档' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '知识库' })).toBe(heading);
+    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(nav);
+
+    act(finishRead);
+    expect(screen.getByText('样例文档')).toBeTruthy();
   });
 
   it('keeps the settings menu mounted during lazy category loading, repeat clicks and back navigation', async () => {

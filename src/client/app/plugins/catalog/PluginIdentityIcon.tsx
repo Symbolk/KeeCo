@@ -3,13 +3,15 @@ import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark
 import './PluginIdentityIcon.css';
 
 export function PluginIdentityIcon({
-  product
+  product,
+  category = 'plugins'
 }: {
   product: Pick<SessionPluginProduct, 'sourceNamespace' | 'packageKey' | 'icon'>;
+  category?: 'plugins' | 'mcp';
 }) {
   return (
     <span className="plugin-identity-icon" aria-hidden="true">
-      <CapabilityCatalogMark category="plugins" src={product.icon} size={24} />
+      <CapabilityCatalogMark category={category} src={product.icon} size={24} />
     </span>
   );
 }

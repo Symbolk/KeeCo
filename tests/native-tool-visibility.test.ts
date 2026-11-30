@@ -1,8 +1,24 @@
 import { expect, it } from 'vitest';
 import { sealModelDispatchInput, type CallCorrelationRecord } from '@keeco/harness';
-import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
+import {
+  currentRuntimeCatalog,
+  NativeToolVisibility,
+  registerRuntimeCatalog
+} from '../packages/execution-plane/src/harness/tool-visibility.js';
+import {
+  boundProductSummaries,
+  capabilityContexts
+} from '../packages/execution-plane/src/harness/capability-context.js';
+import { buildExecutionBinding, type BoundTool } from '@keeco/agent-runtime';
+import type { SessionCatalogItem } from '@keeco/contracts';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 
 const schema = (name: string) => ({ name, description: name, parameters: {} });
+const definition = (name: string): ToolDefinition => ({
+  ...schema(name),
+  output: { schema: { type: 'object' }, render: () => [] },
+  execute: async () => ({})
+});
 
 it('shows requested initial definitions only when present in the current authorized registry', () => {
   const visibility = new NativeToolVisibility(['meeting.transcript.wait', 'unbound.tool']);
@@ -187,4 +203,137 @@ it('restores model request order through delayed visibility and retraction', () 
   // Replaying a request saved by the previous ordering rule still uses its recorded order.
   v.restore([model('legacy-order', [load, delayed, ready])], 'session');
   expect(v.project(schemas)).toEqual([load, delayed, ready]);
+});
+
+it('gives each capability kind room for name and description within a shared UTF-8 limit', () => {
+  const longSkills = Array.from({ length: 500 }, (_, index) => ({
+    kind: 'skill' as const,
+    id: 'id-' + index,
+    name: 'skill-' + String(index).padStart(3, '0'),
+    description: '详细说明'.repeat(80)
+  }));
+  const contexts = capabilityContexts(
+    [
+      ...longSkills,
+      { kind: 'mcp', id: 'reviews', name: 'Reviews', description: 'Search code review comments' },
+      { kind: 'mcp', id: 'other-reviews', name: 'reviews', description: 'Search archived reviews' },
+      { kind: 'plugin', id: 'notes', name: 'Notes', description: 'Read project notes' }
+    ],
+    'skill-498'
+  );
+  expect(contexts.map((context) => context.name)).toEqual([
+    'session_capabilities',
+    'available_skills',
+    'available_mcp_servers',
+    'available_plugins'
+  ]);
+  expect(
+    contexts.reduce((sum, context) => sum + Buffer.byteLength(context.text), 0)
+  ).toBeLessThanOrEqual(6144);
+  const [guidance, ...catalogs] = contexts;
+  expect(guidance?.text).toContain('skill.read');
+  expect(guidance?.text).toContain('catalog.search');
+  const [skills, mcp, plugins] = catalogs.map(({ text, name }) => JSON.parse(text)[name]);
+  expect(skills[0]).toEqual({ name: 'skill-498', description: '详细说明'.repeat(24) });
+  expect(skills).not.toHaveLength(longSkills.length);
+  expect(mcp.map((row: { name: string }) => row.name)).toEqual(['other-reviews', 'reviews']);
+  expect(plugins).toEqual([{ name: 'Notes', description: 'Read project notes' }]);
+});
+
+it('shows only live sealed skill summaries to ordinary on-demand runs', async () => {
+  const discovery = definition('tools.load');
+  registerRuntimeCatalog(discovery, async (_runId, onDemand) => {
+    expect(onDemand).toBe(true);
+    return {
+      catalog: [
+        { kind: 'skill', id: 'allowed', name: 'Allowed', digest: 'v1', description: '' },
+        { kind: 'skill', id: 'stale', name: 'Stale', digest: 'v2', description: '' },
+        { kind: 'skill', id: 'unbound', name: 'Unbound', digest: 'v1', description: '' },
+        {
+          kind: 'skill',
+          id: 'workspace',
+          name: 'Workspace',
+          digest: 'v1',
+          description: '',
+          file: { path: 'skill.md', expectedVersion: 3 }
+        }
+      ]
+    };
+  });
+  const binding = buildExecutionBinding({
+    principal: {
+      tenantId: 'local',
+      workspaceId: 'workspace',
+      subject: { kind: 'user', id: 'owner' },
+      source: 'http-session',
+      delegatedBy: null
+    },
+    agent: null,
+    model: null,
+    tools: [{ capability: 'tools.load', capabilityVersion: 'v1', plugin: null, operations: [] }],
+    skills: [],
+    budget: { maxCalls: 50, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
+    compilerVersion: 'test/v1',
+    targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+    onDemandPluginContext: true,
+    workspaceSkillDiscovery: true,
+    catalogCandidates: [
+      { kind: 'skill', id: 'allowed', digest: 'v1' },
+      { kind: 'skill', id: 'stale', digest: 'v1' }
+    ]
+  });
+  const { catalog } = await currentRuntimeCatalog(discovery, 'run', binding);
+  expect(catalog.map((row) => row.id)).toEqual(['allowed']);
+  expect(await currentRuntimeCatalog(definition('tools.load'), 'run', binding)).toEqual({
+    catalog: []
+  });
+});
+
+it('omits products outside the binding and MCP operations withdrawn from the run registry', () => {
+  const item = (
+    id: string,
+    kind: 'mcp' | 'plugin',
+    status: SessionCatalogItem['status'] = 'ready'
+  ) => ({ kind, id, name: id, description: id, providerKey: 'shared', url: '', status });
+  const pins: BoundTool[] = [
+    {
+      capability: 'connection',
+      capabilityVersion: 'v1',
+      plugin: null,
+      operations: ['query'],
+      sessionPlugin: { installationId: 'authorized-mcp', controlVersion: 1, operations: ['query'] }
+    },
+    {
+      capability: 'notes.read',
+      capabilityVersion: 'v1',
+      plugin: null,
+      operations: [],
+      sessionPluginProduct: { sourceNamespace: 'builtin', packageKey: 'notes' }
+    }
+  ];
+  const products = [
+    item('authorized-mcp', 'mcp'),
+    item('sibling-mcp', 'mcp'),
+    { ...item('notes', 'plugin'), providerKey: 'notes' },
+    { ...item('disabled', 'plugin', 'unavailable'), providerKey: 'notes' },
+    item('container', 'plugin')
+  ];
+  const operation: ToolDefinition = {
+    ...definition('connection.query'),
+    description: 'Search scanned documents',
+    executionPin: { capability: 'connection', operation: 'query' },
+    sideEffect: 'none'
+  };
+  expect(boundProductSummaries(products, { tools: pins }, [operation])).toEqual([
+    {
+      kind: 'mcp',
+      id: 'authorized-mcp',
+      name: 'authorized-mcp',
+      description: operation.description
+    },
+    { kind: 'plugin', id: 'notes', name: 'notes', description: 'notes' }
+  ]);
+  expect(boundProductSummaries(products, { tools: pins }, []).map((row) => row.id)).toEqual([
+    'notes'
+  ]);
 });

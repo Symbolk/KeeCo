@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
-import { selectOption } from '../../shared/test/selectOption';
 import { catalogConnectionPresentation } from '../plugins/catalog/managementContributions';
 import { StandardPluginManagement } from './StandardPluginManagement';
 
@@ -38,7 +37,21 @@ const snapshot = {
 };
 let approved = false;
 let approvalFailure = false;
-function show(memoryConnection = false) {
+const addressPath = '/api/v1/mcp/endpoint-addresses';
+const approvalPath = '/api/v1/mcp/approvals';
+const jsonLabel = 'MCP 配置（JSON）';
+const url = 'https://calendar.example/mcp';
+const resolved = { data: { addresses: ['203.0.113.1'], privateNetwork: false } };
+function paste(text: string, input: HTMLElement = screen.getByLabelText(jsonLabel)) {
+  fireEvent.change(input, { target: { value: text } });
+}
+function withHeaders(headers: Record<string, string>) {
+  return JSON.stringify({ mcpServers: { Calendar: { type: 'streamableHttp', url, headers } } });
+}
+function save() {
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+}
+function show(memoryConnection = false, standalone = false) {
   return render(
     <MemoryRouter>
       <QueryClientProvider
@@ -48,6 +61,8 @@ function show(memoryConnection = false) {
           <App>
             <StandardPluginManagement
               packageKey={memoryConnection ? 'linkeemem' : 'calendar'}
+              connectionOnly={standalone}
+              {...(standalone && { registrySettings: {} })}
               connectionPresentation={
                 memoryConnection
                   ? catalogConnectionPresentation('linkeemem', 'mcp:linkeemem')
@@ -87,8 +102,9 @@ beforeEach(() => {
     return [snapshot] as never;
   });
   vi.mocked(apiCommand).mockReset();
-  vi.mocked(apiCommand).mockImplementation(async () => {
-    approved = true;
+  vi.mocked(apiCommand).mockImplementation(async (path) => {
+    if (path === addressPath) return resolved as never;
+    if (path === approvalPath) approved = true;
     return {} as never;
   });
 });
@@ -119,62 +135,67 @@ it.each([
   ['http://127.0.0.1:8765/mcp', '127.0.0.1'],
   ['http://[::1]:8765/mcp', '::1']
 ])(
-  'populates literal IP endpoint %s and avoids duplicating a pasted Bearer prefix',
+  'requires consent for a private endpoint %s without displaying the DNS result',
   async (url, address) => {
     const current = structuredClone(snapshot);
     current.revision.components[0]!.descriptor.config.url = url;
     vi.mocked(apiGet).mockImplementation(async (path) =>
       path.includes('approvals') ? ({ data: [] } as never) : ([current] as never)
     );
+    vi.mocked(apiCommand).mockImplementation(
+      async (path) =>
+        (path === addressPath
+          ? { data: { addresses: [address], privateNetwork: true } }
+          : {}) as never
+    );
     show();
-    expect(
-      ((await screen.findByLabelText('Calendar 允许的 IP 地址')) as HTMLInputElement).value
-    ).toBe(address);
-    const save = screen.getByRole('button', { name: '保存连接配置' });
-    expect((save as HTMLButtonElement).disabled).toBe(false);
-    await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'Bearer Token');
-    fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
-      target: { value: 'Bearer isolated-test-token' }
-    });
-    fireEvent.click(save);
+    const input = await screen.findByLabelText(jsonLabel);
+    paste(
+      JSON.stringify({
+        mcpServers: { Calendar: { url, headers: { Authorization: 'Bearer isolated-test-token' } } }
+      }),
+      input
+    );
+    save();
+    const consent = await screen.findByRole('checkbox', { name: '允许访问私有网络' });
+    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(addressPath, { url });
+    expect(screen.queryByLabelText(/允许的 IP 地址/)).toBeNull();
+    fireEvent.click(consent);
+    save();
     await waitFor(() =>
       expect(apiCommand).toHaveBeenCalledWith(
         '/api/v1/mcp/approvals',
         expect.objectContaining({
           addresses: [address],
           headers: { Authorization: 'Bearer isolated-test-token' },
-          allowPrivateNetwork: false
+          allowPrivateNetwork: true
         })
       )
     );
   }
 );
 
-it('explains why a hostname connection cannot be saved until its addresses are approved', async () => {
+it('shows the installed MCP JSON and resolves the address automatically on save', async () => {
   show();
-  const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
-  expect(
-    screen.getByText('请先点击「解析地址」，或填写允许的 IP 地址，才能保存连接配置。')
-  ).toBeTruthy();
-  expect((screen.getByRole('button', { name: '保存连接配置' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
-  expect(addresses.getAttribute('aria-describedby')).toBeTruthy();
-});
-
-it('defaults a new connection to automatic negotiation without claiming a negotiated version', async () => {
-  show();
-  const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
-  expect(screen.getByText('尚无成功连接记录')).toBeTruthy();
-  expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
-  fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  const input = await screen.findByLabelText<HTMLTextAreaElement>(jsonLabel);
+  expect(JSON.parse(input.value)).toEqual({
+    mcpServers: { Calendar: { type: 'streamableHttp', url } }
+  });
+  expect(screen.queryByRole('button', { name: '解析地址' })).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
+  save();
   await waitFor(() =>
-    expect(apiCommand).toHaveBeenCalledWith(
-      '/api/v1/mcp/approvals',
-      expect.objectContaining({ profile: 'auto' })
+    expect(apiCommand).toHaveBeenNthCalledWith(
+      2,
+      approvalPath,
+      expect.objectContaining({
+        profile: 'auto',
+        addresses: resolved.data.addresses,
+        allowPrivateNetwork: false
+      })
     )
   );
+  expect(apiCommand).toHaveBeenNthCalledWith(1, addressPath, { url });
 });
 
 it('shows actual handshake facts for an old pinned connection without any version controls', async () => {
@@ -273,13 +294,11 @@ it('enables a code plugin with one switch bound to the displayed revision', asyn
 });
 it('saves a bearer credential, reloads its non-secret method, and preserves it on later edits', async () => {
   show();
-  const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
-  fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
-  await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'Bearer Token');
-  fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
-    target: { value: 'isolated-secret' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  paste(
+    withHeaders({ Authorization: 'Bearer isolated-secret' }),
+    await screen.findByLabelText(jsonLabel)
+  );
+  save();
   await waitFor(() =>
     expect(apiCommand).toHaveBeenCalledWith(
       '/api/v1/mcp/approvals',
@@ -294,8 +313,9 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
   cleanup();
   show();
   await screen.findByText('已配置连接');
-  expect(screen.queryByDisplayValue('isolated-secret')).toBeNull();
-  expect(screen.getByRole('heading', { name: '连接设置' })).toBeTruthy();
+  expect(screen.getByLabelText<HTMLTextAreaElement>(jsonLabel).value).not.toContain(
+    'isolated-secret'
+  );
   expect(screen.queryByLabelText('Calendar 允许的工具名')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
   await waitFor(() =>
@@ -322,21 +342,51 @@ it('keeps installation controls accessible when approval reads fail', async () =
 });
 
 it('retains a failed authorization draft for retry', async () => {
-  vi.mocked(apiCommand).mockRejectedValue(new Error('offline'));
+  vi.mocked(apiCommand).mockImplementation(async (path) => {
+    if (path === addressPath) return resolved as never;
+    throw new Error('offline');
+  });
   show();
-  fireEvent.change(await screen.findByLabelText('Calendar 允许的 IP 地址'), {
-    target: { value: '203.0.113.1' }
-  });
-  await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'API Key');
-  fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
-    target: { value: 'retry-secret' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  const draft = withHeaders({ 'X-API-Key': 'retry-secret' });
+  paste(draft, await screen.findByLabelText(jsonLabel));
+  save();
   await screen.findByRole('alert');
-  expect(screen.getByDisplayValue('retry-secret')).toBeTruthy();
+  expect(screen.getByDisplayValue(draft)).toBeTruthy();
   expect(apiCommand).toHaveBeenCalledWith(
     '/api/v1/mcp/approvals',
     expect.objectContaining({ headers: { 'X-API-Key': 'retry-secret' } })
+  );
+});
+
+it('accepts a multi-server document for the installed endpoint and refuses an endpoint change', async () => {
+  show();
+  const input = await screen.findByLabelText(jsonLabel);
+  const other = {
+    url: 'https://other.example/mcp',
+    headers: { Authorization: 'Bearer unrelated' }
+  };
+  paste(JSON.stringify({ mcpServers: { Calendar: other } }), input);
+  save();
+  await screen.findByRole('alert');
+  expect(apiCommand).not.toHaveBeenCalled();
+  paste(
+    JSON.stringify({
+      mcpServers: {
+        Calendar: other,
+        intended: { url, headers: { Authorization: 'Bearer intended' } }
+      }
+    }),
+    input
+  );
+  save();
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      approvalPath,
+      expect.objectContaining({
+        url,
+        headers: { Authorization: 'Bearer intended' }
+      })
+    )
   );
 });
 
@@ -399,6 +449,56 @@ it('reloads a failed transition before recovering and retains the failure across
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('shows a standalone MCP authentication refusal and retries with the recovered control version', async () => {
+  approved = true;
+  let current = {
+    ...snapshot,
+    installation: {
+      ...snapshot.installation,
+      observedState: 'failed',
+      lastError: 'component_failed'
+    },
+    control: {
+      phase: 'idle',
+      acquisitions: [{ componentId: 'mcp:calendar', failure: 'mcp_authentication_failed' }]
+    }
+  };
+  const previous = vi.mocked(apiGet).getMockImplementation()!;
+  vi.mocked(apiGet).mockImplementation((path, options) =>
+    path.endsWith('/installations') ? Promise.resolve([current] as never) : previous(path, options)
+  );
+  vi.mocked(apiCommand).mockImplementation(async (path) => {
+    current = {
+      ...current,
+      installation: {
+        ...current.installation,
+        observedState: path.endsWith('/recover') ? 'installed_disabled' : 'active',
+        controlVersion: current.installation.controlVersion + 1,
+        lastError: ''
+      },
+      control: { phase: 'idle', acquisitions: [] }
+    };
+    return current.installation as never;
+  });
+  show(false, true);
+  expect(await screen.findByText('MCP 服务未接受凭据。请在 JSON 中更新凭据后重试。')).toBeTruthy();
+  expect(screen.queryByText(/启动插件程序/)).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '重试连接' }));
+  await waitFor(() =>
+    expect(screen.getByRole('switch', { name: '连接', checked: true })).toBeTruthy()
+  );
+  expect(apiCommand).toHaveBeenNthCalledWith(
+    1,
+    '/api/v1/standard-plugins/installations/installation/recover',
+    { expectedControlVersion: 3 }
+  );
+  expect(apiCommand).toHaveBeenNthCalledWith(
+    2,
+    '/api/v1/standard-plugins/installations/installation/enable',
+    { expectedControlVersion: 4 }
+  );
+});
+
 it('keeps the authorization draft when the post-command state read fails and requires refresh', async () => {
   let readFailure = false;
   vi.mocked(apiGet).mockImplementation(async (path) => {
@@ -411,9 +511,7 @@ it('keeps the authorization draft when the post-command state read fails and req
     throw new ApiError(0, 'offline');
   });
   show();
-  fireEvent.change(await screen.findByLabelText('Calendar 允许的 IP 地址'), {
-    target: { value: 'kept_draft' }
-  });
+  paste('kept_draft', await screen.findByLabelText(jsonLabel));
   fireEvent.click(screen.getByRole('switch', { name: '启用插件' }));
   await screen.findByText('无法确认最新安装状态。已有内容已保留，请刷新后继续。');
   expect(screen.getByDisplayValue('kept_draft')).toBeTruthy();
@@ -464,6 +562,7 @@ it('takes a partially active memory plugin through disable, explicit authorizati
     return [memory] as never;
   });
   vi.mocked(apiCommand).mockImplementation(async (path) => {
+    if (path === addressPath) return resolved as never;
     if (path.endsWith('/disable') || path.endsWith('/enable')) {
       memory.installation.observedState = path.endsWith('/disable')
         ? 'installed_disabled'
@@ -475,23 +574,24 @@ it('takes a partially active memory plugin through disable, explicit authorizati
   });
   show(true);
   await screen.findByRole('heading', { name: '此版本尚未授权' });
-  expect(screen.getByText('https://calendar.example/mcp')).toBeTruthy();
+  const config = screen.getByLabelText<HTMLTextAreaElement>(jsonLabel);
+  expect(config.value).toContain(url);
+  expect(config.readOnly).toBe(true);
   expect(screen.queryByText('移除安装')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(apiCommand).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '停用并配置授权' }));
-  const addresses = await screen.findByLabelText('LinkeeMem 允许的 IP 地址');
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLTextAreaElement>(jsonLabel).readOnly).toBe(false)
+  );
   expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
     '/api/v1/standard-plugins/installations/installation/disable',
     { expectedControlVersion: 3 }
   );
-  fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
-  fireEvent.change(screen.getByLabelText('LinkeeMem 连接凭据'), {
-    target: { value: 'test-credential' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  paste(withHeaders({ Authorization: 'Bearer test-credential' }));
+  save();
   await screen.findByRole('heading', { name: '授权已保存' });
-  expect(apiCommand).toHaveBeenCalledTimes(2);
+  expect(apiCommand).toHaveBeenCalledTimes(3);
   expect(apiCommand).toHaveBeenLastCalledWith(
     '/api/v1/mcp/approvals',
     expect.objectContaining({

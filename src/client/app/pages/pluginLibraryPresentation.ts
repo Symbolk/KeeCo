@@ -77,6 +77,10 @@ export type PluginPackage = {
   origin?: import('@keeco/contracts').CapabilityOrigin;
   hostKey?: string;
   platformState?: CatalogPlatformState;
+  runtimeControl?: Pick<
+    import('@keeco/shared/api/runtimePlugins').RuntimePluginView,
+    'key' | 'revision' | 'active' | 'status'
+  >;
   hostRequirement?: 'desktop-host';
   command?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];

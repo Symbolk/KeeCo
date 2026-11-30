@@ -82,7 +82,10 @@ export function OfficeChartComposer({
     }
     const nextSeries = series.map((item) => ({
       name: item.name.trim(),
-      values: item.values.split(/[,，\n]/).map((value) => Number(value.trim()))
+      values: item.values.split(/[,，\n]/).map((value) => {
+        const trimmed = value.trim();
+        return trimmed === '' ? Number.NaN : Number(trimmed);
+      })
     }));
     if (
       !nextSeries.length ||

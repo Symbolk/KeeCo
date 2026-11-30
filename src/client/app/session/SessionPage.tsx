@@ -97,6 +97,7 @@ import { SessionDocumentPane } from './SessionDocumentPane';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { InteractionView } from './InteractionView';
 import { useInteractionTabs, interactionResourceTab } from './useInteractionTabs';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
 import { ComputerTabStart } from './ComputerTabStart';
 import { BrowserTabStart } from './BrowserTabStart';
@@ -790,6 +791,7 @@ function SessionPageContent() {
           url: entry.tab.url,
           ...(sessionId ? { sessionId } : {})
         });
+        notifyBrowserPagesChanged();
         if (!tabs.isCurrent()) {
           await interactionsApi.stop(resource.resourceId, 'browser-restore-cancelled');
           return;
@@ -1681,6 +1683,7 @@ function SessionPageContent() {
                     ...(restartOnly ? { restartOnly } : {}),
                     ...(sessionId ? { sessionId, replacesResourceId: tab.resourceId } : {})
                   });
+                  notifyBrowserPagesChanged();
                   if (!tabs.isTargetCurrent(replaceTab)) {
                     if (!tabs.isCurrent()) return;
                     if (

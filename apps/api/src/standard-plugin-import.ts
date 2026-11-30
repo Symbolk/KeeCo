@@ -147,6 +147,7 @@ const bodySchema = z.strictObject({
     .optional(),
   /** The caller developed these bytes and saves them from the creator center. */
   authored: z.boolean().optional(),
+  checkForReplacement: z.boolean().optional(),
   files: pluginFilesSchema,
   directories: z.array(z.string().min(1).max(1024)).max(4096).optional()
 });
@@ -161,6 +162,7 @@ const lifecycleSchema = z.strictObject({
   targetPackageId: z.string().min(1).optional(),
   reason: z.string().max(500).optional()
 });
+const revokeSchema = lifecycleSchema.extend({ removeLocalFiles: z.boolean().optional() });
 const enableSchema = lifecycleSchema.extend({
   approvedDigest: z
     .string()
@@ -801,6 +803,9 @@ export function registerStandardPluginRoutes(
         );
         const inventoryRow = {
           ...row,
+          ...(options.service.canRemoveLocalFiles(actor, installation, revision)
+            ? { localFilesRemovable: true }
+            : {}),
           ...(isStandaloneMcpInstallation(revision.packageKey, installation.idempotencyKey) &&
           memory?.installationId !== installation.id
             ? { standaloneMcp: true }
@@ -1083,24 +1088,53 @@ export function registerStandardPluginRoutes(
       }
       // A package that already has releases keeps its head. A new release names the digest it follows,
       // so a caller who names another one is told the current digest rather than left with a conflict.
+      const checkForReplacement = body.checkForReplacement && !standaloneSkill;
       const currentHead = async () => {
         const released = (await options.service.listRevisions(actor)).filter(
           (revision) => revision.packageKey === supply.packageKey
         );
-        return released.some((revision) => revision.digest === supply.digest)
+        return !checkForReplacement &&
+          released.some((revision) => revision.digest === supply.digest)
           ? undefined
           : released[0]?.digest;
       };
-      if (standaloneSkill || personalOwner || supply.format === 'keeco-manifest') {
+      const conflict = async (expectedHeadDigest: string) => {
+        const installed = checkForReplacement
+          ? (await options.service.listInstallations(actor)).find(
+              ({ installation, revision }) =>
+                revision.packageKey === supply.packageKey &&
+                installation.scopeKind === 'user' &&
+                installation.scopeId === actor.subjectId &&
+                installation.observedState !== 'tombstoned'
+            )
+          : undefined;
+        return reply.code(409).send({
+          error: {
+            code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
+            expectedHeadDigest,
+            ...(installed
+              ? {
+                  alreadyInstalled: installed.revision.digest === supply.digest,
+                  installation: {
+                    id: installed.installation.id,
+                    packageId: installed.installation.packageId,
+                    controlVersion: installed.installation.controlVersion
+                  }
+                }
+              : {})
+          }
+        });
+      };
+      if (
+        checkForReplacement ||
+        standaloneSkill ||
+        personalOwner ||
+        supply.format === 'keeco-manifest'
+      ) {
         await options.service.assertAction(actor, 'import', { packageKey: supply.packageKey });
         const expectedHeadDigest = await currentHead();
         if (expectedHeadDigest && body.expectedHeadDigest !== expectedHeadDigest)
-          return reply.code(409).send({
-            error: {
-              code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
-              expectedHeadDigest
-            }
-          });
+          return conflict(expectedHeadDigest);
       }
       let revision;
       try {
@@ -1119,12 +1153,7 @@ export function registerStandardPluginRoutes(
             ? await currentHead()
             : undefined;
         if (!expectedHeadDigest) throw cause;
-        return reply.code(409).send({
-          error: {
-            code: standaloneSkill ? 'skill_version_exists' : 'archive_version_exists',
-            expectedHeadDigest
-          }
-        });
+        return conflict(expectedHeadDigest);
       }
       return { revision, executable: false };
     })
@@ -1316,6 +1345,16 @@ export function registerStandardPluginRoutes(
             body.approvedDigest
           );
         }
+        if (action === 'revoke') {
+          const body = revokeSchema.parse(request.body);
+          return options.service.revoke(
+            actor,
+            id,
+            body.expectedControlVersion,
+            body.reason ?? '',
+            body.removeLocalFiles
+          );
+        }
         const body = lifecycleSchema.parse(request.body);
         if (action === 'upgrade') {
           if (!body.targetPackageId)
@@ -1327,8 +1366,6 @@ export function registerStandardPluginRoutes(
             body.targetPackageId
           );
         }
-        if (action === 'revoke')
-          return options.service.revoke(actor, id, body.expectedControlVersion, body.reason ?? '');
         return options.service[action](actor, id, body.expectedControlVersion);
       })
     );

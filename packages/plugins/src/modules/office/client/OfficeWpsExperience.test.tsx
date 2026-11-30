@@ -112,6 +112,32 @@ it('does not offer replace-all when a matched Word paragraph is unsafe', () => {
   expect(value.run).not.toHaveBeenCalled();
 });
 
+it.each([
+  { text: 'cafe\u0301', find: 'e', safeFind: 'e\u0301' },
+  { text: 'beforeafter', textSegments: ['before', 'after'], find: 'ea', safeFind: 'after' }
+])(
+  'keeps Word Replace All unavailable for a match across an edit boundary ($find)',
+  async ({ find, safeFind, ...block }) => {
+    const value = session({
+      blocks: [{ blockId: 'p1', type: 'paragraph', editable: true, ...block }]
+    });
+    render(<OfficeWordTools session={value} onFocusBlock={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+    const search = screen.getByRole('textbox', { name: '查找内容' });
+
+    fireEvent.change(search, { target: { value: find } });
+    const replace = screen.getByRole('button', { name: '全部替换 · 1' });
+    expect(replace.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(replace);
+    expect(value.run).not.toHaveBeenCalled();
+
+    fireEvent.change(search, { target: { value: safeFind } });
+    expect(replace.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(replace);
+    await waitFor(() => expect(value.run).toHaveBeenCalledTimes(1));
+  }
+);
+
 it('dismisses Excel menus when hiding tools or changing tabs and restores the same selection', async () => {
   const value = session({});
   const formula = vi.fn();

@@ -94,6 +94,27 @@ node apps/mobile/ios/App/prepare.mjs
 apps/mobile/android/gradlew -p apps/mobile/android :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
+On a fresh checkout, build the workspace packages and sync the Capacitor
+Android project once before running Gradle. `build-ui.mjs` resolves `@keeco/*`
+through the package export maps (`packages/*/dist`), and `dist-ui/` and
+`android/capacitor-cordova-android-plugins/` are generated and ignored by git;
+`android/app/capacitor.build.gradle` applies the latter's
+`cordova.variables.gradle`, so Gradle fails during configuration without it.
+Build the packages again after switching branches or pulling, otherwise
+`build-ui.mjs` reports `MISSING_EXPORT` for symbols the stale `dist` lacks.
+
+```sh
+npm run build:server
+node apps/mobile/scripts/build-ui.mjs
+cd apps/mobile && npx --no-install cap sync android
+```
+
+Android `preBuild` then reruns the shared UI build, `cap copy android` and the
+trusted bundle sync on every build, so later builds only need the `gradlew`
+line above. On Windows, the project skill in
+`.agents/skills/android-build-windows/SKILL.md` covers toolchain setup, the
+first sync and common Gradle, Capacitor and adb failures.
+
 Both trusted bundles are built from current workspace source. The shared build
 policy rejects Node builtins, PostgreSQL and Node module loaders. It lowers async
 functions and generators so the portable Harness preserves each run's async
@@ -102,7 +123,8 @@ brands without changing their continuation handling.
 
 `dist-trusted/` and the iOS generated carrier belong only to the trusted host.
 They must never be copied into the renderer's public assets. Android `preBuild`
-refreshes the shared UI assets. iOS requires `prepare.mjs` before Xcode builds.
+refreshes the shared UI assets and the trusted bundle. iOS requires
+`prepare.mjs` before Xcode builds.
 
 For Android instrumentation, use the independent acceptance application ID on
 a dedicated emulator, rather than installing over the daily app:

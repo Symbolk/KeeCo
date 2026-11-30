@@ -50,6 +50,8 @@ export function standardPluginFailure(reason: string | null | undefined): string
     case 'package_changed':
     case 'asset_unavailable':
       return interfaceCopy('插件版本或文件已变化。请恢复安装，并重新核对安装版本。');
+    case 'local_files_in_use':
+      return interfaceCopy('还有其他安装在使用这些本地文件。请保留文件卸载，或先移除相关安装。');
     case 'cleanup_unconfirmed':
     case 'release_failed':
       return interfaceCopy('尚未确认插件资源已释放。请重试恢复安装；确认完成前不能重新启用。');

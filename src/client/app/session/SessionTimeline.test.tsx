@@ -5096,7 +5096,7 @@ it('rerenders a settled historical round when itemsLoaded delivers a newer item 
   expect(screen.queryByText('旧版本答复')).toBeNull();
 });
 
-it('updates AgentAnswerSource original-request search params reactively inside MemoryRouter', () => {
+it('links the original request without carrying forward an artifact snapshot target', () => {
   const source = {
     ...item('input:req', 'user_message', { inputSeq: 1, text: '核对摘要' }),
     requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
@@ -5128,7 +5128,11 @@ it('updates AgentAnswerSource original-request search params reactively inside M
     );
   }
   render(
-    <MemoryRouter initialEntries={['/session/s1?comparison=1&keep=yes']}>
+    <MemoryRouter
+      initialEntries={[
+        '/session/s1?comparison=1&keep=yes&highlightResource=artifact-1&highlightVersion=version-1'
+      ]}
+    >
       <Routes>
         <Route path="/session/s1" element={<NavHarness />} />
       </Routes>
@@ -5138,6 +5142,8 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href1).toContain('comparison=1');
   expect(href1).toContain('highlightItem=input%3Areq');
+  expect(new URLSearchParams(href1).has('highlightResource')).toBe(false);
+  expect(new URLSearchParams(href1).has('highlightVersion')).toBe(false);
 
   fireEvent.click(screen.getByRole('button', { name: '切换路由参数' }));
   const href2 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';

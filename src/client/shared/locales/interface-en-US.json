@@ -5787,6 +5787,7 @@
   "文档图片": "Document image",
   "文档处理": "Process document",
   "文档大纲": "Document outline",
+  "文档书签": "Document bookmarks",
   "文档完成解析并索引后，才能查看和编辑切片。当前状态：": "Chunks can be viewed and edited after document parsing and indexing. Current status:",
   "文档导航与页面布局": "Document navigation and page layout",
   "文档尚未打开": "The document is not open",
@@ -9995,6 +9996,7 @@
   "路由规则": "Routing rules",
   "跳到首个或末个标签页": "Go to first or last tab",
   "跳转到单元格": "Go to cell",
+  "跳转到 {{v0}}": "Go to {{v0}}",
   "跳转到这轮对话": "Jump to this turn",
   "跳过": "Skip",
   "跳过当前迭代剩余步骤，直接进入下一轮": "Skip the remaining steps and start the next iteration",
@@ -11556,5 +11558,12 @@
   "重新签发后，现有连接和授权将失效。请重新连接设备。": "Reissuing the certificate invalidates existing connections and permissions. Reconnect your devices afterward.",
   "授权仅限所选会话。附件和其他资源需单独授权。": "Access is limited to the selected conversations. Attachments and other resources require separate access.",
   "文件需单独授权。任务使用本机模型额度，费用按用量计算。": "Files require separate access. Tasks use this device's model quota and are billed by usage.",
-  "此设备只能审批已授权任务中的操作。": "This device can only approve actions in tasks it can access."
+  "此设备只能审批已授权任务中的操作。": "This device can only approve actions in tasks it can access.",
+  "覆盖导入": "Replace with this package",
+  "所选安装包与已安装的插件完全一致。": "The selected package matches the installed plugin exactly.",
+  "已有同名插件，导入发生冲突。请选择覆盖导入或取消。": "A plugin with this package name already exists. Replace it or cancel.",
+  "插件已导入。正在等待当前任务结束，随后替换安装。": "Plugin imported. The installation will be replaced when current tasks finish.",
+  "插件已导入。现有安装已变化，请重新打开导入窗口确认覆盖。": "Plugin imported. The existing installation changed. Reopen import to confirm replacement.",
+  "同时删除 KeeCo 中的本地安装包和缓存文件": "Also delete the local package and cache files stored by KeeCo",
+  "还有其他安装在使用这些本地文件。请保留文件卸载，或先移除相关安装。": "Another installation uses these local files. Keep the files when uninstalling, or remove the other installation first."
 }

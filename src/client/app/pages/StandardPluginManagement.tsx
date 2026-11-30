@@ -7,7 +7,6 @@ import {
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { Button, MultilineInput, PrimaryActionButton, Switch } from '@keeco/components/basic';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import {
   parseMcpRegistrationDocument,
@@ -24,6 +23,7 @@ import { createPortal } from 'react-dom';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError, apiProblemCode } from '../../shared/api/errors';
 import { useAuth } from '../../shared/auth';
+import { PluginUninstallConfirmation } from './PluginUninstallConfirmation';
 import {
   standardPluginActionFailure,
   standardPluginFailure
@@ -155,14 +155,15 @@ export function StandardPluginManagement({
     refreshPluginInstallations(client, key, connectionPresentation?.refreshKeys);
   const action = async (
     row: Snapshot,
-    kind: 'enable' | 'disable' | 'recover' | 'reconnect' | 'upgrade' | 'revoke'
+    kind: 'enable' | 'disable' | 'recover' | 'reconnect' | 'upgrade' | 'revoke',
+    removeLocalFiles = false
   ) => {
     if (busy || state.isError) return;
     setBusy(true);
     setError(null);
     try {
       if (kind === 'revoke') {
-        await revokePluginInstallation(row);
+        await revokePluginInstallation(row, removeLocalFiles);
         return;
       }
       const approveCode =
@@ -355,7 +356,8 @@ export function StandardPluginManagement({
             connectionOnly ? '移除 MCP 服务' : inHeader ? '卸载' : '移除安装'
           );
           const remove = !hideRemove && removablePlugin(row) && (
-            <ConfirmActionButton
+            <PluginUninstallConfirmation
+              localFilesRemovable={Boolean(row.localFilesRemovable)}
               variant="outlined"
               icon={inHeader ? <Trash2 size={16} aria-hidden /> : undefined}
               aria-label={inHeader ? removeLabel : undefined}
@@ -367,10 +369,11 @@ export function StandardPluginManagement({
               confirmContent={interfaceCopy(
                 '此插件将不再可用于新任务。已有任务的执行绑定不会替换。'
               )}
-              onConfirm={() => action(row, 'revoke')}
+              describeError={(error) => standardPluginActionFailure(error)}
+              onConfirm={(removeLocalFiles) => action(row, 'revoke', removeLocalFiles)}
             >
               {inHeader ? undefined : removeLabel}
-            </ConfirmActionButton>
+            </PluginUninstallConfirmation>
           );
           const prompt =
             !hideToggle &&

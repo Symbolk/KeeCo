@@ -167,6 +167,10 @@ export async function openLocalPluginHost(options: {
     : undefined;
   const service: StandardPluginService = new StandardPluginService(store, {
     artifacts,
+    deleteLocalFiles: async (tenantId, revisions, artifactIds) => {
+      await bundleHost?.deleteLocalPackageFiles(revisions);
+      for (const id of artifactIds) await artifacts.remove(tenantId, id);
+    },
     authority: options.authority,
     ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     owners: {

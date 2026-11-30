@@ -86,6 +86,10 @@ export function OfficeWordTools({
   pageNumberHeaderTool,
   headerTool,
   footerTool,
+  zoom,
+  onZoom,
+  fitWidth,
+  onFitWidth,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -116,6 +120,11 @@ export function OfficeWordTools({
   pageNumberHeaderTool?: ReactNode;
   headerTool?: ReactNode;
   footerTool?: ReactNode;
+  /** Document zoom in percent and its setter; omitted when no zoom control is bound. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  fitWidth?: boolean;
+  onFitWidth?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -384,10 +393,25 @@ export function OfficeWordTools({
             key: 'scale',
             label: interfaceCopy('显示比例'),
             icon: ZoomIn,
-            disabled: true,
-            groupStart: true
+            disabled: !onZoom,
+            groupStart: true,
+            children: [
+              ...(onFitWidth
+                ? [
+                    {
+                      key: 'scale:fit',
+                      label: (fitWidth ? '✓ ' : '') + interfaceCopy('适应宽度')
+                    }
+                  ]
+                : []),
+              // Mirror the status-bar zoom select so both controls offer the same steps.
+              ...[60, 75, 90, 100, 110, 125, 150].map((value) => ({
+                key: `scale:${value}`,
+                label: (!fitWidth && zoom === value ? '✓ ' : '') + `${value}%`
+              }))
+            ]
           },
-          { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: true },
+          { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: !onZoom },
           {
             key: 'presentation',
             label: interfaceCopy('开始演示'),
@@ -407,6 +431,17 @@ export function OfficeWordTools({
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
       if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
+      // Zoom is a view action, so it stays available while the document is locked.
+      if (key === 'scale-100') {
+        onZoom?.(100);
+        return;
+      }
+      if (key.startsWith('scale:')) {
+        const value = key.slice('scale:'.length);
+        if (value === 'fit') onFitWidth?.();
+        else if (Number.isFinite(Number(value))) onZoom?.(Number(value));
+        return;
+      }
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =

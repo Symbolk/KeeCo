@@ -56,6 +56,12 @@ export interface WorkflowRouteOptions {
   listApprovers?: (actor: WorkflowRouteActor) => Promise<WorkflowApprover[]>;
   /** Must prove admission before enqueueing. An absent executor refuses execution. */
   executions?: WorkflowDebugExecutionPort;
+  /** Per-workflow execution tallies for the list view. Absent leaves `usage`
+   *  unset, which the client renders as "尚未接入". */
+  usage?: (
+    tenantId: string,
+    workflowIds: readonly string[]
+  ) => Promise<Map<string, { total: number; failed: number; active: number }>>;
   ownerOnly?: boolean;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => WorkflowRouteActor | Promise<WorkflowRouteActor>;
@@ -406,14 +412,23 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
       limit: 200,
       ...(options.ownerOnly ? { createdBy: who.userId } : {})
     });
+    const usage =
+      options.usage && workflows.length > 0
+        ? await options.usage(
+            who.tenantId,
+            workflows.map((workflow) => workflow.id)
+          )
+        : undefined;
     const views = [];
     for (const workflow of workflows) {
       const draft = await service.getDraft(who.tenantId, workflow.id).catch(() => null);
       const publication = await workflowPublication(lifecycle, workflow);
+      const workflowUsage = usage?.get(workflow.id);
       views.push({
         ...toWorkflowView(workflow, draft),
         ...publication,
-        ...(draft ? { graph: workflowGraphSummary(draft) } : {})
+        ...(draft ? { graph: workflowGraphSummary(draft) } : {}),
+        ...(workflowUsage ? { usage: workflowUsage } : {})
       });
     }
     return views;

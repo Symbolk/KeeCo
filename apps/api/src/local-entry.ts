@@ -7562,7 +7562,11 @@ export async function startPersonalLocal(
                     });
                   return localWorkflows.debugExecutions.create(input);
                 }
-              }
+              },
+              workflowUsage: (tenantId: string, workflowIds: readonly string[]) =>
+                localWorkflows
+                  ? localWorkflows.executions.usageByWorkflow(tenantId, workflowIds)
+                  : Promise.resolve(new Map())
             }
           : {}),
         actor: resolveActor

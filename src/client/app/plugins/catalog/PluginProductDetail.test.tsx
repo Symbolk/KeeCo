@@ -155,7 +155,10 @@ it('shows user guides while keeping developer files and runtime tags out of sess
   fireEvent.click(screen.getByText('相关文档'));
   expect(screen.queryByText('插件清单')).toBeNull();
   expect(screen.queryByText('configuration.md')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /配置逻辑与表单/ }));
+  const configGuide = screen.getByRole('button', { name: /配置逻辑与表单/ });
+  expect(configGuide.hasAttribute('aria-current')).toBe(false);
+  fireEvent.click(configGuide);
+  expect(configGuide.getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('heading', { name: '配置范围' })).toBeTruthy();
   expect(screen.getByText('默认保留 300 条，保存后用于后续任务。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回说明' }));

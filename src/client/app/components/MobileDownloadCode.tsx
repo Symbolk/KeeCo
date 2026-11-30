@@ -1,4 +1,4 @@
-import { QRCode } from '@keeco/components/basic';
+import { Button, QRCode } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { downloadPlatformNames } from './DownloadPlatformIcon';
 
@@ -12,7 +12,8 @@ export function MobileDownloadCode({
   size: number;
 }) {
   return (
-    <a
+    <Button
+      inline
       href={url}
       target="_blank"
       rel="noreferrer"
@@ -21,6 +22,6 @@ export function MobileDownloadCode({
       aria-label={interfaceCopy('{{v0}} 下载二维码', { v0: downloadPlatformNames[platform] })}
     >
       <QRCode value={url} size={size} />
-    </a>
+    </Button>
   );
 }

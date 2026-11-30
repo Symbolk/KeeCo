@@ -11,9 +11,10 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import {
   SidebarLink,
   SidebarIconButton,
+  SidebarItemButton,
+  SidebarNavigation,
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
@@ -681,14 +682,15 @@ function SessionLayoutHost({
         ) : null}
       </div>
       {cursor && !historyCollapsed && !failedPage ? (
-        <ControlButton
+        <SidebarItemButton
+          kind="pagination"
           htmlType="button"
           className="sess-text-button sess-history-pagination"
           disabled={loading}
           onClick={() => void loadMore()}
         >
           {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
-        </ControlButton>
+        </SidebarItemButton>
       ) : null}
     </>
   );
@@ -853,8 +855,9 @@ function SessionLayoutHost({
                 )}
               </aside>
             ) : (
-              <nav
+              <SidebarNavigation
                 ref={historyPanel}
+                compact={Boolean(navigation)}
                 id={historyPanelId}
                 className="sess-history sess-history-column"
                 aria-label={interfaceCopy('会话历史')}
@@ -927,7 +930,7 @@ function SessionLayoutHost({
                   />
                 ) : null}
                 {historyContent()}
-              </nav>
+              </SidebarNavigation>
             )}
             <main
               key={identity}

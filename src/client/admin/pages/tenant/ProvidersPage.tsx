@@ -55,6 +55,7 @@ import {
   App,
   Button,
   Checkbox,
+  Disclosure,
   Drawer,
   Dropdown,
   Form,
@@ -1405,15 +1406,15 @@ export function ProviderModelsTab({
                     </ul>
                   )}
                   {unpriced.length > 0 && (
-                    <details>
-                      <summary>{unpriced.length} 个模型待配置价格</summary>
+                    <Disclosure>
+                      <Disclosure.Summary>{unpriced.length} 个模型待配置价格</Disclosure.Summary>
                       使用金额预算时，请在模型配置中补充价格。
                       <ul>
                         {unpriced.map((row) => (
                           <li key={row.upstreamModelId}>{row.upstreamModelId}</li>
                         ))}
                       </ul>
-                    </details>
+                    </Disclosure>
                   )}
                 </>
               }

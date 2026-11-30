@@ -174,23 +174,28 @@ export function PluginDocumentation({
               {interfaceCopy('相关文档')}
             </Disclosure.Summary>
             <ul>
-              {documents.map((file) => (
-                <li key={file.path}>
-                  <ControlButton
-                    className="plugin-documentation-file"
-                    htmlType="button"
-                    aria-current={file.path === current?.path ? 'page' : undefined}
-                    onClick={() => openDocument(file.path)}
-                  >
-                    <FileText size={16} aria-hidden />
-                    <span>
-                      {localizedAssetField(file, 'title', i18n.language) ||
-                        interfaceCopy('插件说明')}
-                    </span>
-                    <ChevronRight size={16} aria-hidden />
-                  </ControlButton>
-                </li>
-              ))}
+              {documents.map((file) => {
+                const selected = file.path === current?.path;
+                return (
+                  <li key={file.path}>
+                    <ControlButton
+                      className="plugin-documentation-file"
+                      htmlType="button"
+                      aria-current={selected ? 'page' : undefined}
+                      color={selected ? 'primary' : 'default'}
+                      variant={selected ? 'filled' : 'outlined'}
+                      onClick={() => openDocument(file.path)}
+                    >
+                      <FileText size={16} aria-hidden />
+                      <span>
+                        {localizedAssetField(file, 'title', i18n.language) ||
+                          interfaceCopy('插件说明')}
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
+                    </ControlButton>
+                  </li>
+                );
+              })}
             </ul>
           </Disclosure>
         )}

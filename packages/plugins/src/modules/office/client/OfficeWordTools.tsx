@@ -83,6 +83,8 @@ export function OfficeWordTools({
   tocTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  ruler,
+  onToggleRuler,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -110,6 +112,9 @@ export function OfficeWordTools({
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  /** Whether the horizontal page ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -256,7 +261,12 @@ export function OfficeWordTools({
             icon: Bookmark,
             disabled: !bookmarkTool
           },
-          { key: 'ruler', label: interfaceCopy('标尺'), icon: Ruler, disabled: true },
+          {
+            key: 'ruler',
+            label: (ruler ? '✓ ' : '') + interfaceCopy('标尺'),
+            icon: Ruler,
+            disabled: !onToggleRuler
+          },
           {
             key: 'columns',
             label: interfaceCopy('分栏'),
@@ -388,6 +398,11 @@ export function OfficeWordTools({
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
+      // The ruler is a view aid, so the toggle works while the document is locked.
+      if (key === 'ruler') {
+        onToggleRuler?.();
+        return;
+      }
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =
@@ -423,7 +438,12 @@ export function OfficeWordTools({
           label: panel === 'outline' ? interfaceCopy('隐藏大纲') : interfaceCopy('显示大纲'),
           icon: ListTree
         },
-        { key: 'ruler', label: interfaceCopy('显示标尺'), icon: Ruler, disabled: true },
+        {
+          key: 'ruler',
+          label: (ruler ? '✓ ' : '') + interfaceCopy('显示标尺'),
+          icon: Ruler,
+          disabled: !onToggleRuler
+        },
         {
           key: 'comments',
           label: interfaceCopy('显示批注'),

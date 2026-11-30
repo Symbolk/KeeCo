@@ -1,0 +1,35 @@
+.office-word-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  margin: 0 auto 8px;
+  height: 18px;
+  border-bottom: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-surface, var(--keeco-color-qr-paper));
+  font-size: 12px;
+  color: var(--keeco-color-text-tertiary);
+  user-select: none;
+  pointer-events: none;
+}
+.office-word-ruler-margin {
+  flex: none;
+  background: color-mix(in srgb, var(--keeco-color-text-body) 6%, transparent);
+}
+.office-word-ruler-track {
+  position: relative;
+  flex: none;
+}
+.office-word-ruler-tick {
+  position: absolute;
+  top: 9px;
+  height: 4px;
+  border-left: 1px solid currentColor;
+  padding-left: 2px;
+  line-height: 1;
+  transform: translateX(-0.5px);
+}
+.office-word-ruler-tick.is-major {
+  top: 2px;
+  height: 11px;
+}

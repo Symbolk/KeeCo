@@ -20,6 +20,7 @@ import {
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
+import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
   Select as AntSelect,
@@ -221,6 +222,8 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // The ruler is a reading aid; showing it never changes the saved page setup.
+  ruler: z.boolean().optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -482,6 +485,9 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  const rulerVisible = reading.ruler === true;
+  const toggleRuler = () =>
+    setReading((current) => ({ ...current, ruler: current.ruler !== true }));
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -2898,6 +2904,8 @@ export function OfficeTextEditor({
         tocTool={tocTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        ruler={rulerVisible}
+        onToggleRuler={toggleRuler}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3234,6 +3242,13 @@ export function OfficeTextEditor({
           }}
           style={fitWidth ? ({ '--office-document-zoom': fittedZoom } as CSSProperties) : undefined}
         >
+          {rulerVisible ? (
+            <OfficeWordRuler
+              widthPt={pageWidthPt}
+              marginLeftPt={session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}
+              marginRightPt={session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}
+            />
+          ) : null}
           {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
             <article
               key={pageIndex}

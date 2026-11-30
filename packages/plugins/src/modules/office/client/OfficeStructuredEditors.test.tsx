@@ -2691,6 +2691,27 @@ it('keeps Insert → 批注 inactive without a text selection', async () => {
   expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
 });
 
+it('shows the Word ruler from the compact Page menu as a view-only aid', async () => {
+  const { container } = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(container.querySelector('.office-word-ruler')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /显示标尺/ }));
+  await waitFor(() => expect(container.querySelector('.office-word-ruler')).not.toBeNull());
+
+  const rulers = await screen.findAllByRole('menuitem', { name: /显示标尺/ });
+  fireEvent.click(rulers.at(-1)!);
+  await waitFor(() => expect(container.querySelector('.office-word-ruler')).toBeNull());
+  // The ruler only mirrors page geometry; it never issues a document write.
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
 it('lets a Word paragraph keep collaboration notes and only send them when asked', async () => {
   const onRequest = vi.fn();
   // Display position must not depend on an engine ID's spelling or number.

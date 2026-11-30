@@ -175,7 +175,7 @@ describe('Session event route read boundaries', () => {
     }
   });
 
-  it('bounds a very long round at the scan cap without losing or duplicating items', async () => {
+  it('returns a round with many folded steps whole within the scan ceiling', async () => {
     const { app, store, scope } = await fixture();
     const sessionId = 'stream-session';
     const now = new Date();
@@ -189,7 +189,9 @@ describe('Session event route read boundaries', () => {
       occurredAt: now
     });
     try {
-      // A single round with 210 tool steps — larger than the 200 scan cap.
+      // A single round with 210 folded tool steps — past the old 200 cap but under
+      // the current ceiling. The whole round (question + steps + reply) returns
+      // in one read so the first screen never halves a long round.
       await store.appendEvents(scope, sessionId, [
         row('input:latest', 'history.user_message', { inputSeq: 2 }),
         ...Array.from({ length: 210 }, (_, i) => row(`step:${i}`, 'call.updated', { inputSeq: 2 })),
@@ -199,20 +201,48 @@ describe('Session event route read boundaries', () => {
       const first = await app.inject(`${url}&before=${Number.MAX_SAFE_INTEGER}`);
       expect(first.statusCode).toBe(200);
       const initial = first.json();
-      // The round exceeds the scan cap: the page is bounded, reports hasMore, and
-      // never returns more than the cap in one read.
-      expect(initial.items.length).toBeLessThanOrEqual(200);
-      expect(initial.hasMore).toBe(true);
+      expect(initial.items).toHaveLength(212);
+      expect(initial.truncated).toBe(false);
       const ids = initial.items.map((item: { itemId: string }) => item.itemId);
       expect(new Set(ids).size).toBe(ids.length);
-      // Walking back with the reported cursor makes progress and reunites every
-      // step exactly once across the two reads.
-      const older = await app.inject(`${url}&history=1&before=${initial.before}`);
-      expect(older.statusCode).toBe(200);
-      const all = [...ids, ...older.json().items.map((item: { itemId: string }) => item.itemId)];
-      expect(new Set(all).size).toBe(all.length);
-      expect(all).toContain('step:0');
-      expect(all).toContain('step:209');
+      // The earliest item is the round's question, not a truncated mid-round.
+      expect(ids[0]).toBe('input:latest');
+      expect(ids).toContain('reply:latest');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('flags a round that exceeds the scan ceiling as truncated instead of silently halving it', async () => {
+    const { app, store, scope } = await fixture();
+    const sessionId = 'stream-session';
+    const now = new Date();
+    const row = (itemId: string, type: string, payload: Record<string, unknown>) => ({
+      eventId: itemId,
+      type,
+      actor: { type: 'human' as const, id: 'owner' },
+      source: { kind: 'session' as const, id: sessionId, eventId: itemId },
+      itemId,
+      payload,
+      occurredAt: now
+    });
+    try {
+      // One round of 1005 steps exceeds the 1000 ceiling. The page stops at the
+      // ceiling and reports `truncated` so the caller knows a round was split.
+      await store.appendEvents(scope, sessionId, [
+        row('input:latest', 'history.user_message', { inputSeq: 2 }),
+        ...Array.from({ length: 1005 }, (_, i) =>
+          row(`step:${i}`, 'call.updated', { inputSeq: 2 })
+        ),
+        row('reply:latest', 'history.agent_message', { inputSeq: 2 })
+      ]);
+      const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=2&roundBoundary=1`;
+      const first = await app.inject(`${url}&before=${Number.MAX_SAFE_INTEGER}`);
+      expect(first.statusCode).toBe(200);
+      const initial = first.json();
+      expect(initial.items).toHaveLength(1000);
+      expect(initial.hasMore).toBe(true);
+      expect(initial.truncated).toBe(true);
     } finally {
       await app.close();
     }

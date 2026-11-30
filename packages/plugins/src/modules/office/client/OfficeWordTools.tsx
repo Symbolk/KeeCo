@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { graphemeSegments } from '@keeco/office-kernel/text';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordStructuralDraft, wordDraftText } from './officeWordEditing';
@@ -57,6 +58,28 @@ export function officeWordPages(blocks: DocxBlock[]): DocxBlock[][] {
     pages.at(-1)!.push(block);
   }
   return pages;
+}
+
+function hasUnsafeWordMatch(block: DocxBlock, text: string, query: string): boolean {
+  if (block.editable === false || block.truncated) return true;
+  const graphemeBoundaries = new Set([text.length]);
+  for (const { index } of graphemeSegments(text)) graphemeBoundaries.add(index);
+  const pictureBoundaries = [];
+  let offset = 0;
+  for (const segment of block.textSegments?.slice(0, -1) ?? []) {
+    offset += segment.length;
+    pictureBoundaries.push(offset);
+  }
+  for (
+    let start = text.indexOf(query);
+    start >= 0;
+    start = text.indexOf(query, start + query.length)
+  ) {
+    const end = start + query.length;
+    if (!graphemeBoundaries.has(start) || !graphemeBoundaries.has(end)) return true;
+    if (pictureBoundaries.some((boundary) => start < boundary && boundary < end)) return true;
+  }
+  return false;
 }
 
 export function OfficeWordTools({
@@ -147,7 +170,7 @@ export function OfficeWordTools({
     const text = textOf(block);
     return total + (text.length - text.split(query).join('').length) / query.length;
   }, 0);
-  const unsafeMatch = matches.some((block) => block.editable === false || block.truncated);
+  const unsafeMatch = matches.some((block) => hasUnsafeWordMatch(block, textOf(block), query));
   const replaceAll = async () => {
     const document = session.document;
     if (!document || !query || !matchCount || locked) return;

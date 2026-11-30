@@ -800,7 +800,13 @@ export function InteractionView({
         if (!isCurrent() || state.fence < Math.max(startedFence, factsRef.current?.fence ?? 0))
           return;
         factsRef.current = state;
-        setFacts((previous) => (previous && previous.fence > state.fence ? previous : state));
+        setFacts((previous) => {
+          if (previous && previous.fence > state.fence) return previous;
+          // probeState() builds a fresh object per call; keep the previous
+          // identity when nothing changed so the 1.5s poll does not
+          // re-render the interaction view on every idle tick.
+          return previous && JSON.stringify(previous) === JSON.stringify(state) ? previous : state;
+        });
         if (state.controlMode !== 'human' && (controllerRef.current || acquiringTokenRef.current)) {
           actionGeneration.current++;
           controlGeneration.current++;

@@ -17,7 +17,7 @@ export * from './failure-readback.js';
 export * from './goal-completion-evidence.js';
 export * from './result-index.js';
 
-export { capabilityDiscoveryTool } from './capability-discovery.js';
+export { capabilityDiscoveryTool, sessionCatalogOwnsTool } from './capability-discovery.js';
 
 export * from './revision-tasks.js';
 

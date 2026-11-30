@@ -6,7 +6,7 @@ import {
   type SessionCatalogItem,
   type SessionCatalogResult
 } from '@keeco/contracts';
-import type { RunRecord, ToolCapability } from '@keeco/agent-runtime';
+import type { BoundTool, RunRecord, ToolCapability } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../types.js';
 import {
   defaultToolSearchLimit,
@@ -43,6 +43,28 @@ const firstLoadNames = 8;
 /** Matches agent.result's page cap so a limit asked for one discovery tool is valid on the other. */
 const maxLoadLimit = 50;
 
+export function sessionCatalogOwnsTool(
+  item: SessionCatalogItem,
+  pin: BoundTool,
+  moduleForCapability?: (id: string) => string | undefined
+): boolean {
+  if (item.kind !== 'plugin' && item.kind !== 'mcp') return false;
+  const installationId =
+    pin.sessionPlugin && 'installationId' in pin.sessionPlugin
+      ? pin.sessionPlugin.installationId
+      : pin.plugin?.installationId;
+  // Sibling installations of a package may belong to different accounts.
+  if (installationId) return installationId === item.id;
+  const module = moduleForCapability?.(pin.capability);
+  return (
+    !!item.providerKey &&
+    (pin.cordis?.packageKey === item.providerKey ||
+      pin.sessionPluginProduct?.packageKey === item.providerKey ||
+      !!item.nativeOperations?.includes(pin.capability) ||
+      (!!module && !!item.nativeOperations?.some((name) => moduleForCapability?.(name) === module)))
+  );
+}
+
 /** Visible products are descriptive, including products outside this Run's authority. */
 export function productCatalogTool(
   authority: CapabilityDiscoveryCatalog,
@@ -51,7 +73,7 @@ export function productCatalogTool(
   return {
     id: 'catalog.search',
     description:
-      'Find visible plugins, skills, MCP connections or agents by name or purpose. Use source=market for installable products. Return the host-provided setup link when needed. Results provide no execution authority.',
+      'Find MCP connections, plugins, skills or agents by name or purpose. For a product in the conversation capability catalog, search by its name and use the returned load action. Use source=market for installable products. Return the host-provided setup link when needed. Results provide no execution authority.',
     sideEffect: 'none',
     schema: sessionCatalogQuery,
     async run(input, run, signal, dispatch) {
@@ -95,25 +117,8 @@ export function productCatalogTool(
         }
       }
       const owns = (item: SessionCatalogItem, tool: (typeof tools)[number]) => {
-        const id = tool.capabilityId ?? tool.id;
-        const pin = pins.get(id);
-        if (!pin || (item.kind !== 'plugin' && item.kind !== 'mcp')) return false;
-        const installationId =
-          pin.sessionPlugin && 'installationId' in pin.sessionPlugin
-            ? pin.sessionPlugin.installationId
-            : pin.plugin?.installationId;
-        // Discovering a sibling installation of the same package must
-        // never recommend a different account's sealed operation.
-        if (installationId) return installationId === item.id;
-        const module = moduleForCapability?.(id);
-        return (
-          !!item.providerKey &&
-          (pin.cordis?.packageKey === item.providerKey ||
-            pin.sessionPluginProduct?.packageKey === item.providerKey ||
-            !!item.nativeOperations?.includes(id) ||
-            (!!module &&
-              !!item.nativeOperations?.some((name) => moduleForCapability?.(name) === module)))
-        );
+        const pin = pins.get(tool.capabilityId ?? tool.id);
+        return !!pin && sessionCatalogOwnsTool(item, pin, moduleForCapability);
       };
       // A product can match the words even when it still needs setup. Look for
       // callable operations independently and leave each product's status intact.

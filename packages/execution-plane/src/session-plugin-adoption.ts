@@ -11,6 +11,7 @@ export interface BoundPluginAdoption {
   installationControlVersion: number;
   packageVersion: string;
   operations: readonly string[];
+  catalogKind?: 'mcp';
   /** The plugin's public identity when the binding carried one. */
   product?: SessionPluginProduct;
 }
@@ -30,6 +31,7 @@ export function boundPluginAdoption(
       ...tool.plugin,
       name: name || tool.plugin.packageKey,
       operations: tool.operations,
+      ...(tool.plugin.provider?.protocol === 'mcp' ? { catalogKind: 'mcp' as const } : {}),
       ...(product ? { product } : {})
     };
   }

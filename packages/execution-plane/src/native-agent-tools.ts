@@ -407,12 +407,16 @@ export class NativeAgentTools implements ExecutionTarget {
   async liveSessionAssets(run: RunRecord) {
     return this.options.runtimeCatalog ? this.liveCatalog(run) : undefined;
   }
-  private async liveCatalog(run: RunRecord): Promise<SessionCatalogSummary[]> {
+  private async liveCatalog(
+    run: RunRecord,
+    includeWorkspace = true
+  ): Promise<SessionCatalogSummary[]> {
     const binding = run.binding;
     if (
       this.closed ||
       !binding ||
-      (!binding.workspaceSkillDiscovery && !binding.catalogCandidates?.length) ||
+      (!(includeWorkspace && binding.workspaceSkillDiscovery) &&
+        !binding.catalogCandidates?.length) ||
       run.status !== 'running' ||
       run.barrier.active ||
       !run.input.sessionContext ||
@@ -428,7 +432,9 @@ export class NativeAgentTools implements ExecutionTarget {
       return [];
     const [installed, workspace] = await Promise.all([
       this.options.runtimeCatalog?.(binding.principal, binding.model).catch(() => []) ?? [],
-      binding.workspaceSkillDiscovery ? (this.workspaceSkills?.(run).catch(() => []) ?? []) : []
+      includeWorkspace && binding.workspaceSkillDiscovery
+        ? (this.workspaceSkills?.(run).catch(() => []) ?? [])
+        : []
     ]);
     const pins = new Map(
       binding.catalogCandidates?.map((pin) => [JSON.stringify([pin.kind, pin.id]), pin.digest])
@@ -630,9 +636,21 @@ export class NativeAgentTools implements ExecutionTarget {
                 ? ['local.paths.search']
                 : [];
             });
-          registerRuntimeCatalog(definitions[0]!, async (runId) => {
+          registerRuntimeCatalog(definitions[0]!, async (runId, onDemand) => {
             const run = await this.options.store.getRun(runId);
-            return run ? this.liveCatalog(run) : [];
+            if (!run) return { catalog: [] };
+            if (!onDemand) return { catalog: await this.liveCatalog(run) };
+            const [catalog, ...products] = await Promise.all([
+              this.liveCatalog(run, false).catch(() => []),
+              ...(['mcp', 'plugin'] as const).map((kind) =>
+                this.searchAssets(run, { kind, source: 'host', limit: 50 }).catch(() => undefined)
+              )
+            ]);
+            return {
+              catalog,
+              products: products.flatMap((result) => result?.items ?? []),
+              query: run.input.prompt
+            };
           });
           registerDiscoveryFilter(definitions[0]!, async (runId, names, catalog) => {
             const run = await this.options.store.getRun(runId);

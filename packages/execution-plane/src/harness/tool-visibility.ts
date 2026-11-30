@@ -2,6 +2,7 @@ import type { CallCorrelationRecord } from '@keeco/harness';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { ToolSchema } from '@keeco/harness/runtime/types';
+import type { SessionCatalogItem } from '@keeco/contracts';
 
 type DiscoveryFilter = (
   runId: string,
@@ -36,7 +37,12 @@ export interface SessionCatalogSummary {
   description: string;
   digest: string;
 }
-type CatalogReader = (runId: string) => Promise<SessionCatalogSummary[]>;
+interface RuntimeCatalog {
+  catalog: SessionCatalogSummary[];
+  products?: SessionCatalogItem[];
+  query?: string;
+}
+type CatalogReader = (runId: string, onDemand: boolean) => Promise<RuntimeCatalog>;
 const catalogReaders = new WeakMap<ToolDefinition['execute'], CatalogReader>();
 export function registerRuntimeCatalog(tool: ToolDefinition, read: CatalogReader) {
   catalogReaders.set(tool.execute, read);
@@ -45,17 +51,26 @@ export async function currentRuntimeCatalog(
   tool: ToolDefinition | undefined,
   runId: string,
   binding: ExecutionBinding
-) {
+): Promise<RuntimeCatalog> {
   const read = tool && catalogReaders.get(tool.execute);
-  if (!read || (!binding.catalogCandidates?.length && !binding.workspaceSkillDiscovery)) return [];
+  const onDemand = binding.onDemandPluginContext === true;
+  if (
+    !read ||
+    (!onDemand && !binding.catalogCandidates?.length && !binding.workspaceSkillDiscovery)
+  )
+    return { catalog: [] };
+  const current = await read(runId, onDemand);
   const candidates = new Map(
     (binding.catalogCandidates ?? []).map((c) => [JSON.stringify([c.kind, c.id]), c.digest])
   );
-  return (await read(runId)).filter((c) =>
-    c.file
-      ? binding.workspaceSkillDiscovery && c.kind === 'skill'
-      : candidates.get(JSON.stringify([c.kind, c.id])) === c.digest
-  );
+  return {
+    ...current,
+    catalog: current.catalog.filter((c) =>
+      c.file
+        ? !onDemand && binding.workspaceSkillDiscovery && c.kind === 'skill'
+        : candidates.get(JSON.stringify([c.kind, c.id])) === c.digest
+    )
+  };
 }
 /** Recheck historical callable names against this registration, execution binding
  * and current discovery policy. Fixed operations use their callable alias for

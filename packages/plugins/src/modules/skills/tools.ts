@@ -243,7 +243,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
             activity: 'skillRead' as const,
             taskReadScope: 'pinned-instructions' as const,
             description:
-              'Read an available skill by name in this conversation. Use revisionId and an optional reference path for explicitly selected skills. Omit both to list selected revisions.',
+              'Read an available skill by name when its description fits the task. Use revisionId and an optional reference path for explicitly selected skills. Omit both to list selected revisions.',
             schema: z.strictObject({
               name: z.string().trim().min(1).max(512).optional(),
               revisionId: z.string().min(1).optional(),

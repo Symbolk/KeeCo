@@ -5091,6 +5091,82 @@ it.each(['header', 'footer'] as const)(
   }
 );
 
+it('blocks a second table of contents and points at the update entry', async () => {
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '第一章', style: 'Heading1', editable: true },
+    {
+      blockId: 'p2',
+      type: 'paragraph',
+      text: '第一章',
+      editable: true,
+      runs: [{ text: '第一章', link: '#_Toc_1' }]
+    },
+    {
+      blockId: 'p3',
+      type: 'paragraph',
+      text: '第二章',
+      editable: true,
+      runs: [{ text: '第二章', link: '#_Toc_2' }]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const insert = screen.getByRole('button', { name: '目录' }) as HTMLButtonElement;
+  expect(insert.disabled).toBe(true);
+  expect(insert.getAttribute('title')).toContain('更新目录');
+});
+
+it('updates an existing table of contents through the compact Reference menu', async () => {
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact')
+      view = { ...view, version: view.version + 1, digest: `word-${view.version + 1}` };
+    return view;
+  });
+  view.result!.inspect!.blocks = [
+    { blockId: 'p1', type: 'paragraph', text: '第一章', style: 'Heading1', editable: true },
+    { blockId: 'p2', type: 'paragraph', text: '正文', editable: true },
+    {
+      blockId: 'p3',
+      type: 'paragraph',
+      text: '第一章',
+      editable: true,
+      runs: [{ text: '第一章', link: '#_Toc_1' }]
+    },
+    {
+      blockId: 'p4',
+      type: 'paragraph',
+      text: '第二章',
+      editable: true,
+      runs: [{ text: '第二章', link: '#_Toc_2' }]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const entry = (await screen.findByRole('button', { name: '更新目录' })) as HTMLButtonElement;
+  expect(entry.disabled).toBe(false);
+  fireEvent.click(entry);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({ commands: [{ type: 'updateTableOfContents' }] }),
+      expect.anything()
+    )
+  );
+});
+
+it('keeps 更新目录 disabled when the document has no table of contents', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const entry = (await screen.findByRole('button', { name: '更新目录' })) as HTMLButtonElement;
+  expect(entry.disabled).toBe(true);
+});
+
 it('focuses the normal paragraph after a terminal divider and never queues another divider on Enter', async () => {
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
     if (operation !== 'transact') return view;

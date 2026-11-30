@@ -41,6 +41,19 @@
 }
 .workspace-terminal-unavailable {
   color: var(--ant-color-text-secondary);
-  font: var(--keeco-font-caption);
+  /* `font:` alone is invalid CSS (the shorthand requires a family) and was
+     dropped entirely; longhands keep the caption rhythm and the app font. */
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
   overflow-wrap: anywhere;
+}
+.status-notice.workspace-terminal-unavailable > .state-icon {
+  margin-top: calc((var(--keeco-leading-caption) - 18px) / 2);
+}
+.status-notice.workspace-terminal-unavailable > .status-notice-content {
+  flex: 0 1 auto;
+}
+.status-notice.workspace-terminal-unavailable .status-notice-actions .ant-btn {
+  block-size: var(--keeco-leading-caption);
+  padding-block: 0;
 }

@@ -124,7 +124,7 @@ export function assertAndroidQr(payloads, expectedUrl, entry) {
   }
 }
 
-async function verifyQrs(origin, apkUrl, work) {
+async function verifyMenuQr(origin, apkUrl, work) {
   const { chromium } = await import('playwright');
   const decoder = join(work, 'decode-qr');
   const source = fileURLToPath(new URL('../lib/decode-qr.swift', import.meta.url));
@@ -138,36 +138,34 @@ async function verifyQrs(origin, apkUrl, work) {
       serviceWorkers: 'block'
     });
     page.setDefaultTimeout(15_000);
-    const url = `${origin}/download`;
+    const url = `${origin}/`;
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
     if (response?.status() !== 200 || response.url() !== url) {
-      throw new Error(`The official download page must load directly at ${url}.`);
+      throw new Error(`The official application must load at ${url}.`);
     }
+    const menuTrigger = page.getByRole('button', {
+      name: /^(?:账户菜单|应用菜单|Account menu|Application menu)$/
+    });
+    await menuTrigger.waitFor();
     const name = /^(?:Android 下载二维码|Android download QR code)$/;
-    const card = page.locator('.mobile-downloads-card').getByRole('group', { name });
-    await card.waitFor();
     const close = page.getByRole('dialog').getByRole('button', { name: /^(?:关闭|Close)$/ });
     if (await close.isVisible()) {
       await close.click();
       await close.waitFor({ state: 'hidden' });
     }
 
-    const scan = async (container, entry) => {
-      const qr = container.locator('.keeco-qr');
-      const path = join(work, `${entry}.png`);
-      await qr.screenshot({ path, animations: 'disabled' });
-      assertAndroidQr(JSON.parse(await runTool(decoder, [path])), apkUrl, entry);
-    };
-    await scan(card, 'download page');
-    await page
-      .getByRole('button', { name: /^(?:账户菜单|应用菜单|Account menu|Application menu)$/ })
-      .click();
+    await menuTrigger.click();
     await page.getByRole('menuitem', { name: /^(?:应用程序|Applications)$/ }).hover();
     await page.getByRole('menuitem', { name: 'Android', exact: true }).hover();
-    await scan(
-      page.getByRole('menu', { name: 'Android', exact: true }).getByRole('group', { name }),
-      'Applications menu'
-    );
+    const link = page
+      .getByRole('menu', { name: 'Android', exact: true })
+      .getByRole('menuitem', { name });
+    if ((await link.getAttribute('href')) !== apkUrl) {
+      throw new Error(`The Applications menu must link to ${apkUrl}.`);
+    }
+    const path = join(work, 'android-menu-qr.png');
+    await link.locator('.keeco-qr').screenshot({ path, animations: 'disabled' });
+    assertAndroidQr(JSON.parse(await runTool(decoder, [path])), apkUrl, 'Applications menu');
   } finally {
     await browser.close();
   }
@@ -194,7 +192,7 @@ async function verify(release, origin, work) {
   if (!apk.body || (await sha256(apk.body)) !== release.sha256) {
     throw new Error('The official APK bytes differ from the signed staging artifact.');
   }
-  await verifyQrs(origin, apkUrl, work);
+  await verifyMenuQr(origin, apkUrl, work);
 }
 
 async function main([command, ...args]) {

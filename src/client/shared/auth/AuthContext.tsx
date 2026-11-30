@@ -134,11 +134,11 @@ export function useAuthSession() {
     networkMode: native ? 'always' : 'online',
     // The native bridge may reject before it can report startup readiness.
     retry: (failures, error) => {
-      if (!native || failures >= 10 || !(error instanceof ApiError)) return false;
+      if (!native || !(error instanceof ApiError)) return false;
       const code = apiProblemCode(error);
-      return (
-        code === 'mobile_native_runtime_not_ready' || code === 'mobile_native_transport_failed'
-      );
+      return code === 'mobile_native_runtime_not_ready'
+        ? failures < 10
+        : code === 'mobile_native_transport_failed' && failures < 2;
     },
     retryDelay: 3000,
     // A development restart or upstream outage says nothing about the cookie.
@@ -284,5 +284,5 @@ export function useAuthSession() {
     native && sessionFlag && !meUser && isTemporaryAuthFailure(meQuery.error)
       ? meQuery.refetch
       : undefined;
-  return { value, retryStartup };
+  return { value, retryStartup, startingNativeHost: native && status === 'loading' };
 }

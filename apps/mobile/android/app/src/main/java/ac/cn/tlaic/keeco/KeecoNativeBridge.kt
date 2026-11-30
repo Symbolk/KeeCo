@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 22L
+    private const val PROTOCOL_MINOR = 23L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -213,6 +213,7 @@ object KeecoNativeBridge {
         "account.connection.preview",
         "account.connection.connect",
         "account.connection.revoke",
+        "account.resources",
         "navigation.back.consume"
     )
     private val TRUSTED_ENTRIES = mapOf(
@@ -340,7 +341,8 @@ object KeecoNativeBridge {
         "account.connection.authorization.cancel" to "account.connection.authorization.cancel",
         "account.connection.preview" to "account.connection.preview",
         "account.connection.connect" to "account.connection.connect",
-        "account.connection.revoke" to "account.connection.revoke"
+        "account.connection.revoke" to "account.connection.revoke",
+        "account.resources" to "account.resources"
     )
 
     /**
@@ -707,6 +709,17 @@ object KeecoNativeBridge {
                     return
                 }
                 TrustedWire.write(mapOf("connectionId" to payload["connectionId"]!!))
+            }
+            "account.resources" -> {
+                val actions = setOf("catalog", "summary", "model", "agent", "result", "cancel", "approval")
+                val connectionId = payload?.get("connectionId")
+                if (payload == null || payload.keys.any { it !in setOf("action", "connectionId", "input") } ||
+                    payload["action"] !in actions || connectionId !is String || connectionId.length !in 1..200 ||
+                    (payload.containsKey("input") && payload["input"] !is Map<*, *>)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
             }
             "session.create" -> {
                 if (!validSessionCreatePayload(payload)) {

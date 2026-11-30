@@ -17,6 +17,7 @@ it('keeps contributions with the same local keys distinct and only projects curr
   expect(new Set(projected.actions.map((action) => action.key)).size).toBe(2);
   expect(new Set(projected.timelineEntries.map((entry) => entry.key)).size).toBe(2);
   expect(new Set(projected.composer.map((entry) => entry.key)).size).toBe(2);
+  expect(projected.composer.map((entry) => entry.contributionKey)).toEqual(['one', 'two']);
   projected.actions[1].onExecute();
   expect(second).toHaveBeenCalledOnce();
   expect(first).not.toHaveBeenCalled();

@@ -1,7 +1,13 @@
 import { isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
 import { mobileNativePersonalResponse } from './mobileNativePersonal';
 import { mobileNativeTodoResponse } from './mobileNativeTodos';
-import { accountLinkViewSchema, type AccountLinkView } from '@keeco/contracts';
+import {
+  accountLinkViewSchema,
+  accountResourceActionSchema,
+  accountResourceRequestSchema,
+  accountResourceResultSchema,
+  type AccountLinkView
+} from '@keeco/contracts';
 import { createClientCorrelationToken } from './idempotency';
 import { mobileNativeControlResponse } from './mobileNativeControl';
 import { mobileNativeAttachmentResponse } from './mobileNativeAttachments';
@@ -72,6 +78,7 @@ import {
 
 /** Re-probe an un-ready host at most this often (readiness converges async). */
 const REPROBE_INTERVAL_MS = 500;
+const PREPARATION_DEADLINE_MS = 35_000;
 
 /** Sanitized local-owner view received from the trusted host. */
 interface NativeOwnerView {
@@ -89,22 +96,18 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 // -- activation ------------------------------------------------------------
 
 /**
- * Cached `host.describe` verdict, BOUND TO THE CARRIER OBJECT it was earned
- * from (identity comparison): a replaced carrier — new WebView injection,
- * generation change, or any other swap — earns NOTHING from the previous
- * carrier's handshake and must describe itself. A host still converging is
- * re-probed at most every REPROBE_INTERVAL_MS so the UI does not hammer the
- * trusted lifecycle coordinator, while a READY verdict is equally
- * short-lived — the native side can suspend under us at any moment. Carrier
- * ABSENCE bypasses the cache entirely (the fetch path resumes), so nothing
- * needs explicit clearing on disappearance.
+ * Concurrent callers share the handshake for the same carrier. Both ready
+ * and unavailable verdicts expire because the native host can start, resume,
+ * or suspend while the document stays mounted.
  */
-let readyCache:
-  { carrier: MobileNativeBridgeCarrier; ready: boolean; minor?: number; until: number } | undefined;
+type TransportReadiness =
+  { ready: true; minor: number } | { ready: false; transportFailed: boolean };
 
-function resetReadyCache(): void {
-  readyCache = undefined;
+interface ReadinessProbe {
+  result: Promise<TransportReadiness>;
+  until: number;
 }
+let readinessProbes = new WeakMap<MobileNativeBridgeCarrier, ReadinessProbe>();
 
 function isMobileNativeBridgeError(error: unknown): error is MobileNativeBridgeError {
   return error instanceof MobileNativeBridgeError;
@@ -133,39 +136,50 @@ function callerAborted(): Error {
  * user-visible honesty (broken vs. still starting) and it must never be
  * silently swallowed into the unavailable state.
  */
-async function describeTransport(
-  carrier: MobileNativeBridgeCarrier,
-  signal: AbortSignal | undefined
-): Promise<
-  | { ready: true; bridge: MobileNativeBridge; minor: number }
-  | { ready: false; transportFailed: boolean }
-> {
+async function describeTransport(carrier: MobileNativeBridgeCarrier): Promise<TransportReadiness> {
   const bridge = createMobileNativeBridge({ carrier });
   try {
     const handshake = await bridge.describe({
-      ...(signal !== undefined ? { signal } : {}),
       timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
     });
     const ready = handshake.description.capabilities['verified_mobile_runtime'] === true;
     return ready
-      ? { ready: true, bridge, minor: handshake.description.protocol.minor }
+      ? { ready: true, minor: handshake.description.protocol.minor }
       : { ready: false, transportFailed: false };
   } catch (error) {
-    // A caller abort during the HANDSHAKE propagates like any other abort —
-    // it is not a transport verdict about the host.
-    if (
-      isMobileNativeBridgeError(error) &&
-      error.code === 'mobile_bridge_cancelled' &&
-      (signal === undefined || signal.aborted)
-    ) {
-      throw callerAborted();
-    }
-    if (!isMobileNativeBridgeError(error)) return { ready: false, transportFailed: true };
-    if (error.code === 'mobile_bridge_operation_unavailable') {
-      return { ready: false, transportFailed: false };
-    }
-    return { ready: false, transportFailed: true };
+    return {
+      ready: false,
+      transportFailed:
+        !isMobileNativeBridgeError(error) || error.code !== 'mobile_bridge_operation_unavailable'
+    };
   }
+}
+
+function readTransportReadiness(
+  carrier: MobileNativeBridgeCarrier,
+  signal: AbortSignal | undefined
+): Promise<TransportReadiness> {
+  let probe = readinessProbes.get(carrier);
+  if (!probe || Date.now() >= probe.until) {
+    const current = { result: describeTransport(carrier), until: Infinity };
+    void current.result.then(() => {
+      current.until = Date.now() + REPROBE_INTERVAL_MS;
+    });
+    readinessProbes.set(carrier, current);
+    probe = current;
+  }
+  if (!signal) return probe.result;
+  // One aborted view must be released without interrupting concurrent reads.
+  const result = probe.result;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(callerAborted());
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    void result.then((verdict) => {
+      signal.removeEventListener('abort', abort);
+      resolve(verdict);
+    });
+  });
 }
 
 // -- typed responses --------------------------------------------------------
@@ -173,7 +187,7 @@ async function describeTransport(
 const UNAVAILABLE_STATUS = 503;
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  return new Response([204, 205, 304].includes(status) ? null : JSON.stringify(body), {
     status,
     statusText: status === UNAVAILABLE_STATUS ? 'Mobile Native Unavailable' : 'OK',
     headers: { 'content-type': 'application/json', 'x-keeco-transport': 'mobile-native' }
@@ -264,6 +278,9 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'loginPresence',
       'accountLoginMethods',
       'communityModelHub',
+      'communityConnection',
+      'publishedPluginResources',
+      'pluginUpdates',
       'homeOverview',
       'externalAgents',
       'interactionResources',
@@ -822,27 +839,12 @@ async function dispatchMobileNativeRequest(
   const carrier = readNativeBridgeCarrier(globalThis);
   if (carrier === null) return null;
 
-  // The cache is valid ONLY for the exact carrier object it was earned from;
-  // a swapped carrier always re-describes (a new, unverified carrier must
-  // never inherit a previous carrier's READY).
-  const cached =
-    readyCache !== undefined && readyCache.carrier === carrier ? readyCache : undefined;
-  if (cached === undefined || Date.now() >= cached.until) {
-    const verdict = await describeTransport(carrier, signal);
-    if (!verdict.ready) {
-      readyCache = { carrier, ready: false, until: Date.now() + REPROBE_INTERVAL_MS };
-      return verdict.transportFailed
-        ? transportFailureResponse(path)
-        : runtimeNotReadyResponse(path);
-    }
-    readyCache = {
-      carrier,
-      ready: true,
-      minor: verdict.minor,
-      until: Date.now() + REPROBE_INTERVAL_MS
-    };
-  } else if (!cached.ready) {
-    return runtimeNotReadyResponse(path);
+  const readiness = await readTransportReadiness(carrier, signal);
+  if (signal?.aborted) throw callerAborted();
+  if (!readiness.ready) {
+    return readiness.transportFailed
+      ? transportFailureResponse(path)
+      : runtimeNotReadyResponse(path);
   }
 
   const bridge = createMobileNativeBridge({ carrier });
@@ -877,7 +879,7 @@ async function dispatchMobileNativeRequest(
           await bridge.request(
             route.endsWith('/packages') ? 'plugin.packages.list' : 'plugin.installations.list',
             null,
-            options
+            { ...options, timeoutMs: PREPARATION_DEADLINE_MS }
           )
         );
       const control =
@@ -1011,7 +1013,7 @@ async function dispatchMobileNativeRequest(
   }
   try {
     if (route === 'GET /api/v1/files' || route === 'GET /api/v1/files/entry') {
-      if ((readyCache?.minor ?? 0) < 22) return unavailableResponse(path);
+      if (readiness.minor < 23) return unavailableResponse(path);
       const operation = route.endsWith('/entry') ? 'files.get' : 'files.list';
       const parsed = mobileFilesPayloads[operation].safeParse(
         operation === 'files.get'
@@ -1094,7 +1096,7 @@ async function dispatchMobileNativeRequest(
       }
       const view = readOwnerView(result);
       if (view === null) return transportFailureResponse(path);
-      const me = meResponseFromOwner(view, readyCache?.minor ?? 0);
+      const me = meResponseFromOwner(view, readiness.minor);
       return me ?? runtimeNotReadyResponse(path);
     }
     if (route === 'POST /api/v1/sessions') {
@@ -1457,6 +1459,28 @@ async function dispatchMobileNativeRequest(
       if (!isObject(view)) return transportFailureResponse(path);
       return jsonResponse(200, view);
     }
+    if (method === 'POST' && /^\/api\/v1\/account\/resources\/[^/]+$/u.test(barePath)) {
+      const action = accountResourceActionSchema.safeParse(segments[4]);
+      if (action.success) {
+        const resource = accountResourceRequestSchema.safeParse(body);
+        if (!resource.success)
+          return jsonResponse(400, {
+            error: { code: 'invalid_resource_request', message: '资源请求格式无效。' }
+          });
+        const result = await bridge.request(
+          'account.resources',
+          { action: action.data, ...resource.data },
+          { ...options, timeoutMs: action.data === 'model' ? 130_000 : 40_000 }
+        );
+        const refusal = isObject(result) ? entryRefusalResponse(result) : null;
+        if (refusal) return refusal;
+        const outcome = accountResourceResultSchema.safeParse(result);
+        if (!outcome.success) return transportFailureResponse(path);
+        const response = jsonResponse(outcome.data.status, outcome.data.body);
+        response.headers.set('cache-control', 'private, no-store');
+        return response;
+      }
+    }
     if (
       method === 'POST' &&
       segments.length === 6 &&
@@ -1624,7 +1648,7 @@ async function dispatchMobileNativeRequest(
         isObject(body) && typeof body['modelId'] === 'string' ? body['modelId'] : undefined;
       const view = await bridge.request('model.check', modelId ? { modelId } : {}, {
         ...options,
-        timeoutMs: 35_000
+        timeoutMs: PREPARATION_DEADLINE_MS
       });
       if (isObject(view)) {
         const refusal = entryRefusalResponse(view);
@@ -1756,7 +1780,7 @@ async function dispatchMobileNativeRequest(
           providerId: body['providerId'],
           ...(typeof body['protocol'] === 'string' ? { protocol: body['protocol'] } : {})
         },
-        { ...options, timeoutMs: 35_000 }
+        { ...options, timeoutMs: PREPARATION_DEADLINE_MS }
       );
       if (isObject(result)) {
         const refusal = entryRefusalResponse(result);
@@ -1887,5 +1911,5 @@ export function hasMobileNativeCarrier(): boolean {
 
 /** Test seam: resets the readiness cache so a fresh probe runs. */
 export function resetMobileNativeTransportForTest(): void {
-  resetReadyCache();
+  readinessProbes = new WeakMap();
 }

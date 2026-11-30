@@ -40,6 +40,7 @@ import {
   type SelfMaasProviderView
 } from '@keeco/shared/api';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
+import { ApiError } from '@keeco/shared/api/errors';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import {
@@ -310,14 +311,20 @@ export function ModelSetupWizard({
     if (saving.current || !canConfigure || !providerChosen) return;
     saving.current = true;
     const beforeSave = progress.savedProvider;
+    let currentStage = '';
+    const reportStage = (nextStage: string) => {
+      currentStage = nextStage;
+      setStage(nextStage);
+    };
     setBusy(true);
     setError('');
     try {
       if (catalogOnly) {
-        setStage('保存连接…');
+        reportStage('保存连接…');
         const providerId = await saveModelSetupConnection(values, progress);
         const selected = catalogOperations.find((item) => item.protocol === operation);
         if (selected) {
+          reportStage('添加模型');
           const name = values.upstreamModelId.trim();
           await selfMaasCatalogApi.create(
             providerCatalogModel({
@@ -329,6 +336,7 @@ export function ModelSetupWizard({
             })
           );
         } else if (panel) {
+          reportStage('添加模型');
           const savedByUpstream = new Map(
             (existingModels ?? []).map((model) => [model.upstreamModelId, model])
           );
@@ -341,7 +349,6 @@ export function ModelSetupWizard({
               continue;
             }
             if (registeredModels.current.has(upstreamModelId)) continue;
-            setStage('添加模型…');
             const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
             await selfMaasCatalogApi.create(
               providerCatalogModel({
@@ -367,12 +374,11 @@ export function ModelSetupWizard({
           panel
             ? {
                 ...values,
-                upstreamModelId:
-                  values.upstreamModelId.trim() || [...enabledModels][0] || values.upstreamModelId
+                upstreamModelId: values.upstreamModelId?.trim() || [...enabledModels][0] || ''
               }
             : values,
           progress,
-          setStage,
+          reportStage,
           () => mounted.current,
           preset,
           discoveredModels
@@ -389,12 +395,20 @@ export function ModelSetupWizard({
         setSavedConnection(progress.savedProvider);
         form.setFieldValue('apiKey', '');
       }
-      if (mounted.current)
-        setError(
-          cause instanceof SetupConnectionError
-            ? cause.message
-            : interfaceCopy('配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。')
-        );
+      if (mounted.current) {
+        if (cause instanceof SetupConnectionError) setError(cause.message);
+        else if (cause instanceof ApiError) {
+          const detail = cause.status
+            ? interfaceCopy('{{message}}（HTTP {{status}}）', {
+                message: cause.message,
+                status: cause.status
+              })
+            : cause.message;
+          setError(`${interfaceCopy(currentStage)} ${detail}`.trim());
+        } else {
+          setError(interfaceCopy('配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。'));
+        }
+      }
     } finally {
       saving.current = false;
       if (mounted.current) setBusy(false);

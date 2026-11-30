@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import type { AuthUser } from '../../shared/auth/AuthContext';
 import { apiRequest } from '../../shared/api/client';
+import { parseDesktopDownloads } from '../../shared/host/desktopDownloads';
 import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
@@ -209,19 +210,43 @@ it('keeps a refused navigation in place and preserves the file location when set
   expect(screen.getByLabelText('当前位置').getAttribute('data-return')).toBe('/files?q=doc');
 });
 
-it.each(['Web', 'desktop'])(
-  'offers direct installers and keyboard navigation on %s',
-  async (host) => {
+it.each([
+  {
+    host: 'Web',
+    origin: 'https://downloads.example.test',
+    channel: 'stable' as const,
+    version: '1.2.3',
+    invitation: 'Prod1234',
+    apk: 'KeeCo-1.2.3-android-production.apk'
+  },
+  {
+    host: 'desktop',
+    origin: 'https://test-downloads.example.test',
+    channel: 'beta' as const,
+    version: '1.2.3-beta.1',
+    invitation: 'Test1234',
+    apk: 'KeeCo-1.2.3-beta.1-android.apk'
+  }
+])(
+  'opens only the $channel installers for the $host menu and supports keyboard navigation',
+  async ({ host, origin, channel, version, invitation, apk }) => {
     if (host === 'desktop')
       vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-    const origin = 'https://downloads.example.test';
-    const url = origin + '/downloads/desktop/v1.2.3/KeeCo-1.2.3-mac-arm64.dmg';
+    const url = `${origin}/downloads/desktop/v${version}/KeeCo-${version}-mac-arm64.dmg`;
+    const androidApkPath = `/downloads/mobile/android/v${version}/${apk}`;
+    const iosTestFlightUrl = `https://testflight.apple.com/join/${invitation}`;
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          publisher: { origin, channel: 'stable', mobilePlatforms: ['android', 'ios'] }
+          publisher: {
+            origin,
+            channel,
+            mobilePlatforms: ['android', 'ios'],
+            androidApkPath,
+            iosTestFlightUrl
+          }
         })
       })
       .mockResolvedValueOnce({
@@ -233,7 +258,7 @@ it.each(['Web', 'desktop'])(
               {
                 platform: 'darwin',
                 arch: 'arm64',
-                version: '1.2.3',
+                version,
                 url,
                 bytes: 42,
                 sha256: 'a'.repeat(64),
@@ -250,6 +275,10 @@ it.each(['Web', 'desktop'])(
     expect(fetcher).not.toHaveBeenCalled();
     fireEvent.mouseEnter(apps);
     const installer = await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' });
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      '/api/public/v1/download-publisher',
+      `${origin}/downloads/desktop/channels/${channel}/downloads.json`
+    ]);
     expect(installer.getAttribute('href')).toBe(url);
     expect(installer.hasAttribute('download')).toBe(true);
     expect(installer.hasAttribute('aria-haspopup')).toBe(false);
@@ -258,7 +287,24 @@ it.each(['Web', 'desktop'])(
     ).toBe(true);
     fireEvent.keyDown(apps, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(installer);
-    fireEvent.keyDown(installer, { key: 'ArrowLeft' });
+    fireEvent.keyDown(installer, { key: 'ArrowDown' });
+    const android = screen.getByRole('menuitem', { name: 'Android' });
+    expect(document.activeElement).toBe(android);
+    fireEvent.keyDown(android, { key: 'ArrowRight' });
+    const code = await screen.findByRole('menuitem', { name: 'Android 下载二维码' });
+    expect(code.getAttribute('href')).toBe(origin + androidApkPath);
+    expect(code.querySelector('.keeco-qr')).toBeTruthy();
+    expect(document.activeElement).toBe(code);
+    fireEvent.keyDown(code, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(android);
+    fireEvent.keyDown(android, { key: 'ArrowDown' });
+    const ios = screen.getByRole('menuitem', { name: 'iOS' });
+    expect(document.activeElement).toBe(ios);
+    fireEvent.keyDown(ios, { key: 'ArrowRight' });
+    const iosCode = await screen.findByRole('menuitem', { name: 'iOS 下载二维码' });
+    expect(iosCode.getAttribute('href')).toBe(iosTestFlightUrl);
+    fireEvent.keyDown(iosCode, { key: 'ArrowLeft' });
+    fireEvent.keyDown(ios, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(apps);
     expect(apps.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(apps);
@@ -266,6 +312,33 @@ it.each(['Web', 'desktop'])(
     expect(guard).not.toHaveBeenCalled();
   }
 );
+
+it('rejects installers from another release origin and duplicate catalog targets', () => {
+  const publisher = {
+    origin: 'https://test-downloads.example.test',
+    channel: 'beta' as const,
+    mobilePlatforms: []
+  };
+  const download = {
+    platform: 'darwin',
+    arch: 'arm64',
+    version: '1.2.3-beta.1',
+    url: publisher.origin + '/downloads/desktop/v1.2.3-beta.1/KeeCo-1.2.3-beta.1-mac-arm64.dmg',
+    bytes: 42,
+    sha256: 'a'.repeat(64),
+    acceptance: ''
+  };
+  expect(() =>
+    parseDesktopDownloads({ schemaVersion: 1, downloads: [download, download] }, publisher)
+  ).toThrow('invalid_download_catalog');
+  const foreign = {
+    ...download,
+    url: download.url.replace(publisher.origin, 'https://downloads.example.test')
+  };
+  expect(() =>
+    parseDesktopDownloads({ schemaVersion: 1, downloads: [foreign] }, publisher)
+  ).toThrow('invalid_download_catalog');
+});
 
 it('keeps mobile QR codes usable when the desktop installer catalog fails', async () => {
   const origin = 'https://downloads.example.test';
@@ -291,19 +364,19 @@ it('keeps mobile QR codes usable when the desktop installer catalog fails', asyn
   fireEvent.click(await screen.findByRole('menuitem', { name: '应用程序' }));
   const android = await screen.findByRole('menuitem', { name: 'Android' });
   fireEvent.keyDown(android, { key: 'ArrowRight' });
-  const code = await screen.findByRole('group', { name: 'Android 下载二维码' });
+  const code = await screen.findByRole('menuitem', { name: 'Android 下载二维码' });
   expect(code.querySelector('.keeco-qr')).toBeTruthy();
-  expect(code.closest('a')).toBeNull();
+  expect(code.getAttribute('href')).toBe(origin + androidApkPath);
   expect(code.textContent).toBe('');
-  expect(document.activeElement).toBe(code.closest('[role="menu"]'));
-  fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(code);
+  fireEvent.keyDown(code, { key: 'ArrowLeft' });
   expect(document.activeElement).toBe(android);
   expect(screen.getByRole('menuitem', { name: /iOS.*暂未提供/ }).hasAttribute('disabled')).toBe(
     true
   );
   expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('menuitem', { name: '下载目录' })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: '重试' })).toBeTruthy();
 });
 
 it('reports a request timeout and can retry without AbortSignal.any or timeout', async () => {

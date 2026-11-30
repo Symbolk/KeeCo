@@ -70,6 +70,15 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
     operations.map((operation) => [`project.${operation}`, `projects.${permission}`])
   )
 );
+
+// Project reads and journaled writes can recheck the original peer grant at use.
+export function supportsPeerProjectFileCall(id: string): boolean {
+  return (
+    id === 'project.files.write' ||
+    projectFileDeclaration(id)?.resourcePermission === 'projects.files.read'
+  );
+}
+
 /** Native aliases retain dispatch/declaration identity while sharing the original application setting. */
 export const applicationPolicyCapability = (id: string, args?: Record<string, unknown>) => {
   const declaration = projectFileDeclaration(id);

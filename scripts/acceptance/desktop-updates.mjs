@@ -61,6 +61,16 @@ async function until(read) {
   }
   throw new Error('Isolated desktop update smoke timed out');
 }
+async function openApplicationMenu(page, origin) {
+  await page.goto(origin);
+  const close = page.getByRole('dialog').getByRole('button', { name: /关闭|close/i });
+  await close.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  if (await close.isVisible()) await close.click();
+  await page.getByRole('button', { name: '应用菜单', exact: true }).click();
+  await page.getByRole('menuitem', { name: '应用程序', exact: true }).hover();
+  return page.getByRole('menu', { name: '应用程序', exact: true });
+}
+
 try {
   await mkdir(evidence, { recursive: true });
   if (!installedApp)
@@ -121,16 +131,10 @@ try {
           void globalThis.recordCatalogCspViolation(event.blockedURI);
       });
     });
-    await web.goto(`${status.backend.origin}/download`);
-    await web.getByRole('heading', { name: 'macOS 客户端', exact: true }).waitFor();
-    const setup = web.getByRole('dialog');
-    await setup.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
-    if (await setup.isVisible()) await setup.getByRole('button', { name: /关闭|close/i }).click();
-    await web.getByRole('link', { name: '下载 macOS Apple 芯片', exact: true }).waitFor();
-    const links = await web
-      .locator('.desktop-downloads-card')
-      .filter({ has: web.getByRole('heading', { name: 'macOS 客户端', exact: true }) })
-      .locator('a.desktop-downloads-link')
+    const menu = await openApplicationMenu(web, status.backend.origin);
+    await menu.getByRole('menuitem', { name: '下载 macOS Apple 芯片', exact: true }).waitFor();
+    const links = await menu
+      .getByRole('menuitem', { name: /^下载 macOS / })
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('href')));
     assert.ok(links.length >= 1);
     if (args.includes('--version')) {
@@ -204,13 +208,9 @@ try {
         body: JSON.stringify(catalog)
       })
     );
-    await web.goto(`${status.backend.origin}/download`);
-    const webSetup = web.getByRole('dialog');
-    await webSetup.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
-    if (await webSetup.isVisible())
-      await webSetup.getByRole('button', { name: /关闭|close/i }).click();
-    await web
-      .getByRole('link', {
+    const menu = await openApplicationMenu(web, status.backend.origin);
+    await menu
+      .getByRole('menuitem', {
         name: process.arch === 'arm64' ? '下载 macOS Apple 芯片' : '下载 macOS Intel 芯片',
         exact: true
       })
@@ -218,7 +218,7 @@ try {
     assert.equal(await web.evaluate(() => typeof globalThis.keecoHost), 'undefined');
     assert.equal(await web.getByRole('button', { name: '下载更新' }).count(), 0);
     await web.screenshot({ path: join(evidence, 'web-downloads.png') });
-    report.checks.push('web_public_download_without_host_or_update_button');
+    report.checks.push('web_application_menu_download_without_host_or_update_button');
     await browser.close();
     browser = null;
 

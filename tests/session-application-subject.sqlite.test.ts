@@ -250,6 +250,42 @@ it.each(['ask', 'plan', 'execute'])(
     await w.db.withCommitGuard(guards!, () => w.db.query("INSERT INTO effects VALUES('ok')"));
   }
 );
+it('retains the original peer grant and revision on an accepted project operation', async () => {
+  const w = await world();
+  const grant = {
+    pairingId: newEntityId(),
+    grantId: newEntityId(),
+    revision: 2,
+    deviceId: newEntityId(),
+    sessionId: w.run.sessionId!
+  };
+  const principal = {
+    ...w.run.input.principal!,
+    source: 'peer-device' as const,
+    peerAccess: grant
+  };
+  const run: RunRecord = {
+    ...w.run,
+    input: { ...w.run.input, principal },
+    binding: { ...w.run.binding!, principal }
+  };
+  await w.db.query(
+    "UPDATE session_inputs SET authority_ceiling=json_set(authority_ceiling,'$.executionBinding.principal',json(?),'$.peerAccess',json(?))",
+    [JSON.stringify(principal), JSON.stringify(grant)]
+  );
+  const guards = await w.query.nativeSubjectGuards(run);
+  expect(guards).toHaveLength(1);
+  await w.db.withCommitGuard(guards!, () => w.db.query("INSERT INTO effects VALUES('allowed')"));
+
+  await w.db.query(
+    "UPDATE session_inputs SET authority_ceiling=json_set(authority_ceiling,'$.peerAccess.revision',3)"
+  );
+  expect(await w.query.nativeSubjectGuards(run)).toBeNull();
+  await expect(
+    w.db.withCommitGuard(guards!, () => w.db.query("INSERT INTO effects VALUES('stale')"))
+  ).rejects.toThrow();
+  expect((await w.db.query('SELECT * FROM effects')).rows).toEqual([{ value: 'allowed' }]);
+});
 it('keeps the last admitted goal run valid after wake revision and budget changes without a woken event', async () => {
   const w = await world('goal');
   await w.db.query("UPDATE session_goals SET revision=7,next_wake=NULL,status='budget_exhausted'");

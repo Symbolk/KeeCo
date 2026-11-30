@@ -125,7 +125,6 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
     if (
       !this.database ||
       !principal?.localOwnerAuthentication ||
-      principal.peerAccess ||
       principal.subject.kind !== 'user' ||
       !run.sessionId ||
       context?.sessionId !== run.sessionId ||
@@ -199,12 +198,16 @@ export class PgMirroringSessionLedgerQueries implements SqliteSessionLedgerQueri
       }
     ];
     if (row.actor_type === 'human') {
-      return principal.source === 'trusted-local' &&
+      const peer = principal.peerAccess;
+      return principal.source === (peer ? 'peer-device' : 'trusted-local') &&
         row.actor_id === principal.subject.id &&
+        (!peer || peer.sessionId === run.sessionId) &&
+        jsonDomainDeepEqual(ceiling.peerAccess, peer) &&
         jsonDomainDeepEqual(ceiling.localOwnerAuthentication, principal.localOwnerAuthentication)
         ? guards
         : null;
     }
+    if (principal.peerAccess) return null;
     if (row.actor_type === 'service' && row.actor_id === 'execution-entry') {
       if (
         principal.source !== 'automation' ||

@@ -231,8 +231,11 @@ export function OfficeWordTools({
             key: 'page-number',
             label: interfaceCopy('页码'),
             icon: Hash,
-            disabled: true,
-            groupStart: true
+            groupStart: true,
+            children: wordPageNumberItems({
+              header: pageNumberHeaderTool,
+              footer: pageNumberTool
+            })
           },
           {
             key: 'header-footer',
@@ -247,7 +250,12 @@ export function OfficeWordTools({
             children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
           },
           { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
-          { key: 'bookmark', label: interfaceCopy('书签'), icon: Bookmark, disabled: true },
+          {
+            key: 'bookmark',
+            label: bookmarkTool ?? interfaceCopy('书签'),
+            icon: Bookmark,
+            disabled: !bookmarkTool
+          },
           { key: 'ruler', label: interfaceCopy('标尺'), icon: Ruler, disabled: true },
           {
             key: 'columns',
@@ -276,7 +284,12 @@ export function OfficeWordTools({
         key: 'reference',
         label: interfaceCopy('引用'),
         children: [
-          { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+          {
+            key: 'toc',
+            label: tocTool ?? interfaceCopy('目录'),
+            icon: List,
+            disabled: !tocTool
+          },
           { key: 'update-toc', label: interfaceCopy('更新目录'), icon: ListTree, disabled: true },
           {
             key: 'toc-settings',

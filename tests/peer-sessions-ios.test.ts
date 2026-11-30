@@ -252,7 +252,7 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
               ? `platform=iOS,id=${physicalDevice}`
               : `platform=iOS Simulator,id=${process.env.KEECO_IOS_PEER_SIMULATOR}`,
             execution
-              ? '-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testRemoteSessionApprovesComputerFileTask'
+              ? '-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testRemoteSessionExecutesComputerFileTask'
               : attachmentMode
                 ? '-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testRemoteSessionUploadsAttachmentThroughPage'
                 : process.env.KEECO_IOS_PEER_UI === '1'

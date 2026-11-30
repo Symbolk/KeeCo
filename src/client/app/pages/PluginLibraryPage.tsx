@@ -359,7 +359,10 @@ export function PluginLibraryPage({
     installedSkillsQuery.isSuccess && !installedSkillsQuery.data.unavailable.length;
   const resources = useQuery({
     queryKey: [...resourceScope, category, skillList, ...resourceKinds],
-    enabled: !!user && resourceKinds.length > 0,
+    enabled:
+      !!user &&
+      resourceKinds.length > 0 &&
+      !user.unavailableFeatures?.includes('publishedPluginResources'),
     retry: false,
     queryFn: ({ signal }) => loadPublishedPluginResources(resourceKinds, signal, !skillList)
   });

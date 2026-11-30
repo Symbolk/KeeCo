@@ -786,7 +786,7 @@ describe('ProfilePage', () => {
 
   it('removes the retired personal-center navigation', () => {
     renderProfile();
-    for (const name of ['任务委托', '委托与预算', '退出与迁移', '退出云端'])
+    for (const name of ['任务委托', '委托与预算', '退出与迁移', '退出云端', '下载应用'])
       expect(screen.queryByRole('link', { name })).toBeNull();
   });
 

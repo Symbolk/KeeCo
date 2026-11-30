@@ -10,6 +10,8 @@ Except where a file or component specifies its own license, original code in Kee
 
 AGPL permits noncommercial and commercial use, including charging for copies or services. You do not need to purchase a commercial license merely because you are a company or earn revenue.
 
+The [safety and disclaimer notice](SAFETY.md#english) explains the license's warranty exclusions and liability limitations protecting project participants, including contributors, and gives general precautions. It adds no license restrictions or additional warranties and does not replace legally required privacy information or valid written agreements.
+
 | Use                                                                              | License implications                                                                                                                                            |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Run an unmodified copy                                                           | Permitted by the AGPL, including for business use.                                                                                                              |
@@ -73,6 +75,8 @@ These are navigation pointers, not a complete distribution inventory. A KeeCo co
 除文件或组件另有声明外，KeeCo 核心及 KeeCo 自研插件的原创代码采用 **GNU Affero General Public License，仅第 3 版**，SPDX 标识为 `AGPL-3.0-only`。完整、未改写的协议见 [LICENSE](LICENSE)。本指南只作解释，不增加条款或限制。
 
 AGPL 允许非商业和商业使用，包括收费分发或提供服务。不会仅因为使用者是企业，或获得收入，就要求购买商业授权。
+
+[安全与免责声明](SAFETY.md#中文说明)说明许可证对贡献者等项目参与者的担保排除与责任限制，并提供一般注意事项，不增加许可限制或额外担保，也不替代依法所需的隐私告知或有效书面约定。
 
 | 使用方式                                       | 协议要求                                                                                  |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------- |

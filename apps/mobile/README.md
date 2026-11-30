@@ -154,9 +154,9 @@ uses Playwright Chromium and the macOS Swift toolchain. Install Chromium with
    deployment procedure.
 3. Run the website check with the staged APK and the official HTTPS origin from
    the private release configuration. The check downloads the live artifact,
-   validates it against the staged bytes and checksum file, then scans the QR
-   images actually displayed on `/download` and in **Applications → Android**.
-   Both must scan directly to the staged version's APK URL on the official site.
+   validates it against the staged bytes and checksum file, then checks the link
+   and scans the QR code in the lower-left **Applications → Android** menu.
+   The link and QR code must point to the staged APK URL on the official site.
 
    ```sh
    npm run android:release -- verify \

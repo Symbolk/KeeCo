@@ -2907,17 +2907,30 @@ export class SqliteRunStore implements RunStore {
   }
 
   private sessionPeerAuthorization: ((evidence: unknown) => Promise<boolean>) | undefined;
-  bindPeerSessionAuthorization(check: (evidence: unknown) => Promise<boolean>) {
+  private sessionPeerCommitGuard: ((evidence: unknown) => SqliteStatement | null) | undefined;
+  bindPeerSessionAuthorization(
+    check: (evidence: unknown) => Promise<boolean>,
+    commitGuard?: (evidence: unknown) => SqliteStatement | null
+  ) {
     this.sessionPeerAuthorization = check;
+    this.sessionPeerCommitGuard = commitGuard;
     return () => {
-      if (this.sessionPeerAuthorization === check) this.sessionPeerAuthorization = undefined;
+      if (this.sessionPeerAuthorization === check) {
+        this.sessionPeerAuthorization = undefined;
+        this.sessionPeerCommitGuard = undefined;
+      }
     };
   }
 
   /** SQL guards for an already admitted native local operation. Session predicates stay
    * with their existing ledger owner and are rechecked in each resource write batch. */
   async nativeSessionSubjectGuards(run: RunRecord): Promise<SqliteStatement[] | null> {
-    return (await this.sessions?.nativeSubjectGuards?.(run)) ?? null;
+    const subject = (await this.sessions?.nativeSubjectGuards?.(run)) ?? null;
+    const peer = run.input.principal?.peerAccess;
+    if (!peer) return subject;
+    // Only a grant authority in this database can protect the resource commit.
+    const guard = this.sessionPeerCommitGuard?.(peer);
+    return subject?.length && guard ? [...subject, { ...guard, beforeCommit: true }] : null;
   }
 
   async nativeUseGuards(

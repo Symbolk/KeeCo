@@ -2485,7 +2485,7 @@
 }
 .agent-input-composer[data-mobile]
   .agent-home-composer-actions
-  :is(.agent-home-circle-action, .agent-home-send) {
+  :is(.agent-home-circle-action, .agent-home-send, .keeco-icon-button) {
   width: 44px;
   height: 44px;
   min-height: 44px;

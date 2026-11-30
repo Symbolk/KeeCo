@@ -1065,19 +1065,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     '/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Fdevice-link'
                 });
               for (const [name, handler] of entries) {
-                const domain = name.startsWith('account.connection.')
-                  ? 'enterprise-link'
-                  : name === 'peer.command'
-                    ? 'device-link'
-                    : name.startsWith('session.')
-                      ? 'sessions'
-                      : name.startsWith('project.')
-                        ? 'projects'
-                        : name.startsWith('meeting.')
-                          ? 'meeting'
-                          : name === 'office.read'
-                            ? 'documents'
-                            : null;
+                const domain =
+                  name.startsWith('account.connection.') || name === 'account.resources'
+                    ? 'enterprise-link'
+                    : name === 'peer.command'
+                      ? 'device-link'
+                      : name.startsWith('session.')
+                        ? 'sessions'
+                        : name.startsWith('project.')
+                          ? 'projects'
+                          : name.startsWith('meeting.')
+                            ? 'meeting'
+                            : name === 'office.read'
+                              ? 'documents'
+                              : null;
                 if (!domain) continue;
                 entries.set(name, async (raw) => {
                   // Preserve each entry's original unauthenticated response contract.

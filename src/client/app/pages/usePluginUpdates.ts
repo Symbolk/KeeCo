@@ -14,7 +14,11 @@ export function usePluginUpdates(visible: boolean) {
         signal,
         inheritTenantScope: false
       }),
-    enabled: visible && status === 'authenticated' && !!owner,
+    enabled:
+      visible &&
+      status === 'authenticated' &&
+      !!owner &&
+      !user?.unavailableFeatures?.includes('pluginUpdates'),
     staleTime: 60_000,
     refetchInterval: 300_000,
     retry: false

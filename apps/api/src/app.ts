@@ -11989,7 +11989,7 @@ async function buildAppCore(
         hasPushAccountSession: (request) =>
           Boolean(
             request.accountPrincipal?.authentication ??
-              request.sessionPrincipal?.accountAuthentication
+            request.sessionPrincipal?.accountAuthentication
           ),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;

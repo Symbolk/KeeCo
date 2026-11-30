@@ -12,12 +12,15 @@ export function MobileDownloadCode({
   size: number;
 }) {
   return (
-    <div
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
       className="mobile-download-code"
-      role="group"
+      role="menuitem"
       aria-label={interfaceCopy('{{v0}} 下载二维码', { v0: downloadPlatformNames[platform] })}
     >
       <QRCode value={url} size={size} />
-    </div>
+    </a>
   );
 }

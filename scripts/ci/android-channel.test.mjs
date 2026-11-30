@@ -69,7 +69,7 @@ test('Android staging requires the production signer on every supported SDK rang
   );
 });
 
-test('the stable website and both QR entries require the exact official APK URL', () => {
+test('the stable publisher and the Applications menu QR require the exact official APK URL', () => {
   const publisher = {
     origin,
     channel: 'stable',
@@ -91,10 +91,9 @@ test('the stable website and both QR entries require the exact official APK URL'
       /official stable publisher/
     );
   }
-  for (const entry of ['download page', 'Applications menu']) {
-    assertAndroidQr([expected], expected, entry);
-    assert.throws(() => assertAndroidQr([testOrigin + testPath], expected, entry), /must scan to/);
-    assert.throws(() => assertAndroidQr([origin + testPath], expected, entry), /must scan to/);
-    assert.throws(() => assertAndroidQr([], expected, entry), /must scan to/);
-  }
+  const entry = 'Applications menu';
+  assertAndroidQr([expected], expected, entry);
+  assert.throws(() => assertAndroidQr([testOrigin + testPath], expected, entry), /must scan to/);
+  assert.throws(() => assertAndroidQr([origin + testPath], expected, entry), /must scan to/);
+  assert.throws(() => assertAndroidQr([], expected, entry), /must scan to/);
 });

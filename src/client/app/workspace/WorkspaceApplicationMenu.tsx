@@ -1,9 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { ArrowDownToLine } from 'lucide-react';
-import { desktopDownloadRoot } from '@keeco/contracts/download-publisher';
 import { MobileDownloadCode } from '../components/MobileDownloadCode';
-import { SidebarLink, SidebarMenuButton } from '@keeco/components/advanced/SidebarNavigation';
+import { SidebarMenuButton } from '@keeco/components/advanced/SidebarNavigation';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { mobileInstallerUrl } from '../../shared/host/desktopDownloads';
@@ -54,17 +53,6 @@ function PlatformMenu() {
           >
             {interfaceCopy('重试')}
           </SidebarMenuButton>
-          {publisher && (
-            <SidebarLink
-              kind="menu"
-              role="menuitem"
-              to={desktopDownloadRoot(publisher)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {interfaceCopy('下载目录')}
-            </SidebarLink>
-          )}
         </>
       )}
       {(['win32', 'darwin', 'linux'] as const).map((platform) => {

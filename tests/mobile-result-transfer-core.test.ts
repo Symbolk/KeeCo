@@ -3,6 +3,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { createTrustedEngineCore } from '../apps/mobile/host/trusted-engine-core.js';
 import { createTrustedResultTransfers } from '../apps/mobile/host/trusted-result-transfers.js';
 import {
+  MOBILE_RESULT_TTL_MS,
   receiveMobileTransferredResult,
   mobileResultTransferSchema
 } from '@keeco/contracts/mobile-transfer';
@@ -38,6 +39,7 @@ it('delivers complete large source data through bounded settlements and never re
   let executions = 0;
   const value = { items: [{ text: '会议记录'.repeat(100_000) }], through: 12 };
   const transfers = createTrustedResultTransfers({
+    now: () => 1234.5,
     authorize: async (entry) => (entry === 'session.items' ? async () => undefined : null)
   });
   const settlements: TrustedSettlement[] = [];
@@ -76,7 +78,7 @@ it('delivers complete large source data through bounded settlements and never re
     return result.result;
   };
   const descriptor = await invoke('session.items', {});
-  expect(mobileResultTransferSchema.safeParse(descriptor).success).toBe(true);
+  expect(mobileResultTransferSchema.parse(descriptor).expiresAt).toBe(1234 + MOBILE_RESULT_TTL_MS);
   expect(
     await receiveMobileTransferredResult(descriptor, {
       expectedEntry: 'session.items',

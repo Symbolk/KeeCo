@@ -22,18 +22,17 @@ the desktop product. No separate companion host or Mac TestFlight release is pla
 The retained `mas-dev`/`mas` paths are experimental signing research, not supported
 release channels.
 
-Web and desktop users can open **我的 → 应用程序** and choose an operating system and installer,
-or go directly to `/download`. To enable
-downloads, set the optional `downloadPublisher` section in the API's YAML
+Web and desktop users can choose an installer in the lower-left **应用程序** menu.
+To enable downloads, set the optional `downloadPublisher` section in the API's YAML
 configuration and restart the service. This example uses a reserved domain:
 
 ```yaml
 downloadPublisher:
-  origin: https://app.example.com
+  origin: https://test.example.com
   channel: beta
   mobilePlatforms: [android, ios]
-  androidApkPath: /downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk
-  iosTestFlightUrl: https://testflight.apple.com/join/EXAMPLE1
+  androidApkPath: /downloads/mobile/android/v1.2.3-beta.1/KeeCo-1.2.3-beta.1-android.apk
+  iosTestFlightUrl: https://testflight.apple.com/join/EXAMPLETEST1
 ```
 
 Supply a canonical HTTPS origin with no trailing slash, credentials, path, query
@@ -44,20 +43,21 @@ deployments, allow unauthenticated catalog GETs from the Web application's
 origin using CORS. Only the configured desktop directory is added to the API's
 `connect-src` policy. If a reverse proxy also sets CSP, allow that exact HTTPS
 desktop directory in its `connect-src` directive as well (including the
-optional Nginx or Caddy edge templates). A catalog request failure offers retry and the download
-directory. Without a configured publisher, the page shows downloads as unavailable.
+optional Nginx or Caddy edge templates). The menu offers retry when a catalog request fails
+and marks downloads as unavailable when there is no publisher.
 
 For Android, set `androidApkPath` to the published APK under `/downloads/mobile/android/`
 on the configured origin. Serve the file with `Content-Type: application/vnd.android.package-archive`
 and `Content-Disposition: attachment`. For iPhone and iPad, set `iosTestFlightUrl` to the
-public TestFlight invitation once it opens. The **应用程序** menu and `/download` show these
-mobile targets as QR codes. Desktop installers have direct download buttons for each
+public TestFlight invitation once it opens. The **应用程序** menu shows these
+mobile targets as clickable QR codes. Desktop installers have direct download buttons for each
 published architecture. A listed platform with no target displays
 **暂未提供**. Omit `mobilePlatforms` for desktop-only distribution.
 
-Configure production and test independently. Each deployment publishes its own installers
-and TestFlight invitation. The Web API advertises the publisher only on its configured
-hostname and port. By default these come from `downloadPublisher.origin`. For a dedicated
+Configure production with the `stable` channel and test with `beta`. Give each deployment its
+own release origin, installers and TestFlight invitation. The Web API advertises the
+publisher only on its configured hostname and port. By default these come from
+`downloadPublisher.origin`. For a dedicated
 release CDN, set `server.downloadWebOrigin` to the public HTTPS origin of the Web app and
 preserve its `Host` header at the reverse proxy. For example, a test app at
 `https://test.example.com` can use `https://test-downloads.example.com`, while production
@@ -234,7 +234,7 @@ and CORS failures cannot be hidden by UI mocks. It still simulates update
 transport and does not install an update.
 
 Add `--catalog-only --version <version>` to that live invocation to verify only the
-published download cards and require all installer links to target that version,
+published installer links in the application menu and require all links to target that version,
 without simulated update transport.
 
 ### Computer Use helper app

@@ -196,6 +196,74 @@ it('toggles gridlines through the view submenu when a handler is supplied', () =
   expect(onToggleGridlines).toHaveBeenCalled();
 });
 
+it('toggles the filter through the view submenu when a handler is supplied', () => {
+  const onToggle = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { enabled: false, onToggle }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(entry.disabled).not.toBe(true);
+  expect(String(entry.label)).toBe('筛选');
+  entry.onClick!();
+  expect(onToggle).toHaveBeenCalled();
+});
+
+it('labels the filter entry as 取消筛选 once a filter is applied', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { enabled: true, onToggle: vi.fn() }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(String(entry.label)).toBe('取消筛选');
+});
+
+it('keeps the filter entry disabled without an editable selection', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { enabled: false, onToggle: vi.fn(), disabled: true }
+  ) as Array<Item & { key?: string }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(entry.disabled).toBe(true);
+});
+
+it('keeps the filter entry as a pending leaf without a handler', () => {
+  const view = officeSheetViewItems('B2') as Array<Item & { key?: string }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(entry.disabled).toBe(true);
+  expect(entry.onClick).toBeUndefined();
+});
+
 it('labels the gridline entry as 显示网格线 once gridlines are hidden', () => {
   const view = officeSheetViewItems(
     'B2',

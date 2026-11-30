@@ -520,12 +520,6 @@
       "font-weight": 1,
       "legacy-alias": 5
     },
-    "src/client/app/pages/DesktopDownloadsPage.css": {
-      "color": 6,
-      "font-size": 1,
-      "shadow": 1,
-      "legacy-alias": 12
-    },
     "src/client/app/pages/FilesPage.css": {
       "color": 38,
       "font-size": 2,

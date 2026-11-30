@@ -10,7 +10,7 @@ import {
   type Location,
   type RouteObject
 } from 'react-router-dom';
-import { ContentState, PageErrorBoundary } from '@keeco/components/basic';
+import { ContentState, OverlayLifecycleContext, PageErrorBoundary } from '@keeco/components/basic';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { useAuth } from '@keeco/shared/auth';
 import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
@@ -219,6 +219,11 @@ function SurfacePanel({
   const materialsSidebar = useWorkspaceSidebar('materials');
   const home = surface.id === 'home';
   const resources = surface.id === 'files';
+  const showing = active || visible;
+  const [overlay, setOverlay] = useState({ showing, generation: 0 });
+  if (overlay.showing !== showing) {
+    setOverlay({ showing, generation: overlay.generation + 1 });
+  }
   const content = (
     <>
       {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
@@ -247,43 +252,45 @@ function SurfacePanel({
       hidden={!visible}
       aria-label={home ? interfaceCopy('会话') : surface.application?.name}
     >
-      <Activity mode={active || visible ? 'visible' : 'hidden'}>
-        <DesktopWindowProvider
-          value={{
-            embedded: true,
-            navigationProvided: true,
-            capabilityNavigationProvided: !compactViewport,
-            titlebarElement,
-            foreground: visible,
-            activateApplication,
-            setCloseWarning: onWarning,
-            preservesDestination: (pathname, search) =>
-              isDesktopHome({ pathname, search }) ||
-              (Boolean(matchRoutes(routes, pathname)) &&
-                applicationForLocation({ pathname, search }).id !== surface.id)
-          }}
-        >
-          {resources ? (
-            <MaterialHistory>
-              <div className="materials-shell">
-                {compactViewport ? (
-                  <MaterialsMobileHead
-                    current={materialSection(surface.location.pathname, surface.location.search)}
-                  />
-                ) : (
-                  <MaterialsNavigation
-                    current={materialSection(surface.location.pathname, surface.location.search)}
-                    sidebar={materialsSidebar}
-                  />
-                )}
-                <div className="materials-shell-main">{content}</div>
-              </div>
-            </MaterialHistory>
-          ) : (
-            content
-          )}
-        </DesktopWindowProvider>
-      </Activity>
+      <OverlayLifecycleContext.Provider value={overlay.generation}>
+        <Activity mode={showing ? 'visible' : 'hidden'}>
+          <DesktopWindowProvider
+            value={{
+              embedded: true,
+              navigationProvided: true,
+              capabilityNavigationProvided: !compactViewport,
+              titlebarElement,
+              foreground: visible,
+              activateApplication,
+              setCloseWarning: onWarning,
+              preservesDestination: (pathname, search) =>
+                isDesktopHome({ pathname, search }) ||
+                (Boolean(matchRoutes(routes, pathname)) &&
+                  applicationForLocation({ pathname, search }).id !== surface.id)
+            }}
+          >
+            {resources ? (
+              <MaterialHistory>
+                <div className="materials-shell">
+                  {compactViewport ? (
+                    <MaterialsMobileHead
+                      current={materialSection(surface.location.pathname, surface.location.search)}
+                    />
+                  ) : (
+                    <MaterialsNavigation
+                      current={materialSection(surface.location.pathname, surface.location.search)}
+                      sidebar={materialsSidebar}
+                    />
+                  )}
+                  <div className="materials-shell-main">{content}</div>
+                </div>
+              </MaterialHistory>
+            ) : (
+              content
+            )}
+          </DesktopWindowProvider>
+        </Activity>
+      </OverlayLifecycleContext.Provider>
     </section>
   );
 }

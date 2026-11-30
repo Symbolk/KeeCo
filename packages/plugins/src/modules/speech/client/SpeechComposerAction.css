@@ -22,19 +22,14 @@
 
 .speech-input-notice {
   max-width: min(320px, calc(100vw - 48px));
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-body);
+  flex-wrap: wrap;
 }
-.speech-input-notice p {
-  margin: 0 0 var(--keeco-space-2);
+.speech-input-notice > .status-notice-actions {
+  flex-basis: 100%;
+  margin-inline-start: calc(18px + var(--keeco-space-2));
 }
-.speech-input-notice > div {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-}
-.speech-input-notice-anchor {
-  position: absolute;
-  right: 48px;
-  bottom: 40px;
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .speech-input-notice .keeco-button {
+    min-height: 44px;
+  }
 }

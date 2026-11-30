@@ -28,6 +28,7 @@ export interface ProjectPanelOwner {
 /** Draft operations are scoped to this mounted composer, never an authorization grant. */
 export interface ComposerAction {
   id: string;
+  contributionKey?: string;
   label: string;
   icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>;
   disabledReason?: string;

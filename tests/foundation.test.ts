@@ -352,6 +352,8 @@ describe('API and lifecycle', () => {
       releaseHost: 'downloads.example.com:8443',
       server: { downloadWebOrigin: 'https://app.example.com' },
       otherSite: 'test.example.com',
+      channel: 'stable',
+      apk: 'v1.2.3/KeeCo-1.2.3-android-production.apk',
       invitation: 'Prod1234'
     },
     {
@@ -359,16 +361,18 @@ describe('API and lifecycle', () => {
       releaseHost: 'test.example.com',
       server: {},
       otherSite: 'app.example.com',
+      channel: 'beta',
+      apk: 'v1.2.3-beta.1/KeeCo-1.2.3-beta.1-android.apk',
       invitation: 'Test1234'
     }
   ])(
     'advertises installers and the catalog only for $site',
-    async ({ site, releaseHost, server, otherSite, invitation }) => {
+    async ({ site, releaseHost, server, otherSite, channel, apk, invitation }) => {
       const publisher = {
         origin: `https://${releaseHost}`,
-        channel: 'stable',
+        channel,
         mobilePlatforms: ['android', 'ios'],
-        androidApkPath: '/downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk',
+        androidApkPath: `/downloads/mobile/android/${apk}`,
         iosTestFlightUrl: `https://testflight.apple.com/join/${invitation}`
       };
       const { app } = await buildApp(
@@ -382,6 +386,7 @@ describe('API and lifecycle', () => {
         });
         expect(response.statusCode).toBe(200);
         expect(response.json()).toEqual({ publisher });
+        expect(response.headers['cache-control']).toBe('no-store');
         expect(response.headers['content-security-policy']).toContain(
           `connect-src 'self' ${publisher.origin}/downloads/desktop/;`
         );

@@ -361,7 +361,7 @@ is unchanged — the extension is additive on the result object, and old
 consumers reading only `accountId`/`displayName` keep working.
 
 **Account-connection lane (phase 5d enterprise, 2026-10-23).** The
-`account.connection.*` family registers ONLY when the host injected the AAD
+`account.connection.*` and `account.resources` entries require the AAD
 secrets face (§2): these entries are the SAME account-connection owners the
 desktop local host composes — `SqliteDeviceTrustStore` (outbound credentials,
 sealed AUTHENTICATED against their row) + `SqliteAccountConnections` (links,
@@ -371,6 +371,11 @@ There is deliberately no second connection authority and no plaintext
 credential path: without the AAD face the entries stay ABSENT (the transport
 answers its typed unavailability), never degraded to a binding-less seal.
 Semantics:
+
+- `account.resources` accepts `{ connectionId, action, input }` for `catalog`,
+  `summary`, `model`, `agent`, `result`, `cancel`, or `approval`. It returns
+  `{ status, body }` from the shared enterprise resource flow. The flow verifies
+  the issuer and rechecks the active link and credential before releasing a result.
 
 - Every entry revalidates the LIVE local account first — no live session
   answers the typed `401 unauthenticated` refusal (`{ ok: false, code,
@@ -424,10 +429,7 @@ No `eval` of UI inputs, no dynamic method lookup, no second identity store or
 schema, no Node/DOM globals, no networking or timers BEYOND the optional
 bounded facilities of section 2: when the host injects no http/timers
 facilities the realm has no fetch and no timers at all, and the absence is
-surfaced honestly (model execution unavailable) rather than polyfilled. The
-native bridge vocabulary from phase 1 (native bridge
-1.0) was intentionally NOT extended for this: account reads stay inside the
-trusted engine; a native account capability is a later decision.
+surfaced honestly (model execution unavailable) rather than polyfilled.
 
 ## 6. Native adapters (2026-10-25)
 

@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordTools } from './OfficeWordTools';
+import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
 
 afterEach(cleanup);
@@ -273,4 +274,41 @@ it('applies a column count from the Page menu', async () => {
   expect(session.run).toHaveBeenCalledWith('transact', {
     commands: [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]
   });
+});
+
+it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', async () => {
+  const footer = vi.fn();
+  const bookmark = vi.fn();
+  const toc = vi.fn();
+  render(
+    <OfficeViewActive.Provider value={true}>
+      <OfficeWordTools
+        session={session}
+        onFocusBlock={() => {}}
+        expanded
+        pageNumberTool={<button onClick={footer}>设置页脚</button>}
+        bookmarkTool={<button onClick={bookmark}>书签</button>}
+        tocTool={<button onClick={toc}>文档目录</button>}
+      />
+    </OfficeViewActive.Provider>
+  );
+  // Page tab: page number becomes a dropdown whose entries are the bound tools.
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  const pageNumber = await screen.findByRole('button', { name: /页码/ });
+  expect((pageNumber as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(pageNumber);
+  const footerEntry = await screen.findByRole('menuitem', { name: '设置页脚' });
+  fireEvent.click(within(footerEntry).getByRole('button', { name: '设置页脚' }));
+  expect(footer).toHaveBeenCalledTimes(1);
+  // Bookmark is the bound tool node, not a disabled placeholder.
+  const bookmarkEntry = screen.getByRole('button', { name: '书签' });
+  expect((bookmarkEntry as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(bookmarkEntry);
+  expect(bookmark).toHaveBeenCalledTimes(1);
+  // Reference tab: the table of contents tool is bound.
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const tocEntry = await screen.findByRole('button', { name: '文档目录' });
+  expect((tocEntry as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(tocEntry);
+  expect(toc).toHaveBeenCalledTimes(1);
 });

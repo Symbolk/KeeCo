@@ -54,6 +54,7 @@ import { mobilePeerCommandSchema } from './mobile-peer.js';
 import { mobileMeetingPayloads, type MobileMeetingOperation } from './mobile-meeting.js';
 export { mobileMeetingPayloads } from './mobile-meeting.js';
 import { mobileNavigationPayloads, type MobileNavigationOperation } from './mobile-navigation.js';
+import { accountResourceCommandSchema } from './account-resources.js';
 export { mobileNavigationPayloads } from './mobile-navigation.js';
 /**
  * Platform-neutral native mobile bridge contract (A05, design E/07 and
@@ -217,9 +218,11 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * updates preserving the selected upstream identifier and protocol.
  * v1.9 adds project navigation and authorized conversation-title search,
  * backed by the shared SQLite project and session owners.
+ * v1.22 adds bounded use of resources through an existing account connection.
+ * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 22;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 23;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -411,6 +414,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'account.connection.preview',
   'account.connection.connect',
   'account.connection.revoke',
+  'account.resources',
   'navigation.back.consume'
 ] as const;
 export type MobileNativeOperation = (typeof MOBILE_NATIVE_OPERATIONS)[number];
@@ -1061,6 +1065,17 @@ export function validateMobileNativeOperationPayload(
       );
     }
     return { ok: true, value: null };
+  }
+  if (operation === 'account.resources') {
+    const parsed = accountResourceCommandSchema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'Invalid account resource request'
+          )
+        );
   }
   if (
     operation === 'owner.current' ||

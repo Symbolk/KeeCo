@@ -56,6 +56,7 @@ import {
   FileText,
   Italic,
   List,
+  ListTree,
   Bookmark,
   MessageSquarePlus,
   Link2,
@@ -1078,7 +1079,48 @@ export function OfficeTextEditor({
         ? block.outlineLevel < 9
         : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
-  const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
+  // An existing TOC is a run of at least two consecutive paragraphs that are
+  // only internal hyperlinks — the same shape the engine writes and detects.
+  const hasTableOfContents = (() => {
+    let run = 0;
+    for (const block of blocks) {
+      const entry =
+        block.type === 'paragraph' &&
+        !block.table &&
+        block.outlineLevel === undefined &&
+        !/^Heading[1-6]$/i.test(block.style ?? '') &&
+        Boolean(block.runs?.length) &&
+        block.runs!.every((part) => part.link?.startsWith('#'));
+      run = entry ? run + 1 : 0;
+      if (run >= 2) return true;
+    }
+    return false;
+  })();
+  const updateTocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasTableOfContents;
+  const updateToc = () => {
+    if (updateTocUnavailable) return;
+    cancelPainter();
+    void session.run('transact', { commands: [{ type: 'updateTableOfContents' }] });
+  };
+  const updateTocTool = (
+    <TextButton
+      type="text"
+      disabled={updateTocUnavailable}
+      title={
+        updateTocUnavailable
+          ? interfaceCopy('文档中没有可更新的目录')
+          : interfaceCopy('按当前标题重建目录条目，并保持目录位置')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={updateToc}
+    >
+      <ListTree size={15} aria-hidden />
+      {interfaceCopy('更新目录')}
+    </TextButton>
+  );
+  const tocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
   const insertToc = () => {
     if (tocUnavailable) return;
     cancelPainter();
@@ -2562,7 +2604,9 @@ export function OfficeTextEditor({
       disabled={tocUnavailable}
       title={
         tocUnavailable
-          ? interfaceCopy('将段落设为标题样式后即可插入目录')
+          ? hasTableOfContents
+            ? interfaceCopy('文档已有目录，请使用「更新目录」')
+            : interfaceCopy('将段落设为标题样式后即可插入目录')
           : interfaceCopy('为标题生成可点击跳转的文档目录')
       }
       onMouseDown={(event) => event.preventDefault()}
@@ -2748,6 +2792,7 @@ export function OfficeTextEditor({
         sectionBreakTool,
         dividerTool,
         tocTool,
+        updateTocTool,
         pageNumberTool,
         pageNumberHeaderTool,
         headerTool,
@@ -2924,6 +2969,7 @@ export function OfficeTextEditor({
       <OfficeWordTools
         dividerTool={dividerTool}
         tocTool={tocTool}
+        updateTocTool={updateTocTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
         headerTool={headerTool}

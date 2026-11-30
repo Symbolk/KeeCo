@@ -104,6 +104,7 @@ export function OfficeWordTools({
   sectionBreakTool,
   dividerTool,
   tocTool,
+  updateTocTool,
   pageNumberTool,
   pageNumberHeaderTool,
   headerTool,
@@ -133,6 +134,7 @@ export function OfficeWordTools({
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  updateTocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
   headerTool?: ReactNode;
@@ -319,7 +321,12 @@ export function OfficeWordTools({
             icon: List,
             disabled: !tocTool
           },
-          { key: 'update-toc', label: interfaceCopy('更新目录'), icon: ListTree, disabled: true },
+          {
+            key: 'update-toc',
+            label: updateTocTool ?? interfaceCopy('更新目录'),
+            icon: ListTree,
+            disabled: !updateTocTool
+          },
           {
             key: 'toc-settings',
             label: interfaceCopy('设置目录'),
@@ -502,7 +509,12 @@ export function OfficeWordTools({
       key: 'reference',
       label: interfaceCopy('引用'),
       children: [
-        { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+        {
+          key: 'toc',
+          label: tocTool ?? interfaceCopy('目录'),
+          icon: List,
+          disabled: !tocTool
+        },
         { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
         { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
         { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },

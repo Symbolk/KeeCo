@@ -249,6 +249,57 @@ it('keeps the bookmark list disabled when the document has none', async () => {
   expect(entry.getAttribute('aria-disabled')).toBe('true');
 });
 
+it('sets document zoom from the View menu and offers fit width', async () => {
+  const zoom = vi.fn();
+  const fit = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      zoom={100}
+      onZoom={zoom}
+      fitWidth={false}
+      onFitWidth={fit}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^显示比例/ }));
+  const submenu = (await screen.findByRole('menuitem', { name: /125%/ })).closest(
+    '[role="menu"]'
+  ) as HTMLElement;
+  expect(
+    within(submenu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  ).toEqual(['适应宽度', '60%', '75%', '90%', '✓ 100%', '110%', '125%', '150%']);
+  fireEvent.click(within(submenu).getByRole('menuitem', { name: '125%' }));
+  expect(zoom).toHaveBeenCalledWith(125);
+  fireEvent.click(within(submenu).getByRole('menuitem', { name: '适应宽度' }));
+  expect(fit).toHaveBeenCalledTimes(1);
+});
+
+it('resets the document to 100% from the View menu', async () => {
+  const zoom = vi.fn();
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} zoom={150} onZoom={zoom} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示100%' }));
+  expect(zoom).toHaveBeenCalledWith(100);
+});
+
+it('keeps zoom entries disabled when no zoom control is bound', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(
+    (await screen.findByRole('menuitem', { name: /^显示比例/ })).getAttribute('aria-disabled')
+  ).toBe('true');
+  expect(
+    (await screen.findByRole('menuitem', { name: '显示100%' })).getAttribute('aria-disabled')
+  ).toBe('true');
+});
+
 it('opens header and footer text from the compact Page menu', async () => {
   const header = vi.fn();
   const footer = vi.fn();

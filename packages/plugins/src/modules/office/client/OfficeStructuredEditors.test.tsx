@@ -5091,6 +5091,45 @@ it.each(['header', 'footer'] as const)(
   }
 );
 
+it('applies a zoom picked from the View menu to the document surface', async () => {
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="缩放.docx" onClose={() => {}} />
+  );
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^显示比例/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '150%' }));
+  await waitFor(() =>
+    expect(
+      rendered.container
+        .querySelector<HTMLElement>('.office-document-editor')
+        ?.style.getPropertyValue('--office-document-zoom')
+    ).toBe('1.5')
+  );
+  expect(selectedOption(screen.getByRole('combobox', { name: '文档缩放' }))).toBe('150%');
+});
+
+it('resets to 100% from the View menu', async () => {
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="缩放.docx" onClose={() => {}} />
+  );
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const zoom = screen.getByRole('combobox', { name: '文档缩放' });
+  await selectOption(zoom, '125%');
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示100%' }));
+  await waitFor(() =>
+    expect(
+      rendered.container
+        .querySelector<HTMLElement>('.office-document-editor')
+        ?.style.getPropertyValue('--office-document-zoom')
+    ).toBe('1')
+  );
+  expect(selectedOption(screen.getByRole('combobox', { name: '文档缩放' }))).toBe('100%');
+});
+
 it('blocks a second table of contents and points at the update entry', async () => {
   view.result!.inspect!.blocks = [
     { blockId: 'p1', type: 'paragraph', text: '第一章', style: 'Heading1', editable: true },

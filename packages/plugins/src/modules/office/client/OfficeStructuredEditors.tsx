@@ -315,8 +315,17 @@ export function OfficeTextEditor({
   onReferenceSelections,
   focusRequest,
   statusActionsContainer,
-  fitWidth = false
-}: Props & { fitWidth?: boolean; statusActionsContainer?: HTMLElement | null }) {
+  fitWidth = false,
+  zoom,
+  onZoom,
+  onFitWidth
+}: Props & {
+  fitWidth?: boolean;
+  statusActionsContainer?: HTMLElement | null;
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  onFitWidth?: () => void;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
@@ -2974,6 +2983,10 @@ export function OfficeTextEditor({
         pageNumberHeaderTool={pageNumberHeaderTool}
         headerTool={headerTool}
         footerTool={footerTool}
+        zoom={zoom}
+        onZoom={onZoom}
+        fitWidth={fitWidth}
+        onFitWidth={onFitWidth}
         pageBreakTool={
           <TextButton
             type="text"

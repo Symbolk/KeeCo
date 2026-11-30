@@ -1791,6 +1791,12 @@ function EditableOfficeDocument({
                 session={session}
                 onSelection={setSelection}
                 fitWidth={fitWordWidth}
+                zoom={zoom}
+                onZoom={(value) => {
+                  setZoom(value);
+                  setManualWordZoomDocumentId(document.documentId);
+                }}
+                onFitWidth={() => setManualWordZoomDocumentId(undefined)}
                 inlineProposal={inlineProposal}
                 {...collaboration}
               />

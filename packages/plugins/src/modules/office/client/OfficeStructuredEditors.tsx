@@ -221,6 +221,8 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // Hiding comment marks is a reading preference; the annotations stay saved.
+  comments: z.boolean().optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -482,6 +484,9 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  const commentsVisible = reading.comments !== false;
+  const toggleComments = () =>
+    setReading((current) => ({ ...current, comments: current.comments === false }));
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -1653,7 +1658,7 @@ export function OfficeTextEditor({
     const text = wordDraftText(block, session.values);
     const draftBlock = wordDraftBlock(block, structuralDraft.staged);
     const style: WordFormat = draftBlock.format ?? {};
-    const noteTargets = (annotations ?? [])
+    const noteTargets = (commentsVisible ? (annotations ?? []) : [])
       .filter((note) => note.status === 'open' && note.selection.blockId === block.blockId)
       .filter(
         (note, index, notes) =>
@@ -2882,7 +2887,7 @@ export function OfficeTextEditor({
         locked={locked}
         dirty={session.dirty}
         commentRequest={commentRequest}
-        annotations={annotations}
+        annotations={commentsVisible ? annotations : []}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
         selectionForTarget={selectionForTarget}
@@ -2898,6 +2903,8 @@ export function OfficeTextEditor({
         tocTool={tocTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        comments={commentsVisible}
+        onToggleComments={toggleComments}
         pageBreakTool={
           <TextButton
             type="text"

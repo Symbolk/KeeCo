@@ -197,6 +197,22 @@ it('puts outline under Page and limits compact Reference to the observed five co
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
 });
 
+it('toggles comment marks from the compact Page menu when a handler is wired', async () => {
+  const toggle = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      comments={false}
+      onToggleComments={toggle}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示批注' }));
+  expect(toggle).toHaveBeenCalledTimes(1);
+});
+
 it('enables the divider entry only when a divider tool is supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(

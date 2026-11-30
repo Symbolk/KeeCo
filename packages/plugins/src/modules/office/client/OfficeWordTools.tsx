@@ -83,6 +83,8 @@ export function OfficeWordTools({
   tocTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  comments,
+  onToggleComments,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -110,6 +112,9 @@ export function OfficeWordTools({
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  /** Whether saved comment marks are painted on the page; toggling is view-only. */
+  comments?: boolean;
+  onToggleComments?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -388,6 +393,11 @@ export function OfficeWordTools({
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
+      // Comment marks are a view layer, so the toggle works while locked.
+      if (key === 'comments') {
+        onToggleComments?.();
+        return;
+      }
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =
@@ -426,9 +436,9 @@ export function OfficeWordTools({
         { key: 'ruler', label: interfaceCopy('显示标尺'), icon: Ruler, disabled: true },
         {
           key: 'comments',
-          label: interfaceCopy('显示批注'),
+          label: (onToggleComments && comments !== false ? '✓ ' : '') + interfaceCopy('显示批注'),
           icon: MessageSquarePlus,
-          disabled: true
+          disabled: !onToggleComments
         },
         { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
         { key: 'bookmarks', label: interfaceCopy('查看全部书签'), icon: Bookmark, disabled: true },
